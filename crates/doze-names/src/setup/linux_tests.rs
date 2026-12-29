@@ -200,7 +200,12 @@ fn a_hosts_file_that_changed_meanwhile_stays_as_it_is() {
     let un = uninstall_plan(&s, &[]).unwrap().script;
     // Up to the first of what is the machine's.
     let un = un.split("systemctl").next().unwrap().to_owned() + "echo went on";
-    let run = || std::process::Command::new("/bin/sh").args(["-c", &un]).output().unwrap();
+    let run = || {
+        std::process::Command::new("/bin/sh")
+            .args(["-c", &un])
+            .output()
+            .unwrap()
+    };
     let theirs = format!("{before}10.0.0.9 theirs\n");
     std::fs::write(&s.paths.hosts, &theirs).unwrap();
     let out = run();
@@ -221,7 +226,10 @@ fn a_hosts_file_that_changed_meanwhile_stays_as_it_is() {
 fn hosts_step(dir: &Path, also: &str) -> (Option<i32>, String) {
     let un = uninstall_plan(&machine(dir), &[]).unwrap().script;
     let un = format!("{also}\n{}", un.split("systemctl").next().unwrap());
-    let out = std::process::Command::new("/bin/sh").args(["-c", &un]).output().unwrap();
+    let out = std::process::Command::new("/bin/sh")
+        .args(["-c", &un])
+        .output()
+        .unwrap();
     let said = String::from_utf8_lossy(&out.stderr).into_owned();
     (out.status.code(), said)
 }

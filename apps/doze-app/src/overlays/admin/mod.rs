@@ -13,7 +13,6 @@
 mod view;
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use doze_desk::Hub;
 use doze_desk::settings::machine::parts;

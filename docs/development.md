@@ -33,7 +33,7 @@ a pull request goes through, see [CONTRIBUTING.md](../CONTRIBUTING.md); for how 
 | Crate | |
 |---|---|
 | `doze-module`, `-derive`, `-proto`, `-host`, `-test` | writing, speaking to and testing a module. `doze-module-release` packages one |
-| `doze-os`, `doze-runtime`, `doze-local`, `doze-dial` | what differs between systems, processes, local sockets, connecting. `doze-os` is the only crate with `unsafe` |
+| `doze-os`, `doze-runtime`, `doze-local`, `doze-dial`, `doze-start` | what differs between systems, processes, local sockets, connecting, starting a program with none of this one's open files. `unsafe` is in `doze-os` and `doze-start`, and for one Windows call in `doze-fs-space` |
 | `doze-fs`, `doze-fs-space`, `doze-store`, `doze-bolt` | files with a disk that tests can cut the power of; a small database on it; reading an older format |
 | `doze-containers-proto`, `-client`, `-view`, `-cli`, `-tui` | the engine's protocol, and all that `doze containers` and `dzc` show |
 | `doze-oci`, `doze-oci-registry`, `doze-runspec`, `doze-volume-copy` | images, a registry's server side, from an image to a process, volumes as tar |
