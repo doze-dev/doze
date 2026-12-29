@@ -82,7 +82,10 @@ pub(crate) fn draw(m: &Model, logs: &Logs, pen: &mut Pen<'_>) {
 /// The first line: whose log it is, and how it stands.
 fn head(m: &Model, logs: &Logs, found: usize, pen: &mut Pen<'_>) {
     let container = m.containers.iter().find(|c| c.id == logs.id);
-    let name = container.map_or("(removed)", |c| c.name.as_str());
+    // One that is no more keeps the name it had.
+    let had = m.pointed.iter().find(|(id, _)| *id == logs.id);
+    let had = had.map_or("(removed)", |(_, name)| name.as_str());
+    let name = container.map_or(had, |c| c.name.as_str());
     let head = if logs.id == crate::logs::ENGINE {
         words::crumbs(&m.inv, &actions::engine_log_steps())
     } else {
@@ -99,7 +102,11 @@ fn head(m: &Model, logs: &Logs, found: usize, pen: &mut Pen<'_>) {
         pen.put_right_line(0, head.width(), &state);
         return;
     }
-    let Some(c) = container else { return };
+    let Some(c) = container else {
+        let state = said.unwrap_or_else(|| words::removed(logs.lines.len()));
+        pen.put_right_line(0, head.width(), &state);
+        return;
+    };
     let showing = Showing {
         following: logs.following,
         open: logs.open,

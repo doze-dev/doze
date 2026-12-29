@@ -3,7 +3,7 @@
 mod support;
 
 use doze_containers_client::control::{ContainerPhase, ContainerView, EventKind};
-use doze_containers_tui::{Cmd, Screen};
+use doze_containers_tui::{Cmd, Msg, Screen};
 use support::*;
 
 fn removed(run: &mut Run, name: &str) {
@@ -138,4 +138,86 @@ fn a_filter_typed_by_hand_moves_the_selection_with_it() {
     run.asked.clear();
     run.keys("x");
     assert_eq!(run.asked.len(), 1);
+}
+
+/// On a group's screen the service that was picked is picked again when Compose has made it anew, and Enter in between
+/// opens nobody else's details.
+#[test]
+fn a_groups_screen_follows_the_service_that_was_picked() {
+    let opened = |run: &mut Run| {
+        run.keys("\n");
+        match &run.model.screen {
+            Screen::Details { id, .. } => Some(id.clone()),
+            _ => None,
+        }
+    };
+    let open = || {
+        let mut run = Run::opened(awake(), world());
+        run.keys("gk\n");
+        assert!(matches!(run.model.screen, Screen::Stack(_)));
+        run.keys("g");
+        // As the person sees it, and picks it.
+        assert_eq!(run.model.stack.as_ref().unwrap().row, 0);
+        removed(&mut run, "shop-api-1");
+        run
+    };
+    let mut run = open();
+    assert_eq!(opened(&mut run), None);
+    let text = run.text(120, 40);
+    assert!(
+        text.contains("shop-api-1 is gone, nothing was done: "),
+        "{text}"
+    );
+    assert!(opened(&mut run).is_some_and(|of| of != id("shop-api-1")));
+    let mut run = open();
+    let new = anew(&mut run, "shop-api-1");
+    assert_eq!(opened(&mut run), Some(new));
+    // One who has moved since has picked another.
+    let mut run = open();
+    run.keys("G");
+    let new = anew(&mut run, "shop-api-1");
+    assert!(opened(&mut run).is_some_and(|of| of != new));
+}
+
+/// The log of one that is removed says so, and is the new one's as soon as there is one of its name; what a person
+/// reads further up stays until they follow again.
+#[test]
+fn an_open_log_says_what_became_of_its_container_and_goes_on_with_the_new_one() {
+    let open = || {
+        let mut run = Run::opened(awake(), world());
+        run.keys("gl");
+        let lines = (0..100).map(|n| format!("old {n}")).collect();
+        run.send(Msg::LogLines {
+            id: id("shop-api-1"),
+            lines,
+            skipped: 0,
+        });
+        run
+    };
+    let mut run = open();
+    removed(&mut run, "shop-api-1");
+    let text = run.text(120, 20);
+    let head = text.lines().next().unwrap();
+    assert!(head.contains("shop-api-1"), "{head}");
+    assert!(
+        head.contains("removed · its log ends here · 100 lines kept"),
+        "{head}"
+    );
+    run.asked.clear();
+    let new = anew(&mut run, "shop-api-1");
+    let reads = |run: &Run| {
+        let of = |c: &Cmd| matches!(c, Cmd::Logs { id, .. } if *id == new);
+        run.asked.iter().filter(|c| of(c)).count()
+    };
+    assert_eq!(reads(&run), 1, "{:?}", run.asked);
+    assert!(run.text(120, 20).contains("it was made anew: "));
+    let mut run = open();
+    run.keys("kk");
+    removed(&mut run, "shop-api-1");
+    run.asked.clear();
+    anew(&mut run, "shop-api-1");
+    assert_eq!(reads(&run), 0, "{:?}", run.asked);
+    assert!(run.text(120, 20).contains("old 90"));
+    run.keys("f");
+    assert_eq!(reads(&run), 1, "{:?}", run.asked);
 }

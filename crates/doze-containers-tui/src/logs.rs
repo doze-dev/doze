@@ -245,6 +245,22 @@ impl Logs {
     }
 }
 
+/// The container whose log is open was removed, and one of its name is there, `new`: its log is read from here on. What
+/// a person reads further up stays until they follow again.
+pub(crate) fn made_anew(m: &mut Model, new: String, cmds: &mut Vec<Cmd>) {
+    let ask = read(m, &new);
+    let Some(logs) = &mut m.logs else { return };
+    logs.id = new;
+    logs.said = Some(words::made_anew(logs.following).to_owned());
+    if logs.following {
+        // Its first lines take the place of the old one's, which stand here until then.
+        logs.open = true;
+        cmds.push(ask);
+    } else {
+        logs.behind = true;
+    }
+}
+
 /// The command that reads `id`'s log; a container without a terminal of its own frames its output.
 pub(crate) fn read(m: &Model, id: &str) -> Cmd {
     let framed = m

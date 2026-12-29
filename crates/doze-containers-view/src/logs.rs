@@ -78,6 +78,24 @@ pub fn state(c: &Container, s: &Showing) -> Line {
     l.text(format!(" · {follow} · {kept}"))
 }
 
+/// In place of [`state`], of a container that is no more: ` removed · these are its last lines · 120 lines kept`.
+#[must_use]
+pub fn removed(kept: usize) -> Line {
+    Line::new().text(format!(
+        "removed · its log ends here · {} kept",
+        count_lines(kept)
+    ))
+}
+
+/// Said when the container whose log is open was made anew under its name.
+#[must_use]
+pub fn made_anew(following: bool) -> &'static str {
+    match following {
+        true => "it was made anew: this is the new one's log now",
+        false => "it was made anew: f reads the new one's log",
+    }
+}
+
 /// After [`state`], of a container that writes faster than its log can be drawn: ` · 1,204,331 too fast to show`.
 #[must_use]
 pub fn too_fast(skipped: usize) -> String {

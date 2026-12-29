@@ -21,14 +21,15 @@ pub(crate) struct Gone {
     now: String,
 }
 
-/// The ids that the person points at: in the list, on a container's own screen, on a group's screen.
+/// The ids that the person points at: in the list, on a container's own screen, on a group's screen, by its log.
 fn pointed(m: &Model) -> Vec<String> {
     let detailed = match &m.screen {
         Screen::Details { id, .. } => Some(id),
         _ => None,
     };
     let picked = m.stack.as_ref().and_then(|s| s.picked.as_ref());
-    let all = [m.selected.as_ref(), detailed, picked];
+    let read = m.logs.as_ref().map(|l| &l.id);
+    let all = [m.selected.as_ref(), detailed, picked, read];
     all.into_iter().flatten().cloned().collect()
 }
 
@@ -61,12 +62,10 @@ pub(crate) fn keep(m: &mut Model, filter: &str, cmds: &mut Vec<Cmd>) {
         m.screen = Screen::Details { id, pane, down };
         crate::logs::why(m, cmds);
     }
-    let picked = m.stack.as_ref().and_then(|s| s.picked.as_ref());
-    if let Some(new) = picked.and_then(|id| heir(m, id))
-        && let Some(s) = &mut m.stack
-    {
-        s.picked = Some(new);
+    if let Some(new) = m.logs.as_ref().and_then(|l| heir(m, &l.id)) {
+        crate::logs::made_anew(m, new, cmds);
     }
+    keep_picked(m);
     if let Some(kind) = &m.on_group
         && !m.groups().iter().any(|g| g.kind == *kind)
     {
@@ -82,6 +81,42 @@ pub(crate) fn keep(m: &mut Model, filter: &str, cmds: &mut Vec<Cmd>) {
             Some((id, name.clone()))
         })
         .collect();
+}
+
+/// The service picked on a group's screen, as the selection in the list: when it goes, the one now in its place is
+/// picked until one of its name is there again.
+fn keep_picked(m: &mut Model) {
+    let Some(s) = &m.stack else { return };
+    let ids: Vec<String> = crate::stack::rows(m, &s.kind)
+        .into_iter()
+        .map(|r| r.id)
+        .collect();
+    let back = s.gone.as_ref().and_then(|g| {
+        let is = |c: &&Container| c.name == g.name && ids.contains(&c.id);
+        m.containers.iter().find(is).map(|c| c.id.clone())
+    });
+    let went = s.picked.as_ref().filter(|id| !ids.contains(id));
+    let went = went.and_then(|id| m.pointed.iter().find(|(of, _)| of == id));
+    let went = went.cloned();
+    let Some(s) = &mut m.stack else { return };
+    if let Some(back) = back {
+        let gone = s.gone.take();
+        // One who has moved since has picked another.
+        if gone.is_some_and(|g| s.picked.as_ref() == Some(&g.now)) || went.is_some() {
+            s.picked = Some(back);
+        }
+        return;
+    }
+    let now = ids.get(s.row.min(ids.len().saturating_sub(1)));
+    if let (Some((id, name)), Some(now)) = (went, now) {
+        let (id, name) = match s.gone.take() {
+            Some(first) => (first.id, first.name),
+            None => (id, name),
+        };
+        let now = now.clone();
+        s.picked = Some(now.clone());
+        s.gone = Some(Gone { id, name, now });
+    }
 }
 
 /// The selection stays on its container while that is shown; when it goes, the one now in its place is selected. One
@@ -133,14 +168,29 @@ pub(crate) fn missed(m: &mut Model, key: Key) -> bool {
     if !acts || m.on_group.is_some() {
         return false;
     }
-    let Some(gone) = m
-        .gone
-        .take()
-        .filter(|g| m.selected.as_ref() == Some(&g.now))
-    else {
+    let gone = m.gone.take();
+    let Some(gone) = gone.filter(|g| m.selected.as_ref() == Some(&g.now)) else {
         return false;
     };
-    let now = m.selected().map(|c| c.name.clone()).unwrap_or_default();
+    tell(m, &gone);
+    true
+}
+
+/// Whether Enter on a group's screen was meant for the service that has gone, as [`missed`].
+pub(crate) fn missed_service(m: &mut Model) -> bool {
+    let Some(s) = &mut m.stack else { return false };
+    let gone = s.gone.take();
+    let Some(gone) = gone.filter(|g| s.picked.as_ref() == Some(&g.now)) else {
+        return false;
+    };
+    tell(m, &gone);
+    true
+}
+
+/// Says that nothing was done to the one which stands in the place of `gone`.
+fn tell(m: &mut Model, gone: &Gone) {
+    let now = m.containers.iter().find(|c| c.id == gone.now);
+    let now = now.map(|c| c.name.clone()).unwrap_or_default();
     let hidden = m.containers.iter().any(|c| c.id == gone.id);
     let said = match hidden {
         true => words::is_hidden(&gone.name, &now),
@@ -148,5 +198,4 @@ pub(crate) fn missed(m: &mut Model, key: Key) -> bool {
     };
     m.said = None;
     m.refused = Some((said, m.now_ms));
-    true
 }

@@ -46,6 +46,8 @@ pub struct Stack {
     pub row: usize,
     /// The selected service itself, by id, so the selection stays on it when the list's sort moves the rows.
     pub(crate) picked: Option<String>,
+    /// The service that was picked went, and the person has not moved or been told since.
+    pub(crate) gone: Option<crate::selection::Gone>,
     /// The files the group names, and which of them is shown.
     pub files: Vec<String>,
     /// The one shown.
@@ -104,6 +106,7 @@ pub(crate) fn open(m: &mut Model, kind: GroupKind, cmds: &mut Vec<Cmd>) {
         focus: Part::Services,
         row: 0,
         picked: None,
+        gone: None,
         files: Vec::new(),
         file_at: 0,
         file: FileBody::Reading,
@@ -362,6 +365,9 @@ pub(crate) fn stop_all(m: &mut Model, kind: &GroupKind, cmds: &mut Vec<Cmd>) {
 
 /// A key while the services have the keys.
 fn on_services(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) -> bool {
+    if key == Key::Enter && crate::selection::missed_service(m) {
+        return true;
+    }
     let Some(s) = &mut m.stack else { return false };
     let kind = s.kind.clone();
     let ids: Vec<String> = rows(m, &kind).into_iter().map(|r| r.id).collect();
@@ -384,6 +390,9 @@ fn on_services(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) -> bool {
         Key::Down | Key::Up | Key::PageDown | Key::PageUp | Key::Home | Key::End
     ) || matches!(key, Key::Char('j' | 'k' | 'g' | 'G'));
     debug_assert!(moves || s.row == before);
+    if moves {
+        s.gone = None;
+    }
     match key {
         _ if moves => {}
         Key::Char('l') => s.focus = Part::Logs,
