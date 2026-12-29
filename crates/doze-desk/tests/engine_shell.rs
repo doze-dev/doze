@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use doze_containers_client::StreamTicket;
@@ -16,8 +17,12 @@ use doze_desk::containers::shell::{ShellIn, ShellOut};
 use doze_desk::{EngineSource, Hub, Options};
 use serde_json::{Value, json};
 
+/// A folder of its own for each engine, whatever `name` says: the tests run side by side, and an engine started in
+/// another's folder takes its socket.
 fn run_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("dzs-{}-{name}", std::process::id()));
+    static NTH: AtomicUsize = AtomicUsize::new(0);
+    let nth = NTH.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("dzs-{}-{nth}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }
