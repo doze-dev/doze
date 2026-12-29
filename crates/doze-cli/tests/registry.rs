@@ -178,58 +178,27 @@ fn an_older_release_file_does_not_hide_a_newer_doze() {
 /// (long ago, so it is asked again), and what `doze update --dry-run` then would install. `None`: it is the newest.
 #[test]
 fn a_beta_is_offered_the_next_beta_and_the_final_release_and_a_final_release_no_beta() {
+    // This doze, latest.yaml, latest-beta.yaml, what it was told before, what it is offered; `-` for none.
     let rows = [
         // While only betas are out.
-        (
-            "0.4.0-beta.1",
-            None,
-            Some("0.4.0-beta.2"),
-            None,
-            Some("0.4.0-beta.2"),
-        ),
-        ("0.4.0-beta.2", None, Some("0.4.0-beta.2"), None, None),
+        "0.4.0-beta.1 - 0.4.0-beta.2 - 0.4.0-beta.2",
+        "0.4.0-beta.2 - 0.4.0-beta.2 - -",
         // The final release is out, and the betas' file still names the last beta.
-        (
-            "0.4.0-beta.1",
-            Some("0.4.0"),
-            Some("0.4.0-beta.2"),
-            None,
-            Some("0.4.0"),
-        ),
-        ("0.4.0-beta.2", Some("0.4.0"), None, None, Some("0.4.0")),
+        "0.4.0-beta.1 0.4.0 0.4.0-beta.2 - 0.4.0",
+        "0.4.0-beta.2 0.4.0 - - 0.4.0",
         // Betas of the next version.
-        (
-            "0.4.0-beta.2",
-            Some("0.4.0"),
-            Some("0.5.0-beta.1"),
-            None,
-            Some("0.5.0-beta.1"),
-        ),
-        ("0.4.0", Some("0.4.0"), Some("0.5.0-beta.1"), None, None),
-        (
-            "0.4.0",
-            Some("0.4.1"),
-            Some("0.5.0-beta.1"),
-            None,
-            Some("0.4.1"),
-        ),
+        "0.4.0-beta.2 0.4.0 0.5.0-beta.1 - 0.5.0-beta.1",
+        "0.4.0 0.4.0 0.5.0-beta.1 - -",
+        "0.4.0 0.4.1 0.5.0-beta.1 - 0.4.1",
         // What it was told as a beta does not follow it to the final release, nor hide the next one.
-        (
-            "0.4.0",
-            Some("0.4.1"),
-            Some("0.5.0-beta.1"),
-            Some("0.5.0-beta.1"),
-            Some("0.4.1"),
-        ),
-        (
-            "0.4.0-beta.1",
-            None,
-            Some("0.4.0-beta.2"),
-            Some("0.4.0-beta.3"),
-            Some("0.4.0-beta.3"),
-        ),
+        "0.4.0 0.4.1 0.5.0-beta.1 0.5.0-beta.1 0.4.1",
+        "0.4.0-beta.1 - 0.4.0-beta.2 0.4.0-beta.3 0.4.0-beta.3",
     ];
-    for (i, (this, last, beta, told, offered)) in rows.into_iter().enumerate() {
+    for (i, row) in rows.into_iter().enumerate() {
+        let row: Vec<Option<&str>> = row.split(' ').map(|v| (v != "-").then_some(v)).collect();
+        let [Some(this), last, beta, told, offered] = row[..] else {
+            panic!("{i} is not a row")
+        };
         let sb = fixture::Sandbox::new(&format!("beta{i}"));
         fixture::write_registry(&sb.registry());
         std::fs::remove_file(sb.registry().join(latest::PATH)).unwrap();

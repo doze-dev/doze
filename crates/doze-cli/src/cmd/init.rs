@@ -549,7 +549,7 @@ mod tests {
             ("v0.4.0-beta.1", ">= 0.4"),
             ("dev", ""),
         ] {
-            assert_eq!(marker(v).contains(line), true, "{v}: {}", marker(v));
+            assert!(marker(v).contains(line), "{v}: {}", marker(v));
             let need = marker(v).split('"').nth(1).map(|n| n.replace(">= ", ""));
             assert!(
                 !need.is_some_and(|n| doze_module_proto::version::too_old(v, &n)),
