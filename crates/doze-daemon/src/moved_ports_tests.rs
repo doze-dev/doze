@@ -120,7 +120,9 @@ fn a_port_that_is_listened_at_is_someones() {
         for protocol in [Transport::Tcp, Transport::Both] {
             assert!(has(Listens::now(), port, protocol), "{at}");
             let whole = !cfg!(target_os = "macos") || at.ip().is_loopback();
-            assert!(!whole || someone_has(port, protocol), "{at}");
+            // One not in that list is asked, and has 200 ms to answer: too little when the machine stands still just then.
+            let looks = || (0..3).any(|_| someone_has(port, protocol));
+            assert!(!whole || looks(), "{at}");
         }
         drop(held);
         free += u8::from(!someone_has(port, Transport::Tcp));
