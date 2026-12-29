@@ -25,11 +25,12 @@ const START_WAIT: Duration = Duration::from_secs(10);
 const _: () = assert!(doze_engine::leftovers::SAY_EVERY.as_secs() * 2 < START_WAIT.as_secs());
 
 /// How long a start waits while the daemon's `__fetch` child says a download is under way (a fresh doze home fetches
-/// each module before the daemon serves): as long as the daemon itself gives the child, after which it fails the
-/// download and exits, which the start sees.
-const DOWNLOAD_WAIT: Duration = doze_fetch::child::CHILD_LIMIT;
+/// each module before the daemon serves) and nothing more: as long as the daemon itself gives the child, after which it
+/// fails the download and exits, which the start sees.
+const DOWNLOAD_WAIT: Duration = doze_fetch::child::CHILD_SILENT;
 
-/// The longest a start waits in all, however busy the daemon says it is.
+/// The longest a start waits in all, however busy the daemon says it is, but for its downloads: those take as long as the
+/// line needs.
 const START_CEILING: Duration = Duration::from_secs(30 * 60);
 
 /// A stack's run folder and the files in it.
@@ -227,8 +228,8 @@ pub fn start(run: &RunDir, s: &Start<'_>) -> Result<u32, String> {
 ///
 /// The wait is for progress, not for a fixed time (Go gave up after 10 s, which a module download on a slow network
 /// outlasts): a daemon that has written nothing for `START_WAIT` has failed to start, unless its `__fetch` child said
-/// a download is under way ([`doze_fetch::child::busy`]), which it is given `DOWNLOAD_WAIT` for; and none is waited
-/// for past `START_CEILING`. A daemon that exits is reported at once, with how it ended.
+/// a download is under way ([`doze_fetch::child::busy`]), which it is given `DOWNLOAD_WAIT` for; and one
+/// that downloads nothing is not waited for past `START_CEILING`. A daemon that exits is reported at once, with how it ended.
 pub fn start_relaying(
     run: &RunDir,
     s: &Start<'_>,
@@ -381,12 +382,12 @@ fn wait_up(
         } else {
             START_WAIT
         };
-        if said.elapsed() >= quiet || t.elapsed() >= START_CEILING {
+        if said.elapsed() >= quiet || (downloads == 0 && t.elapsed() >= START_CEILING) {
             break;
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    let why = if t.elapsed() >= START_CEILING {
+    let why = if downloads == 0 && t.elapsed() >= START_CEILING {
         format!("did not come up within {}", secs(START_CEILING))
     } else if downloads > 0 {
         format!(

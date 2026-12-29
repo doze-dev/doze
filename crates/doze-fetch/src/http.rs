@@ -21,7 +21,7 @@ mod tls;
 #[cfg(feature = "tls")]
 use tls as client;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The most a GET may bring back by default: indexes, docs and release files are a few KiB.
 pub const LIMIT: u64 = 4 << 20;
@@ -46,6 +46,69 @@ pub fn get(url: &str, timeout: Duration) -> Result<Vec<u8>, Failure> {
 /// GETs `url` (or reads a `file://` path), up to `limit` bytes.
 pub fn get_up_to(url: &str, timeout: Duration, limit: u64) -> Result<Vec<u8>, Failure> {
     get_within(url, Budget::of(timeout), limit)
+}
+
+/// How long nothing at all may come of an archive before it is given up. The whole of it may take as long as the line needs.
+pub const SILENT: Duration = Duration::from_secs(60);
+
+/// How often it is said how much of an archive has come.
+const SAID_EVERY: Duration = Duration::from_secs(10);
+
+/// GETs an archive: `say` hears every few seconds how much of it has come.
+pub fn get_archive(url: &str, say: fn(&str)) -> Result<Vec<u8>, Failure> {
+    archive_within(url, (SILENT, SAID_EVERY), ARCHIVE_LIMIT, say)
+}
+
+fn archive_within(
+    url: &str,
+    (silent, every): (Duration, Duration),
+    limit: u64,
+    say: impl Fn(&str),
+) -> Result<Vec<u8>, Failure> {
+    match url.strip_prefix("file://") {
+        Some(path) => read_file(path, limit),
+        None => client::archive(url, silent, limit, &mut Comes::new(url, every, say)),
+    }
+}
+
+/// What is said of an archive while it comes.
+struct Comes<S> {
+    url: String,
+    every: Duration,
+    said: Instant,
+    say: S,
+}
+
+// The system's curl does not tell how far it is.
+#[cfg_attr(not(feature = "tls"), allow(dead_code))]
+impl<S: Fn(&str)> Comes<S> {
+    fn new(url: &str, every: Duration, say: S) -> Comes<S> {
+        Comes {
+            url: url.to_owned(),
+            every,
+            said: Instant::now(),
+            say,
+        }
+    }
+
+    /// `got` bytes have come of `all`, the last of them `quiet` ago.
+    fn at(&mut self, got: usize, all: Option<u64>, quiet: Duration) {
+        if self.said.elapsed() < self.every {
+            return;
+        }
+        self.said = Instant::now();
+        let mb = |bytes: u64| format!("{}.{}", bytes / 1_000_000, bytes % 1_000_000 / 100_000);
+        let got = mb(u64::try_from(got).unwrap_or(u64::MAX));
+        let of = all.map_or_else(String::new, |all| format!(" of {}", mb(all)));
+        let still = match quiet {
+            q if q >= self.every => format!("; nothing has come for {}s", q.as_secs()),
+            _ => String::new(),
+        };
+        (self.say)(&format!(
+            "still downloading {}: {got}{of} MB{still}",
+            self.url
+        ));
+    }
 }
 
 /// The longest a connection may take to open, across all of a host's addresses. Without it the whole request's
@@ -105,6 +168,11 @@ fn timed_out(timeout: Duration) -> String {
     // To a tenth: what is left of a budget is never a round number.
     let tenths = (timeout.as_secs_f32() * 10.0).round() / 10.0;
     format!("no answer within {tenths}s")
+}
+
+/// The words for an archive of which nothing more came.
+fn gone_silent(silent: Duration) -> String {
+    format!("nothing came for {}s", silent.as_secs_f32())
 }
 
 /// The words for a connection that did not open in time.
@@ -189,6 +257,63 @@ mod tests {
         assert_eq!(
             got,
             Err(Failure::Unreachable(timed_out(Duration::from_millis(400))))
+        );
+    }
+
+    /// Serves the parts of a body, each after a wait; then the connection stays open, and nothing more comes.
+    #[cfg(feature = "tls")]
+    fn slowly(all: usize, parts: Vec<(u64, &'static [u8])>) -> String {
+        use std::io::{Read as _, Write as _};
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/tool.tgz", l.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let _ = s.read(&mut [0u8; 2048]);
+            let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {all}\r\n\r\n");
+            let _ = s.write_all(head.as_bytes());
+            for (wait, part) in parts {
+                std::thread::sleep(Duration::from_millis(wait));
+                let _ = s.write_all(part);
+            }
+            std::thread::sleep(Duration::from_secs(20));
+        });
+        url
+    }
+
+    /// Slow is not silent: what comes for longer than the limit is taken whole, and what stops coming is given up.
+    #[cfg(feature = "tls")]
+    #[test]
+    fn an_archive_may_take_its_time_and_not_stand_still() {
+        let said = std::cell::RefCell::new(Vec::new());
+        let get = |url: &str| {
+            let times = (Duration::from_millis(500), Duration::from_millis(100));
+            archive_within(url, times, 1 << 20, |s| {
+                said.borrow_mut().push(s.to_owned())
+            })
+        };
+        let url = slowly(
+            8,
+            vec![(250, b"ab"), (250, b"cd"), (250, b"ef"), (250, b"gh")],
+        );
+        assert_eq!(get(&url).unwrap(), b"abcdefgh");
+        let line = format!("still downloading {url}: 0.0 of 0.0 MB");
+        assert!(
+            said.borrow().iter().any(|s| s.starts_with(&line)),
+            "{said:?}"
+        );
+        said.borrow_mut().clear();
+        let from = Instant::now();
+        let url = slowly(8, vec![(0, b"ab")]);
+        assert_eq!(
+            get(&url),
+            Err(Failure::Unreachable("nothing came for 0.5s".into()))
+        );
+        assert!(from.elapsed() < Duration::from_secs(5));
+        assert!(
+            said.borrow()
+                .iter()
+                .any(|s| s.contains("; nothing has come for ")),
+            "{said:?}"
         );
     }
 

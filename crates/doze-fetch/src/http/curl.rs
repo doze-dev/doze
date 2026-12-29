@@ -2,10 +2,31 @@
 //! Windows 10 and later in System32, so the app needs nothing installed; its own failures map to the same words the
 //! in-process client says.
 
-use super::{Budget, Failure, TOO_BIG, UNTRUSTED, dns_failure, no_connection, timed_out};
+use super::{Budget, Comes, Failure, TOO_BIG, UNTRUSTED, dns_failure, no_connection, timed_out};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 pub(super) fn get(url: &str, budget: Budget, limit: u64) -> Result<Vec<u8>, Failure> {
+    let whole = [
+        "--max-time".to_owned(),
+        format!("{:.3}", budget.whole.as_secs_f64()),
+    ];
+    fetch(url, &whole, budget, limit)
+}
+
+/// An archive: it may take as long as something of it comes.
+pub(super) fn archive<S: Fn(&str)>(
+    url: &str,
+    silent: Duration,
+    limit: u64,
+    _comes: &mut Comes<S>,
+) -> Result<Vec<u8>, Failure> {
+    let secs = silent.as_secs().max(1).to_string();
+    let slow = ["--speed-limit", "1", "--speed-time", secs.as_str()].map(str::to_owned);
+    fetch(url, &slow, Budget::of(silent), limit)
+}
+
+fn fetch(url: &str, ends: &[String], budget: Budget, limit: u64) -> Result<Vec<u8>, Failure> {
     let out = Command::new("curl")
         .args([
             "--silent",
@@ -14,7 +35,7 @@ pub(super) fn get(url: &str, budget: Budget, limit: u64) -> Result<Vec<u8>, Fail
             "--proto",
             "=http,https",
         ])
-        .args(["--max-time", &format!("{:.3}", budget.whole.as_secs_f64())])
+        .args(ends)
         .args([
             "--connect-timeout",
             &format!("{:.3}", budget.connect.as_secs_f64()),
