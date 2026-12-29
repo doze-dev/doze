@@ -236,7 +236,7 @@ async fn decide(e: &Engine, name: &str, mut changed: BTreeMap<PathBuf, Instant>)
         // Never a pipe: reading it would take from the program what somebody writes for it.
         let vars = env_file.and_then(|(f, at)| {
             let text = doze_os::fs::read_regular(&f).ok()?;
-            let change = crate::saved_since::change(&f, at, What::Variables(String::new()));
+            let change = crate::saved_since::change(&f, at, What::Variables(String::new(), None));
             Some((f, text, change))
         });
         (new, old, vars, pid.and_then(doze_os::meters::wrote))
@@ -251,8 +251,8 @@ async fn decide(e: &Engine, name: &str, mut changed: BTreeMap<PathBuf, Instant>)
         if let (Some((file, text, mut change)), Kind::Process(spec)) = (vars, &svc.kind) {
             match saves.given.other_in(spec, &text) {
                 None => own.has_read(&file),
-                Some(names) => {
-                    change.what = What::Variables(names);
+                Some((names, print)) => {
+                    change.what = What::Variables(names, Some(print));
                     new.insert(file, change);
                 }
             }
@@ -261,7 +261,7 @@ async fn decide(e: &Engine, name: &str, mut changed: BTreeMap<PathBuf, Instant>)
     });
     let restarts = matches!(next, Next::Restart(_));
     for (file, change) in new.iter().filter(|_| restarts) {
-        if let What::Variables(names) = &change.what {
+        if let What::Variables(names, _) = &change.what {
             let shown = file.display();
             tracing::info!("\"{name}\": {shown} has other variables now ({names})");
         }

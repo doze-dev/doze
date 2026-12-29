@@ -1,7 +1,7 @@
 //! Whether the program that runs was started from a file as it is now. A save is told of a moment after it was made, so one
 //! made just before a start can be told after it, and is no reason for another.
 
-use crate::own_files::{Change, Changes, Print, What};
+use crate::own_files::{Change, Changes, Print, Sum, What};
 use crate::watch::Set;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -51,12 +51,16 @@ pub(crate) fn unread(
     (new, old)
 }
 
+pub(crate) fn sum(of: &[u8]) -> Sum {
+    Sum(Sha256::digest(of).into())
+}
+
 fn print(path: &Path) -> Print {
     let m = std::fs::metadata(path).ok()?;
     if !m.is_file() || m.len() > READ.1 {
         return None;
     }
-    Some(Sha256::digest(std::fs::read(path).ok()?).into())
+    Some(sum(&std::fs::read(path).ok()?))
 }
 
 /// The latest that `path` can have been written, made or put there; of one that is gone, when its folder last changed.

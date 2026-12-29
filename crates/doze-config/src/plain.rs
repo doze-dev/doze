@@ -149,6 +149,12 @@ impl Edits {
         self.has(SETTING, name)
     }
 
+    /// The variable `name` of `env()`: `.env` has another value for it.
+    #[must_use]
+    pub fn dotenv(&self, name: &str) -> bool {
+        self.has("env ", name)
+    }
+
     /// The variable `name`, of a `variable` block or of `env()`.
     #[must_use]
     pub fn variable(&self, name: &str) -> bool {

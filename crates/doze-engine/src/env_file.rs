@@ -9,6 +9,7 @@
 //! The values are secrets: they are compared here, and no text says one, nor a name that may be a part of one
 //! ([`doze_os::dotenv::said`]).
 
+use crate::own_files::Sum;
 use crate::process::ProcessSpec;
 use crate::stack::{Kind, Service};
 use crate::watch::Set;
@@ -29,12 +30,20 @@ impl std::fmt::Debug for Given {
 }
 
 impl Given {
-    /// The names of the variables that are other ones in `text`, the file as it is now, as they may be said; `None`: the
-    /// program has them all.
-    pub(crate) fn other_in(&self, spec: &ProcessSpec, text: &str) -> Option<String> {
+    /// The names of the variables that are other ones in `text`, the file as it is now, as they may be said, and a print of all
+    /// it has; `None`: the program has them all.
+    pub(crate) fn other_in(&self, spec: &ProcessSpec, text: &str) -> Option<(String, Sum)> {
         let now = spec.gets_of(doze_os::dotenv::parse(text));
         let names = doze_os::dotenv::said(self.differing(&now), text);
-        (!names.is_empty() || self.0.is_none()).then_some(names)
+        if names.is_empty() && self.0.is_some() {
+            return None;
+        }
+        let mut all = Vec::new();
+        for part in now.iter().flat_map(|(name, value)| [name, value]) {
+            all.extend(part.len().to_le_bytes());
+            all.extend(part.as_bytes());
+        }
+        Some((names, crate::saved_since::sum(&all)))
     }
 
     /// Those whose value is another in `now`, or that are in one of the two only: each with the value it has there, or had.

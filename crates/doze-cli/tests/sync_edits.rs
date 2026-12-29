@@ -321,6 +321,20 @@ fn a_saved_file_of_variables_is_an_edit() {
         assert_eq!(w.run(&["sync"]).code, w.run(&["sync", "web"]).code);
         std::fs::remove_file(&vars).unwrap();
         assert!(w.run(&["status"]).stdout.contains(line));
+        // With doze.hcl edited as well it is not blamed alone.
+        w.write(
+            &(src.replace(
+                "app \"mail\" {",
+                "app \"mail\" {\n  env = { A = var.other }",
+            ) + "# more\n"),
+        );
+        let line =
+            "not applied yet: doze.hcl and the variable word changed (web) · doze up applies it";
+        let said = w.run(&["status"]).stdout;
+        assert!(said.contains(line), "{said}");
+        let sync = w.run(&["sync"]);
+        let sync = format!("{}{}", sync.stdout, sync.stderr);
+        assert!(!sync.contains("web changed in doze.hcl"), "{sync}");
     }
 }
 
@@ -445,11 +459,11 @@ fn a_secret_on_a_line_of_its_own_is_nowhere() {
         ran.stdout + &ran.stderr
     };
     save(2);
-    let line = "db.env changed (db: A, lines 2, 3, 4, 5 and 6, which may be parts of a secret)";
+    let line = "db.env changed (db: A, lines 2, 3, 5 and 6 (not shown, they may be secrets))";
     assert!(run(&["status"]).contains(line));
     let sync = run(&["sync"]);
     assert!(
-        sync.replace('\n', " ").contains("lines 2, 3, 4, 5 and 6"),
+        sync.replace('\n', " ").contains("lines 2, 3, 5 and 6"),
         "{sync}"
     );
     run(&["--json", "status"]);
@@ -470,13 +484,13 @@ fn a_secret_on_a_line_of_its_own_is_nowhere() {
     run(&["why", "web"]);
     // The record of an earlier build, with the lines as names.
     let record = std::fs::read_to_string(w.at("inputs.prints")).unwrap();
-    assert!(record.contains(" env_file db =\n"), "{record}");
+    assert!(record.contains(" env_file db ="), "{record}");
     let old = format!(
         "read env_file db\n00000000 env_file db postgres://admin:{BARE}1@db/app?sslmode\n00000000 env_file db {BARE}Key1\n"
     );
     let kept: String = record
         .lines()
-        .filter(|l| !l.ends_with(" =") && !l.ends_with(" env_file db"))
+        .filter(|l| !l.contains(" env_file db =") && !l.ends_with(" env_file db"))
         .map(|l| format!("{l}\n"))
         .collect();
     std::fs::write(w.at("inputs.prints"), kept + &old).unwrap();
@@ -527,6 +541,10 @@ fn an_env_file_that_is_a_pipe_is_not_opened() {
     ] {
         let ran = w.run(args);
         assert_eq!(ran.code, 0, "{args:?}: {}{}", ran.stdout, ran.stderr);
+        assert!(
+            !format!("{}{}", ran.stdout, ran.stderr).contains("does not exist"),
+            "{args:?}"
+        );
     }
     let down = w.run(&["down"]);
     assert_eq!(down.code, 0, "{}{}", down.stdout, down.stderr);

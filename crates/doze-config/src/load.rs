@@ -427,6 +427,10 @@ impl<'a> Loader<'a, '_> {
         self.secrets = crate::secrets::Secrets::new(sensitive, &c.locals);
         let given = vs.iter().map(|(name, v)| crate::inputs::of_var(name, v));
         cfg.inputs.extend(given);
+        let auto = vs
+            .keys()
+            .map(|name| crate::inputs::of_auto(name, inputs.auto.get(name)));
+        cfg.inputs.extend(auto);
         self.set_var("var", Value::Object(vs));
         let globals = self.base.variables.clone().unwrap_or_default();
         let locals = vars::evaluate_locals(files, &c.locals, &globals, self.funcs)?;

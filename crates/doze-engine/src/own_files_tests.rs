@@ -209,7 +209,7 @@ fn the_last_of_saves_taken_for_a_programs_is_applied() {
 /// What a start writes again as it was is no change; what a person saves as it was is one.
 #[test]
 fn a_start_that_writes_the_same_again_is_not_followed() {
-    let same = Some([1; 32]);
+    let same = Some(Sum([1; 32]));
     let mut app = App::new();
     assert!(matches!(app.change(ms(0), LOG, same), Next::Restart(_)));
     for _ in 0..20 {
@@ -279,7 +279,7 @@ fn a_person_starts_the_count_anew() {
     let env = |app: &mut App| {
         app.now += ms(100);
         let change = Change {
-            what: What::Variables("KEY".into()),
+            what: What::Variables("KEY".into(), None),
             ..text(app.now, None)
         };
         let next = app

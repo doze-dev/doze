@@ -3,9 +3,11 @@
 //! decided, for every kind of file.
 //!
 //! The system does not say who wrote a file. So the changes in a row that may be the program's own are counted, for each
-//! file by itself ([`Own::next`]). The first [`FOLLOWED`] are followed at once. After them the file is held: it restarts the
-//! app once it was left alone for a while, longer each time ([`QUIET`]), and in the end not at all, which a condition says.
-//! So the last save of a person whose saves were taken for a program's is applied too.
+//! file by itself ([`Own::next`]). The first [`FOLLOWED`] are followed at once. After them the file is held, which a
+//! condition says: it restarts the app once it was left alone for a while, longer each time ([`QUIET`]). After the last of
+//! these waits a change is only left out when it came as long after the start as the changes after the starts before it: that
+//! is a program, for the waits put a person's saves out of step. So the last save of a person whose saves were taken for a
+//! program's is applied too.
 //!
 //! Which changes may be its own depends on what is known:
 //!
@@ -37,8 +39,16 @@ const ALONE: Duration = Duration::from_secs(120);
 /// How many changes in a row that may be the program's own are followed at once.
 const FOLLOWED: usize = 3;
 
-/// How long the file has to be left alone before the ones after that are followed, each in its turn; then none is.
+/// How long the file has to be left alone before the ones after that are followed, each in its turn, and the last wait for all
+/// that come then.
 const QUIET: [Duration; 3] = [Duration::from_secs(10), Duration::from_secs(60), ALONE];
+
+/// How many starts before this one have to have had a change as late as this one's for it to be left out. As many as come
+/// before the last wait is over, so that a person's saves hardly ever do it by chance.
+const ALIKE: usize = 6;
+
+/// The most changes after one start that are looked at so: nobody can say that of more.
+const KEPT: usize = 16;
 
 /// For how many starts a file that does not change is kept in mind.
 const LATELY: u64 = 6;
@@ -51,16 +61,31 @@ fn same_moment(a: Duration, b: Duration) -> bool {
     a.abs_diff(b) <= (a / 16).max(LATE)
 }
 
+/// Whether two changes came as long after their starts, in the end: no program takes exactly the same time twice.
+fn are_alike(a: Duration, b: Duration) -> bool {
+    a.abs_diff(b) <= Duration::from_secs(4) + a.max(b) / 10
+}
+
+/// A sum over what a file has in it, which may be secrets: it is not printed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Sum(pub(crate) [u8; 32]);
+
+impl std::fmt::Debug for Sum {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Sum")
+    }
+}
+
 /// What a file has in it, as a print; `None`: not known.
-pub(crate) type Print = Option<[u8; 32]>;
+pub(crate) type Print = Option<Sum>;
 
 /// What changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum What {
     /// A watched file, which has this in it now.
     Text(Print),
-    /// These variables of the `env_file`, as they may be said.
-    Variables(String),
+    /// These variables of the `env_file`, as they may be said, and a print of all it has.
+    Variables(String, Print),
 }
 
 /// The latest change of a file.
@@ -101,6 +126,13 @@ struct File {
     followed: usize,
     /// How many of those after them were, once the file was left alone.
     waited: usize,
+    /// How long after the end of each of the last starts it changed, each change of it; the latest start is last. One with no
+    /// change is not among those before it.
+    late: Vec<Vec<Duration>>,
+    /// What the latest change since the start had in it: seen again it is no other one. And whether that one was left out as
+    /// a program's own.
+    seen: Print,
+    left_out: bool,
     /// It is not followed at once any more, which is to be said while the program that runs has not read it.
     held: bool,
     behind: Option<Held>,
@@ -110,14 +142,72 @@ struct File {
 }
 
 impl File {
+    /// One of which nothing is known so far.
+    fn new(what: &What, start: u64, at: Instant) -> File {
+        File {
+            variables: matches!(what, What::Variables(..)),
+            start,
+            after: (Duration::ZERO, Duration::ZERO),
+            at,
+            was: None,
+            followed: 0,
+            waited: 0,
+            late: Vec::new(),
+            seen: None,
+            left_out: false,
+            held: false,
+            behind: None,
+            turn: None,
+            due: false,
+        }
+    }
+
+    /// A start begins: it reads the file.
+    fn starts(&mut self) {
+        self.read();
+        if self.late.last().is_some_and(|last| !last.is_empty()) {
+            self.late.push(Vec::new());
+            let gone = self.late.len().saturating_sub(ALIKE + 1);
+            self.late.drain(..gone);
+        }
+    }
+
+    /// Notes a change, this long after the end of the start. Whether each of the starts before it had the same changes so far,
+    /// as long after them.
+    fn is_as_before(&mut self, after: Duration) -> bool {
+        if self.late.is_empty() {
+            self.late.push(Vec::new());
+        }
+        let Some((this, before)) = self.late.split_last_mut() else {
+            return false;
+        };
+        if this.len() == KEPT {
+            return false;
+        }
+        this.push(after);
+        let same = |old: &Vec<Duration>| {
+            let mut pairs = old.iter().zip(this.iter());
+            old.len() >= this.len() && pairs.all(|(a, b)| are_alike(*a, *b))
+        };
+        before.len() == ALIKE && before.iter().all(same)
+    }
+
+    /// How long it has to be left alone now, being held; `None`: it is left out.
+    fn quiet(&self) -> Option<Duration> {
+        let quiet = QUIET.get(self.waited).copied();
+        quiet.or_else(|| (!self.left_out).then_some(ALONE))
+    }
+
     /// What came before says nothing of what comes.
     fn forgive(&mut self) {
         (self.followed, self.waited, self.held) = (0, 0, false);
+        self.late.clear();
     }
 
     /// The program that runs has it as it is.
     fn read(&mut self) {
         (self.turn, self.due, self.behind) = (None, false, None);
+        (self.seen, self.left_out) = (None, false);
     }
 }
 
@@ -177,7 +267,7 @@ impl Own {
         // What did not change in the last few starts is not written at each.
         let start = self.start;
         self.files.retain(|_, f| f.start + LATELY >= start);
-        self.files.values_mut().for_each(File::read);
+        self.files.values_mut().for_each(File::starts);
         (self.began, self.over, self.ended) = (Some(now), None, None);
         self.wrote = Some(0);
     }
@@ -225,7 +315,10 @@ impl Own {
         let (at, start) = (change.at, self.start);
         let print = match change.what {
             What::Text(print) => print,
-            What::Variables(_) => None,
+            What::Variables(..) => None,
+        };
+        let seen = match change.what {
+            What::Text(print) | What::Variables(_, print) => print,
         };
         let since =
             |of: Option<Instant>| of.map_or(Duration::ZERO, |of| at.saturating_duration_since(of));
@@ -234,23 +327,11 @@ impl Own {
         // One that ended may be told of a moment late.
         let after_its_end = self.ended.zip(change.not_before);
         let after_its_end = after_its_end.is_some_and(|(end, at)| at > end + LATE);
-        let Some(f) = self.files.get(counted) else {
-            let first = File {
-                variables: matches!(change.what, What::Variables(_)),
-                start,
-                after,
-                at,
-                was: print,
-                followed: 1,
-                waited: 0,
-                held: false,
-                behind: None,
-                turn: None,
-                due: false,
-            };
-            self.files.insert(counted.to_owned(), first);
-            return Some(true);
-        };
+        if !self.files.contains_key(counted) {
+            let new = File::new(&change.what, start, at);
+            self.files.insert(counted.to_owned(), File { after, ..new });
+        }
+        let f = self.files.get(counted)?;
         if at_start && f.start < start && print.is_some() && f.was == print && !f.due {
             let f = self.files.get_mut(counted)?;
             (f.start, f.after, f.at) = (start, after, at);
@@ -259,7 +340,7 @@ impl Own {
         let may_be_its_own = !after_its_end
             && match change.what {
                 What::Text(_) => self.is_at_its_moment(f, at, after, wrote),
-                What::Variables(_) => {
+                What::Variables(..) => {
                     let last = self.over.map(|over| over.max(f.at));
                     last.is_none_or(|last| at.saturating_duration_since(last) < ALONE)
                 }
@@ -275,6 +356,11 @@ impl Own {
         (f.start, f.at) = (start, at);
         if !may_be_its_own {
             f.forgive();
+        }
+        let another = seen.is_none() || f.seen != seen;
+        f.seen = seen;
+        if another {
+            f.left_out = f.is_as_before(after.1);
         }
         if f.followed < FOLLOWED {
             f.followed += 1;
@@ -343,12 +429,12 @@ impl Own {
             self.turns += 1;
             let wait = self.files.get_mut(&file).and_then(|f| {
                 f.turn = Some(self.turns);
-                let quiet = QUIET.get(f.waited).copied();
+                let quiet = f.quiet();
                 f.behind = Some(Held {
                     path: path.clone(),
                     variables: match what {
                         What::Text(_) => None,
-                        What::Variables(names) => Some(names.clone()),
+                        What::Variables(names, _) => Some(names.clone()),
                     },
                     quiet,
                 });

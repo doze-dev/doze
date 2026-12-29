@@ -25,8 +25,14 @@ impl Drift {
             }
             // It is there, for it was read just now; and only what is a file is opened.
             let text = doze_os::fs::read_regular(file).unwrap_or_default();
-            // Each was looked at when it was noted, with its value; what stands for the other lines is no name.
-            let said = doze_os::dotenv::said(variables.iter().map(|n| (n.as_str(), "set")), &text);
+            // Each name was looked at when it was noted, with its value. What stands for another is found in the text.
+            let there = doze_os::dotenv::parse(&text);
+            let named = |noted: &String| {
+                let of = |name: &&String| doze_config::inputs::unnamed(name) == *noted;
+                there.keys().find(of).unwrap_or(noted).clone()
+            };
+            let names: Vec<String> = variables.iter().map(named).collect();
+            let said = doze_os::dotenv::said(names.iter().map(|n| (n.as_str(), "set")), &text);
             let near = near.display().to_string();
             self.env_files.push((name, near, said));
         }

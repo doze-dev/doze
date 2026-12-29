@@ -230,10 +230,11 @@ next starts.
 An app may write a file that it is restarted for: a log or a database under its own `watch`, something generated at each
 start, an address that it puts into its `env_file`. The system does not say who wrote a file. So doze counts, for each
 file, the changes in a row that may be the app's own. Three are followed at once, the next one when the file was left alone
-for ten seconds, one more after a minute, one more after two minutes, and then none: the app stays up. While a change waits,
-and when none is followed any more, `doze status` names the file and says that the app runs with older files or variables.
-When the app failed, the words that say why it failed add it. A person whose saves were counted gets the last one the same
-way, or at once with `doze restart` (`crates/doze-engine/src/own_files.rs`).
+for ten seconds, one more after a minute, and every one after that after two minutes. One change is not followed: a late one
+that comes as long after the start as the changes after the six starts before it, for that is a program. So an app that
+writes the file at each start stays up in the end, and a person whose saves were counted runs the last one at most two
+minutes after it, or at once with `doze restart`. While a change waits, and when it is not followed, `doze status` names the file and says that the app runs with older files or variables.
+When the app failed, the words that say why it failed add it (`crates/doze-engine/src/own_files.rs`).
 
 Which changes are counted:
 
@@ -243,7 +244,8 @@ Which changes are counted:
   else; macOS and Linux say how much they wrote, but not where. So a person who saves often is followed each time, also
   while the file is held.
 - Of an `env_file`, each change of a variable, whenever it comes. The count begins anew when the file was left alone for
-  two minutes, and when a person saved a watched file.
+  two minutes, and when a person saved a watched file. So an app that writes its `env_file` later than two minutes after
+  each start is restarted each time.
 
 `doze restart` and `doze up` begin every count anew. A save of another watched file restarts the app at once, but the log
 that it writes at each start stays held then. A start that writes again what was there is no change, and a file whose name
@@ -256,7 +258,7 @@ for the app.
 No value from an `env_file` is ever said, only the file and the names. A line may be no `NAME=value` and have an `=` all the
 same, such as a bare address with a password in it, or the last line of a pasted key. So a name is said only when it is made
 of letters, digits and `_`, and what follows the `=` has a letter or a digit and does not begin with a sign that ends a text
-(a quote, a comma, a colon, another `=`). Every other line is said by its number, `LAST=` too (`doze_os::dotenv`). What nobody can
+(a space, a quote, a comma, a colon, another `=`, `//`, `-----`). Every other line is said by its number, `LAST=` too (`doze_os::dotenv`). What nobody can
 tell from a setting is taken for one: a secret of its own with an `=` and a word after it. An `env_file` that
 is a pipe is opened by the start alone, so nothing notices a change in it.
 
