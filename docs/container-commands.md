@@ -9,18 +9,24 @@ page is what a script may rely on, and what differs. What the docker CLI itself 
 
 `build`, `cp`, `compose`, `network`, `push`, `login` and the like are for docker's own client: the refusal says so, with the
 two lines to type. `stats`, `prune` and `system` name the command here that does it. `rmi` removes one image, `clean` all
-that nothing uses. `logs` has `--since` and not `--until`.
+that nothing uses. `logs` has `--since` and not `--until`. Ctrl-P Ctrl-Q leaves a `run -it`, not an `exec -it`.
 
 ## Exit codes
 
 | | |
 |---|---|
 | `run`, attached, and `exec` | the program's own |
-| 125 | `run` ended before the program began: no such image, a name or a port that is taken, a folder that is not shared |
-| 126, 127 | the program cannot be run, or is not there. 126 also when the engine does not say how it ended, with that sentence |
-| 130 | the person left with Ctrl-C |
+| 125 | `run` ended before the program began: no such image or network, a name or a port that is taken, a `-p` that cannot be read |
+| 126, 127 | the program cannot be run, or is not there. 126 also when it is not known how it ended, with that sentence: never 0 |
+| 129, 130, 143 | the command itself was ended: its terminal closed, Ctrl-C, SIGTERM |
 | 141 | nobody reads the output any more (`logs -f web \| head -1`). What `run` had started runs on, and that is said |
-| 1, 2, 4, 9, 10 | refused; a wrong command line; nothing by that name; it needs a yes; the engine or the machine |
+| 1 | refused, or `doctor` found something that does not work |
+| 2 | a wrong command line |
+| 4 | nothing by that name |
+| 7 | it needs a doze stack that is not running |
+| 9 | it needs a yes, and there is no terminal to ask on |
+| 10 | the engine or the machine: also an engine that runs and does not answer |
+| 11 | done, but not all of it could be checked |
 
 `-it` needs a terminal. With other input it is refused, as docker does; leave out `-t`.
 
@@ -37,16 +43,42 @@ nothing.
   leaves it running and names the command that ends it.
 - With `-it` every key goes to the program, Ctrl-C too. When nothing at all is written for a second after one, the
   engine is asked whether it answers for this session. If it does, nothing is said. If it does not, that is said, and the
-  next Ctrl-C leaves the session and puts the terminal right.
+  next Ctrl-C leaves the session and puts the terminal right. An engine that was only slow, and answers again, has that
+  said too, and the next Ctrl-C goes to the program.
+
+## Signals
+
+SIGTERM sent to `run` goes to the program as SIGTERM; a second one leaves it running. When the terminal closes (SIGHUP), the
+program is told SIGHUP, with `-i` and `-t` too, as docker's client does. A program that ends for it is gone, with `--rm` its
+container as well. One that does not (a shell with nobody at its terminal, `sleep`) runs on, as with docker, and the last
+line on standard error names the command that ends it. `run` itself ends then; docker's client stays behind.
+
+`exec` ends for each of these and tells its program nothing. The terminal is put right first.
+
+## An engine that does not answer
+
+Every command says what it waits for. An engine that runs and says nothing for 5 s is an error (10); one that is only
+starting has 30 s. `doctor` shows it as a line that failed, and goes on with the others. `kill` gives the machine that the
+containers run in 15 s to take the signal, then names `engine stop --force`. When nothing comes of an `exec` or a `run`
+without a terminal for 5 s, the engine is asked once whether it is there. A program that is merely quiet is never
+ended for it.
+
+## Output
+
+A reader that is slow slows the program in the container; what waits is at most a quarter of a megabyte here. No other
+program is started to learn the terminal's size, and there is no size when no stream is a terminal.
+
+`logs --since` works on whole lines, however long they are.
 
 ## Between two tries
 
 A container that its restart policy is about to start again is `restarting (1)`, with the code it last ended with. It is
 listed without `-a`, and the list says how often it failed in the last minute. `stop` ends that. The engine (0.1.11)
-answers there that nothing runs, and starts it again all the same, so `stop` starts the container and stops it at once.
+answers there that nothing runs, and starts it again all the same, so `stop` starts the container and stops it at once: its
+program runs once more for a moment.
 
-`--restart on-failure:3` reads as restarting only while the engine says that it keeps failing: whether its tries are used
-up is not known.
+With `--restart on-failure:3` it is `exited (1)` once the third try has failed, and `stop` then says that it was already
+stopped.
 
 ## Volumes without a name
 
@@ -63,9 +95,12 @@ program; the tables are for people and change.
 - Names are camelCase and carry their unit: `memoryBytes`, `intervalMs`. Times are RFC 3339 in UTC.
 - What is not known or was not asked for is absent, never `null`.
 - `schema` and `kind` are in every document. A list is `{"kind": "List", "items": […]}`.
-- An error is a document on standard error, with `code`, `message`, `exit` and `fix`.
-- `state` is doze's word (`awake`, `asleep`, `restarting`, `exited`), `dockerState` docker's.
+- An error is a document on standard error, with `code`, `message`, `exit` and `fix`, also for a wrong command line.
+  `-o json` with `-q` is refused in words.
+- `state` is doze's word (`awake`, `waking`, `dozing`, `asleep`, `restarting`, `exited`, `created`, …), `dockerState` docker's.
+  A program that has to know them all goes by `dockerState`.
 - `inspect` adds `request`, what the container was made with, in docker's words: `"network": "bridge"`,
   `"restart": "on-failure:3"`, `"mounts": [{"type": "bind", "source": …, "target": …}]`,
-  `"ports": [{"host": 8080, "container": 80, "proto": "tcp"}]`. A field that was not asked for is absent.
+  `"ports": [{"host": 8080, "container": 80, "proto": "tcp"}]`. A field that was not asked for is absent, and so is one that is
+  0, empty or false.
   `crates/doze-containers-cli/src/render/asked_document.json` has every field.

@@ -2,12 +2,14 @@
 //! (which streams are terminals, when Ctrl-C is pressed, whether the output's reader is there).
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-use crate::{Host, Invocation, Io, Terminals};
+use crate::{Host, Invocation, Io, Signal, Terminals};
 use doze_containers_client::fake::FakeEngine;
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::io::{ErrorKind, Read, Write};
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// A container's id for `name`: its name, then zeros.
@@ -38,6 +40,14 @@ pub(crate) fn refuses(op: &str, code: &str, message: &str) -> String {
     json!({"on": op, "repeat": true, "frames": [{"err": err}]}).to_string()
 }
 
+/// A script's line with how the container `name` ended: its exit code and its removal, as Docker's events say them.
+pub(crate) fn ended(name: &str, code: i32) -> String {
+    let actor = json!({"ID": id(name), "Attributes": {"exitCode": code.to_string()}});
+    let events = json!([{"Action": "die", "Actor": actor}, {"Action": "destroy", "Actor": actor}]);
+    json!({"on": "docker", "when": {"path": "/events"}, "repeat": true, "frames": events})
+        .to_string()
+}
+
 /// A script's lines that inspect `c`, by its name and by its id.
 pub(crate) fn known(c: &Value) -> [String; 2] {
     ["name", "id"].map(|k| {
@@ -54,6 +64,12 @@ pub(crate) struct Scripted {
     pub(crate) term: Terminals,
     /// When Ctrl-C is pressed, counted from the run's start.
     pub(crate) presses: Vec<Duration>,
+    /// What this run is told, and when, counted from its start.
+    pub(crate) told: Option<(Duration, Signal)>,
+    /// How often the terminal's size was asked for.
+    pub(crate) sized: Cell<usize>,
+    /// The terminal is in raw mode.
+    pub(crate) raw: Arc<AtomicBool>,
     /// Standard output's reader is gone.
     pub(crate) gone: bool,
     /// The keys typed, and when, counted from the first read; the input ends a second after the last.
@@ -100,6 +116,15 @@ impl Write for Head {
     }
 }
 
+/// A terminal in raw mode, until dropped.
+struct Raw(Arc<AtomicBool>);
+
+impl Drop for Raw {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
 struct Machine<'a>(&'a Scripted, Instant);
 
 impl Host for Machine<'_> {
@@ -121,6 +146,21 @@ impl Host for Machine<'_> {
             due
         })
     }
+    fn signals(&self) -> Box<dyn Fn() -> Option<Signal>> {
+        let Some((at, signal)) = self.0.told else {
+            return crate::ctrl_c_alone(self.interrupt());
+        };
+        let (start, seen) = (self.1, Cell::new(false));
+        Box::new(move || {
+            let due = !seen.get() && start.elapsed() >= at;
+            seen.set(seen.get() || due);
+            due.then_some(signal)
+        })
+    }
+    fn raw_terminal(&self) -> Option<Box<dyn Send>> {
+        self.0.raw.store(true, Ordering::SeqCst);
+        Some(Box::new(Raw(Arc::clone(&self.0.raw))))
+    }
     fn reader_gone(&self) -> bool {
         self.0.gone
     }
@@ -132,6 +172,7 @@ impl Host for Machine<'_> {
         })
     }
     fn terminal_size(&self) -> Option<(u16, u16)> {
+        self.0.sized.set(self.0.sized.get() + 1);
         self.0.size
     }
 }
@@ -160,6 +201,9 @@ impl Scripted {
             engine,
             term: Terminals::default(),
             presses: Vec::new(),
+            told: None,
+            sized: Cell::new(0),
+            raw: Arc::default(),
             gone: false,
             typed: Vec::new(),
             size: None,

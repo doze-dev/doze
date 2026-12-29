@@ -59,6 +59,7 @@ pub fn run(argv: Vec<OsString>, ctx: &mut Ctx<'_>) -> Exit {
         .iter()
         .take_while(|a| *a != "--")
         .any(|a| a == "--json");
+    let asked_document = doze_containers_cli::asks_json(&argv);
     let root = Cli::command();
     let help = help::root(&root);
     let mut root = root.override_help(help);
@@ -76,7 +77,7 @@ pub fn run(argv: Vec<OsString>, ctx: &mut Ctx<'_>) -> Exit {
             },
         ),
         Ok(p) => p,
-        Err(e) => return clap_error(ctx, &e, &typed, asked_json),
+        Err(e) => return clap_error(ctx, &e, &typed, (asked_json, asked_document)),
     };
     let notices = Notices::default();
     let mode = match Mode::new(&cli.global, cli.command.as_ref(), ctx) {
@@ -197,8 +198,14 @@ fn misspelt(typed: &str, word: &str) -> Option<String> {
 }
 
 /// Help asked for prints it (exit 0); anything else clap refuses is a usage error (exit 2) in doze's own shape: clap's
-/// first paragraph is the message, its tips are notes, and the fix is the help of the command that was typed.
-fn clap_error(ctx: &mut Ctx<'_>, e: &clap::Error, typed: &str, json: bool) -> Exit {
+/// first paragraph is the message, its tips are notes, and the fix is the help of the command that was typed. `document`:
+/// `-o json` was asked for, which `doze containers` has.
+fn clap_error(
+    ctx: &mut Ctx<'_>,
+    e: &clap::Error,
+    typed: &str,
+    (json, document): (bool, bool),
+) -> Exit {
     use clap::error::ErrorKind;
     let text = e.render().to_string();
     if matches!(e.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion) {
@@ -217,8 +224,8 @@ fn clap_error(ctx: &mut Ctx<'_>, e: &clap::Error, typed: &str, json: bool) -> Ex
     let meant = meant(typed, &word);
     // Of a word that is no command the one nearest is named here: clap names several, and the best one last.
     for p in paragraphs.filter(|_| word.is_empty()) {
-        if let Some(tip) = p.strip_prefix("tip: ") {
-            d = d.note(tip.to_string());
+        for tip in doze_display::usage_tips(&p) {
+            d = d.note(tip);
         }
     }
     if let Some(near) = misspelt(typed, &word).filter(|_| meant.is_none()) {
@@ -228,6 +235,10 @@ fn clap_error(ctx: &mut Ctx<'_>, e: &clap::Error, typed: &str, json: bool) -> Ex
         Some((what, cmd)) => d.note(what).fix(cmd),
         None => d.fix(format!("{typed} --help")),
     };
+    if document && typed.starts_with("doze containers") {
+        let _ = writeln!(ctx.err, "{}", cmd::containers::document(&d));
+        return Exit::Usage;
+    }
     output::finish(
         ctx,
         &Mode::fallback(ctx, json),

@@ -20,7 +20,6 @@ use doze_containers_view::left_volumes;
 use doze_containers_view::problem::{self, Problem};
 use doze_containers_view::pull::Pull;
 use doze_containers_view::registry_said;
-use doze_containers_view::restarting;
 use doze_containers_view::shared::SharedAct;
 use doze_containers_view::verbs::{self, Did};
 use doze_containers_view::{Invocation, Line};
@@ -39,9 +38,14 @@ pub(crate) fn refused(f: &Fault, inv: &Invocation) -> Problem {
 pub(crate) fn needs_running(conn: &mut Conn, (f, id): (&Fault, &str), inv: &Invocation) -> Problem {
     if f.code == ErrorCode::Conflict
         && let Ok(c) = find(conn, id, inv)
-        && let Some(stopped) = verbs::not_running(&c, inv)
     {
-        return stopped;
+        if let Some(stopped) = verbs::not_running(&c, inv) {
+            return stopped;
+        }
+        // Only the refusal knows: to the control protocol a paused container is a running one.
+        if f.message.contains("is paused") {
+            return verbs::paused(&c.name, inv);
+        }
     }
     refused(f, inv)
 }
@@ -188,7 +192,7 @@ pub(crate) fn start(x: &mut Run<'_, '_>, n: &Names) -> Outcome {
 }
 
 fn stop_one(
-    conn: &mut Conn,
+    (place, conn): (&Place, &mut Conn),
     host: &dyn crate::Host,
     name: &str,
     (time, inv): (Option<u32>, &Invocation),
@@ -203,7 +207,7 @@ fn stop_one(
     };
     let (view, did) = match conn.try_call(op) {
         Ok(a) => (container_of(a, "container.stop")?, Did::Stopped),
-        Err(f) if f.code == ErrorCode::Unchanged && restarting::is(&before) => (
+        Err(f) if f.code == ErrorCode::Unchanged && super::between_tries::is(place, &before) => (
             super::between_tries::stop(conn, &before, inv)?,
             Did::Stopped,
         ),
@@ -241,7 +245,7 @@ pub(crate) fn stop(x: &mut Run<'_, '_>, s: &StopArgs) -> Outcome {
     let mut conn = Conn::open(x, &place)?;
     let mut each = Each::new();
     for name in names {
-        let r = stop_one(&mut conn, x.io.host, name, (s.time, x.inv));
+        let r = stop_one((&place, &mut conn), x.io.host, name, (s.time, x.inv));
         each.take(x, r);
     }
     each.done()
@@ -258,7 +262,7 @@ pub(crate) fn restart(x: &mut Run<'_, '_>, s: &StopArgs) -> Outcome {
     for name in names {
         let host = x.io.host;
         let r = Conn::open(x, &place)
-            .and_then(|mut conn| stop_one(&mut conn, host, name, (s.time, x.inv)))
+            .and_then(|mut conn| stop_one((&place, &mut conn), host, name, (s.time, x.inv)))
             .and_then(|(_, mut said)| {
                 let (mut a, more) = start_one(x, &place, name)?;
                 a.did = Did::Restarted;

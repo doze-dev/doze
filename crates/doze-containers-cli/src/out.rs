@@ -156,6 +156,12 @@ pub(crate) fn object(fields: Value) -> Value {
     }
 }
 
+/// The error document as printed, for a front door that refuses a command line before [`crate::run`] sees it.
+#[must_use]
+pub fn error_document(p: &Problem) -> String {
+    text(error(p), true)
+}
+
 /// The error document, for stderr.
 pub(crate) fn error(p: &Problem) -> Value {
     let body = object(serde_json::json!({

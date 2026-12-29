@@ -157,7 +157,7 @@ impl Boot {
 /// How wide the terminal is.
 fn columns() -> usize {
     #[cfg(unix)]
-    let size = doze_containers_cli::terminal::size();
+    let size = doze_os::terminal::size();
     #[cfg(not(unix))]
     let size: Option<(u16, u16)> = None;
     wide(size)

@@ -240,7 +240,7 @@ pub(super) fn engine_now(x: &Run<'_, '_>) -> (Vec<String>, Kept) {
         data: DATA.to_owned(),
         ..Kept::default()
     };
-    let Ok(mut conn) = Conn::open(x, &place) else {
+    let Ok(mut conn) = Conn::open_as(x, &place, "cli") else {
         return (Vec::new(), kept);
     };
     let awake = conn

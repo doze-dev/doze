@@ -24,6 +24,9 @@ const EXIT_WAIT: Duration = Duration::from_secs(10);
 /// The same once the engine said that the command did not start: only a program that writes those very words is heard.
 const REFUSED_WAIT: Duration = Duration::from_millis(200);
 
+/// The exit code of a program that was not run, or whose end the engine did not say.
+pub(super) const CANNOT_RUN: u8 = 126;
+
 /// What an ended stream leaves: the process's own code.
 pub(crate) fn exited(code: i32) -> Done {
     Done {
@@ -90,11 +93,12 @@ pub(crate) fn logs(x: &mut Run<'_, '_>, l: &Logs) -> Outcome {
     };
     // Ctrl-C ends a follow, its last line written.
     let carried = carry::carry(x, stream, how, l.follow, &mut |tick| match tick {
-        Tick::Interrupted => Next::Leave,
+        Tick::Told(_) => Next::Leave,
         _ => Next::Go,
     });
     Ok(exited(match carried.over {
         Over::ReaderGone => i32::from(READER_GONE),
+        Over::Told(signal) => i32::from(signal.exit()),
         Over::Ended | Over::Left | Over::Unanswered => 0,
     }))
 }
@@ -264,6 +268,7 @@ pub(super) fn carry_to_end(
     });
     match carried.over {
         Over::ReaderGone => return Ok(READER_GONE),
+        Over::Told(signal) => return Ok(signal.exit()),
         Over::Unanswered => return Err(verbs::no_answer_left(name, x.inv)),
         Over::Ended | Over::Left => {}
     }
@@ -277,11 +282,11 @@ pub(super) fn carry_to_end(
         None if !refused => {
             let p = verbs::no_reason(name, x.inv);
             return Err(Problem {
-                code: Code::of(p.code.id, 126, p.code.kind),
+                code: Code::of(p.code.id, CANNOT_RUN, p.code.kind),
                 ..p
             });
         }
-        None => 126,
+        None => CANNOT_RUN,
     })
 }
 

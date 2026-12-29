@@ -24,6 +24,10 @@ fn every_form_docker_takes_names_its_moment() {
         ("2026-12-29 11:01", minutes(1)),
         ("2026-12-29", minutes(-11 * 60)),
         ("1798534800", Some(0)),
+        (
+            "2024-02-29T00:00Z",
+            Some(1_709_164_800 * SECOND - 1_798_534_800 * SECOND),
+        ),
         ("1798534800.25", Some(SECOND / 4)),
     ] {
         assert_eq!(at(said), want, "{said}");
@@ -34,6 +38,8 @@ fn every_form_docker_takes_names_its_moment() {
         "10",
         "10x",
         "2026-13-01",
+        "2026-02-29",
+        "2026-04-31",
         "2026-12-29T25:00",
         "1.2.3",
         "m",
@@ -61,9 +67,11 @@ fn web_logs(tag: &str, args: &[&str]) -> (u8, String, String, serde_json::Value)
     script.push(json!({"on": "container.logs", "frames": [{"ok": {"stream": "T1"}}]}).to_string());
     script.push(
         json!({"on": "stream", "when": {"stream": "T1"}, "frames": [
-            [1, "2026-12-29T08:00:00.1Z old\n2026-12-29T09:0"],
-            [2, "2026-12-29T08:59:59Z old too\n2026-12-29T09:00:01Z bad\n"],
-            [1, "0:00Z new\n2026-12-29T09:00:02Z  last"],
+            [1, "2026-12-29T08:00:00.1Z old\n"],
+            [2, "2026-12-29T08:59:59Z old too\n"],
+            [2, "2026-12-29T09:00:01Z bad\n"],
+            [1, "2026-12-29T09:00:00Z new\n"],
+            [1, "2026-12-29T09:00:02Z  last"],
         ]})
         .to_string(),
     );
@@ -84,6 +92,45 @@ fn logs_since_prints_only_what_came_after_without_the_times_it_asked_for() {
     assert_eq!(asked["timestamps"], true);
     let (_, out, _, _) = web_logs("since-t", &["logs", "-t", "--since", when, "web"]);
     assert!(out.starts_with("2026-12-29T09:00:00Z new\n"), "{out}");
+}
+
+/// A line longer than a piece of the log: each piece has a time, and none of them is the line's.
+#[test]
+fn a_long_line_comes_out_whole() {
+    let line = "a".repeat(40_000) + "\n";
+    let pieces: Vec<String> = line
+        .as_bytes()
+        .chunks(PIECE)
+        .map(|p| format!("2026-12-29T09:00:00.5Z {}", std::str::from_utf8(p).unwrap()))
+        .collect();
+    let since = |stamped| Since::new((NOW as i64) * 1_000_000, stamped);
+    let framed = since(false);
+    let got: Vec<u8> = pieces
+        .iter()
+        .flat_map(|p| framed.judged(p.as_bytes()).to_vec())
+        .collect();
+    assert_eq!(String::from_utf8(got).unwrap(), line);
+    // Without frames the pieces run into each other, and come cut anywhere.
+    let all = "2026-12-29T08:59:59Z old\n".to_owned()
+        + &pieces.concat()
+        + "2026-12-29T09:00:01Z b c\n2026-12-29T09:00:01Z $ ";
+    for cut in [1, 7, 4096, PIECE, 100_000] {
+        let mut raw = since(false);
+        let mut got = Vec::new();
+        for chunk in all.as_bytes().chunks(cut) {
+            got.extend(raw.feed(chunk));
+        }
+        got.extend(raw.rest());
+        assert_eq!(
+            String::from_utf8(got).unwrap(),
+            format!("{line}b c\n$ "),
+            "{cut}"
+        );
+    }
+    assert_eq!(
+        since(true).judged(b"2026-12-29T09:00:01Z b"),
+        b"2026-12-29T09:00:01Z b"
+    );
 }
 
 #[test]

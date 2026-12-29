@@ -4,6 +4,7 @@
 
 use super::Run;
 use super::verbs::{Each, find, needs_running};
+use super::wait::{self, Wait};
 use crate::args::KillArgs;
 use crate::out::Outcome;
 use crate::place::{self, Conn};
@@ -23,7 +24,11 @@ fn ends(signal: &str) -> bool {
     matches!(name.strip_prefix("SIG").unwrap_or(&name), "KILL" | "9")
 }
 
-fn one(conn: &mut Conn, name: &str, signal: &str, inv: &Invocation) -> Result<Acted, Problem> {
+/// How long the engine may take to pass a signal on: its machine takes it at once, or hangs.
+const PASSED_ON: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 15 });
+
+fn one(x: &mut Run<'_, '_>, conn: &mut Conn, name: &str, signal: &str) -> Result<Acted, Problem> {
+    let inv = x.inv;
     let before = find(conn, name, inv)?;
     if let Some(p) = verbs::kill_refusal(&before, ends(signal), inv) {
         return Err(p);
@@ -32,8 +37,17 @@ fn one(conn: &mut Conn, name: &str, signal: &str, inv: &Invocation) -> Result<Ac
         container: before.id.clone(),
         signal: signal.to_owned(),
     };
-    if let Err(f) = conn.try_call(op) {
-        return Err(needs_running(conn, (&f, &before.id), inv));
+    let to = format!("to signal {}", before.name);
+    let quick = Wait {
+        to: &to,
+        wakes: false,
+        usually: None,
+    };
+    let (sent, _) = wait::said(x, quick, || conn.call_within(op, PASSED_ON))?;
+    match sent {
+        Some(Ok(_)) => {}
+        Some(Err(f)) => return Err(needs_running(conn, (&f, &before.id), inv)),
+        None => return Err(verbs::machine_hangs(&before.name, PASSED_ON, inv)),
     }
     let did = match ends(signal) {
         true => Did::Killed,
@@ -48,6 +62,7 @@ fn one(conn: &mut Conn, name: &str, signal: &str, inv: &Invocation) -> Result<Ac
 
 /// The container as the signal left it; as it was, when it went with its end (`--rm`).
 fn after(conn: &mut Conn, before: Container, did: Did, inv: &Invocation) -> Container {
+    conn.0.give_up_at(Instant::now() + PASSED_ON);
     let since = Instant::now();
     loop {
         match find(conn, &before.id, inv) {
@@ -62,10 +77,10 @@ fn after(conn: &mut Conn, before: Container, did: Did, inv: &Invocation) -> Cont
 
 pub(crate) fn kill(x: &mut Run<'_, '_>, k: &KillArgs) -> Outcome {
     let place = place::of(x.io);
-    let mut conn = Conn::open(x, &place)?;
     let mut each = Each::new();
     for name in &k.names {
-        let r = one(&mut conn, name, &k.signal, x.inv);
+        // Each on its own: one that got no answer leaves its connection of no use.
+        let r = Conn::open(x, &place).and_then(|mut conn| one(x, &mut conn, name, &k.signal));
         each.take(x, r.map(|a| (a, Vec::new())));
     }
     each.done()

@@ -5,9 +5,10 @@
 
 use crate::Io;
 use crate::cmd::Run;
+use crate::cmd::wait::{self, Wait};
 use doze_containers_client::control::{Answer, DiskView, EngineView, Event, Op};
 use doze_containers_client::place::{Asked, RUN_VAR};
-use doze_containers_client::{Client, ConnectError, Fault};
+use doze_containers_client::{Client, ConnectError, Fault, daemon_runs};
 use doze_containers_view::Container;
 use doze_containers_view::problem::{self, Down};
 use doze_containers_view::{Os, Problem};
@@ -61,6 +62,26 @@ pub(crate) fn start(x: &Run<'_, '_>) -> (String, bool) {
     (start, daemon.is_some())
 }
 
+/// The connection that did not begin; `waited`: the engine said nothing for that long.
+fn refused(x: &Run<'_, '_>, e: ConnectError, waited: Option<Duration>) -> Problem {
+    if let Some(waited) = waited {
+        let said = format!(
+            "the containers engine runs but does not answer: it said nothing for {waited:?}"
+        );
+        let fix = format!("{}   (says what it did last)", x.inv.cmd("engine logs"));
+        return problem::engine_silent(said, fix);
+    }
+    match e {
+        ConnectError::NoEngine { socket, why } => down(x, &socket, &why),
+        ConnectError::Protocol { message, .. } => problem::other_protocol(message, x.inv),
+        e @ ConnectError::Broken(_) => problem::other_protocol(e.to_string(), x.inv),
+    }
+}
+
+/// How long an engine that runs has to say hello: it does at once, whatever it is busy with.
+const HELLO: Duration = Duration::from_secs(5);
+/// How long one has that the system starts for this connection.
+const STARTS: Duration = Duration::from_secs(30);
 /// How long an engine has for a small question.
 const SOON: Duration = Duration::from_secs(2);
 
@@ -69,23 +90,41 @@ const SOON: Duration = Duration::from_secs(2);
 pub(crate) struct Conn(pub(crate) Client);
 
 impl Conn {
-    /// Connects and exchanges hellos (naming itself `cli`). Connecting starts a socket-activated daemon, never the
-    /// VM.
-    pub(crate) fn open(x: &Run<'_, '_>, place: &Place) -> Result<Conn, Problem> {
-        Self::open_as(x, place, "cli")
+    /// Connects and exchanges hellos (naming itself `cli`), saying so when that takes long. Connecting starts a
+    /// socket-activated daemon, never the VM.
+    pub(crate) fn open(x: &mut Run<'_, '_>, place: &Place) -> Result<Conn, Problem> {
+        let greets = Self::greets(x, place, "cli");
+        let quick = Wait {
+            to: "to answer",
+            wakes: false,
+            usually: None,
+        };
+        let greeted = wait::said(x, quick, greets)?.0;
+        greeted.map_err(|(e, limit)| refused(x, e, limit))
     }
 
     /// Connects naming itself `who` in its hello: what the engine then says asked (a wake, a stop). The doctor's
     /// real tests are `doctor`, so their wake is not said as a `dzc wake` nobody typed.
     pub(crate) fn open_as(x: &Run<'_, '_>, place: &Place, who: &str) -> Result<Conn, Problem> {
-        let socket = place.socket();
-        Client::connect_as(&socket, who, x.io.version)
-            .map(Conn)
-            .map_err(|e| match e {
-                ConnectError::NoEngine { socket, why } => down(x, &socket, &why),
-                ConnectError::Protocol { message, .. } => problem::other_protocol(message, x.inv),
-                e @ ConnectError::Broken(_) => problem::other_protocol(e.to_string(), x.inv),
-            })
+        Self::greets(x, place, who)().map_err(|(e, limit)| refused(x, e, limit))
+    }
+
+    /// The hello, and how long it was waited for when it failed for that.
+    fn greets(
+        x: &Run<'_, '_>,
+        place: &Place,
+        who: &str,
+    ) -> impl FnOnce() -> Result<Conn, (ConnectError, Option<Duration>)> + Send + use<> {
+        let (socket, who, version) = (place.socket(), who.to_owned(), x.io.version.to_owned());
+        move || {
+            let limit = match daemon_runs(&socket) {
+                true => HELLO,
+                false => STARTS,
+            };
+            let from = Instant::now();
+            let greeted = Client::greeted_within(&socket, &who, &version, limit).map(Conn);
+            greeted.map_err(|e| (e, (from.elapsed() >= limit).then_some(limit)))
+        }
     }
 
     /// A unary request; the engine's refusal as a problem.
@@ -109,6 +148,14 @@ impl Conn {
             let _ = self.0.call(op);
         }
         !self.0.is_lost()
+    }
+
+    /// A unary request that has `limit` for its answer: an engine whose machine hangs takes it and says nothing. `None`:
+    /// nothing was said, and the connection is of no more use.
+    pub(crate) fn call_within(&mut self, op: Op, limit: Duration) -> Option<Result<Answer, Fault>> {
+        self.0.give_up_at(Instant::now() + limit);
+        let said = self.0.call(op);
+        (!self.0.is_lost()).then_some(said)
     }
 
     /// A unary request, its fault as it came (the caller branches on its code).

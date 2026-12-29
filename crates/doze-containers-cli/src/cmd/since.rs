@@ -87,7 +87,7 @@ fn time(said: &str, zone: i64) -> Option<Moment> {
     let mut parts = clock.splitn(3, ':');
     let (h, min): (i64, i64) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
     let sec = times(parts.next().unwrap_or("0"), SECOND)?;
-    let there = (1..=12).contains(&m) && (1..=31).contains(&d) && (1970..2262).contains(&y);
+    let there = (1..=12).contains(&m) && (1970..2262).contains(&y) && d >= 1 && d <= last_day(y, m);
     if !there
         || !(0..24).contains(&h)
         || !(0..60).contains(&min)
@@ -116,6 +116,12 @@ fn offset(said: &str) -> Option<i64> {
     Some(sign * (h * 3600 + m * 60))
 }
 
+/// The last day of a month.
+fn last_day(y: i64, m: i64) -> i64 {
+    let (y, next) = if m == 12 { (y + 1, 1) } else { (y, m + 1) };
+    days(y, next, 1) - days(if m == 12 { y - 1 } else { y }, m, 1)
+}
+
 /// The days from 1970-01-01 to a date (Howard Hinnant's `days_from_civil`, for years from 0 on).
 fn days(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
@@ -124,14 +130,37 @@ fn days(y: i64, m: i64, d: i64) -> i64 {
     era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
 }
 
-/// The lines written since a moment, out of a log whose every line begins with its time.
+/// The lines written since a moment, out of a log whose every piece begins with its time: a line, or 16 KB of a longer one.
 #[derive(Debug)]
 pub(crate) struct Since {
     from: Moment,
     /// The person asked for the times too.
     stamped: bool,
-    out: Vec<u8>,
-    err: Vec<u8>,
+    /// What came of a line that is not whole.
+    held: Vec<u8>,
+}
+
+/// The most of a line that the engine keeps in one piece, as Docker does; each piece of a longer one has a time of its own.
+const PIECE: usize = 16 << 10;
+/// More than a time takes.
+const STAMP: usize = 40;
+
+/// How long the first piece in `held` is, a log's of a container with a terminal, which has no frames; `None`: not all of it
+/// is there.
+fn whole(held: &[u8]) -> Option<usize> {
+    let stamp = stamp(held).map_or(0, |(_, text)| held.len() - text.len());
+    let most = if stamp > 0 { stamp + PIECE } else { usize::MAX };
+    let line = held.iter().take(most).position(|b| *b == b'\n');
+    line.map(|at| at + 1)
+        .or_else(|| (held.len() >= most).then_some(most))
+}
+
+/// The time at the start of `piece`, and what is after it.
+fn stamp(piece: &[u8]) -> Option<(Moment, &[u8])> {
+    let space = piece.iter().take(STAMP).position(|b| *b == b' ')?;
+    let (stamp, text) = piece.split_at(space);
+    let at = time(std::str::from_utf8(stamp).ok()?, 0)?;
+    Some((at, text.get(1..).unwrap_or_default()))
 }
 
 impl Since {
@@ -139,50 +168,38 @@ impl Since {
         Since {
             from,
             stamped,
-            out: Vec::new(),
-            err: Vec::new(),
+            held: Vec::new(),
         }
     }
 
-    /// Takes the next bytes of a stream; the lines of it that are whole and new enough.
-    pub(super) fn feed(&mut self, which: u8, bytes: &[u8]) -> Vec<u8> {
-        let held = match which {
-            2 => &mut self.err,
-            _ => &mut self.out,
-        };
-        held.extend_from_slice(bytes);
-        let whole = held
-            .iter()
-            .rposition(|b| *b == b'\n')
-            .map_or(0, |at| at + 1);
-        let lines: Vec<u8> = held.drain(..whole).collect();
-        let mut kept = Vec::new();
-        for line in lines.split_inclusive(|b| *b == b'\n') {
-            kept.extend_from_slice(self.judged(line));
+    /// Takes the next bytes of a log without frames; what of it is whole and new enough.
+    pub(super) fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
+        self.held.extend_from_slice(bytes);
+        let mut held = std::mem::take(&mut self.held);
+        let (mut kept, mut done) = (Vec::new(), 0);
+        while let Some(rest) = held.get(done..)
+            && let Some(len) = whole(rest)
+        {
+            kept.extend_from_slice(self.judged(rest.get(..len).unwrap_or_default()));
+            done += len;
         }
+        held.drain(..done);
+        self.held = held;
         kept
     }
 
-    /// What is left of a stream that ended without a new line.
-    pub(super) fn rest(&mut self) -> [(u8, Vec<u8>); 2] {
-        let (out, err) = (std::mem::take(&mut self.out), std::mem::take(&mut self.err));
-        [
-            (1, self.judged(&out).to_vec()),
-            (2, self.judged(&err).to_vec()),
-        ]
+    /// What is left of one that ended without a new line.
+    pub(super) fn rest(&mut self) -> Vec<u8> {
+        let held = std::mem::take(&mut self.held);
+        self.judged(&held).to_vec()
     }
 
-    /// `line` as it is to be written, nothing for one that is older. One with no time is not a line of the log.
-    fn judged<'a>(&self, line: &'a [u8]) -> &'a [u8] {
-        let Some(space) = line.iter().position(|b| *b == b' ') else {
-            return line;
-        };
-        let (stamp, text) = line.split_at(space);
-        let at = std::str::from_utf8(stamp).ok().and_then(|s| time(s, 0));
-        match at {
-            Some(at) if at < self.from => &[],
-            Some(_) if !self.stamped => text.get(1..).unwrap_or_default(),
-            _ => line,
+    /// A `piece` of the log as it is to be written, nothing for one that is older. One with no time is not the log's.
+    pub(super) fn judged<'a>(&self, piece: &'a [u8]) -> &'a [u8] {
+        match stamp(piece) {
+            Some((at, _)) if at < self.from => &[],
+            Some((_, text)) if !self.stamped => text,
+            _ => piece,
         }
     }
 }

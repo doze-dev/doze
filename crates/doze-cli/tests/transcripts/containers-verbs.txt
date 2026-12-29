@@ -60,10 +60,12 @@ $ doze containers rm web
 exit 1
 stderr:
 | error[DZ0712]: You cannot remove a running container web. Stop the container before attempting removal or force remove
+|   files written in a container go with it; its volumes stay
 |   fix: doze containers rm -f web
 tty exit 1
 tty stderr:
 | ⟨1;38;5;203m▌⟨0m ⟨1;38;5;203merror[DZ0712]:⟨0m ⟨1mYou cannot remove a running container web. Stop the container before attempting removal or force remove⟨0m
+| ⟨1;38;5;203m▌⟨0m files written in a container go with it; its volumes stay
 | ⟨1;38;5;203m▌⟨0m ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze containers rm -f web⟨0m
 
 $ doze containers rm -f web

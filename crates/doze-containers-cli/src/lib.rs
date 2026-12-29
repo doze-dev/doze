@@ -39,12 +39,67 @@ pub mod terminal;
 
 pub use client::{ClientInside, ClientRan, client_inside};
 use doze_containers_view::Here;
+pub use doze_containers_view::problem::codes::USAGE;
 pub use doze_containers_view::{Invocation, Problem, problem::Code};
-pub use standalone::{command, main};
+pub use out::error_document;
+pub use standalone::{asks_json, command, main};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
+#[cfg(unix)]
+pub use system::signals;
 pub use system::{RELEASES, System, home, process};
+
+/// What asks a program to end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Signal {
+    /// Ctrl-C.
+    Interrupt,
+    /// `kill`, a supervisor, the end of a CI job.
+    Terminate,
+    /// The terminal was closed.
+    HangUp,
+}
+
+impl Signal {
+    /// All of them; when several came, the first here is told first.
+    pub const ALL: [Signal; 3] = [Signal::HangUp, Signal::Terminate, Signal::Interrupt];
+
+    /// Its number, the same on every Unix.
+    #[must_use]
+    pub const fn number(self) -> i32 {
+        match self {
+            Signal::HangUp => 1,
+            Signal::Interrupt => 2,
+            Signal::Terminate => 15,
+        }
+    }
+
+    /// The exit code of a program that it ended, as a shell says it.
+    #[must_use]
+    pub const fn exit(self) -> u8 {
+        match self {
+            Signal::HangUp => 129,
+            Signal::Interrupt => 130,
+            Signal::Terminate => 143,
+        }
+    }
+
+    /// As the engine takes it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Signal::HangUp => "SIGHUP",
+            Signal::Interrupt => "SIGINT",
+            Signal::Terminate => "SIGTERM",
+        }
+    }
+}
+
+/// [`Host::signals`] of a machine that is told of Ctrl-C alone.
+pub fn ctrl_c_alone(pressed: Box<dyn Fn() -> bool>) -> Box<dyn Fn() -> Option<Signal>> {
+    Box::new(move || pressed().then_some(Signal::Interrupt))
+}
 
 /// What a command may ask of the machine it runs on. The defaults do nothing and ask no one, so a test's host
 /// answers only what it means to.
@@ -99,6 +154,11 @@ pub trait Host {
     fn interrupt(&self) -> Box<dyn Fn() -> bool> {
         Box::new(|| false)
     }
+    /// Takes over all that asks this program to end, for a command that has something to do first (a session's terminal to put
+    /// right, a program to pass it on to): the answer says what came since it was last asked.
+    fn signals(&self) -> Box<dyn Fn() -> Option<Signal>> {
+        ctrl_c_alone(self.interrupt())
+    }
     /// Whether the reader of standard output has gone (`| head` that has its lines): a follow ends then, though it has
     /// nothing to write.
     fn reader_gone(&self) -> bool {
@@ -113,7 +173,7 @@ pub trait Host {
     fn raw_terminal(&self) -> Option<Box<dyn Send>> {
         None
     }
-    /// The terminal's size, columns then rows, for a container's own terminal.
+    /// The terminal's size, columns then rows, for a container's own terminal. It is asked often, so it starts no program.
     fn terminal_size(&self) -> Option<(u16, u16)> {
         None
     }

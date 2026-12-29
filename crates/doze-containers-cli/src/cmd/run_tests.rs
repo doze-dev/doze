@@ -55,7 +55,41 @@ fn a_taken_port_is_read_from_either_wording() {
     assert_eq!(taken_port("no such image"), None);
 }
 
-use crate::cmd::scripted::{Scripted, container as scripted, known, refuses};
+use crate::cmd::scripted::{Scripted, always, container as scripted, ended, known, refuses};
+
+/// A run of `web`, whose record is gone once it was started, with these other lines.
+fn attached(tag: &str, more: &[String]) -> (u8, String) {
+    let web = scripted("web", "running", json!({}));
+    let mut script = more.to_vec();
+    for op in ["container.create", "container.start"] {
+        script.push(always(op, json!({"container": web})));
+    }
+    script.push(always("container.attach", json!({"stream": "T1"})));
+    let out =
+        json!({"on": "stream", "when": {"stream": "T1"}, "repeat": true, "frames": [[1, "hi\n"]]});
+    script.push(out.to_string());
+    let (code, _, err) = Scripted::new(tag, &script).dzc(&["run", "--rm", "alpine", "x"]);
+    (code, err)
+}
+
+#[test]
+fn a_container_that_is_gone_as_it_ends_still_says_its_code() {
+    assert_eq!(attached("rm-6", &[ended("web", 6)]), (6, String::new()));
+    assert_eq!(attached("rm-0", &[ended("web", 0)]), (0, String::new()));
+}
+
+#[test]
+fn a_code_that_was_not_heard_is_an_error_and_never_0() {
+    let (code, err) = attached("rm-mute", &[]);
+    assert_eq!(code, 126, "{err}");
+    assert!(
+        err.contains("the engine did not say how web ended") && err.contains("may have failed"),
+        "{err}"
+    );
+    // The record of one that is kept says it too.
+    let kept = scripted("web", "exited", json!({"exit_code": 3}));
+    assert_eq!(attached("kept", &known(&kept)).0, 3);
+}
 
 #[test]
 fn a_name_that_is_taken_says_by_what_and_how_to_free_it() {
@@ -74,7 +108,18 @@ fn a_name_that_is_taken_says_by_what_and_how_to_free_it() {
         assert_eq!(code, 125, "nothing ran");
         let first = format!("there is a container named web already, {says}\n");
         assert!(err.contains(&first), "{err}");
-        assert!(err.contains(&format!("fix: {frees}   (or give")), "{err}");
+        assert!(
+            err.contains(&format!("remove it first: {frees}\n")),
+            "{err}"
+        );
+        assert!(
+            err.contains("files written in a container go with it"),
+            "{err}"
+        );
+        assert!(
+            err.contains("fix: run it again with another --name"),
+            "{err}"
+        );
     }
 }
 

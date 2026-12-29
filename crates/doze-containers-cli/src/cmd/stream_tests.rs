@@ -1,9 +1,11 @@
 //! `exec` and `logs` against the scripted engine.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
+use crate::Signal;
 use crate::cmd::scripted::{Head, Scripted, always, container, id, known, refuses};
 use serde_json::json;
-use std::time::Duration;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 
 fn stopped(tag: &str, phase: &str) -> Scripted {
     let web = container("web", phase, json!({"exit_code": 137}));
@@ -36,8 +38,21 @@ fn removal_by_force_is_advised_only_of_a_container_that_runs() {
     // One that is not running was refused for something else, which force is no answer to.
     let (_, _, err) = stopped("rm-other", "exited").dzc(&["rm", "web"]);
     assert!(!err.contains("rm -f"), "{err}");
-    let (_, _, err) = stopped("exec-paused", "paused").dzc(&["exec", "web", "ls"]);
-    assert!(!err.contains("rm -f"), "{err}");
+    let paused = [
+        known(&container("web", "running", json!({}))).to_vec(),
+        vec![refuses(
+            "container.exec",
+            "conflict",
+            "Container 0123 is paused, unpause the container before exec",
+        )],
+    ]
+    .concat();
+    let (_, _, err) = Scripted::new("exec-paused", &paused).dzc(&["exec", "web", "ls"]);
+    assert!(
+        err.contains("web is paused, so no command runs in it\n"),
+        "{err}"
+    );
+    assert!(err.contains("docker unpause web"), "{err}");
 }
 
 /// The container `web`, awake, whose output (`logs`), command (`exec`) and own process (`run`) write two lines.
@@ -120,6 +135,111 @@ fn a_terminal_is_not_fed_from_a_pipe() {
     s.term.stdin = true;
     let (code, _, err) = s.dzc(&["exec", "-it", "web", "cat"]);
     assert_eq!(code, 0, "{err}");
+}
+
+/// The container `web` that runs and writes nothing, whatever is asked of it.
+fn quiet(tag: &str, more: &[String]) -> Scripted {
+    let mut script = known(&container("web", "running", json!({}))).to_vec();
+    script.extend_from_slice(more);
+    // A ticket with no bytes in the script: the stream stays open.
+    for op in ["container.logs", "container.exec", "container.attach"] {
+        script.push(always(op, json!({"stream": "T9"})));
+    }
+    Scripted::new(tag, &script)
+}
+
+/// The size is only for a session with a terminal: whoever is asked it may be slow to say it, and is asked at every turn.
+#[test]
+fn the_terminals_size_is_asked_only_for_a_session_with_a_terminal() {
+    let mut s = quiet("sizes", &[]);
+    s.presses = vec![Duration::from_millis(600)];
+    assert_eq!(s.dzc(&["logs", "-f", "web"]).0, 0);
+    let s = writes("sizes-exec");
+    assert_eq!(s.dzc(&["exec", "web", "ls"]).0, 0);
+    assert_eq!(s.sized.get(), 0);
+}
+
+/// Told to end while the terminal is raw: it is put right first, and the exit code is the signal's.
+#[test]
+fn a_session_that_is_told_to_end_leaves_its_terminal_as_it_was() {
+    for (signal, code) in [
+        (Signal::Terminate, 143),
+        (Signal::Interrupt, 130),
+        (Signal::HangUp, 129),
+    ] {
+        let mut s = quiet(&format!("told-{code}"), &[]);
+        s.term.stdin = true;
+        s.typed = vec![(Duration::from_secs(5), b'x')];
+        s.told = Some((Duration::from_millis(300), signal));
+        let since = Instant::now();
+        assert_eq!(s.dzc(&["exec", "-it", "web", "sh"]).0, code);
+        assert!(since.elapsed() < Duration::from_secs(4), "{signal:?}");
+        assert!(!s.raw.load(Ordering::SeqCst), "{signal:?}");
+    }
+}
+
+/// `kill` of an attached run is its program's to act on, by the signal it was.
+#[test]
+fn a_run_passes_on_the_signal_it_was_sent() {
+    let web = container("web", "running", json!({}));
+    let more = [
+        always("container.create", json!({"container": web})),
+        always("container.start", json!({"container": web})),
+        always("container.signal", json!({"done": {}})),
+    ];
+    let mut s = quiet("passes", &more);
+    s.told = Some((Duration::from_millis(200), Signal::Terminate));
+    // Nobody ends the program here: the engine that hangs up ends the run.
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(900));
+            s.engine.hang_up();
+        });
+        let (code, _, err) = s.dzc(&["run", "alpine", "x"]);
+        assert_eq!(code, 126, "{err}");
+        assert!(!err.contains("Ctrl-C"), "{err}");
+    });
+    assert_eq!(s.asked("container.signal")[0]["signal"], "SIGTERM");
+}
+
+/// The terminal of `run -it` is closed: the program is told so, as by Docker's client, and the run ends.
+#[test]
+fn a_run_whose_terminal_closes_tells_its_program() {
+    let web = container("web", "running", json!({}));
+    let more = [
+        always("container.create", json!({"container": web})),
+        always("container.start", json!({"container": web})),
+        always("container.signal", json!({"done": {}})),
+    ];
+    for flags in ["-it", "-i"] {
+        let mut s = quiet(&format!("closes{flags}"), &more);
+        s.term.stdin = true;
+        s.typed = vec![(Duration::from_secs(5), b'x')];
+        s.told = Some((Duration::from_millis(300), Signal::HangUp));
+        let (code, _, err) = s.dzc(&["run", "--rm", flags, "alpine", "sh"]);
+        assert_eq!(code, 129, "{err}");
+        assert!(
+            err.contains("web still runs. End it: dzc stop web"),
+            "{err}"
+        );
+        let told = s.asked("container.signal");
+        assert_eq!((told.len(), &told[0]["signal"]), (1, &json!("SIGHUP")));
+    }
+}
+
+/// An engine that made the command and says no more, as one whose machine hangs.
+#[test]
+fn a_command_of_which_nothing_comes_from_an_engine_that_does_not_answer_ends() {
+    let silent = json!({"on": "stream.resize", "repeat": true, "frames": []}).to_string();
+    let mut s = quiet("hung", &[silent]);
+    s.size = Some((80, 24));
+    let since = Instant::now();
+    let (code, _, err) = s.dzc(&["exec", "web", "ls"]);
+    assert_eq!(code, 10, "{err}");
+    assert!(since.elapsed() < Duration::from_secs(20));
+    let told = "  the containers engine does not answer. Waiting 3 s for it; Ctrl-C ends that\n";
+    assert!(err.starts_with(told), "{err}");
+    assert!(err.contains("what ran in web may still run"), "{err}");
 }
 
 /// A program that ignores Ctrl-C: the first press tells it, and says so; the second leaves it and says what runs on.

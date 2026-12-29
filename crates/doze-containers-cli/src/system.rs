@@ -7,6 +7,8 @@
 //! does not look at ends the process at the next, 130), a step as root through `sudo` in the terminal it was typed in, and a download, which the system's
 //! `curl` does ([`download`]): `install` on Linux fetches its own release's engine.
 
+#[cfg(unix)]
+use crate::Signal;
 use crate::{Host, Invocation, Io, Problem, Terminals};
 use doze_containers_view::root;
 use std::ffi::OsString;
@@ -78,6 +80,11 @@ impl Host for System {
         Box::new(move || flag.swap(false, std::sync::atomic::Ordering::SeqCst))
     }
 
+    #[cfg(unix)]
+    fn signals(&self) -> Box<dyn Fn() -> Option<Signal>> {
+        signals()
+    }
+
     fn reader_gone(&self) -> bool {
         doze_os::reader::gone()
     }
@@ -96,7 +103,7 @@ impl Host for System {
 
     #[cfg(unix)]
     fn terminal_size(&self) -> Option<(u16, u16)> {
-        crate::terminal::size()
+        doze_os::terminal::size()
     }
 
     #[cfg(target_os = "macos")]
@@ -185,6 +192,27 @@ fn interrupt_flag() -> std::sync::Arc<std::sync::atomic::AtomicBool> {
         let _ = flag::register(signal, std::sync::Arc::clone(&raised));
     }
     raised
+}
+
+/// What asks this process to end, taken over from now on: a session puts its terminal right first, and `run` passes it on to
+/// its program. As with Ctrl-C elsewhere, a second of a kind before the first was looked at ends the process.
+#[cfg(unix)]
+pub fn signals() -> Box<dyn Fn() -> Option<Signal>> {
+    use signal_hook::flag;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let flags = Signal::ALL.map(|signal| {
+        let raised = Arc::new(AtomicBool::new(false));
+        let (number, code) = (signal.number(), i32::from(signal.exit()));
+        let _ = flag::register_conditional_shutdown(number, code, Arc::clone(&raised));
+        let _ = flag::register(number, Arc::clone(&raised));
+        (signal, raised)
+    });
+    Box::new(move || {
+        let mut all = flags.iter();
+        let came = all.find(|(_, raised)| raised.swap(false, Ordering::SeqCst))?;
+        Some(came.0)
+    })
 }
 
 #[cfg(not(unix))]

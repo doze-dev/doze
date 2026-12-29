@@ -43,6 +43,38 @@ fn kill_sends_the_signal_named_and_kill_when_none_is() {
     assert_eq!(sent, ["HUP", "HUP", "KILL"]);
 }
 
+/// An engine whose machine hangs takes the signal and says nothing.
+#[test]
+fn a_kill_that_gets_no_answer_says_so_and_ends() {
+    let s = world("kill-hangs");
+    s.engine.hold("container.signal");
+    let (code, _, err) = s.dzc(&["kill", "web"]);
+    assert_eq!(code, 10, "{err}");
+    assert!(
+        err.contains("did not say in 1 s that web got the signal")
+            && err.contains("fix: dzc engine stop --force"),
+        "{err}"
+    );
+}
+
+/// An engine that is frozen takes the connection and says no hello: each of these ends, and so does the advice.
+#[test]
+fn nothing_waits_for_ever_for_an_engine_that_does_not_say_hello() {
+    let s = world("no-hello");
+    s.engine.hold("hello");
+    for args in [&["ps"][..], &["kill", "web"], &["exec", "web", "ls"]] {
+        let since = std::time::Instant::now();
+        let (code, _, err) = s.dzc(args);
+        assert_eq!(code, 10, "{args:?}: {err}");
+        assert!(since.elapsed().as_secs() < 9, "{args:?}");
+        assert!(err.contains("runs but does not answer"), "{err}");
+        assert!(err.contains("fix: dzc engine logs"), "{err}");
+    }
+    let (code, out, _) = s.dzc(&["doctor"]);
+    assert_eq!(code, 1);
+    assert!(out.contains("does not answer"), "{out}");
+}
+
 #[test]
 fn kill_is_not_asked_for_what_has_no_process_or_belongs_to_a_stack() {
     let s = world("kill-no");

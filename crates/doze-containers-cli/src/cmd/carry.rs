@@ -1,13 +1,16 @@
 //! A container's byte stream (`run`'s attach, `exec`, `logs`) carried to this run's output: as it is with a
 //! terminal, else in Docker's frames (a byte for which stream, three zeros, a big-endian length), split onto stdout
 //! and stderr. Standard input goes the other way when asked; the terminal is put in raw mode while a container has
-//! one, and its size is kept. A thread reads the stream, so this one writes and can look at Ctrl-C meanwhile.
+//! one, and its size is kept. A thread reads the stream, so this one writes and can look at Ctrl-C meanwhile. It reads no
+//! further than [`AHEAD`] pieces before they are written: when nobody takes them the engine holds the program up.
 //!
 //! `-o json` writes each line as a `LogLine` document (NDJSON) in place of the bytes; `-q` writes nothing.
 
 use super::Run;
+use super::begins::{Begins, PATIENCE};
 use super::since::Since;
 use super::way_out::{Answers, Way, WayOut, ctrl_c};
+use crate::Signal;
 use crate::out::{SCHEMA, text};
 use doze_containers_view::{Line, verbs};
 use doze_os::local::LocalStream;
@@ -19,6 +22,10 @@ use std::time::Duration;
 const TICK: Duration = Duration::from_millis(100);
 /// How much of the first output is kept: what an engine wrote in place of a process that could not start.
 const FIRST: usize = 512;
+/// How much of the stream is read at a time.
+const PIECE: usize = 16 << 10;
+/// How many pieces are read before they are written.
+const AHEAD: usize = 16;
 
 /// What carrying a stream needs to know.
 pub(crate) struct How {
@@ -29,7 +36,8 @@ pub(crate) struct How {
     /// Only its output matters (`logs -f`), so it ends when the reader goes, before there is more to write. What a
     /// command does (`run`, `exec`) goes on until its output has nowhere to go.
     pub reads: bool,
-    /// With keys that go to the container: whether the engine still answers for the session ([`super::way_out`]).
+    /// Whether the engine answers for the session: asked after a Ctrl-C when keys go to the container ([`super::way_out`]),
+    /// else when nothing comes at first ([`super::begins`]).
     pub answers: Option<Answers>,
     /// Only the lines from then on (`logs --since`).
     pub since: Option<Since>,
@@ -46,6 +54,8 @@ pub(crate) enum Over {
     Ended,
     /// The person left it, by Ctrl-C.
     Left,
+    /// This run was told to end, from outside or by its terminal's end.
+    Told(Signal),
     /// The person left it, by Ctrl-C, once the engine did not answer.
     Unanswered,
     /// Nobody reads this run's output any more: the container or its command may still run.
@@ -61,8 +71,8 @@ pub(crate) struct Carried {
 
 /// What the loop is asked to do between chunks.
 pub(crate) enum Tick {
-    /// Ctrl-C was pressed: told of each press.
-    Interrupted,
+    /// Ctrl-C was pressed, or this run was told to end: told of each.
+    Told(Signal),
     /// Time goes by.
     Passing,
     /// The terminal is now this size.
@@ -183,31 +193,54 @@ fn write(
     to.write_all(bytes).and_then(|()| to.flush())
 }
 
-/// Whether the container has a terminal, and what is held of its output between two reads.
-type Shown<'a> = (
-    bool,
-    &'a mut Frames,
-    &'a mut Option<Lines>,
-    &'a mut Option<Since>,
-);
+/// What is held of a stream's output between two reads.
+struct Output {
+    /// The container has a terminal: its bytes are in no frames.
+    tty: bool,
+    first: Vec<u8>,
+    frames: Frames,
+    lines: Option<Lines>,
+    since: Option<Since>,
+}
 
-/// `bytes` of the stream written where they go: taken out of Docker's frames unless the container has a terminal.
-fn show(
-    x: &mut Run<'_, '_>,
-    (tty, frames, lines, since): Shown<'_>,
-    bytes: &[u8],
-) -> io::Result<()> {
-    let mut got = Vec::new();
-    let mut take = |which, body: &[u8]| {
-        let new = since.as_mut().map(|s| s.feed(which, body));
-        got.push((which, new.unwrap_or_else(|| body.to_vec())));
-    };
-    match tty {
-        true => take(1, bytes),
-        false => frames.feed(bytes, &mut take),
+impl Output {
+    /// `bytes` of the stream written where they go.
+    fn show(&mut self, x: &mut Run<'_, '_>, bytes: &[u8]) -> io::Result<()> {
+        if self.first.len() < FIRST {
+            self.first.extend_from_slice(bytes);
+        }
+        let Output {
+            frames,
+            lines,
+            since,
+            ..
+        } = self;
+        if self.tty {
+            return match since {
+                Some(s) => write(x, lines, 1, &s.feed(bytes)),
+                None => write(x, lines, 1, bytes),
+            };
+        }
+        let mut done = Ok(());
+        frames.feed(bytes, &mut |which, body| {
+            let new = since.as_ref().map_or(body, |s| s.judged(body));
+            if done.is_ok() {
+                done = write(x, lines, which, new);
+            }
+        });
+        done
     }
-    got.into_iter()
-        .try_for_each(|(which, body)| write(x, lines, which, &body))
+
+    /// The last of it, now that no more comes; its first.
+    fn over(mut self, x: &mut Run<'_, '_>) -> Vec<u8> {
+        if let Some(rest) = self.since.as_mut().map(Since::rest) {
+            let _ = write(x, &mut self.lines, 1, &rest);
+        }
+        if let Some(l) = self.lines {
+            l.finish(x);
+        }
+        self.first
+    }
 }
 
 /// Standard input to `stream` on a thread of its own, until it ends (then the stream's input is closed); `pressed` is told
@@ -243,27 +276,45 @@ fn go_on(x: &mut Run<'_, '_>, next: Next) -> bool {
     !matches!(next, Next::Leave)
 }
 
+/// What looks after a session.
+enum After {
+    Keys(WayOut),
+    Beginning(Begins),
+}
+
 /// Looks for the way out of a session; whether to go on.
-fn stays(x: &mut Run<'_, '_>, way_out: &mut Option<WayOut>, wrote: bool) -> bool {
-    let size = x.io.host.terminal_size();
-    match way_out.as_mut().map(|w| w.look(wrote, size)) {
-        Some(Way::Leave) => return false,
-        Some(Way::Tell) => {
-            let said = x.mode.err().block(&[verbs::no_answer_leave()]);
-            // In raw mode a new line does not go back to the first column by itself.
-            let _ = write!(x.io.err, "\r\n{}", said.replace('\n', "\r\n"));
-            let _ = x.io.err.flush();
-        }
-        Some(Way::Go) | None => {}
+fn stays(x: &mut Run<'_, '_>, after: &mut After, wrote: bool) -> bool {
+    let host = x.io.host;
+    let size = || host.terminal_size();
+    let (way, tell) = match after {
+        After::Keys(w) => (w.look(wrote, &size), verbs::no_answer_leave()),
+        After::Beginning(b) => (b.look(wrote, &size), verbs::no_answer_waits(PATIENCE)),
+    };
+    let line = match way {
+        Way::Leave => return false,
+        Way::Go => return true,
+        Way::Tell => tell,
+        Way::Back => verbs::answers_again(),
+    };
+    if x.mode.quiet || x.mode.v2 {
+        return true;
     }
+    let said = x.mode.err().block(&[line]);
+    if matches!(after, After::Beginning(_)) {
+        let _ = write!(x.io.err, "{said}");
+        return true;
+    }
+    // In raw mode a new line does not go back to the first column by itself.
+    let _ = write!(x.io.err, "\r\n{}", said.replace('\n', "\r\n"));
+    let _ = x.io.err.flush();
     true
 }
 
 /// `stream`'s bytes as they come, read on a thread of its own until it ends.
 fn coming(mut from: LocalStream) -> mpsc::Receiver<Vec<u8>> {
-    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(AHEAD);
     std::thread::spawn(move || {
-        let mut buf = vec![0u8; 16 << 10];
+        let mut buf = vec![0u8; PIECE];
         while let Ok(n) = from.read(&mut buf) {
             if n == 0 || tx.send(buf.get(..n).unwrap_or_default().to_vec()).is_err() {
                 break;
@@ -284,8 +335,29 @@ fn resized(x: &Run<'_, '_>, size: &mut Option<(u16, u16)>, tick: &mut dyn FnMut(
     }
 }
 
-/// Carries `stream` until it ends; `tick` is told of Ctrl-C (when `watch` takes it over), of a new terminal size and of
-/// time that goes by, and says whether to go on.
+/// Writes what comes next of a stream, waiting a [`TICK`] for it: whether something was written, or why it is over. `quits`:
+/// a reader that goes ends it, though there is nothing to write.
+fn turn(
+    x: &mut Run<'_, '_>,
+    rx: &mpsc::Receiver<Vec<u8>>,
+    output: &mut Output,
+    quits: bool,
+) -> Result<bool, Over> {
+    match rx.recv_timeout(TICK) {
+        Ok(bytes) => match output.show(x, &bytes) {
+            Ok(()) => Ok(true),
+            Err(_) => Err(Over::ReaderGone),
+        },
+        Err(mpsc::RecvTimeoutError::Timeout) if quits && x.io.host.reader_gone() => {
+            Err(Over::ReaderGone)
+        }
+        Err(mpsc::RecvTimeoutError::Timeout) => Ok(false),
+        Err(mpsc::RecvTimeoutError::Disconnected) => Err(Over::Ended),
+    }
+}
+
+/// Carries `stream` until it ends; `tick` is told of what asks this run to end (when `watch` takes it over), of a new
+/// terminal size and of time that goes by, and says whether to go on.
 pub(crate) fn carry(
     x: &mut Run<'_, '_>,
     stream: LocalStream,
@@ -295,64 +367,47 @@ pub(crate) fn carry(
 ) -> Carried {
     // Keys go to the container as they are typed; with no input of its own (`-t` alone) Ctrl-C stays this run's.
     let keys = how.tty && how.stdin;
+    // Before the terminal is changed: from here on nothing ends this run without it being put right.
+    let told = (watch || keys).then(|| x.io.host.signals());
     let _raw = (keys && x.io.term.stdin).then(|| x.io.host.raw_terminal());
     let (pressed, presses) = mpsc::channel();
     if how.stdin {
         pump(x, &stream, pressed);
     }
-    let mut way_out = how
-        .answers
-        .filter(|_| keys)
-        .map(|a| WayOut::new(presses, a));
+    let mut after = how.answers.map(|a| match keys {
+        true => After::Keys(WayOut::new(presses, a)),
+        false => After::Beginning(Begins::new(a)),
+    });
     let rx = coming(stream);
-    let interrupted = (watch && !keys).then(|| x.io.host.interrupt());
-    let (mut first, mut frames) = (Vec::new(), Frames::default());
-    let mut lines = x.mode.v2.then(Lines::default);
-    let (mut size, mut over, mut since) = (None, Over::Ended, how.since);
-    loop {
-        let mut wrote = false;
-        match rx.recv_timeout(TICK) {
-            Ok(bytes) => {
-                wrote = true;
-                if first.len() < FIRST {
-                    first.extend_from_slice(&bytes);
-                }
-                if show(x, (how.tty, &mut frames, &mut lines, &mut since), &bytes).is_err() {
-                    over = Over::ReaderGone;
-                    break;
-                }
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                if how.reads && !x.mode.quiet && x.io.host.reader_gone() {
-                    over = Over::ReaderGone;
-                    break;
-                }
-            }
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+    let mut output = Output {
+        tty: how.tty,
+        first: Vec::new(),
+        frames: Frames::default(),
+        lines: x.mode.v2.then(Lines::default),
+        since: how.since,
+    };
+    let (mut size, quits) = (None, how.reads && !x.mode.quiet);
+    let over = loop {
+        let wrote = match turn(x, &rx, &mut output, quits) {
+            Ok(wrote) => wrote,
+            Err(over) => break over,
+        };
+        if after.as_mut().is_some_and(|a| !stays(x, a, wrote)) {
+            break Over::Unanswered;
         }
-        if !stays(x, &mut way_out, wrote) {
-            over = Over::Unanswered;
-            break;
+        let came = told.as_ref().and_then(|came| came());
+        if let Some(signal) = came.filter(|s| keys || *s == Signal::HangUp) {
+            break Over::Told(signal);
         }
-        let pressed = interrupted.as_ref().is_some_and(|pressed| pressed());
-        let next = tick(match pressed {
-            true => Tick::Interrupted,
-            false => Tick::Passing,
-        });
+        let next = tick(came.map_or(Tick::Passing, Tick::Told));
         if !go_on(x, next) {
-            over = Over::Left;
-            break;
+            break Over::Left;
         }
         if how.tty {
             resized(x, &mut size, tick);
         }
-    }
-    for (which, rest) in since.iter_mut().flat_map(Since::rest) {
-        let _ = write(x, &mut lines, which, &rest);
-    }
-    if let Some(l) = lines {
-        l.finish(x);
-    }
+    };
+    let first = output.over(x);
     Carried { first, over }
 }
 
@@ -369,6 +424,26 @@ mod tests {
             });
         }
         got
+    }
+
+    /// What nobody takes is not read either, so the engine holds the program up and nothing piles up here.
+    #[test]
+    fn a_stream_that_nobody_writes_on_is_not_read_to_its_end() {
+        let (mut theirs, ours) = std::os::unix::net::UnixStream::pair().unwrap();
+        theirs.set_nonblocking(true).unwrap();
+        let rx = coming(ours.into());
+        let (mut taken, mut full) = (0, 0);
+        while full < 20 && taken < 64 << 20 {
+            match theirs.write(&[7; PIECE]) {
+                Ok(n) => (taken, full) = (taken + n, 0),
+                Err(_) => {
+                    full += 1;
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+        }
+        assert!(taken < 4 << 20, "{taken}");
+        drop(rx);
     }
 
     #[test]

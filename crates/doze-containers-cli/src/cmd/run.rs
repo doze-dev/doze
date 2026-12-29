@@ -5,16 +5,18 @@
 
 use super::Run;
 use super::carry::{self, How, Next, Over, READER_GONE, Tick};
+use super::ending::{self, End};
 use super::stream::{exited, not_started};
 use super::verbs::{find, pull_image};
-use super::wait::{self, Heard, NOTICEABLE, millis};
+use super::wait::{self, NOTICEABLE, millis};
+use crate::Signal;
 use crate::args::RunArgs;
 use crate::out::{Done, Outcome, Render, short_id};
 use crate::paint::Paint;
 use crate::place::{self, Conn, Place};
 use crate::render::verbs::{Acted, Verbed};
 use doze_containers_client::control::{
-    Answer, ContainerPhase, Create, EngineView, EventKind, Op, Sleep, VmPhase,
+    Answer, ContainerPhase, Create, EngineView, Op, Sleep, VmPhase,
 };
 use doze_containers_client::{ErrorCode, StreamTicket};
 use doze_containers_view::Container;
@@ -28,14 +30,9 @@ use doze_containers_view::verbs::{self, Did};
 use doze_containers_view::{Invocation, Line};
 use doze_runspec::{ContainerRequest, Mount};
 use serde_json::Value;
-use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-/// How long a run with a terminal looks for its container to end after its output did, before it is taken as
-/// left running (ctrl-p ctrl-q).
-const DETACHED: Duration = Duration::from_secs(1);
-
-/// How long a container has to end after Ctrl-C before the person is told that it has not.
+/// How long a container has to end after Ctrl-C, or what else it was told, before it is said that it has not.
 const IGNORED: Duration = Duration::from_secs(1);
 
 /// What `run -d` did, a line a step, for a terminal.
@@ -131,8 +128,8 @@ fn create(
     a: &RunArgs,
 ) -> Result<(Container, bool), Problem> {
     let var = |n: &str| x.io.var(n);
-    let request = super::request::request(a, &var)?;
-    super::networks::there(x, place, &request)?;
+    let request = super::request::request(a, &var).map_err(before_it_ran)?;
+    super::networks::there(x, place, &request).map_err(before_it_ran)?;
     let make = || {
         Op::ContainerCreate(Box::new(Create {
             name: a.name.clone(),
@@ -339,6 +336,7 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
         .0
         .open(&ticket)
         .map_err(|e| verbs::stream_failed(&e.to_string()))?;
+    let ends = ending::listen(&place, &made.id);
     if let Err(p) = start(x, &place, &made, engine.vm, engine.wakes_in_ms) {
         if a.rm {
             let _ = conn.try_call(Op::ContainerRemove {
@@ -363,26 +361,34 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
         Over::ReaderGone => left(x, &place, &made, READER_GONE),
         Over::Unanswered => Err(verbs::no_answer_left(&made.name, x.inv)),
         Over::Left => left(x, &place, &made, codes::INTERRUPTED.exit),
-        Over::Ended => ended(x, &place, &made, a.tty),
+        Over::Told(signal) => told(x, &place, &made, signal),
+        Over::Ended => {
+            let end = ending::of(x, &place, (&made, a.tty, a.rm), &ends)?;
+            Ok(ended(x, &made, end))
+        }
     }
 }
 
-/// What is done for `made` while its output is carried: Ctrl-C and the terminal's size told to it.
+/// What is done for `made` while its output is carried: what asks this run to end, and the terminal's size, told to it.
 fn attended(mut conn: Conn, made: &Container) -> impl FnMut(Tick) -> Next + use<> {
     let (id, name) = (made.id.clone(), made.name.clone());
     let (mut pressed, mut told) = (None::<Instant>, false);
     move |tick| {
         let op = match tick {
             // Docker's sig-proxy: Ctrl-C is the container's to act on; a second leaves it to itself.
-            Tick::Interrupted if pressed.is_some() => return Next::Leave,
-            Tick::Interrupted => {
+            Tick::Told(_) if pressed.is_some() => return Next::Leave,
+            Tick::Told(signal) => {
                 pressed = Some(Instant::now());
+                // What is said of a Ctrl-C is for who pressed it.
+                told = signal != Signal::Interrupt;
                 let told_it = conn.tell(Op::ContainerSignal {
                     container: id.clone(),
-                    signal: "SIGINT".into(),
+                    signal: signal.name().into(),
                 });
-                if told_it {
-                    return Next::Go;
+                match told_it {
+                    true => return Next::Go,
+                    false if told => return Next::Leave,
+                    false => {}
                 }
                 told = true;
                 return Next::Say(verbs::no_answer_leave());
@@ -406,6 +412,25 @@ fn attended(mut conn: Conn, made: &Container) -> impl FnMut(Tick) -> Next + use<
     }
 }
 
+/// This run ends for `signal`, which its container is told too, as by Docker's client: a program that takes a closed terminal
+/// for its end does so. One that goes on is left to run, and said to.
+fn told(x: &mut Run<'_, '_>, place: &Place, made: &Container, signal: Signal) -> Outcome {
+    let Some(mut conn) = Conn::quick(x, place) else {
+        return Err(verbs::no_answer_left(&made.name, x.inv));
+    };
+    let _ = conn.try_call(Op::ContainerSignal {
+        container: made.id.clone(),
+        signal: signal.name().into(),
+    });
+    let since = Instant::now();
+    while since.elapsed() < IGNORED
+        && find(&mut conn, &made.id, x.inv).is_ok_and(|c| container::is_awake(&c))
+    {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    left(x, place, made, signal.exit())
+}
+
 /// The run ends before its container: its reader went away, or the person pressed Ctrl-C again. The container is left to
 /// run, and said to when it does.
 fn left(x: &mut Run<'_, '_>, place: &Place, made: &Container, code: u8) -> Outcome {
@@ -421,56 +446,18 @@ fn left(x: &mut Run<'_, '_>, place: &Place, made: &Container, code: u8) -> Outco
     Ok(exited(i32::from(code)))
 }
 
-/// How the run ends once the container's output has: its exit code; or, with a terminal, left running.
-fn ended(x: &mut Run<'_, '_>, place: &Place, made: &Container, tty: bool) -> Outcome {
-    let mut conn = Conn::open(x, place)?;
-    let since = Instant::now();
-    loop {
-        match find(&mut conn, &made.id, x.inv) {
-            Ok(c) if c.phase == ContainerPhase::Exited => {
-                return Ok(exited(c.exit_code.unwrap_or(0)));
-            }
-            Ok(_) if tty && since.elapsed() < DETACHED => {
-                std::thread::sleep(Duration::from_millis(50))
-            }
-            Ok(c) if tty => {
-                let line = verbs::ran_detached(&c, x.inv);
-                let _ = write!(x.io.err, "{}", x.mode.err().block(&[line]));
-                return Ok(exited(0));
-            }
-            // Removed already (--rm), or still ending: the engine's events say how it ended.
-            Ok(_) | Err(_) => break,
-        }
-    }
-    let to = format!("to say how {} ended", made.name);
-    let ends = end_of(conn, made.id.clone());
-    match wait::heard(x, &to, &ends, None) {
-        Heard::Said(code) => Ok(exited(code?)),
-        Heard::Nothing => Ok(exited(0)),
-        Heard::Pressed => {
-            let line = verbs::still_runs(&made.name, x.inv);
-            let _ = write!(x.io.err, "{}", x.mode.err().block(&[line]));
-            Ok(exited(i32::from(codes::INTERRUPTED.exit)))
-        }
-    }
-}
-
-/// The code the container `id` ends with, once the engine's events say it; heard on a thread of its own.
-fn end_of(mut conn: Conn, id: String) -> mpsc::Receiver<Result<i32, Problem>> {
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        let mut code = None;
-        let heard = conn.events(Some(0), |e| match e.kind {
-            EventKind::Container(c) if c.id == id && c.phase == ContainerPhase::Exited => {
-                code = c.exit_code;
-                false
-            }
-            EventKind::ContainerRemoved { id: gone } if gone == id => false,
-            _ => true,
-        });
-        let _ = tx.send(heard.map(|()| code.unwrap_or(0)));
-    });
-    rx
+/// How the run ends once its container's output has: with the program's code; or the container is left to run, and said to.
+fn ended(x: &mut Run<'_, '_>, made: &Container, end: End) -> Done {
+    let (line, code) = match end {
+        End::Code(code) => return exited(code),
+        End::Detached(c) => (verbs::ran_detached(&c, x.inv), 0),
+        End::Pressed => (
+            verbs::still_runs(&made.name, x.inv),
+            codes::INTERRUPTED.exit,
+        ),
+    };
+    let _ = write!(x.io.err, "{}", x.mode.err().block(&[line]));
+    exited(i32::from(code))
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 //! The commands, one file per verb. Reads (the list, `status`, `disk`, `doctor --quick`) never wake the VM: they
 //! answer from the engine's stored state. Without an engine every command that needs one exits 10 with the fix.
 
+mod begins;
 mod between_tries;
 mod carry;
 mod clean;
@@ -8,6 +9,7 @@ mod client;
 mod default;
 mod docker;
 mod doctor;
+mod ending;
 mod engine_set;
 mod env;
 mod env_file;
@@ -53,7 +55,7 @@ mod users;
 mod verbs;
 mod volumes;
 mod volumes_of;
-mod wait;
+pub(crate) mod wait;
 mod warm;
 mod way_out;
 
