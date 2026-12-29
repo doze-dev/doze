@@ -46,10 +46,16 @@ fn save(d: &Dir, text: &str) {
 /// Waits until the code last saved runs and nothing is started any more.
 async fn settled(d: &Dir, e: &Engine, text: &str) -> bool {
     let runs = || loaded(d) == text && e.get("api").is_some_and(|i| i.state.running());
-    let ran = eventually(Duration::from_secs(20), runs).await;
-    let n = starts(d);
-    tokio::time::sleep(NOTICED).await;
-    ran && starts(d) == n && loaded(d) == text
+    // A save during a start starts it once more, also when the program came to read it already.
+    for _ in 0..2 {
+        let ran = eventually(Duration::from_secs(20), runs).await;
+        let n = starts(d);
+        tokio::time::sleep(NOTICED).await;
+        if ran && starts(d) == n && loaded(d) == text {
+            return true;
+        }
+    }
+    false
 }
 
 /// Two saves, however far apart: the code that then runs is the last one saved, and it was started for each save once at
