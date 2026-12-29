@@ -39,7 +39,7 @@ fn a_name_is_secret_by_a_part_or_by_how_one_ends() {
     }
 }
 
-/// A secret under a plain name: by how it begins, by the name it has inside the value, or as a part of an address.
+/// A secret under a plain name: by how it begins, or by the name it has inside the value.
 #[test]
 fn a_secret_inside_a_value_is_masked_and_the_rest_is_read() {
     let m = MASK;
@@ -74,6 +74,29 @@ fn a_secret_inside_a_value_is_masked_and_the_rest_is_read() {
             format!(r#"{{\"password\": {m}, \"a\": 1}}"#),
         ),
         (
+            "Authorization: Bearer abc.def",
+            format!("Authorization: {m}"),
+        ),
+        (
+            "curl -H 'Authorization: Basic YTpi' http://x",
+            format!("curl -H 'Authorization: {m}' http://x"),
+        ),
+        ("a Bearer abc.def b", format!("a Bearer {m} b")),
+        (
+            "redis-server --requirepass s3cret --port 1",
+            format!("redis-server --requirepass {m} --port 1"),
+        ),
+    ] {
+        assert_eq!(masked("SETTINGS", value), shown);
+    }
+}
+
+/// The password of every address, however it is written; of a web address the name too, which may be the token.
+#[test]
+fn the_password_of_each_address_is_masked() {
+    let m = MASK;
+    for (value, shown) in [
+        (
             "redis://a:x@h1:6379,redis://b:y@h2/0",
             format!("redis://a:{m}@h1:6379,redis://b:{m}@h2/0"),
         ),
@@ -96,19 +119,6 @@ fn a_secret_inside_a_value_is_masked_and_the_rest_is_read() {
         (
             "https://t0ken:x-oauth-basic@github.com",
             format!("https://{m}@github.com"),
-        ),
-        (
-            "Authorization: Bearer abc.def",
-            format!("Authorization: {m}"),
-        ),
-        (
-            "curl -H 'Authorization: Basic YTpi' http://x",
-            format!("curl -H 'Authorization: {m}' http://x"),
-        ),
-        ("a Bearer abc.def b", format!("a Bearer {m} b")),
-        (
-            "redis-server --requirepass s3cret --port 1",
-            format!("redis-server --requirepass {m} --port 1"),
         ),
     ] {
         assert_eq!(masked("SETTINGS", value), shown);
