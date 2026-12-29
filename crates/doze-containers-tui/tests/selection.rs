@@ -85,3 +85,57 @@ fn a_containers_screen_follows_it_and_a_question_goes_with_it() {
     removed(&mut run, "happy_kare");
     assert!(run.model.ask.is_none());
 }
+
+/// The filter shows what is awake: one that falls asleep or gets another name by itself leaves the list, and a key
+/// pressed at that moment does nothing to the row that takes its place.
+#[test]
+fn a_key_meant_for_one_that_the_filter_hides_does_nothing_to_its_neighbour() {
+    let changed = |change: fn(&mut ContainerView)| {
+        let mut run = Run::opened(awake(), world());
+        run.keys("/shop-\n");
+        run.keys("g");
+        assert_eq!(run.model.selected, Some(id("shop-api-1")));
+        let mut c = world()
+            .into_iter()
+            .find(|c| c.name == "shop-api-1")
+            .unwrap();
+        change(&mut c);
+        run.send(event(EventKind::Container(Box::new(c))));
+        assert_ne!(run.model.selected, Some(id("shop-api-1")));
+        run.asked.clear();
+        run
+    };
+    for key in ["x", "R", "z", "\n"] {
+        let mut run = changed(|c| c.name = "blog-1".into());
+        run.keys(key);
+        assert!(run.asked.is_empty(), "{key:?}: {:?}", run.asked);
+        assert!(run.model.stopping.is_empty() && run.model.ask.is_none());
+        let text = run.text(120, 40);
+        let said = "shop-api-1 no longer matches the filter, nothing was done: ";
+        assert!(text.contains(said), "{text}");
+        run.keys("x");
+        assert_eq!(run.asked.len(), 1, "{key:?}");
+    }
+    // It is shown again: it was the one chosen.
+    let mut run = changed(|c| c.name = "blog-1".into());
+    let c = world()
+        .into_iter()
+        .find(|c| c.name == "shop-api-1")
+        .unwrap();
+    run.send(event(EventKind::Container(Box::new(c))));
+    assert_eq!(run.model.selected, Some(id("shop-api-1")));
+}
+
+/// One who types a filter that hides the selected row sees what is left, and means that.
+#[test]
+fn a_filter_typed_by_hand_moves_the_selection_with_it() {
+    let mut run = Run::opened(awake(), world());
+    run.keys("g");
+    let first = run.model.selected.clone();
+    run.keys("/web");
+    run.keys("\n");
+    assert_ne!(run.model.selected, first);
+    run.asked.clear();
+    run.keys("x");
+    assert_eq!(run.asked.len(), 1);
+}

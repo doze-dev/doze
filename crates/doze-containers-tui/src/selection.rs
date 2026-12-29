@@ -6,12 +6,15 @@
 use crate::model::Model;
 use crate::msg::{Cmd, Key};
 use crate::screens::{Ask, Screen};
+use doze_containers_view::Container;
 use doze_containers_view::top::actions as words;
 use doze_containers_view::top::details::Pane;
 
-/// The selected container went, and another one stands in its place.
+/// The selected container went, or the filter no longer shows it, and another one stands in its place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Gone {
+    /// The id of the one that went.
+    id: String,
     /// The name of the one that went.
     name: String,
     /// The id of the one selected since.
@@ -40,8 +43,9 @@ fn heir(m: &Model, id: &str) -> Option<String> {
 }
 
 /// After every message: what is pointed at follows its name, a question about one that has gone goes with it, and the
-/// selection stands on a row that is shown. A heading stays selected while its group is shown.
-pub(crate) fn keep(m: &mut Model, cmds: &mut Vec<Cmd>) {
+/// selection stands on a row that is shown. A heading stays selected while its group is shown. `filter`: what the list
+/// was filtered by before the message.
+pub(crate) fn keep(m: &mut Model, filter: &str, cmds: &mut Vec<Cmd>) {
     if let Some(Ask::Container { id } | Ask::Sure { id, .. }) = &m.ask
         && !m.containers.iter().any(|c| c.id == *id)
     {
@@ -68,7 +72,7 @@ pub(crate) fn keep(m: &mut Model, cmds: &mut Vec<Cmd>) {
     {
         m.on_group = None;
     }
-    keep_row(m);
+    keep_row(m, filter);
     m.pointed = pointed(m)
         .into_iter()
         .filter_map(|id| {
@@ -80,18 +84,22 @@ pub(crate) fn keep(m: &mut Model, cmds: &mut Vec<Cmd>) {
         .collect();
 }
 
-/// The selection stays on its container while that is shown; when it goes, the one now in its place is selected.
-fn keep_row(m: &mut Model) {
-    // It is there again, made anew after a moment: the selection had only been waiting for it.
-    if let Some(gone) = m
-        .gone
-        .take_if(|g| m.known.containers.iter().any(|c| c.name == g.name))
+/// The selection stays on its container while that is shown; when it goes, the one now in its place is selected. One
+/// that a new filter hides was let go by the person who typed it.
+fn keep_row(m: &mut Model, filter: &str) {
+    let shown = m.shown();
+    // It is there again, made anew after a moment or in the state that the filter asks for: the selection had only been
+    // waiting for it.
+    let back = m.gone.as_ref().and_then(|g| {
+        let is = |c: &&Container| (c.id == g.id || c.name == g.name) && shown.contains(&c.id);
+        m.containers.iter().find(is).map(|c| c.id.clone())
+    });
+    if back.is_some()
+        && let Some(gone) = m.gone.take()
         && m.selected.as_ref() == Some(&gone.now)
     {
-        let back = m.containers.iter().find(|c| c.name == gone.name);
-        m.selected = back.map(|c| c.id.clone());
+        m.selected = back;
     }
-    let shown = m.shown();
     let on = |id: &String| shown.iter().position(|s| s == id);
     if let Some(at) = m.selected.as_ref().and_then(on) {
         m.selected_at = at;
@@ -100,13 +108,17 @@ fn keep_row(m: &mut Model) {
     let at = m.selected_at.min(shown.len().saturating_sub(1));
     let now = shown.get(at).cloned();
     let before = m.selected.take();
-    let removed = before.filter(|id| !m.containers.iter().any(|c| c.id == *id));
-    let name = removed.and_then(|id| m.pointed.iter().find(|(of, _)| *of == id));
-    if let (Some((_, name)), Some(now), None) = (name, &now, &m.on_group) {
+    let is_there = |id: &String| m.containers.iter().any(|c| c.id == *id);
+    let went = before.filter(|id| !is_there(id) || m.filter.text == filter);
+    let was = went.and_then(|id| m.pointed.iter().find(|(of, _)| *of == id));
+    if let (Some((id, name)), Some(now), None) = (was, &now, &m.on_group) {
         // The first that went is the one that was chosen, however many go after it.
-        let name = m.gone.take().map_or_else(|| name.clone(), |g| g.name);
+        let (id, name) = match m.gone.take() {
+            Some(first) => (first.id, first.name),
+            None => (id.clone(), name.clone()),
+        };
         let now = now.clone();
-        m.gone = Some(Gone { name, now });
+        m.gone = Some(Gone { id, name, now });
     }
     m.selected = now;
 }
@@ -129,7 +141,12 @@ pub(crate) fn missed(m: &mut Model, key: Key) -> bool {
         return false;
     };
     let now = m.selected().map(|c| c.name.clone()).unwrap_or_default();
+    let hidden = m.containers.iter().any(|c| c.id == gone.id);
+    let said = match hidden {
+        true => words::is_hidden(&gone.name, &now),
+        false => words::has_gone(&gone.name, &now),
+    };
     m.said = None;
-    m.refused = Some((words::has_gone(&gone.name, &now), m.now_ms));
+    m.refused = Some((said, m.now_ms));
     true
 }

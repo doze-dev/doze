@@ -24,6 +24,7 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
     m.now_ms = now_ms;
     let mut cmds = Vec::new();
     let sizes = screens::sizes(&m);
+    let filter = m.filter.text.clone();
     heard(&mut m, &msg);
     match msg {
         Msg::Key(key) if m.leaving => crate::leave::on_key(&mut m, key),
@@ -82,7 +83,7 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
             drop_the_headers_own(&mut m);
         }
     }
-    crate::selection::keep(&mut m, &mut cmds);
+    crate::selection::keep(&mut m, &filter, &mut cmds);
     keep_shelf_row(&mut m);
     history::noted(&mut m);
     logs::beside(&mut m, &mut cmds);
