@@ -229,7 +229,7 @@ pub fn volumes_summary(items: &[VolumeView]) -> String {
     format!(
         "{} · {}",
         items.len(),
-        bytes(items.iter().map(|v| v.bytes).sum())
+        crate::volumes::held(items.iter().map(|v| v.bytes))
     )
 }
 

@@ -107,6 +107,8 @@ pub enum Msg {
         /// The container.
         id: String,
     },
+    /// The volumes, read again with their sizes ([`Cmd::Volumes`]).
+    Volumes(Vec<doze_containers_client::control::VolumeView>),
     /// A clean-up was done: what went.
     Cleaned(DiskReclaimView),
     /// The engine's settings, as it said them: read, or just changed.
@@ -273,6 +275,9 @@ pub enum Cmd {
     },
     /// Read the engine's own log from its file, and follow it. Wakes nothing: it needs no engine at all.
     EngineLog,
+    /// `volume.list`: reading the list is what has the engine measure its volumes, and until then it knows no size of
+    /// a new one. Asked when a size is about to be shown. Wakes nothing.
+    Volumes,
     /// `image.remove`: the person said yes to the question.
     RemoveImage(String),
     /// `volume.remove`: the person typed the volume's name. The engine wakes for a volume its VM holds.

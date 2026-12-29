@@ -5,7 +5,7 @@
 use crate::Container;
 use crate::container;
 use crate::engine::them;
-use crate::format::{bytes, count};
+use crate::format::count;
 use crate::invocation::Invocation;
 use crate::text::{Line, middle};
 use crate::verbs::stack_of;
@@ -57,29 +57,29 @@ pub fn stop_first(c: &Container) -> String {
     format!("{} is {}: stop it first (x)", c.name, container::state(c))
 }
 
-/// The unnamed volumes that only `c` mounts, with what they hold: what `v` would remove with it. The engine says
-/// who mounts a volume by id (a fixture by name): either is `c`.
+/// The unnamed volumes that only `c` mounts: what `v` would remove with it. The engine says who mounts a volume by id
+/// (a fixture by name): either is `c`.
 #[must_use]
-pub fn own_volumes(c: &Container, volumes: &[VolumeView]) -> (usize, u64) {
-    let own: Vec<&VolumeView> = volumes
+pub fn own_volumes<'a>(c: &Container, volumes: &'a [VolumeView]) -> Vec<&'a VolumeView> {
+    volumes
         .iter()
         .filter(|v| {
             v.anonymous && matches!(v.used_by.as_slice(), [one] if *one == c.id || *one == c.name)
         })
-        .collect();
-    (own.len(), own.iter().map(|v| v.bytes).sum())
+        .collect()
 }
 
 /// The question before a container is removed, `Remove happy_kare? It has an unnamed volume (12 MB).`, and under
 /// it its keys. A Compose service says that compose brings it back.
 #[must_use]
 pub fn remove_question(c: &Container, volumes: &[VolumeView]) -> (Line, Line) {
-    let (n, held) = own_volumes(c, volumes);
+    let own = own_volumes(c, volumes);
+    let (n, held) = (own.len(), crate::volumes::held(own.iter().map(|v| v.bytes)));
     let mut said = format!(" Remove {}?", c.name);
     match n {
         0 => {}
-        1 => said.push_str(&format!(" It has an unnamed volume ({}).", bytes(held))),
-        n => said.push_str(&format!(" It has {n} unnamed volumes ({}).", bytes(held))),
+        1 => said.push_str(&format!(" It has an unnamed volume ({held}).")),
+        n => said.push_str(&format!(" It has {n} unnamed volumes ({held}).")),
     }
     if matches!(
         c.owner,
@@ -219,7 +219,10 @@ pub fn half_saved(file: &str) -> String {
 /// Asked when the person leaves while `under_way` is: what it is, and the keys.
 #[must_use]
 pub fn leave_question(under_way: &[&str]) -> Vec<Line> {
-    let mut said: Vec<Line> = under_way.iter().map(|s| Line::of(format!(" {s}."))).collect();
+    let mut said: Vec<Line> = under_way
+        .iter()
+        .map(|s| Line::of(format!(" {s}.")))
+        .collect();
     let keys = Line::of("   ").bright("q");
     let keys = keys.text(" leave now    ").bright("esc").text(" stay    ");
     said.push(keys.text("or wait: it closes when this is done"));

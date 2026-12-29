@@ -205,6 +205,15 @@ fn hand_off(reach: &Reach, reading: &Reading, cmd: &Cmd, under_way: &Arc<()>) {
         | Cmd::SleepEngine { .. } => apart(Reach::act),
         // A removal may wait for the engine to wake: on a thread of its own too.
         Cmd::RemoveImage(_) | Cmd::RemoveVolume(_) | Cmd::Clean { .. } => apart(Reach::change),
+        Cmd::Volumes => {
+            let reach = reach.clone();
+            std::thread::spawn(move || {
+                let list = reach.connect().map(|mut c| c.call(Op::VolumeList));
+                if let Ok(Ok(Answer::Volumes(all))) = list {
+                    let _ = reach.tx.send(Msg::Volumes(all));
+                }
+            });
+        }
         Cmd::Tell => {
             let reach = reach.clone();
             std::thread::spawn(move || reach.tell());

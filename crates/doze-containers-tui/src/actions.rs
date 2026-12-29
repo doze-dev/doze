@@ -196,7 +196,7 @@ pub(crate) fn on_ask(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
                 .containers
                 .iter()
                 .find(|c| c.id == id)
-                .is_some_and(|c| actions::own_volumes(c, &m.volumes).0 > 0);
+                .is_some_and(|c| !actions::own_volumes(c, &m.volumes).is_empty());
             if has {
                 cmds.push(Cmd::Remove { id, volumes: true });
             }

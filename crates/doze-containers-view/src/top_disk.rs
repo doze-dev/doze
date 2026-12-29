@@ -6,7 +6,9 @@ use super::Key;
 use crate::disk::{self, image_name, images_said, volumes_said};
 use crate::format::bytes;
 use crate::text::Line;
-use doze_containers_proto::control::{DiskReclaimView, DiskView};
+use doze_containers_proto::control::{
+    DiskReclaimView, DiskView, ImageGone, VolumeGone, VolumeView,
+};
 use doze_display::Tone;
 
 /// How many cells the widest bar takes.
@@ -56,9 +58,11 @@ impl Bar {
 }
 
 /// The bars, largest first as the engine lists its kinds: images, volumes, containers, build cache, logs. Each is
-/// drawn against the largest; `would` is the dry run of a clean-up with volumes, for what nothing uses.
+/// drawn against the largest; `would` is the dry run of a clean-up with volumes, for what nothing uses. Those of
+/// `volumes` that were not measured are not in the sum, which says so.
 #[must_use]
-pub fn bars(d: &DiskView, would: Option<&DiskReclaimView>) -> Vec<Bar> {
+pub fn bars(d: &DiskView, would: Option<&DiskReclaimView>, volumes: &[VolumeView]) -> Vec<Bar> {
+    let unmeasured = volumes.iter().filter(|v| v.bytes == 0).count();
     let unused_images: u64 = would.map_or(0, |r| r.images.iter().map(|i| i.bytes).sum());
     let unused_volumes: u64 = would.map_or(0, |r| r.volumes.iter().map(|v| v.bytes).sum());
     let kinds = [
@@ -81,16 +85,23 @@ pub fn bars(d: &DiskView, would: Option<&DiskReclaimView>) -> Vec<Bar> {
             let unused = unused.min(held);
             let all = cells(held);
             let free = cells(unused).min(all);
+            let unknown = if kind == "volumes" { unmeasured } else { 0 };
+            let mut note = Vec::new();
+            if unused > 0 {
+                note.push(format!("{} unused", bytes(unused)));
+            }
+            if unknown > 0 {
+                note.push(format!("{unknown} not measured"));
+            }
             Bar {
                 kind,
                 used: all - free,
                 unused: if unused > 0 { free } else { 0 },
-                size: bytes(held),
-                note: if unused > 0 {
-                    format!("{} unused", bytes(unused))
-                } else {
-                    String::new()
+                size: match held {
+                    0 if unknown > 0 => "-".to_owned(),
+                    n => bytes(n),
                 },
+                note: note.join(" · "),
             }
         })
         .collect()
@@ -98,11 +109,7 @@ pub fn bars(d: &DiskView, would: Option<&DiskReclaimView>) -> Vec<Bar> {
 
 /// The names of what would go, the first few with their sizes and the rest counted, in `width` columns: as
 /// many names as fit with the count after them (at least one, at most [`NAMED`]).
-fn named(items: Vec<(String, u64)>, width: usize) -> Line {
-    let all: Vec<String> = items
-        .into_iter()
-        .map(|(name, b)| format!("{name} {}", bytes(b)))
-        .collect();
+fn named(all: &[String], width: usize) -> Line {
     let line = |shown: usize| {
         let mut said: Vec<String> = all.iter().take(shown).cloned().collect();
         let more = all.len().saturating_sub(shown);
@@ -138,12 +145,9 @@ pub fn preview(would: &DiskReclaimView, volumes: bool, width: usize) -> Vec<Line
             images_said(would),
             if volumes { "" } else { " Volumes are kept." }
         )));
+        let one = |i: &ImageGone| format!("{} {}", image_name(i), bytes(i.bytes));
         out.push(named(
-            would
-                .images
-                .iter()
-                .map(|i| (image_name(i), i.bytes))
-                .collect(),
+            &would.images.iter().map(one).collect::<Vec<_>>(),
             width,
         ));
     }
@@ -152,12 +156,12 @@ pub fn preview(would: &DiskReclaimView, volumes: bool, width: usize) -> Vec<Line
             Line::of(format!(" Clean would remove {}. ", volumes_said(would)))
                 .span(Tone::Warn, "A volume is data. This cannot be undone."),
         );
+        let one = |v: &VolumeGone| match v.bytes {
+            0 => format!("{} ({})", v.name, crate::volumes::UNKNOWN),
+            n => format!("{} {}", v.name, bytes(n)),
+        };
         out.push(named(
-            would
-                .volumes
-                .iter()
-                .map(|v| (v.name.clone(), v.bytes))
-                .collect(),
+            &would.volumes.iter().map(one).collect::<Vec<_>>(),
             width,
         ));
     }

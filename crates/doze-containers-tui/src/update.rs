@@ -23,6 +23,7 @@ const REFUSAL_SHOWN_MS: u64 = 5000;
 pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
     m.now_ms = now_ms;
     let mut cmds = Vec::new();
+    let sizes = screens::sizes(&m);
     match msg {
         Msg::Key(key) if m.leaving => crate::leave::on_key(&mut m, key),
         Msg::Key(key) if matches!(m.link, Link::Down(_)) => {
@@ -77,6 +78,7 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
         Msg::StopAnswered { id } => m.stopping.retain(|s| *s != id),
         Msg::Done(cmd) => crate::leave::done(&mut m, &cmd),
         Msg::NothingToStop { id } => crate::actions::nothing_to_stop(&mut m, &id),
+        Msg::Volumes(all) => screens::measured(&mut m, &all),
         Msg::Cleaned(went) => m.shelf.cleaned = Some((went, m.cleaning_from.take())),
         Msg::Refused(why) => {
             // What was refused may have been a stop: no row goes on saying that it stops.
@@ -93,6 +95,7 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
     crate::files::beside(&mut m, &mut cmds);
     crate::stack::beside(&mut m, &mut cmds);
     crate::prefs::beside(&mut m, &mut cmds);
+    screens::measure(&m, &sizes, &mut cmds);
     crate::leave::noted(&mut m, &cmds);
     (m, cmds)
 }

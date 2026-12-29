@@ -104,10 +104,6 @@ fn image_bytes(r: &DiskReclaimView) -> u64 {
     r.images.iter().map(|i| i.bytes).sum()
 }
 
-fn volume_bytes(r: &DiskReclaimView) -> u64 {
-    r.volumes.iter().map(|v| v.bytes).sum()
-}
-
 pub(crate) fn images_said(r: &DiskReclaimView) -> String {
     format!(
         "{}, {}",
@@ -120,7 +116,7 @@ pub(crate) fn volumes_said(r: &DiskReclaimView) -> String {
     format!(
         "{}, {}",
         count(r.volumes.len(), "volume", "volumes"),
-        bytes(volume_bytes(r))
+        crate::volumes::held(r.volumes.iter().map(|v| v.bytes))
     )
 }
 
@@ -165,7 +161,8 @@ fn volume_rows(r: &DiskReclaimView, now_ms: u64) -> Vec<Line> {
     r.volumes
         .iter()
         .map(|v| {
-            let l = Line::of(format!("  {:<width$}{}", v.name, bytes(v.bytes)));
+            let held = crate::volumes::held([v.bytes]);
+            let l = Line::of(format!("  {:<width$}{held}", v.name));
             match v.last_used_ms {
                 Some(at) => l.dim(format!("   last used {}", ago(now_ms.saturating_sub(at)))),
                 None => l,

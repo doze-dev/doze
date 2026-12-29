@@ -2,14 +2,15 @@
 //! the volumes, the disk and the engine; the `:` line that goes to them; the question before something is
 //! removed; and a pull seen on the stream. State and keys only: every word is the view crate's.
 
-use crate::model::{Filter, Model};
+use crate::model::{Filter, Link, Model};
 use crate::msg::{Cmd, Key};
 use crate::update::PAGE;
-use doze_containers_client::control::{DiskReclaimView, VmPhase};
+use doze_containers_client::control::{DiskReclaimView, VmPhase, VolumeView};
 use doze_containers_view::Container;
 use doze_containers_view::machine;
 
 use doze_containers_view::shelf::{self, ImageLine, VolumeLine};
+use doze_containers_view::top::actions::own_volumes;
 use doze_containers_view::top::details::Pane;
 use doze_containers_view::top::shelf_view::View;
 
@@ -172,6 +173,50 @@ impl Model {
             Screen::Images => self.image_lines().len(),
             Screen::Volumes => self.volume_lines().len(),
             _ => 0,
+        }
+    }
+}
+
+/// Whose sizes are about to be read: those of the screen, and of the question, each while it is there.
+pub(crate) type Sizes = (Option<View>, Option<String>);
+
+/// What on screen says the size of a volume.
+pub(crate) fn sizes(m: &Model) -> Sizes {
+    let screen = match m.screen {
+        Screen::Volumes => Some(View::Volumes),
+        Screen::Disk => Some(View::Disk),
+        _ => None,
+    };
+    let own = |id: &String| {
+        let c = m.containers.iter().find(|c| c.id == *id);
+        c.is_some_and(|c| !own_volumes(c, &m.volumes).is_empty())
+    };
+    let question = match &m.ask {
+        Some(Ask::Container { id }) if own(id) => Some(id.clone()),
+        Some(Ask::Volume { full, .. }) => Some(full.clone()),
+        Some(Ask::CleanVolumes { .. }) => Some(String::new()),
+        _ => None,
+    };
+    (screen, question)
+}
+
+/// Has the volumes measured when a screen or a question that says their sizes has just opened, `before` being what did
+/// so far.
+pub(crate) fn measure(m: &Model, before: &Sizes, cmds: &mut Vec<Cmd>) {
+    let (screen, question) = sizes(m);
+    let new =
+        (screen.is_some() && screen != before.0) || (question.is_some() && question != before.1);
+    if new && m.link == Link::Up {
+        cmds.push(Cmd::Volumes);
+    }
+}
+
+/// The sizes of the volumes, as the engine measured them just now. What there is comes with the events: a list that was
+/// on its way brings none back that has gone since.
+pub(crate) fn measured(m: &mut Model, all: &[VolumeView]) {
+    for v in &mut m.known.volumes {
+        if let Some(now) = all.iter().find(|now| now.name == v.name) {
+            v.bytes = now.bytes;
         }
     }
 }

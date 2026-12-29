@@ -264,7 +264,7 @@ fn disk_body(m: &Model, pen: &mut Pen<'_>) {
         y - 1
     };
     if let Some(d) = &m.disk {
-        for bar in disk_view::bars(d, m.reclaimable.as_ref()) {
+        for bar in disk_view::bars(d, m.reclaimable.as_ref(), &m.volumes) {
             let line = bar.line(usize::from(pen.area.width));
             let said = line.plain();
             let block = |c: char| ('▏'..='▟').contains(&c);

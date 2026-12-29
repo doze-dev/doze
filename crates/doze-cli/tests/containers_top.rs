@@ -212,13 +212,13 @@ fn walk_the_screens(top: &mut Top, engine: &FakeEngine) {
     top.press(b":containers\r");
     std::thread::sleep(Duration::from_millis(300));
     // What the screens show was read once, on connecting; opening them reads nothing again (the engine's events
-    // keep it).
+    // keep it). How much a volume holds changes without an event: the two screens that say it ask again.
     let asked = ops(engine);
-    for read in ["image.list", "volume.list", "disk.reclaim"] {
+    for (read, times) in [("image.list", 1), ("volume.list", 3), ("disk.reclaim", 1)] {
         assert_eq!(
             asked.iter().filter(|o| *o == read).count(),
-            1,
-            "{read} was not read once: {asked:?}"
+            times,
+            "{read}: {asked:?}"
         );
     }
     let dry = engine

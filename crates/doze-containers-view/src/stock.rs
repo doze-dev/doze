@@ -123,7 +123,7 @@ pub fn no_such_image(asked: &str, inv: &Invocation) -> Problem {
 pub struct VolumeRow {
     /// Its name; an unnamed one's is cut short.
     pub name: String,
-    /// What it holds (`2.6 GB`).
+    /// What it holds (`2.6 GB`), `-` while that is not known.
     pub size: String,
     /// `used by pg`, `used by 3 containers`, or `not used by any container`.
     pub used: String,
@@ -141,7 +141,7 @@ impl VolumeRow {
             } else {
                 v.name.clone()
             },
-            size: bytes(v.bytes),
+            size: crate::volumes::size(v),
             used: match v.used_by.as_slice() {
                 [] => "not used by any container".to_owned(),
                 [one] => format!("used by {one}"),

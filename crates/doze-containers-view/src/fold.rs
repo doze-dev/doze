@@ -42,23 +42,22 @@ impl Snapshot {
     /// # Errors
     /// The engine's fault for `engine.status` or a list, or `internal` when it answers something else.
     pub fn read(mut call: impl FnMut(Op) -> Result<Answer, Fault>) -> Result<Snapshot, Fault> {
+        // Never an empty list for an answer that is none: it would read as if there were nothing.
+        let other = |asked: &str| {
+            let why = format!("{asked} answered something else");
+            Err(Fault::new(ErrorCode::Internal, why))
+        };
         let Answer::Engine(engine) = call(Op::EngineStatus)? else {
-            return Err(Fault::new(
-                ErrorCode::Internal,
-                "engine.status answered something else",
-            ));
+            return other("engine.status");
         };
-        let containers = match call(Op::ContainerList)? {
-            Answer::Containers(list) => list,
-            _ => Vec::new(),
+        let Answer::Containers(containers) = call(Op::ContainerList)? else {
+            return other("container.list");
         };
-        let images = match call(Op::ImageList)? {
-            Answer::Images(list) => list,
-            _ => Vec::new(),
+        let Answer::Images(images) = call(Op::ImageList)? else {
+            return other("image.list");
         };
-        let volumes = match call(Op::VolumeList)? {
-            Answer::Volumes(list) => list,
-            _ => Vec::new(),
+        let Answer::Volumes(volumes) = call(Op::VolumeList)? else {
+            return other("volume.list");
         };
         let disk = match call(Op::DiskUsage) {
             Ok(Answer::Disk(d)) => Some(d),

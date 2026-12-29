@@ -74,6 +74,37 @@ fn board_12_stop_keeps_the_row_in_place() {
     assert_eq!(run.asked.last(), Some(&Cmd::Stop(id("shop-db-1"))));
 }
 
+/// The engine measures a volume when its list is read and says 0 of a new one: the question never calls that empty,
+/// and says the size as soon as it is measured.
+#[test]
+fn a_volume_that_was_not_measured_is_not_called_empty() {
+    let mut run = opened();
+    let mut volumes = run.model.volumes.clone();
+    for v in &mut run.model.known.volumes {
+        v.bytes = 0;
+    }
+    let mut gone = world()[3].clone();
+    gone.phase = ContainerPhase::Exited;
+    gone.exit_code = Some(0);
+    run.send(event(EventKind::Container(Box::new(gone))));
+    run.keys("G\x7f");
+    let asked = " Remove happy_kare? It has an unnamed volume";
+    let text = run.text(100, 13);
+    assert!(
+        text.contains(&format!("{asked} (size not known).")),
+        "{text}"
+    );
+    assert_eq!(run.looked, [Cmd::Volumes]);
+    volumes.push(volumes[0].clone());
+    volumes.last_mut().unwrap().name = "gone since".into();
+    run.send(Msg::Volumes(volumes));
+    let text = run.text(100, 13);
+    assert!(text.contains(&format!("{asked} (12 MB).")), "{text}");
+    run.keys("n:vol\n");
+    assert_eq!(run.looked.len(), 2, "the screen of the volumes asks too");
+    assert!(!run.text(100, 13).contains("gone since"));
+}
+
 /// Board tui-12: remove. Only a stopped container, and only after its question; an unnamed volume of its own is
 /// named, with a key that takes it too.
 #[test]
@@ -104,9 +135,8 @@ fn board_12_remove_asks_and_names_the_volume() {
         ),
         "{asked}"
     );
-    // The volumes are kept as the engine tells them: the question reads nothing.
-    assert!(run.asked.is_empty(), "{:?}", run.asked);
-    run.asked.clear();
+    // The size is asked for again as the question opens.
+    assert_eq!(run.looked, [Cmd::Volumes]);
     run.keys("n");
     assert_eq!((run.model.ask.clone(), run.asked.len()), (None, 0));
     run.keys("\x7fv");
