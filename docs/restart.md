@@ -31,7 +31,8 @@ downloaded and the container engine is not started. Nothing is asked and no wind
 
 What always runs otherwise does not start by itself either: an app with `sleep = "never"` starts at its first
 connection, and a worker without a port waits for a person, since no connection can wake it. `doze status` and the app
-name those, with the command that wakes them. `doze up --last` wakes what ran before. Blocks that `doze off` turned off stay off, and pins stay.
+name those, with the command that wakes them. `doze up --last` wakes what ran before. Blocks that `doze off` turned off
+stay off, and pins stay.
 
 | The project | At the next login |
 |---|---|
