@@ -165,17 +165,19 @@ of it has another value, is new or is gone. A comment restarts nothing, and neit
 `env` sets too. What sleeps, is off or was stopped stays so, and reads the file when it next starts. A program that
 changes its own `env_file` after each start must not be restarted for ever, and doze cannot tell it from a person who saves
 once after each start. So three changes in a row are followed at once, the next one when the file was left alone for ten
-seconds, one more after a minute, one more after ten minutes, and then none. While one waits, and when none is followed any
-more, `doze status` says that the program has older variables. A person who saves often gets the last value the same way, or
-at once with `doze restart`. The count begins anew when the file was left alone for ten minutes, and when a person did
-something else: a `doze restart`, a `doze up`, a save of a watched file. While the program does not run, because it failed,
+seconds, one more after a minute, and every one after that after two minutes. A person who saves often thus runs the last
+value at most two minutes after the last save, or at once with `doze restart`. One change is not followed: a late one that
+comes as long after the start as the changes after the six starts before it, for that is a program. A program that writes
+within two minutes after each start therefore stays up in the end; one that writes later than that is restarted each time.
+While a change waits, and when it is not followed, `doze status` says that the program has older variables. The count begins
+anew when the file was left alone for two minutes, and when a person did something else: a `doze restart`, a `doze up`, a save of a watched file. While the program does not run, because it failed,
 nothing but a person can have saved the file, so each save is tried at once. Only what was saved during a start that failed
 is counted, and why the program failed then says when the next try is (`crates/doze-engine/src/env_file.rs`).
 
 No value from an `env_file` is ever said, only the file and the names. A line may be no `NAME=value` and have an `=` all the
 same, such as a bare address with a password in it, or the last line of a pasted key. So a name is said only when it is made
 of letters, digits and `_`, and what follows the `=` has a letter or a digit and does not begin with a sign that ends a text
-(a quote, a comma, a colon, another `=`). Every other line is said by its number, `LAST=` too (`doze_os::dotenv`). What nobody can
+(a space, a quote, a comma, a colon, another `=`, `//`, `-----`). Every other line is said by its number, `LAST=` too (`doze_os::dotenv`). What nobody can
 tell from a setting is taken for one: a secret of its own with an `=` and a word after it. An `env_file` that
 is a pipe is opened by the start alone, so nothing notices a change in it.
 

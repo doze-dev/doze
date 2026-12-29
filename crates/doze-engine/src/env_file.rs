@@ -10,9 +10,11 @@
 //!
 //! A program may write its own `env_file`, soon after each start or long after it, and nothing on this side tells that from a
 //! person who saves once after each start. So the changes in a row are counted ([`Given::next`]): the first few are followed at
-//! once, those after them when the file was left alone for a while, longer each time, and then none, which its condition says.
-//! The count starts anew once the file was left alone for [`ALONE`], or a person did something else: a restart, an `up`, a save
-//! of another file, or of this one while nothing runs that could have written it.
+//! once, those after them when the file was left alone for a while, longer each time. After the last of these waits a change is
+//! only left out when it came as long after the start as the changes after the starts before it: that is a program, for the waits
+//! put a person's saves out of step. Its condition says so. The count starts anew once the file was left alone for [`ALONE`], or
+//! a person did something else: a restart, an `up`, a save of another file, or of this one while nothing runs that could have
+//! written it.
 
 use crate::engine::Engine;
 use crate::stack::{Kind, Service};
@@ -23,16 +25,23 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 /// A file that nobody changed for this long, counted from the end of the start, has no changes in a row any more.
-const ALONE: Duration = Duration::from_secs(600);
+const ALONE: Duration = Duration::from_secs(120);
 
 /// How many changes in a row are followed at once. A program that writes another value into its own
 /// `env_file` at each start (the address of a tunnel) would be started again for ever.
 const FOLLOWED: usize = 3;
 
-/// How long the file has to be left alone before the ones after that are followed, each in its turn; then none is. A person
-/// who saves often gets the last one so, whatever the time between two saves: with more than the longest of these they are no
-/// changes in a row. A program that writes after each start stays up in the end.
+/// How long the file has to be left alone before the ones after that are followed, each in its turn, and the last wait for all
+/// that come then. A person who saves often gets the last one so, whatever the time between two saves: with
+/// more than the longest of these they are no changes in a row.
 const QUIET: [Duration; 3] = [Duration::from_secs(10), Duration::from_secs(60), ALONE];
+
+/// How many starts before this one have to have had a change as late as this one's for it to be a program's.
+/// As many as come before the last wait is over, so that a person's saves hardly ever do it by chance.
+const ALIKE: usize = 6;
+
+/// The most changes after one start that are looked at so: nobody can say that of more.
+const KEPT: usize = 16;
 
 /// What the latest start of an instance got of its `env_file`, and how the changes since came.
 #[derive(Default)]
@@ -49,6 +58,13 @@ pub(crate) struct Given {
     followed: usize,
     /// How many of those after them were, once the file was left alone.
     waited: usize,
+    /// How long after the end of each of the last starts the file changed, each change of it; the latest start is last. One with
+    /// no change is not among those before it.
+    after: Vec<Vec<Duration>>,
+    /// The variables of the latest change: seen again after the same start, they are no other one.
+    seen: Option<BTreeMap<String, String>>,
+    /// That change was left out as a program's own.
+    left_out: bool,
     /// Which wait is the latest: another change, or a start, ends the one before.
     turn: u64,
     /// The latest wait is over.
@@ -82,6 +98,12 @@ impl Given {
     /// A start begins.
     pub(crate) fn starts(&mut self) {
         (self.vars, self.over, self.ended) = (None, None, None);
+        (self.seen, self.left_out) = (None, false);
+        if self.after.last().is_some_and(|last| !last.is_empty()) {
+            self.after.push(Vec::new());
+            let gone = self.after.len().saturating_sub(ALIKE + 1);
+            self.after.drain(..gone);
+        }
         self.leave();
     }
 
@@ -108,6 +130,27 @@ impl Given {
     /// A person stops it, or starts it again: what came before says nothing of what comes.
     pub(crate) fn forgive(&mut self) {
         (self.followed, self.waited) = (0, 0);
+        self.after.clear();
+    }
+
+    /// Notes a change, this long after the end of the start. Whether each of the starts before it had the same changes so far, as
+    /// long after them.
+    fn is_as_before(&mut self, after: Duration) -> bool {
+        if self.after.is_empty() {
+            self.after.push(Vec::new());
+        }
+        let Some((this, before)) = self.after.split_last_mut() else {
+            return false;
+        };
+        if this.len() == KEPT {
+            return false;
+        }
+        this.push(after);
+        let same = |old: &Vec<Duration>| {
+            let pairs = old.iter().zip(this.iter());
+            old.len() >= this.len() && pairs.into_iter().all(|(a, b)| are_alike(*a, *b))
+        };
+        before.len() == ALIKE && before.iter().all(same)
     }
 
     /// Nothing waits any more.
@@ -132,9 +175,16 @@ impl Given {
         all.map(|(name, v)| (name.as_str(), v.as_str())).collect()
     }
 
-    /// What a change that is there `now` comes to.
-    fn next(&mut self, now: Instant) -> Next {
+    /// What a change to `vars`, which is there `now`, comes to.
+    fn next(&mut self, now: Instant, vars: BTreeMap<String, String>) -> Next {
+        let another = self.seen.as_ref() != Some(&vars);
+        self.seen = Some(vars);
+        self.left_out &= !another;
+        if self.left_out {
+            return Next::Nothing;
+        }
         let last = self.changed.replace(now).max(self.over);
+        let over = self.over.unwrap_or(now);
         if std::mem::take(&mut self.due) {
             self.waited += 1;
             return Next::Restart;
@@ -143,6 +193,7 @@ impl Given {
         if self.over.is_some() && last.is_some_and(alone) {
             self.forgive();
         }
+        let as_before = another && self.is_as_before(now.saturating_duration_since(over));
         if self.followed < FOLLOWED {
             self.followed += 1;
             return Next::Restart;
@@ -150,9 +201,19 @@ impl Given {
         self.leave();
         match QUIET.get(self.waited) {
             Some(quiet) => Next::Wait(*quiet, self.turn),
-            None => Next::Nothing,
+            None if as_before => {
+                self.left_out = true;
+                Next::Nothing
+            }
+            None => Next::Wait(ALONE, self.turn),
         }
     }
+}
+
+/// Whether two changes came as long after their starts: the files are looked at every few seconds, and no program takes
+/// exactly the same time twice.
+fn are_alike(a: Duration, b: Duration) -> bool {
+    a.abs_diff(b) <= Duration::from_secs(4) + a.max(b) / 10
 }
 
 /// The `env_file` of `svc`, unless `watch` looks at it already: then every save of it counts.
@@ -208,12 +269,13 @@ pub(crate) fn next(e: &Engine, svc: &Service, file: &Path) -> Next {
         let names = doze_os::dotenv::said(differ, &text);
         if names.is_empty() && given.vars.is_some() {
             given.leave();
+            (given.seen, given.left_out) = (None, false);
             return (names, Next::Nothing);
         }
         if run.is_none() && given.is_a_persons(saved) {
             given.forgive();
         }
-        (names, given.next(Instant::now()))
+        (names, given.next(Instant::now(), now))
     });
     let shown = file.display();
     let older = match next {
