@@ -115,10 +115,12 @@ fn one_that_hangs_from(op: &str, down: (&[&str], Duration)) {
         "the containers engine runs (pid {}) but does not answer",
         std::process::id()
     );
+    // This engine is the test's own process, on every system one that no service starts again.
+    let way = format!("kill -9 {} ends it", std::process::id());
     if op == "hello" {
         for args in [&["status"][..], &["why", "c0"]] {
             let (_, text, _) = w.doze(args);
-            assert!(text.contains(&said) && text.contains("kill -9"), "{text}");
+            assert!(text.contains(&said) && text.contains(&way), "{text}");
         }
     }
     let up = waiting.wait_with_output().unwrap();

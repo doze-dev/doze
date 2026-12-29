@@ -62,11 +62,42 @@ pub(crate) fn is_a_look(op: &Op) -> bool {
     )
 }
 
+/// How an engine is kept running, which decides what a person does about one that hangs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kept {
+    /// Doze starts it when it is needed, as this person.
+    AsNeeded,
+    /// Linux's service, root's: systemd starts it again when it is killed.
+    Service,
+    /// Somebody started it by hand on Linux, as root (`sudo`) or as this person.
+    ByHand { sudo: bool },
+}
+
+impl Kept {
+    #[cfg(target_os = "linux")]
+    fn of(pid: Option<u32>) -> Kept {
+        use crate::running::lock_holder::{is_anothers, is_the_service};
+        match pid {
+            Some(pid) if !is_the_service(pid) => Kept::ByHand {
+                sudo: is_anothers(pid),
+            },
+            _ => Kept::Service,
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn of(_: Option<u32>) -> Kept {
+        Kept::AsNeeded
+    }
+}
+
 /// An engine that runs and says nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Silent {
     /// Its process, where the system says which it is.
     pub pid: Option<u32>,
+    /// Who may end it, and who starts it again.
+    pub kept: Kept,
     /// How long it was waited for.
     pub waited: Duration,
 }
@@ -75,23 +106,33 @@ impl Silent {
     /// The engine at `socket`, which said nothing for `waited`.
     #[must_use]
     pub fn at(socket: &Path, waited: Duration) -> Silent {
+        let pid = crate::daemon_pid(socket);
         Silent {
-            pid: crate::daemon_pid(socket),
+            pid,
+            kept: Kept::of(pid),
             waited,
         }
     }
 
     /// What a person can do about it. The virtual machine is a process of its own, so the containers do not end with the
-    /// engine (docs/decisions.md of doze-containers).
+    /// engine (docs/decisions.md of doze-containers). A service is killed too, not restarted: systemd waits 90 seconds
+    /// for one that hangs before it ends it.
     #[must_use]
     pub fn fix(&self) -> String {
-        let then = "it starts again when it is next needed";
-        match self.pid {
-            _ if cfg!(target_os = "linux") => {
-                format!("sudo systemctl restart doze-containers · {then}")
+        let (sudo, then) = match self.kept {
+            Kept::AsNeeded => ("", "it starts again when it is next needed"),
+            Kept::Service => ("sudo ", "systemd starts it again"),
+            Kept::ByHand { sudo: true } => ("sudo ", "then start it again as you did before"),
+            Kept::ByHand { sudo: false } => ("", "then start it again as you did before"),
+        };
+        match (self.pid, self.kept) {
+            (Some(pid), _) => {
+                format!("{sudo}kill -9 {pid} ends it, and not its containers; {then}")
             }
-            Some(pid) => format!("kill -9 {pid} ends it, and not its containers; {then}"),
-            None => "doze containers engine logs says what it did last".to_owned(),
+            (None, Kept::Service) => {
+                "sudo systemctl restart doze-containers · it can take 90 seconds".to_owned()
+            }
+            (None, _) => "doze containers engine logs says what it did last".to_owned(),
         }
     }
 
@@ -124,6 +165,7 @@ mod tests {
     fn it_says_who_and_what_to_do() {
         let s = Silent {
             pid: Some(4254),
+            kept: Kept::AsNeeded,
             waited: HELLO_WITHIN,
         };
         assert_eq!(
@@ -133,6 +175,50 @@ mod tests {
         let nobody = Silent { pid: None, ..s };
         let said = nobody.to_string();
         assert!(said.starts_with("the containers engine runs but"), "{said}");
+    }
+
+    #[test]
+    fn the_way_out_is_the_one_that_works_for_this_engine() {
+        let fix = |pid, kept| {
+            let waited = HELLO_WITHIN;
+            Silent { pid, kept, waited }.fix()
+        };
+        let ends = "kill -9 7 ends it, and not its containers;";
+        for (kept, want) in [
+            (
+                Kept::AsNeeded,
+                format!("{ends} it starts again when it is next needed"),
+            ),
+            (
+                Kept::Service,
+                format!("sudo {ends} systemd starts it again"),
+            ),
+            (
+                Kept::ByHand { sudo: true },
+                format!("sudo {ends} then start it again as you did before"),
+            ),
+            (
+                Kept::ByHand { sudo: false },
+                format!("{ends} then start it again as you did before"),
+            ),
+        ] {
+            assert_eq!(fix(Some(7), kept), want);
+        }
+        assert!(fix(None, Kept::Service).starts_with("sudo systemctl restart doze-containers "));
+        assert!(!fix(None, Kept::AsNeeded).contains("systemctl"));
+    }
+
+    /// The engine of this test is one that a person started: `systemctl` would do nothing for it.
+    #[test]
+    fn one_that_has_the_lock_is_named_with_its_way_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = std::fs::File::create(dir.path().join(crate::dirs::DAEMON_LOCK)).unwrap();
+        lock.lock().unwrap();
+        let silent = Silent::at(&dir.path().join("engine.sock"), HELLO_WITHIN);
+        let me = std::process::id();
+        assert_eq!(silent.pid, Some(me));
+        let fix = silent.fix();
+        assert!(fix.starts_with(&format!("kill -9 {me} ")), "{fix}");
     }
 
     #[test]
