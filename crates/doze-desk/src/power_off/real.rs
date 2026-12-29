@@ -1,4 +1,8 @@
 //! What doze runs on this machine, asked to stop before it powers off ([`Machine`]).
+#![allow(
+    clippy::disallowed_methods,
+    reason = "each question is asked on a thread of its own"
+)]
 
 use std::path::Path;
 use std::sync::Arc;
@@ -33,7 +37,7 @@ impl Real {
 }
 
 impl Machine for Real {
-    fn stacks(&self) -> Vec<Stack> {
+    fn stacks(&self) -> Option<Vec<Stack>> {
         let home = self.hub.home();
         let mut keys: Vec<StackKey> = doze_projects::running(home)
             .into_iter()
@@ -46,12 +50,13 @@ impl Machine for Real {
                 keys.push(key);
             }
         }
-        keys.into_iter()
+        let running = keys
+            .into_iter()
             .filter(|key| !state_folder::shared_by_projects(key.dir()))
             .map(|key| {
                 let record = doze_projects::load(key.dir()).ok().flatten();
                 let config = record.as_ref().map(|p| Path::new(&p.config));
-                let folder = config.and_then(Path::parent).filter(|f| f.is_dir());
+                let folder = config.and_then(Path::parent);
                 let named = record.as_ref().map(|p| p.name.clone());
                 let of_dir = || {
                     let dir = key.dir().file_name().unwrap_or_default();
@@ -62,8 +67,8 @@ impl Machine for Real {
                     name: named.filter(|n| !n.is_empty()).unwrap_or_else(of_dir),
                     key,
                 }
-            })
-            .collect()
+            });
+        Some(running.collect())
     }
 
     fn ask(&self, part: &Part) {
@@ -117,16 +122,17 @@ impl Machine for Real {
 }
 
 /// On a thread of its own: nobody waits for it, and the app may be gone before it is over.
-fn apart(f: impl FnOnce() + Send + 'static) {
+pub(super) fn apart(f: impl FnOnce() + Send + 'static) {
     let _ = std::thread::Builder::new()
         .name("power-off".into())
         .spawn(f);
 }
 
 /// `doze down` in its folder, which writes down what was awake before it stops anything. When that cannot be done (the
-/// folder is gone, a `doze up` is at work on it) its daemon is asked itself.
+/// folder is gone or on a disk that does not answer, a `doze up` is at work on it) its daemon is asked itself.
 fn down(s: &Stack, cli: Option<&Cli>) {
     if let (Some(cli), Some(folder)) = (cli, &s.folder)
+        && folder.is_dir()
         && cli
             .stack(&StackAction::Down, (&s.name, folder), &mut Vec::new())
             .is_ok()

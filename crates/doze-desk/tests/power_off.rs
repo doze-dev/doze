@@ -1,5 +1,6 @@
 //! The containers engine before the machine powers off, against the scripted engine: nothing of a person's is stopped for
 //! good, and an engine that does not run is not started.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![cfg(unix)]
 #![allow(clippy::unwrap_used)]
 
@@ -116,7 +117,7 @@ fn one_that_still_boots_is_asked_itself() {
         home: dir.join("home"),
     };
     let real = Real::new(Hub::start(o), Some(cli));
-    let stacks = real.stacks();
+    let stacks = real.stacks().unwrap();
     assert_eq!(stacks.iter().map(|s| &s.key).collect::<Vec<_>>(), [&key]);
     let began = Instant::now();
     stacks.into_iter().for_each(|s| real.ask(&Part::Stack(s)));

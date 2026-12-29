@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::time::Duration;
 
-use super::{LIMIT, LOOK_EVERY, Machine, Notice, Now, Part, Stack, Turns};
+use super::{LIMIT, LOOK_EVERY, Machine, Notice, Now, Part, Patient, Stack, Turns};
 use crate::StackKey;
 
 /// Each part by its name, with how long it takes to end once asked (`None`: for ever).
@@ -65,16 +65,15 @@ impl Fake {
 }
 
 impl Machine for Fake {
-    fn stacks(&self) -> Vec<Stack> {
+    fn stacks(&self) -> Option<Vec<Stack>> {
         let parts = self.takes.iter().map(|(n, _)| stack(n));
         let late = *self.now.borrow() < s(2);
-        parts
-            .filter_map(|p| match p {
-                Part::Stack(s) if s.name == "late" && late => None,
-                Part::Stack(s) if s.name != "shared" && s.name != "engine" => Some(s),
-                _ => None,
-            })
-            .collect()
+        let stacks = parts.filter_map(|p| match p {
+            Part::Stack(s) if s.name == "late" && late => None,
+            Part::Stack(s) if s.name != "shared" && s.name != "engine" => Some(s),
+            _ => None,
+        });
+        Some(stacks.collect())
     }
 
     fn ask(&self, part: &Part) {
@@ -184,4 +183,99 @@ fn the_notice_names_what_it_waits_for_and_when_it_ends() {
     let six: Vec<Part> = ["a", "b", "c", "d", "e", "f"].map(stack).to_vec();
     let lines = Notice::of(&six, s(50), &m).lines;
     assert_eq!(lines, ["a", "b", "c", "and 3 more"]);
+}
+
+/// Every question about the stack `dead` hangs for good, and so does what `lists` says; the others end when asked.
+struct Hangs {
+    lists: bool,
+    asked: std::sync::Mutex<Vec<String>>,
+}
+
+impl Hangs {
+    fn at(&self, part: &Part) {
+        if name(part) == "dead" {
+            hang();
+        }
+    }
+}
+
+fn hang() {
+    loop {
+        std::thread::park();
+    }
+}
+
+impl Machine for Hangs {
+    fn stacks(&self) -> Option<Vec<Stack>> {
+        if !self.lists {
+            hang();
+        }
+        let of = |p| match p {
+            Part::Stack(s) => s,
+            _ => unreachable!(),
+        };
+        Some(vec![of(stack("dead")), of(stack("shop"))])
+    }
+
+    fn ask(&self, part: &Part) {
+        self.at(part);
+        self.asked.lock().unwrap().push(name(part).to_owned());
+    }
+
+    fn ended(&self, part: &Part) -> bool {
+        self.at(part);
+        self.asked.lock().unwrap().iter().any(|n| n == name(part))
+    }
+
+    fn waits_for(&self, part: &Part) -> Vec<String> {
+        self.at(part);
+        Vec::new()
+    }
+}
+
+/// Whatever hangs, a look answers at once, the others are asked and seen to end, and it is over at its limit.
+#[test]
+fn a_machine_that_hangs_holds_up_neither_the_others_nor_the_end() {
+    let m = Patient::new(Hangs {
+        lists: true,
+        asked: std::sync::Mutex::default(),
+    });
+    let mut turns = Turns::of(&m);
+    let mut names = Vec::new();
+    // The clock is the test's own: each look is at a time of the forty seconds.
+    for at in [0, 1, 27, 28, 29, 34, 35] {
+        let began = std::time::Instant::now();
+        let Now::Waits(parts) = turns.look(s(at), &m) else {
+            unreachable!("over at {at}")
+        };
+        let said = Notice::of(&parts, s(at), &m);
+        assert!(began.elapsed() < s(5), "a look took {:?}", began.elapsed());
+        names = parts.iter().map(|p| name(p).to_owned()).collect();
+        assert!(!said.lines.is_empty());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(names, ["dead"], "the others ended");
+    let mut asked = m.machine().asked.lock().unwrap().clone();
+    asked.sort();
+    assert_eq!(asked, ["engine", "shared", "shop"]);
+    assert_eq!(turns.look(LIMIT, &m), Now::Over(vec![stack("dead")]));
+}
+
+/// Not even the list of stacks comes: the rest is asked all the same, and the system goes on in time.
+#[test]
+fn a_list_that_never_comes_is_not_taken_for_nothing_running() {
+    let m = Patient::new(Hangs {
+        lists: false,
+        asked: std::sync::Mutex::default(),
+    });
+    let mut turns = Turns::of(&m);
+    assert_eq!(turns.look(s(0), &m), Now::Waits(vec![]));
+    assert_eq!(Notice::of(&[], s(0), &m).lines, ["looking at what runs"]);
+    assert!(m.machine().asked.lock().unwrap().is_empty());
+    turns.look(s(28), &m);
+    std::thread::sleep(Duration::from_millis(200));
+    turns.look(s(34), &m);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(m.machine().asked.lock().unwrap().len(), 2);
+    assert_eq!(turns.look(LIMIT, &m), Now::Over(vec![]));
 }

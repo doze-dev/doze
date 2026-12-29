@@ -2,15 +2,16 @@
 //! and lets it go on ([`doze_desk::power_off`] decides what, in what order and for how long). Nobody is asked anything, and
 //! an ordinary Quit does not come here: it leaves the stacks running.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use doze_desk::power_off::{LOOK_EVERY, MOST_LINES, Notice, Now, Real, Turns};
+use doze_desk::power_off::{LIMIT, LOOK_EVERY, MOST_LINES, Notice, Now, Patient, Real, Turns};
 use gpui::{
     App, AppContext as _, AsyncApp, Bounds, Context, IntoElement, ParentElement as _, Render,
     Styled as _, Window, WindowBounds, WindowHandle, WindowKind, WindowOptions, div, px, size,
 };
 
 use crate::app::State;
+use crate::aside::Aside as _;
 use crate::outward::Probe as _;
 use crate::theme::{self, ty};
 use crate::widgets::UI_FAMILY;
@@ -26,6 +27,19 @@ pub(crate) fn listen(cx: &mut App) {
     cx.on_power_off(begin);
 }
 
+/// How much later than its limit the system goes on whatever became of the looks: well within what macOS waits.
+const LATE: Duration = Duration::from_secs(1);
+
+/// Lets the system go on after `limit`, on a timer that waits for nothing else (a second time it does nothing).
+fn goes_on(limit: Duration, cx: &mut App) {
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        cx.background_executor().timer(limit).await;
+        eprintln!("doze-app: the system powers off: it has waited {limit:?}");
+        cx.update(|cx| cx.let_power_off());
+    })
+    .detach();
+}
+
 fn begin(cx: &mut App) {
     let Some((hub, facts)) = cx
         .try_global::<State>()
@@ -35,14 +49,15 @@ fn begin(cx: &mut App) {
         return;
     };
     let cli = crate::act::ensure(&hub, &facts, cx).read(cx).cli.clone();
-    let machine = Real::new(hub, cli);
+    let machine = Patient::new(Real::new(hub, cli));
+    goes_on(LIMIT + LATE, cx);
     let began = Instant::now();
     cx.spawn(async move |cx: &mut AsyncApp| {
         let mut seen = (machine, None::<Turns>);
         let mut shown = None;
         loop {
-            // It reads files: not on the main thread.
-            let look = cx.background_executor().spawn(async move {
+            // It asks files and processes: not on the main thread.
+            let look = cx.background_executor().aside(move || {
                 let (machine, turns) = seen;
                 let mut turns = turns.unwrap_or_else(|| Turns::of(&machine));
                 let since = began.elapsed();

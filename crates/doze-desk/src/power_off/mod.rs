@@ -13,14 +13,17 @@
 //! Nothing is killed here: what has not ended after [`LIMIT`] was
 //! asked to, and the system's own signals end it.
 //!
-//! [`Turns`] decides and knows neither a clock nor a process; [`Real`] is the machine; the app draws [`Notice`] and lets
+//! [`Turns`] decides and knows neither a clock nor a process; [`Real`] is the machine, asked through [`Patient`], so that
+//! one part that hangs keeps no other from its turn; the app draws [`Notice`] and lets
 //! the system go on.
 
+mod patient;
 mod real;
 
 use std::path::PathBuf;
 use std::time::Duration;
 
+pub use patient::Patient;
 pub use real::Real;
 
 use crate::StackKey;
@@ -54,8 +57,8 @@ pub enum Part {
 
 /// What doze runs on this machine.
 pub trait Machine {
-    /// The project stacks that run or start.
-    fn stacks(&self) -> Vec<Stack>;
+    /// The project stacks that run or start; `None` while that is not known.
+    fn stacks(&self) -> Option<Vec<Stack>>;
     /// Asks `part` to stop, and does not wait for it.
     fn ask(&self, part: &Part);
     /// Whether nothing of `part` runs, or what was asked of it is over.
@@ -81,13 +84,18 @@ pub struct Turns {
     at: usize,
     /// Whether what is in it was asked.
     asked: bool,
+    /// Whether the machine has said which stacks there are.
+    known: bool,
 }
 
 impl Turns {
     /// Of what runs on `machine` now.
     pub fn of(machine: &dyn Machine) -> Turns {
-        let stacks = machine.stacks().into_iter().map(Part::Stack).collect();
+        let stacks = machine.stacks();
+        let known = stacks.is_some();
+        let stacks = stacks.into_iter().flatten().map(Part::Stack).collect();
         Turns {
+            known,
             turns: [stacks, vec![Part::Shared], vec![Part::Engine]],
             at: 0,
             asked: false,
@@ -100,7 +108,11 @@ impl Turns {
             return;
         };
         let is = |p: &Part, s: &Stack| matches!(p, Part::Stack(o) if o.key == s.key);
-        for s in machine.stacks() {
+        let Some(stacks) = machine.stacks() else {
+            return;
+        };
+        self.known = true;
+        for s in stacks {
             if first.iter().any(|p| is(p, &s)) {
                 continue;
             }
@@ -127,7 +139,8 @@ impl Turns {
                 left.iter().for_each(|p| machine.ask(p));
                 self.asked = true;
             }
-            if !left.is_empty() && since < *until {
+            let over = left.is_empty() && self.known;
+            if !over && since < *until {
                 break;
             }
             self.at += 1;
@@ -136,7 +149,7 @@ impl Turns {
         // This turn's, and what was late in the turns before.
         let begun = self.turns.iter().take(self.at + 1);
         let left: Vec<Part> = begun.flat_map(|parts| open(parts)).collect();
-        if left.is_empty() || since >= LIMIT {
+        if (left.is_empty() && self.known) || since >= LIMIT {
             Now::Over(left)
         } else {
             Now::Waits(left)
@@ -175,6 +188,9 @@ impl Notice {
             let more = lines.len() + 1 - MOST_LINES;
             lines.truncate(MOST_LINES - 1);
             lines.push(format!("and {more} more"));
+        }
+        if lines.is_empty() {
+            lines.push("looking at what runs".to_owned());
         }
         let left = LIMIT.saturating_sub(since).as_secs_f64().ceil();
         Notice {

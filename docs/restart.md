@@ -13,6 +13,9 @@ All of it may take 40 seconds, because macOS gives up after 45. What has not sto
 seconds later. macOS does not wait after a long press of the power button, with an empty battery, or with
 `sudo reboot`.
 
+Whatever hangs meanwhile, a disk, a daemon or the engine, holds up only itself: each question is asked on a thread of its
+own and the last answer stands until the next. A timer that waits for none of them lets the Mac go on after 41 seconds.
+
 Quitting the app is something else. Your projects go on running.
 
 ## With the command alone
