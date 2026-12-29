@@ -100,8 +100,11 @@ impl Computer {
 
 impl Drop for Computer {
     fn drop(&mut self) {
-        for p in doze_projects::list(&self.home()) {
-            kill(&p);
+        // The one of the shared containers last: a project's starts it.
+        let shared = doze_projects::shared::key(&self.home());
+        let all = doze_projects::list(&self.home());
+        for dir in all.iter().map(Project::dir).chain([shared.dir()]) {
+            kill(dir);
         }
         let _ = std::fs::remove_dir_all(&self.root);
     }
@@ -113,9 +116,9 @@ fn free() -> u16 {
     any.local_addr().unwrap().port()
 }
 
-/// Ends the daemon of `p` as a power loss does.
-fn kill(p: &Project) {
-    let pid = doze_daemon::state_folder::identify(p.dir());
+/// Ends the daemon of the state folder `dir` as a power loss does.
+fn kill(dir: &Path) {
+    let pid = doze_daemon::state_folder::identify(dir);
     if let Some(pid) = pid {
         let _ = doze_os::process::kill(pid);
         until("the daemon is gone", || !doze_os::process::alive(pid));
@@ -180,7 +183,7 @@ impl On<'_> {
     }
 
     fn power_loss(&self) {
-        kill(&self.record());
+        kill(self.record().dir());
         self.forget_what_ran();
     }
 
@@ -670,13 +673,7 @@ fn containers_come_back_without_their_engine() {
     assert!(p.doze(&["off", "db"]).ok);
     p.power_loss();
     let shared = doze_projects::shared::key(&c.home());
-    let its = || doze_daemon::state_folder::identify(shared.dir());
-    if let Some(pid) = its() {
-        doze_os::process::kill(pid).unwrap();
-        until("the shared daemon is gone", || {
-            !doze_os::process::alive(pid)
-        });
-    }
+    kill(shared.dir());
     // Whoever asks an engine from here on is seen.
     let place = Path::new(run);
     let engine = UnixListener::bind(doze_containers_client::socket(place)).unwrap();
@@ -686,8 +683,5 @@ fn containers_come_back_without_their_engine() {
     c.restarts();
     p.is_back_asleep();
     assert!(p.is("db", "off") && p.is("cache", "asleep"));
-    if let Some(pid) = its() {
-        doze_os::process::kill(pid).unwrap();
-    }
     assert!(engine.accept().is_err() && docker.accept().is_err());
 }
