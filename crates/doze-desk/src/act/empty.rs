@@ -100,7 +100,17 @@ pub fn setup(cli: &Cli, dir: &Path, way: &str) -> Result<String, String> {
             }
         }
         "empty" => {
-            std::fs::write(dir.join("doze.hcl"), starter(dir)).map_err(|e| failed(e.to_string()))?
+            let file = dir.join("doze.hcl");
+            match doze_os::fs::create_new(&file, starter(dir).as_bytes()) {
+                // Written since the page was opened: by hand, or by `doze init`.
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && file.is_file() => {
+                    record(&cli.home, dir).map_err(|e| failed(e.to_string()))?;
+                    return Ok(format!(
+                        "there is a doze.hcl in {shown} by now: it stays as it is"
+                    ));
+                }
+                written => written.map_err(|e| failed(e.to_string()))?,
+            }
         }
         other => return Err(failed(format!("no way to start called {other:?}"))),
     }
@@ -199,6 +209,27 @@ mod tests {
         assert!(setup(&cli, &dir, "recipes").is_err());
         let e = setup(&cli, &dir, "init").unwrap_err();
         assert!(e.contains("doze init: could not run"), "{e}");
+    }
+
+    /// The page may be open for as long as it takes to write the file in an editor.
+    #[test]
+    fn a_file_written_since_the_page_was_opened_is_kept() {
+        let (dir, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let cli = Cli {
+            program: "/nonexistent/doze".into(),
+            home: home.path().to_path_buf(),
+        };
+        let file = dir.path().join("doze.hcl");
+        std::fs::write(&file, "stack = \"mine\"\n").unwrap();
+        let said = setup(&cli, dir.path(), "empty").unwrap();
+        assert!(said.ends_with("it stays as it is"), "{said}");
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "stack = \"mine\"\n"
+        );
+        let key = record(home.path(), dir.path()).unwrap();
+        let rec = std::fs::read_to_string(key.record()).unwrap();
+        assert!(rec.contains("\"name\":\"mine\""), "{rec}");
     }
 
     /// The address is in words of doze-display, which knows no other crate.

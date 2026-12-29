@@ -7,12 +7,14 @@ use std::path::Path;
 
 mod disks;
 mod folder;
+mod persons;
 mod shown;
 mod watch;
 mod watch_many;
 mod whose;
 pub use disks::{disks_in, no_disk_in, remove_whole};
 pub use folder::{Opened, keep_to_windows, moves_open, rename_folder};
+pub use persons::{create_new, replace};
 pub use shown::{plain, shown, shown_text};
 pub use watch::Watch;
 pub use whose::{Sorted, Whose, remove, sort};
