@@ -151,9 +151,10 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Down, notices: &mut Notice
                 ));
             }
             if a.now {
-                now(ctx, &stack, pid, &awake_in(snap.as_ref()))?;
-                // Of one that ended by itself nothing is left.
-                end_left(ctx, notices, &stack, (cfg.as_ref(), pace))?;
+                // One that ended by itself stopped what it ran.
+                if now(ctx, &stack, pid, &awake_in(snap.as_ref()))? {
+                    end_left(ctx, notices, &stack, (cfg.as_ref(), pace))?;
+                }
                 true
             } else {
                 stop(&stack.key, pid, &mut on(ctx))?
@@ -350,7 +351,9 @@ fn stopping_already(ctx: &mut Ctx<'_>, stack: &Stack, now_too: bool) -> Result<b
     };
     let _ = writeln!(ctx.err, "doze is stopping already; waiting for {what}");
     match now_too {
-        true => now(ctx, stack, pid, &said.unwrap_or_default())?,
+        true => {
+            now(ctx, stack, pid, &said.unwrap_or_default())?;
+        }
         false => wait(&stack.key, pid, STOP_WAIT, &mut on(ctx))?,
     }
     Ok(true)
@@ -381,8 +384,8 @@ fn awake_in(snap: Option<&Snapshot>) -> Vec<String> {
 }
 
 /// Tells the daemon `pid` to cut its stop short, and the person what that is: `names`. One that has not ended by
-/// [`NOW_WAIT`] is killed: comes back once it is gone.
-fn now(ctx: &mut Ctx<'_>, stack: &Stack, pid: u32, names: &[String]) -> Result<(), Diagnostic> {
+/// [`NOW_WAIT`] is killed: comes back once it is gone, with whether it had to be.
+fn now(ctx: &mut Ctx<'_>, stack: &Stack, pid: u32, names: &[String]) -> Result<bool, Diagnostic> {
     for name in names {
         let _ = writeln!(ctx.err, "{name}: {CUT_SHORT}");
     }
@@ -396,7 +399,7 @@ fn now(ctx: &mut Ctx<'_>, stack: &Stack, pid: u32, names: &[String]) -> Result<(
         let _ = stopping::ask(dir, pid);
     }
     if gone_by(&stack.key, pid, told + NOW_WAIT, &mut on(ctx)) {
-        return Ok(());
+        return Ok(false);
     }
     let secs = NOW_WAIT.as_secs();
     let _ = writeln!(
@@ -411,7 +414,7 @@ fn now(ctx: &mut Ctx<'_>, stack: &Stack, pid: u32, names: &[String]) -> Result<(
         );
     }
     if gone_by(&stack.key, pid, Instant::now() + DIES_WITHIN, &mut |_| {}) {
-        return Ok(());
+        return Ok(true);
     }
     stuck(
         format!("the doze daemon (pid {pid}) was killed, and the system has not ended it"),

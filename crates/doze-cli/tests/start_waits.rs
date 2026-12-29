@@ -38,6 +38,11 @@ app "piped" {
   env_file = "env.pipe"
 }
 
+container "boxed" {
+  image    = "nginx:1"
+  env_file = "env.pipe"
+}
+
 task "tasked" {
   run      = "test \"$TOKEN\" = whole"
   env_file = "task.pipe"
@@ -115,8 +120,22 @@ fn a_start_that_hangs_says_in_what_and_holds_up_nobody() {
         ("early", "running setup: sleep 602"),
         ("piped", "env.pipe, which is a named pipe"),
     ];
-    let (code, text, _) = w.doze(&["up", "web"]);
-    assert_eq!(code, Some(0), "{text}");
+    let (code, text, took) = w.doze(&["up", "web"]);
+    assert!(
+        code == Some(0) && took < Duration::from_secs(8),
+        "{took:?}: {text}"
+    );
+    // A container's is read when doze.hcl is, so a pipe is refused, and holds up neither that nor the others.
+    let (code, text, took) = w.doze(&["wake", "boxed"]);
+    assert!(
+        code != Some(0) && took < Duration::from_secs(8),
+        "{took:?}: {text}"
+    );
+    assert!(text.contains("env.pipe is not a regular file"), "{text}");
+    // Lint does not call a pipe that is there missing.
+    let (_, lint, _) = w.doze(&["lint"]);
+    assert!(!lint.contains("does not exist"), "{lint}");
+    assert!(lint.contains("is not a regular file"), "{lint}");
     let ups: Vec<Child> = waits
         .iter()
         .map(|(name, _)| w.begin(&["up", name]))
