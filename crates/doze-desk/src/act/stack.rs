@@ -338,6 +338,8 @@ pub struct Ran {
     pub old_folder: Option<OldFolder>,
     /// The data its containers start without now, a sentence each.
     pub without: Vec<String>,
+    /// Why a setting that was turned on does nothing here (`doze settings`).
+    pub not_here: String,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -351,6 +353,8 @@ struct Envelope {
     ok: bool,
     #[serde(default)]
     error: Option<EnvelopeError>,
+    #[serde(default)]
+    data: serde_json::Value,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -483,10 +487,12 @@ pub fn read_ran(exit_ok: bool, stdout: &str, stderr: &str) -> Ran {
             without.push(w);
         }
     }
+    let not_here = env.data.get("not_here").and_then(|v| v.as_str());
     Ran {
         ok: exit_ok && env.ok,
         printed,
         without,
+        not_here: not_here.unwrap_or_default().to_owned(),
         differs: error.differs,
         leaves: error.data_asks,
         old_folder: error.old_folder,

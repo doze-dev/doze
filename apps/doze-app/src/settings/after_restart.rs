@@ -17,6 +17,21 @@ fn turn(program: PathBuf, home: &Path, on: bool) -> Ran {
     cli.run(home, &args)
 }
 
+/// What is said once it is switched `on`, or off.
+fn said(ran: &Ran, on: bool) -> String {
+    match (ran.ok, on) {
+        (true, true) if !ran.not_here.is_empty() => {
+            format!(
+                "projects do not come back by themselves here: {}",
+                ran.not_here
+            )
+        }
+        (true, true) => "projects that ran will come back after a restart, asleep".into(),
+        (true, false) => "after a restart, nothing will run until you start it".into(),
+        (false, _) => ran.printed.trim().to_owned(),
+    }
+}
+
 impl SettingsView {
     pub(crate) fn set_after_restart(&mut self, cx: &mut Context<Self>) {
         let on = !self.after_restart;
@@ -34,12 +49,7 @@ impl SettingsView {
             let ran = job.await;
             let _ = this.update(cx, |v, cx| {
                 v.after_restart = doze_projects::settings::after_restart(v.hub.home());
-                let said = match (ran.ok, on) {
-                    (true, true) => "projects that ran will come back after a restart, asleep",
-                    (true, false) => "after a restart, nothing will run until you start it",
-                    (false, _) => ran.printed.trim(),
-                };
-                cx.emit(SettingsEvent::Say(said.to_owned(), !ran.ok));
+                cx.emit(SettingsEvent::Say(said(&ran, on), !ran.ok));
                 cx.notify();
             });
         })
@@ -67,4 +77,22 @@ pub(crate) fn renew_at_start(home: PathBuf) {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::said;
+
+    #[test]
+    fn nothing_is_promised_where_nothing_starts_it() {
+        let ran = |stdout: &str| doze_desk::act::read_ran(true, stdout, "");
+        let here = ran(r#"{"ok": true, "data": {"after_restart": true, "login_item": "/x"}}"#);
+        assert!(said(&here, true).contains("will come back"));
+        let not = r#"{"ok": true, "data": {"after_restart": true, "not_here": "not in CI"}}"#;
+        let not = said(&ran(not), true);
+        assert_eq!(
+            not,
+            "projects do not come back by themselves here: not in CI"
+        );
+    }
 }
