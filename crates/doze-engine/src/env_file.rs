@@ -112,7 +112,7 @@ pub(crate) fn counts(e: &Engine, svc: &Service, file: &Path) -> bool {
     let Kind::Process(spec) = &svc.kind else {
         return false;
     };
-    let Ok(now) = spec.from_env_file() else {
+    let Ok(now) = spec.env_file_vars() else {
         return false;
     };
     let name = &svc.name;

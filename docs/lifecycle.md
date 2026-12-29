@@ -109,8 +109,8 @@ A module's program notices the closed channel and ends by itself.
 
 The daemon runs with the `doze.hcl` it read when it started. `doze up` compares the two and starts a new daemon when a
 block, a setting of the whole project, a module's version in `doze.lock` or the names have changed. Until then
-`doze sync` lists what differs, applies nothing and ends with exit code 1. A restart of the daemon stops everything for a
-moment and wakes what was awake.
+`doze sync` lists what differs, applies nothing and ends with exit code 1, and `doze status` ends with a line that
+says it. A restart of the daemon stops everything for a moment and wakes what was awake.
 
 The `env_file` of a container belongs to this too, for a container gets its variables when it is made: `doze sync` names
 the file and the variables, and `doze up` applies it.

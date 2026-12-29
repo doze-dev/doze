@@ -181,6 +181,14 @@ fn health(detail: &str) -> (&'static str, Vec<String>, Tone) {
     }
 }
 
+/// What a stop is called: only a restart stops something for a saved file.
+fn stopped(why: &Cause) -> &'static str {
+    match why {
+        Cause::Watch(_) => "restarted",
+        _ => "slept",
+    }
+}
+
 /// The last `n` events across `stacks`, newest first: wakes (with what asked), sleeps, crashes, restarts, give-ups,
 /// failed starts and a module's conditions; and the shared containers' own lines (`once`). A `wake` is said by its
 /// `ready`; steps and pins are not news here.
@@ -215,12 +223,11 @@ pub fn recent(
                     r.extend(short(&c));
                     ("woke", r, Tone::Bright)
                 }
-                EventKind::Sleep if matches!(e.cause, Cause::Watch(_)) => (
-                    "restarted",
+                EventKind::Sleep => (
+                    stopped(&e.cause),
                     short(&e.cause).into_iter().collect(),
                     Tone::Text,
                 ),
-                EventKind::Sleep => ("slept", short(&e.cause).into_iter().collect(), Tone::Text),
                 EventKind::Crash => (
                     "crashed",
                     vec![first_line(&e.detail).to_owned()],

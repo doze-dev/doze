@@ -767,15 +767,11 @@ mod tests {
             ..Drift::default()
         };
         let by = |said: Option<&Build>, files: bool| {
-            let variables = Vec::new();
-            drift(None).recorded_by(
-                (said, &own),
-                Some(Edited {
-                    files,
-                    variables,
-                    ..Edited::default()
-                }),
-            )
+            let edited = Edited {
+                files,
+                ..Edited::default()
+            };
+            drift(None).recorded_by((said, &own), Some(edited))
         };
         for (said, why) in [
             (
@@ -825,8 +821,18 @@ mod tests {
             Some("doze v0.4.0 started it, and this is v0.5.0; mail is new in doze.hcl")
         );
         assert!(d.human(crate::paint::Paint::new(false)).contains("+ mail"));
-        // Nothing differs: nothing to restart for, whoever started it.
-        let same = Drift::default().recorded_by((Some(&old), &own), None);
+    }
+
+    /// Nothing differs: nothing to restart for, whoever started it.
+    #[test]
+    fn a_stack_that_has_it_all_is_not_restarted_for_another_doze() {
+        let build = |version: &str| Build {
+            version: version.into(),
+            protocol: 2,
+            commit: "a".into(),
+        };
+        let builds = (Some(&build("v0.4.0")), &build("v0.5.0"));
+        let same = Drift::default().recorded_by(builds, None);
         assert_eq!(same.reason(), None);
         assert!(!same.cannot_tell(), "every print is what it was");
     }

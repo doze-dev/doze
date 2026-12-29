@@ -176,10 +176,10 @@ impl ProcessSpec {
 
     /// The variables it is given on top of doze's environment (Go's `envFor`).
     pub fn env_for(&self, ctx: &PlanCtx, private: Option<u16>) -> BTreeMap<String, String> {
-        self.env_with(ctx, private, self.from_env_file().unwrap_or_default())
+        self.env_with(ctx, private, self.env_file_vars().unwrap_or_default())
     }
 
-    /// [`Self::env_for`], with what [`Self::from_env_file`] read.
+    /// [`Self::env_for`], with what [`Self::env_file_vars`] read.
     fn env_with(
         &self,
         ctx: &PlanCtx,
@@ -198,7 +198,7 @@ impl ProcessSpec {
 
     /// What its program gets of its `env_file` as the file is now: not a variable that the block's `env` or doze sets
     /// over it. Nothing without an `env_file`; an error when the file cannot be read.
-    pub(crate) fn from_env_file(&self) -> std::io::Result<BTreeMap<String, String>> {
+    pub(crate) fn env_file_vars(&self) -> std::io::Result<BTreeMap<String, String>> {
         let Some(file) = &self.env_file else {
             return Ok(BTreeMap::new());
         };
@@ -279,10 +279,10 @@ impl ProcessSpec {
 
     /// The plan for one start, `private` being the port picked for it when fronted.
     pub fn planned(&self, ctx: &PlanCtx, private: Option<u16>) -> Result<Planned, String> {
-        self.planned_with(ctx, private, self.from_env_file().unwrap_or_default())
+        self.planned_with(ctx, private, self.env_file_vars().unwrap_or_default())
     }
 
-    /// [`Self::planned`], with what [`Self::from_env_file`] read.
+    /// [`Self::planned`], with what [`Self::env_file_vars`] read.
     pub(crate) fn planned_with(
         &self,
         ctx: &PlanCtx,
