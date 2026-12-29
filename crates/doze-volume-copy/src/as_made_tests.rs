@@ -47,13 +47,11 @@ fn image(all: &[E<'_>]) -> BTreeMap<PathBuf, Is> {
 
 #[test]
 fn only_a_file_that_is_not_the_images_was_written() {
-    let its = || {
-        Ok(image(&[
-            Dir("html/"),
-            File("html/index.php", "<?php"),
-            Link("html/a", "b"),
-        ]))
-    };
+    let its = image(&[
+        Dir("html/"),
+        File("html/index.php", "<?php"),
+        Link("html/a", "b"),
+    ]);
     let cases = [
         ("nothing", vec![Dir("0/")], false),
         // postgres:18 makes them before it looks for its password.
@@ -84,7 +82,7 @@ fn only_a_file_that_is_not_the_images_was_written() {
     ];
     for (what, volume, want) in cases {
         assert_eq!(
-            differs(tar_of(&volume).as_slice(), its).unwrap(),
+            differs(tar_of(&volume).as_slice(), &its).unwrap(),
             want,
             "{what}"
         );
@@ -92,11 +90,27 @@ fn only_a_file_that_is_not_the_images_was_written() {
 }
 
 #[test]
-fn an_image_with_nothing_there_is_asked_only_when_there_is_a_file() {
-    let never = || panic!("asked");
-    assert!(!differs(tar_of(&[Dir("0/"), Dir("0/a/")]).as_slice(), never).unwrap());
-    let none = || Ok(BTreeMap::new());
-    assert!(differs(tar_of(&[File("0/a", "")]).as_slice(), none).unwrap());
+fn of_an_image_with_nothing_there_every_file_was_written() {
+    let none = BTreeMap::new();
+    assert!(!differs(tar_of(&[Dir("0/"), Dir("0/a/")]).as_slice(), &none).unwrap());
+    assert!(differs(tar_of(&[File("0/a", "")]).as_slice(), &none).unwrap());
+}
+
+/// The engine shows one place at a time: asked for the image with the volume half read, it said nothing for a minute, and
+/// each `doze up` of a half made mysql waited for that.
+#[test]
+fn the_image_is_read_before_the_volume_is_opened() {
+    let opened = std::cell::Cell::new(false);
+    let image = || {
+        assert!(!opened.get(), "the volume is open");
+        Ok(BTreeMap::new())
+    };
+    let tar = tar_of(&[File("0/a", "x")]);
+    let volume = || {
+        opened.set(true);
+        Ok(tar.as_slice())
+    };
+    assert!(compared(image, volume).unwrap());
 }
 
 #[test]

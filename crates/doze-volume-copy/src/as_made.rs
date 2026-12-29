@@ -43,13 +43,24 @@ pub fn written(
         .collect();
     let mounts: Vec<(&str, &str)> = named.iter().map(|(n, v)| (n.as_str(), *v)).collect();
     let open = Mounted::of(engine, container, &mounts, stop)?;
-    let mut out = Vec::new();
-    for ((its, _), at) in mounts.iter().zip(volumes) {
+    let all = mounts.iter().zip(volumes);
+    let out = all.map(|((its, _), at)| {
         let image = || images(engine, container, &at.path, stop);
-        out.push(differs(open.read(its, stop)?, image)?);
-    }
+        compared(image, || open.read(its, stop))
+    });
+    let out = out.collect::<io::Result<_>>()?;
     open.close()?;
     Ok(out)
+}
+
+/// The image first, and all of it: the engine shows no second place while somebody is still reading a first one, and a
+/// volume that is only half read holds it until `stop` ends the wait.
+fn compared<R: Read>(
+    image: impl FnOnce() -> io::Result<BTreeMap<PathBuf, Is>>,
+    volume: impl FnOnce() -> io::Result<R>,
+) -> io::Result<bool> {
+    let has = image()?;
+    differs(volume()?, &has)
 }
 
 /// What the image has at `path`. Of a container that does not run the engine shows its root alone, without its volumes, and
@@ -65,9 +76,11 @@ fn images(
         &format!("/containers/{container}/archive?path={}", escaped(path)),
         until(stop),
     );
-    let Ok(from) = from else {
+    let from = match from {
+        Ok(from) => from,
+        Err(e) if stop() => return Err(e),
         // No such place in the image, or no such container any more: then nothing in the volume is known to be the image's.
-        return Ok(BTreeMap::new());
+        Err(_) => return Ok(BTreeMap::new()),
     };
     let mut all = BTreeMap::new();
     for entry in tar::Archive::new(from).entries()? {
@@ -79,20 +92,13 @@ fn images(
     Ok(all)
 }
 
-/// Whether there is a file in the tar `from` that `image` does not have so. The image is asked only when there is one.
-fn differs(
-    from: impl Read,
-    image: impl FnOnce() -> io::Result<BTreeMap<PathBuf, Is>>,
-) -> io::Result<bool> {
-    let (mut image, mut has) = (Some(image), BTreeMap::new());
+/// Whether there is a file in the tar `from` that the image, which `has` these, does not have so.
+fn differs(from: impl Read, has: &BTreeMap<PathBuf, Is>) -> io::Result<bool> {
     let mut all = tar::Archive::new(from);
     for entry in all.entries()? {
         let mut entry = entry?;
         if entry.header().entry_type().is_dir() {
             continue;
-        }
-        if let Some(ask) = image.take() {
-            has = ask()?;
         }
         let at = under(&entry)?;
         let Some(its) = has.get(&at) else {
