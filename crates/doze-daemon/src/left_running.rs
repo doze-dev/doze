@@ -137,7 +137,7 @@ pub enum Pace {
     /// What needs another before that, and each with its whole time.
     InOrder,
     /// As a daemon stops at `doze down --now`: all at once, a process killed when it still runs two seconds later. A
-    /// container keeps its own stop time, which its engine sees to; a long one is not waited for ([`ENDS_WITHIN`]).
+    /// container keeps its own stop time, which its engine sees to; a long one is not waited for (`ENDS_WITHIN`).
     Now,
 }
 
