@@ -374,9 +374,10 @@ fn sentence(v: &words::Instance, idle: Duration, pills: Vec<Pill>) -> (Vec<Pill>
     )
 }
 
-/// The countdown while it dozes.
+/// The countdown while it dozes. None for one that works: when that is done, and it sleeps, nobody knows.
 pub fn countdown(v: &words::Instance, idle: Duration, now: SystemTime) -> Option<Countdown> {
-    if v.state != State::Idle || idle.is_zero() {
+    let works = v.holders.iter().any(|h| matches!(h, Holder::Work(_)));
+    if v.state != State::Idle || works || idle.is_zero() {
         return None;
     }
     let gone = now.duration_since(v.idle_since?).unwrap_or_default();
@@ -479,5 +480,27 @@ fn up_phrase(look: Look, up: &str, sep: &str) -> String {
         format!("{} for {up}", look.word())
     } else {
         format!("{}{sep}{up}", Look::Awake.word())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// It says "working", so it does not say too when it sleeps.
+    #[test]
+    fn one_that_works_does_not_count_down() {
+        let idle = Duration::from_secs(120);
+        let now = SystemTime::now();
+        let mut v = words::Instance {
+            state: State::Idle,
+            idle_since: Some(now - Duration::from_secs(30)),
+            ..words::Instance::default()
+        };
+        assert!(countdown(&v, idle, now).is_some());
+        v.holders = vec![Holder::Work(
+            "working (23% CPU) with nobody connected".into(),
+        )];
+        assert!(countdown(&v, idle, now).is_none());
     }
 }
