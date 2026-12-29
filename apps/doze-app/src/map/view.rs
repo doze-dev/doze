@@ -364,9 +364,20 @@ impl MapView {
     }
 }
 
+impl MapView {
+    /// The window's colours, or the muted ones for what is only the last word.
+    fn colours(&self, cx: &gpui::App) -> Tokens {
+        if self.last_word {
+            tokens(cx).muted()
+        } else {
+            tokens(cx)
+        }
+    }
+}
+
 impl Render for MapView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = tokens(cx);
+        let t = self.colours(cx);
         let (_, _, w, h) = self.viewport.get();
         // A small map is fitted again when its box changes width, as Go's re-measures (ResizeObserver).
         let narrower = (self.cam.size.0 - w).abs() > 0.5 && self.small();

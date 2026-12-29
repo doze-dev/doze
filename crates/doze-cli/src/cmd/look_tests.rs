@@ -155,7 +155,7 @@ fn every_surface_says_the_same_word_for_every_phase_and_intent() {
 #[test]
 fn a_restart_warns_that_off_is_lost_and_sync_leaves_off_out() {
     let snap = snapshot();
-    let lost = crate::cmd::reread::lost(&snap);
+    let lost = crate::cmd::reread::lost(&snap, false);
     assert!(lost.contains(&"off being off".to_owned()), "{lost:?}");
     assert!(lost.contains(&"off-up being off".to_owned()), "{lost:?}");
     // Paused is doze.hcl's own: a restart reads it again, so nothing is lost.

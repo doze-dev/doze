@@ -353,12 +353,13 @@ fn few_of_each(rows: Vec<(String, Line)>) -> Vec<(String, Line)> {
 /// The end of `c`'s kept log, once it is read.
 fn last_lines(m: &Model, c: &Container) -> Vec<Line> {
     const SHOWN: usize = 4;
-    let Some((_, lines)) = m
-        .why
-        .as_ref()
-        .filter(|(id, lines)| *id == c.id && !lines.is_empty())
-    else {
-        return Vec::new();
+    let lines = match m.why.as_ref().filter(|(id, _)| *id == c.id) {
+        Some((_, Ok(lines))) if !lines.is_empty() => lines,
+        Some((_, Err(why))) => {
+            let unread = doze_containers_view::why::unread_line(why);
+            return vec![Line::new(), Line::new().dim(unread)];
+        }
+        _ => return Vec::new(),
     };
     let mut out = vec![
         Line::new(),

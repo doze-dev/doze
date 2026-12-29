@@ -115,3 +115,26 @@ fn a_daemon_that_ended_its_side_sees_the_client_hang_up() {
         drop(c);
     });
 }
+
+/// Dials, and goes on only once the daemon has said its last and closed.
+#[derive(Debug)]
+struct Late(std::path::PathBuf);
+
+impl doze_control::conn::Dialer for Late {
+    fn dial(&self) -> std::io::Result<Box<dyn doze_control::conn::Conn>> {
+        let listener = LocalListener::bind(&self.0)?;
+        let conn = LocalStream::connect(&self.0)?;
+        let mut daemon = listener.accept()?;
+        say(&mut daemon, &Frame::leaving("it ends"));
+        Ok(Box::new(conn))
+    }
+}
+
+#[test]
+fn the_last_words_of_a_daemon_that_has_hung_up_are_heard() {
+    let at = std::env::temp_dir().join(format!("dzc-late-{}.sock", std::process::id()));
+    let e = Client::new(Late(at.clone())).dial().unwrap_err();
+    let _ = std::fs::remove_file(&at);
+    assert_eq!(e.code(), Some(fault::LEAVING), "{e:?}");
+    assert!(e.to_string().contains("it ends"), "{e}");
+}

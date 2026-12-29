@@ -69,7 +69,7 @@ fn sleep_one(
     match conn.try_call(op) {
         Ok(a) => Ok((acted(container_of(a, "container.sleep")?, Did::Slept), None)),
         Err(f) if f.code == ErrorCode::Unchanged => Ok((acted(before, Did::WasAsleep), None)),
-        Err(f) => Err(refused(&f, asked, inv)),
+        Err(f) => Err(refused(&f, inv)),
     }
 }
 
@@ -145,5 +145,6 @@ fn slept(acted: Vec<Acted>, refused: Vec<Value>, here: Here, routed: &[Routed]) 
         notes,
         here,
         refused,
+        left: Vec::new(),
     }
 }

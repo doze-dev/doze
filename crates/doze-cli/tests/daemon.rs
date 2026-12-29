@@ -72,6 +72,8 @@ fn up_starts_the_daemon_and_down_stops_it() {
             exe: &exe,
             config: &config,
             vars: &[],
+            asleep: false,
+            in_its_place: false,
         },
     )
     .unwrap_or_else(|e| panic!("{e}"));

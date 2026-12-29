@@ -17,6 +17,8 @@ pub enum Stays {
     NoPort,
     /// It holds its port itself (`direct = true`, or a module doze does not sit in front of).
     OwnPort,
+    /// It is one of these two, and wakes with the first use of the project, as it ran before a restart of the computer.
+    FirstUse,
     /// A daemon that does not say.
     #[default]
     Unsaid,
@@ -30,6 +32,7 @@ impl Stays {
             "told" => Stays::Told,
             "no_port" => Stays::NoPort,
             "own_port" => Stays::OwnPort,
+            "first_use" => Stays::FirstUse,
             _ => Stays::Unsaid,
         }
     }
@@ -43,7 +46,7 @@ pub fn stays_up(v: &Instance) -> Option<String> {
         Stays::Told => "doze.hcl says sleep = \"never\"",
         Stays::NoPort => "it has no port, so no connection could wake it",
         Stays::OwnPort => "it holds its port itself, so doze could not wake it on a connection",
-        Stays::Unsaid => "it never sleeps on its own",
+        Stays::FirstUse | Stays::Unsaid => "it never sleeps on its own",
     };
     Some(format!("{RUNS_ON}: {why}"))
 }
@@ -73,7 +76,35 @@ pub fn left_asleep(snap: &Snapshot) -> Vec<&str> {
         .collect()
 }
 
-/// What to do about `names`, which are [`left_asleep`]. `None` for none.
+/// Those of [`left_asleep`] that only `doze wake` wakes: a connection wakes one that has an address, and the first use of
+/// the project one that ran before a restart.
+#[must_use]
+pub fn by_hand(snap: &Snapshot) -> Vec<&str> {
+    let mut names = left_asleep(snap);
+    names.retain(|n| {
+        let v = snap.instances.iter().find(|v| v.name == *n);
+        !v.is_some_and(|v| matches!(v.stays, Stays::Told | Stays::FirstUse))
+    });
+    names
+}
+
+/// What wakes with the first use of a project that came back after a restart. `None`: nothing waits for that.
+#[must_use]
+pub fn at_first_use(snap: &Snapshot) -> Option<String> {
+    let waits = snap.instances.iter().filter(|v| v.stays == Stays::FirstUse);
+    let names: Vec<&str> = waits.map(|v| v.name.as_str()).collect();
+    let (wake, they) = match names.as_slice() {
+        [] => return None,
+        [_] => ("wakes", "it"),
+        _ => ("wake", "they"),
+    };
+    Some(format!(
+        "{} {wake} with the first use of the project, as {they} ran before the restart",
+        names.join(", ")
+    ))
+}
+
+/// What to do about `names`, which are [`by_hand`]. `None` for none.
 #[must_use]
 pub fn wake_by_hand(names: &[&str]) -> Option<String> {
     let (last, before) = names.split_last()?;
@@ -91,6 +122,10 @@ pub(crate) fn woken_by(v: &Instance) -> String {
         Stays::Told | Stays::Unsaid => {
             format!("only a connection to it wakes it, or doze wake {}", v.name)
         }
+        Stays::FirstUse => format!(
+            "wakes with the first use of the project, as before the restart; doze wake {} does it now",
+            v.name
+        ),
     }
 }
 
@@ -124,11 +159,20 @@ mod tests {
             ],
             ..Snapshot::default()
         };
-        let names = left_asleep(&snap);
-        assert_eq!(names, ["payments", "mailer"]);
+        assert_eq!(left_asleep(&snap), ["payments", "mailer"]);
+        // A connection wakes payments.
+        assert_eq!(by_hand(&snap), ["mailer"]);
         assert_eq!(
-            wake_by_hand(&names).unwrap(),
-            "payments and mailer do not wake with the rest; to wake: doze wake payments mailer"
+            wake_by_hand(&["mailer", "jobs"]).unwrap(),
+            "mailer and jobs do not wake with the rest; to wake: doze wake mailer jobs"
+        );
+        assert_eq!(at_first_use(&snap), None);
+        let mut back = snap.clone();
+        back.instances[5].stays = Stays::parse("first_use");
+        assert_eq!(by_hand(&back), [""; 0]);
+        assert_eq!(
+            at_first_use(&back).unwrap(),
+            "mailer wakes with the first use of the project, as it ran before the restart"
         );
         assert_eq!(wake_by_hand(&[]), None);
         let by = |n: usize| woken_by(&snap.instances[n]);

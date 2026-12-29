@@ -1,6 +1,7 @@
 //! ⌘K's model against the Go app's palette goldens (`internal/desk/view/testdata/shop-palette-*.json`, doze 23b73d6)
 //! and every assertion of Go's `TestPaletteListsWhatIsAtHandThenAVerbThenNothing`: the shop fixture through a real
 //! hub, keyed `shop-1` as Go's test keys it, beside a stopped `acme` that last started api and web.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![allow(
     clippy::unwrap_used,
     clippy::panic,

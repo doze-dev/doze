@@ -5,10 +5,10 @@
 use doze_containers_client::control::ContainerPhase;
 use doze_containers_view::docker::Pointed;
 use doze_containers_view::engine::{StopVerb, stop_ask};
-use doze_containers_view::{container, default, format};
+use doze_containers_view::{container, default, format, volumes};
 
 use super::state::EngineState;
-use crate::act::{Button, Dialog, Fact, Kv, Span};
+use crate::act::{Button, Dialog, Fact, Kv, Mark, Span};
 
 /// "Use Doze": point the machine's default Docker socket here (`doze containers default`, behind the password).
 pub const VERB_DEFAULT: &str = "containers-default";
@@ -26,19 +26,34 @@ pub const VERB_SHOW: &str = "containers-show";
 /// "Remove `<volume>`": `volume.remove` on the one target, after its name was typed.
 pub const VERB_REMOVE_VOLUME: &str = "containers-remove-volume";
 
+/// Whether the yes `verb` acts on what the engine held as the question was put: another engine is not asked it
+/// (`super::state::EngineState::still`).
+#[must_use]
+pub fn asks_the_engine(verb: &str) -> bool {
+    [
+        VERB_SLEEP,
+        VERB_REMOVE,
+        VERB_TURN_OFF,
+        VERB_CLEAR,
+        VERB_REMOVE_VOLUME,
+    ]
+    .contains(&verb)
+}
+
 /// "Remove…" on a Volumes row: a volume is data, so its name is typed first (as a reset asks), and Cancel is the
 /// default. One that a container mounts is not offered for removal: the dialog says which and closes. Nothing
 /// when the engine holds no such volume.
 #[must_use]
 pub fn remove_volume(e: &EngineState, name: &str) -> Option<Dialog> {
     let v = e.volumes.iter().find(|v| v.name == name)?;
-    let size = format::bytes(v.bytes);
+    // One that was not measured may hold data: it is not said to be empty.
+    let holds = volumes::holds(v);
     if !v.used_by.is_empty() {
         let mut d = dialog(
             "containers-volume-used",
             &format!("{name} is in use"),
             &format!(
-                "{} mounts it, and it holds {size}. Remove {} first; the volume stays until then.",
+                "{} mounts it, and it {holds}. Remove {} first; the volume stays until then.",
                 v.used_by.join(", "),
                 if v.used_by.len() == 1 { "it" } else { "them" }
             ),
@@ -58,7 +73,7 @@ pub fn remove_volume(e: &EngineState, name: &str) -> Option<Dialog> {
         danger: true,
         title: format!("Remove {name}? This deletes data"),
         sentence: vec![Span::plain(format!(
-            "The volume and the {size} in it go for good. No container mounts it now."
+            "The volume {holds}, which goes for good with it. No container mounts it now."
         ))],
         facts: vec![Fact {
             k: "deletes".to_owned(),
@@ -68,7 +83,7 @@ pub fn remove_volume(e: &EngineState, name: &str) -> Option<Dialog> {
                     strong: true,
                     mono: true,
                 },
-                Span::plain(format!(" · {size}")),
+                Span::plain(format!(" · {}", volumes::held([v.bytes]))),
             ],
             tone: "text".to_owned(),
         }],
@@ -91,6 +106,7 @@ pub(super) fn kv(k: &str, v: impl Into<String>, mono: bool) -> Kv {
         k: k.to_owned(),
         v: v.into(),
         mono,
+        mark: Mark::None,
     }
 }
 
@@ -202,13 +218,10 @@ pub fn clear_exited(e: &EngineState) -> Option<Dialog> {
 
 /// What Clear removes, by name, and the stacks' stopped containers it leaves, so that neither is a surprise.
 fn clear_rows(removes: &[String], keeps: &[String]) -> Vec<Kv> {
-    let mut rows = vec![kv("Removes", removes.join(", "), true)];
+    let mut rows = vec![kv("Removes", removes.join(", "), true).marked(Mark::Ends)];
     if !keeps.is_empty() {
-        rows.push(kv(
-            "Keeps",
-            format!("{} (their stacks')", keeps.join(", ")),
-            true,
-        ));
+        let kept = format!("{} (their stacks')", keeps.join(", "));
+        rows.push(kv("Keeps", kept, true).marked(Mark::Kept));
     }
     rows
 }

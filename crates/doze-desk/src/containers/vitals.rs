@@ -111,6 +111,9 @@ fn state(e: &EngineState, now_ms: u64) -> (&'static str, String) {
     let Some(v) = &e.engine else {
         return ("z", absent(e).0.to_owned());
     };
+    if let Some(silent) = e.silence(now_ms) {
+        return ("y", silent);
+    }
     let pill = machine::pill(v, now_ms);
     let text = match v.vm {
         VmPhase::Awake | VmPhase::Asleep => pill.text,
@@ -137,6 +140,9 @@ fn note(e: &EngineState, now_ms: u64) -> String {
     let Some(v) = &e.engine else {
         return absent(e).1;
     };
+    if e.hangs_since.is_some() {
+        return "this is what it said last".to_owned();
+    }
     match v.vm {
         VmPhase::Awake => {
             if let Some(w) = v.last_wake.as_ref().filter(|w| wake::fresh(w, now_ms)) {

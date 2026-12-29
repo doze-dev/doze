@@ -106,3 +106,18 @@ async fn a_connection_to_a_removed_instance_does_not_count_against_one_added_und
     assert_eq!(e.get("db").unwrap().conns, 0);
     e.shutdown().await;
 }
+
+/// Whether it stays up is known before it ever ran: a stack that starts asleep names what a person has to wake.
+#[tokio::test]
+async fn what_never_sleeps_is_known_before_it_runs() {
+    let d = Dir::new("live-rests");
+    let no_port = || doze_engine::ProcessSpec::new(run(&["listen", "0"]), d.path());
+    let e = Engine::builder("t", d.path())
+        .service(svc("web", listener(&d, 0)))
+        .service(svc("worker", no_port()))
+        .build()
+        .unwrap();
+    e.add(svc("late", no_port())).unwrap();
+    let on = |name: &str| e.get(name).unwrap().always_on;
+    assert_eq!([on("web"), on("worker"), on("late")], [false, true, true]);
+}

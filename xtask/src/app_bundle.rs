@@ -19,9 +19,11 @@
 //!   scheme unless `--no-scheme`); the icon is the doze mark (`apps/doze-app/assets/brand/doze.svg`) rendered by `sips`
 //!   at every size `iconutil` wants.
 //! - Signing: with `DOZE_SIGN_ID` (a Developer ID in the keychain) it signs with the hardened runtime and the
-//!   entitlements, and with `NOTARY_KEY_PATH`, `NOTARY_KEY_ID` and `NOTARY_ISSUER_ID` it notarises and staples; with
-//!   neither it signs ad hoc, which is enough to run here. CI signs only when its secrets exist.
-//! - The identity is `dev.doze.app.dev` unless `--id` says otherwise (CI and a release pass `--id dev.doze.app`), so a
+//!   entitlements; without it, ad hoc, which is enough to run here. A release's bundle is made ad hoc too, and
+//!   `tools/release-mac` signs it again and has Apple notarise it.
+//! - `--version` is the release's, `0.3.0` or `0.4.0-beta.1`. Apple's two keys take numbers only, so a beta has `0.4.0`
+//!   there and its whole version in `CFBundleGetInfoString`, which Finder shows; the programs inside say it whole.
+//! - The identity is `dev.doze.app.dev` unless `--id` says otherwise (a release passes `--id dev.doze.app`), so a
 //!   local bundle never takes the installed app's place; `--no-scheme` also leaves the `doze://` scheme out.
 //!
 //! The bundle is written to `--out` (default `<target>/bundle/Doze.app`); nothing is installed anywhere.
@@ -69,15 +71,9 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             "--out" => o.out = Some(PathBuf::from(value()?)),
             "--version" => {
                 o.version = value()?;
-                // CFBundleVersion is numbers and dots (Apple); a tag or a sha goes elsewhere.
-                if !o
-                    .version
-                    .split('.')
-                    .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
-                    || o.version.split('.').count() > 3
-                {
+                if numbers(&o.version).is_none() {
                     return Err(format!(
-                        "--version {} is not one to three numbers with dots (Apple's form)",
+                        "--version {} is not one to three numbers with dots, with -beta.N after them for a beta",
                         o.version
                     ));
                 }
@@ -97,6 +93,17 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         return Err("--engine-pin and --containers each name the engine: give one".into());
     }
     Ok(o)
+}
+
+/// The numbers of a version, which is all that Apple's `CFBundleVersion` and `CFBundleShortVersionString` take:
+/// `0.4.0` of `0.4.0-beta.1`. `None` for what is not a version (a tag, a commit).
+fn numbers(version: &str) -> Option<&str> {
+    let whole = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
+    let (core, beta) = version
+        .split_once("-beta.")
+        .map_or((version, None), |(c, n)| (c, Some(n)));
+    (core.split('.').all(whole) && core.split('.').count() <= 3 && beta.is_none_or(whole))
+        .then_some(core)
 }
 
 pub(crate) fn run(args: &[String]) -> ExitCode {
@@ -267,7 +274,8 @@ fn info_plist(o: &Opts, root: &Path) -> Result<String, String> {
         .replace("__SCHEME__", &scheme)
         .replace("__NAME__", &o.name)
         .replace("__ID__", &o.id)
-        .replace("__VERSION__", &o.version))
+        .replace("__VERSION__", &o.version)
+        .replace("__NUMBERS__", numbers(&o.version).unwrap_or("0")))
 }
 
 /// The doze mark as an `.icns`: `sips` renders the SVG at each size, `iconutil` packs them.
@@ -291,8 +299,7 @@ fn icon(out: &Path) -> Result<(), String> {
         .arg(&set))
 }
 
-/// A Developer ID with the hardened runtime when `DOZE_SIGN_ID` is set (and notarised when the notary's key is too);
-/// ad hoc otherwise. Then the signature is checked.
+/// A Developer ID with the hardened runtime when `DOZE_SIGN_ID` is set; ad hoc otherwise. Then the signature is checked.
 fn sign(app: &Path) -> Result<(), String> {
     let id = std::env::var("DOZE_SIGN_ID").unwrap_or_default();
     // A second program in Contents/MacOS (the `doze` of `--cli`) is signed before the bundle: codesign refuses a
@@ -329,7 +336,6 @@ fn sign(app: &Path) -> Result<(), String> {
                 .arg(t))?;
         }
         println!("app-bundle: signed with {id}");
-        notarise(app)?;
     }
     sh(Command::new("codesign")
         .args(["--verify", "--deep", "--strict"])
@@ -346,42 +352,43 @@ fn ident<'a>(target: &Path, app: &Path) -> &'a [&'a str] {
     }
 }
 
-/// Notarises and staples, when `NOTARY_KEY_PATH`, `NOTARY_KEY_ID` and `NOTARY_ISSUER_ID` are all set.
-fn notarise(app: &Path) -> Result<(), String> {
-    let var = |k: &str| std::env::var(k).unwrap_or_default();
-    let (key, key_id, issuer) = (
-        var("NOTARY_KEY_PATH"),
-        var("NOTARY_KEY_ID"),
-        var("NOTARY_ISSUER_ID"),
-    );
-    if key.is_empty() || key_id.is_empty() || issuer.is_empty() {
-        println!("app-bundle: not notarised (no NOTARY_KEY_PATH, NOTARY_KEY_ID, NOTARY_ISSUER_ID)");
-        return Ok(());
-    }
-    let zip = app.with_extension("app.zip");
-    sh(Command::new("ditto")
-        .args(["-c", "-k", "--keepParent"])
-        .arg(app)
-        .arg(&zip))?;
-    sh(Command::new("xcrun")
-        .args(["notarytool", "submit"])
-        .arg(&zip)
-        .args([
-            "--wait", "--key", &key, "--key-id", &key_id, "--issuer", &issuer,
-        ]))?;
-    sh(Command::new("xcrun").args(["stapler", "staple"]).arg(app))?;
-    let _ = std::fs::remove_file(&zip);
-    sh(Command::new("ditto")
-        .args(["-c", "-k", "--keepParent"])
-        .arg(app)
-        .arg(&zip))?;
-    println!("app-bundle: notarised and stapled; {}", zip.display());
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{info_plist, parse, replaceable};
+    use super::{info_plist, numbers, parse, replaceable};
+
+    #[test]
+    fn a_beta_has_numbers_where_apple_wants_them_and_its_version_where_finder_shows_it() {
+        for (version, plain) in [
+            ("0.4.0", Some("0.4.0")),
+            ("0.4.0-beta.12", Some("0.4.0")),
+            ("0.4.0-beta", None),
+            ("0.4.0-rc.1", None),
+            ("0.4.0-beta.1.2", None),
+            ("v0.4.0", None),
+            ("1.2.3.4", None),
+        ] {
+            assert_eq!(numbers(version), plain, "{version}");
+            let args = ["--version".to_owned(), version.to_owned()];
+            assert_eq!(parse(&args).is_ok(), plain.is_some(), "{version}");
+        }
+        let args = ["--version".to_owned(), "0.4.0-beta.12".to_owned()];
+        let o = parse(&args).unwrap_or_else(|e| unreachable!("{e}"));
+        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
+        let p = info_plist(&o, root).unwrap_or_default();
+        let after = |key: &str| {
+            let (_, rest) = p
+                .split_once(&format!("<key>{key}</key>"))
+                .unwrap_or_default();
+            let (_, rest) = rest.split_once("<string>").unwrap_or_default();
+            rest.split_once("</string>")
+                .unwrap_or_default()
+                .0
+                .to_owned()
+        };
+        assert_eq!(after("CFBundleShortVersionString"), "0.4.0");
+        assert_eq!(after("CFBundleVersion"), "0.4.0");
+        assert_eq!(after("CFBundleGetInfoString"), "Doze 0.4.0-beta.12");
+    }
 
     #[test]
     fn an_app_this_task_did_not_make_is_never_replaced() {

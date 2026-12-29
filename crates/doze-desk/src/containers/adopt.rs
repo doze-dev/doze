@@ -57,7 +57,7 @@ pub fn notice(e: &EngineState, docker: Option<&Docker>) -> Dialog {
         || e.images.iter().map(|i| i.unique_bytes).sum(),
         |d| d.images_bytes,
     );
-    let volumes: u64 = e.volumes.iter().map(|v| v.bytes).sum();
+    let volumes = doze_containers_view::volumes::held(e.volumes.iter().map(|v| v.bytes));
     let count = |n: usize, b: u64| format!("{n} · {}", format::bytes(b));
     let mut rows = vec![
         kv(
@@ -66,7 +66,7 @@ pub fn notice(e: &EngineState, docker: Option<&Docker>) -> Dialog {
             true,
         ),
         kv("Images", count(e.images.len(), images), true),
-        kv("Volumes", count(e.volumes.len(), volumes), true),
+        kv("Volumes", format!("{} · {volumes}", e.volumes.len()), true),
     ];
     if let Some(d) = docker {
         rows.push(kv("docker points at", points_at(d), false));

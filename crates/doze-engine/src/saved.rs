@@ -273,7 +273,7 @@ async fn decide(e: &Engine, name: &str, mut changed: BTreeMap<PathBuf, Moves>) -
         new.retain(|file, _| !open.contains(file));
         // Never a pipe: reading it would take from the program what somebody writes for it.
         let vars = env_file.and_then(|(f, moves)| {
-            let text = doze_os::fs::read_regular(&f).ok()?;
+            let text = doze_os::dotenv::text_of(&f).ok()?;
             let change =
                 crate::saved_since::change(&f, moves, What::Variables(String::new(), None));
             Some((f, text, change))

@@ -242,3 +242,15 @@ async fn the_endpoint_does_not_wait_for_a_container_being_made_or_reset() {
     let said = told.recv_timeout(std::time::Duration::from_secs(5));
     assert_eq!(said, Ok(true), "it waited for the work on db");
 }
+
+/// A container that was made ready before, and an engine that hangs since: the start is over after one silence, and says so.
+#[test]
+fn one_that_was_ready_is_not_started_in_an_engine_that_hangs() {
+    let s = Scratch::new("madesilent");
+    let p = planner(&s.0, DB);
+    let engine = to_prepare(&s.0, None, &[]);
+    p.prepare().unwrap();
+    engine.hold("hello");
+    let why = p.prepare().unwrap_err();
+    assert!(why.contains("does not answer"), "{why}");
+}

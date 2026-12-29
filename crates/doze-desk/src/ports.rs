@@ -1,6 +1,7 @@
 //! A port another process holds (the PortClash board, Go `serve/portclash.go`): what holds the port a crash could not
 //! have (its daemon's `held_by` says which) now, from `lsof` (or `ss` where there is none, on Linux). A lookup is a
 //! fork and tens of milliseconds, so each port's answer is kept for a few seconds, and a page asks off the UI thread.
+#![allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 
 use std::collections::HashMap;
 use std::process::Command;

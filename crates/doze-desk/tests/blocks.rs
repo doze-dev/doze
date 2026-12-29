@@ -2,6 +2,7 @@
 //! tree page, the daemon's asleep refusal said as it said it, and a form's refusal under the field it names. The
 //! requests the daemon saw are checked too: a value is never asked with `wake` unless the press said so, and a form
 //! sends every field.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 mod common;

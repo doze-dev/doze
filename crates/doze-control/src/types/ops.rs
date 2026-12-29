@@ -81,6 +81,9 @@ names! {
         Release = "release",
         /// Rust daemon, additive: the project's record of its tasks is what a restore that is in place left for it.
         Restored = "restored",
+        /// Rust daemon, additive: a person says that what the unfinished first start of a container left in its volumes is
+        /// good. It is remembered for them until they are deleted. Starts nothing; of any other container it changes nothing.
+        AsItIs = "asitis",
         /// Rust daemon, additive: the stack's doze.hcl loaded through its module catalog, each module checking its own
         /// block (lint's second pass): its warnings as `lines`, unchecked module types as `unchecked`.
         Lint = "lint",
@@ -115,6 +118,10 @@ names! {
         /// place. It decides under the lock that lets connections in: nobody is connected and nothing is being done for
         /// a project, and it ends; or it says why not, and nothing changes.
         ShareStop = "share.stop",
+        /// Rust daemon, additive: a daemon that brought its project back after a restart ends, so that a person's `doze up`
+        /// can start one with their environment. It decides under the lock that lets connections in: nothing is awake and
+        /// nobody is being served, and it ends; or it says `in_use`, and nothing changes.
+        GiveWay = "give_way",
         Subscribe = "subscribe",
         Events = "events",
         Cancel = "cancel",

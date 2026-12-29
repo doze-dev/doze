@@ -79,9 +79,9 @@ fn a_wide_window_graphs_all_four_beside_the_list() {
  │ ✗ build-tmp                   exited (1)          - │ │ ▂▂▂▃▄▅▅▆▆▆▇▁▂▂▃▃▄▄▅▆▇▇▇▁▁▂▃    ▆▆▆▆▆▆▆▇▇▇▇▇▇▇▇▇▇██████████ │
  │   nginx                                          3h │ │                                                            │
  │                                                     │ │ address        api.shop.containers.doze:8080               │
- │ ● happy_kare                  awake               - │ │ published      localhost:8081 → 8080 this Mac's port →     │
+ │ ● happy_kare                  awake               - │ │ published      localhost:8081 → 8080 · this Mac's port →   │
  │   nginx · localhost:8080                         2m │ │                the container's                             │
- │                                                     │ │ sleeps         not by itself --label                       │
+ │                                                     │ │ sleeps         not by itself · --label                     │
  │                                                     │ │                dev.doze.sleep=<seconds> gives it a rule    │
  │                                                     │ │ memory         69 MB                                       │
  │                                                     │ │ image          acme/api:1                                  │
@@ -119,12 +119,12 @@ fn a_window_of_eighty_columns_graphs_them_on_the_details() {
  ▃▃▄▅▅▅▆▇█▁▂▂▂▃▄▅▅▆▆▆▇▁▂▂▃▃▄▄▅▆▇▇▇▁▁▂▃    ▅▅▅▅▅▅▅▆▆▆▆▆▆▆▆▆▆▇▇▇▇▇▇▇▇▇▇██████████
 
  address        api.shop.containers.doze:8080
- published      localhost:8081 → 8080 this Mac's port → the container's
+ published      localhost:8081 → 8080 · this Mac's port → the container's
  connect        nc -vz api.shop.containers.doze 8080
- sleeps         not by itself --label dev.doze.sleep=<seconds> gives it a rule
+ sleeps         not by itself · --label dev.doze.sleep=<seconds> gives it a
+                rule
  memory         69 MB
  image          acme/api:1
-
 
 
 
@@ -187,7 +187,7 @@ fn a_narrow_window_stands_the_graphs_one_under_another() {
  ▅▅▅▅▅▅▅▅▅▅▆▆▆▆▆▆▆▆▆▆▇▇▇▇▇▇▇▇▇▇██████████
 
  address        api.shop.containers.doze:8080
- published      localhost:8081 → 8080 this
+ published      localhost:8081 → 8080 · this
                 Mac's port → the container's
  connect        nc -vz
                 api.shop.containers.doze 8080
@@ -382,9 +382,9 @@ fn a_panel_with_rows_for_some_graphs_drops_the_last_first_and_still_says_them() 
  │ on their own                                       │ │ CPU 13.5% · Net ↓ 3.0 KB/s ↑ 1.2 KB/s · Processe… │
  │ ✗ build-tmp                  exited (1)          - │ │                                                   │
  │   nginx                                         3h │ │ address        api.shop.containers.doze:8080      │
- │                                                    │ │ published      localhost:8081 → 8080 this Mac's   │
- │ ● happy_kare                 awake               - │ │                port → the container's             │
- │   nginx · localhost:8080                        2m │ │ sleeps         not by itself --label              │
+ │                                                    │ │ published      localhost:8081 → 8080 · this       │
+ │ ● happy_kare                 awake               - │ │                Mac's port → the container's       │
+ │   nginx · localhost:8080                        2m │ │ sleeps         not by itself · --label            │
  ╰────────────────────────────────────────────────────╯ ╰─ d shows the rest ────────────────────────────────╯
 
  ⏎ how to connect  l logs  s shell  d details  z sleep  x stop  : go to  ^k find anything  ? keys  q quit",

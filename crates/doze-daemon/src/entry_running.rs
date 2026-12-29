@@ -20,16 +20,22 @@ pub(super) async fn reap_modules(catalog: Arc<Catalog>) {
 /// stop and given its grace, so a database writes what it holds; the new daemon then starts each from its data, as
 /// after any stop. A leftover is never kept running: its output went to the dead daemon, and an app was reached on a
 /// port only that daemon knew.
-pub(super) async fn stop_leftovers(engine: &doze_engine::Engine, cfg: &doze_config::Config) {
+pub(super) async fn stop_leftovers(stack: &super::Assembled) {
+    let (engine, cfg) = (&stack.engine, &stack.cfg);
     // Each line reaches the log as it is said: whoever started this daemon waits on its log, and a database that
     // takes its time to stop must not look like a daemon that hangs.
     let (run, of) = (engine.stack().run_dir(), cfg.clone());
     let order = move || crate::left_running::order(&run, &of);
-    let (holds, silent) = doze_os::task::blocking(order).await.unwrap_or_default();
-    if let Some(why) = silent {
+    let (holds, silent) = doze_os::task::apart("look", order)
+        .await
+        .unwrap_or_default();
+    if let Some(why) = &silent {
         say(format_args!(
             "{why}: what a stopped daemon left behind is stopped all at once"
         ));
+    }
+    if silent.is_none() {
+        first_starts_left(stack).await;
     }
     match engine
         .reconcile(holds, |line| say(format_args!("{line}")))
@@ -39,6 +45,27 @@ pub(super) async fn stop_leftovers(engine: &doze_engine::Engine, cfg: &doze_conf
         Ok(swept) => say(format_args!("{}", leftovers_said(&swept))),
         Err(e) => say(format_args!("{e}")),
     }
+}
+
+/// Of what a killed daemon had started, a first start that is not finished has some time to be, before all of it is stopped:
+/// cut off, it would leave a part of a set-up.
+async fn first_starts_left(stack: &super::Assembled) {
+    let ran = doze_engine::leftovers::recorded(&stack.engine.stack().run_dir());
+    let mut each = tokio::task::JoinSet::new();
+    for p in stack
+        .containers
+        .now()
+        .iter()
+        .filter(|p| ran.contains(&p.want().block))
+    {
+        let (p, dir) = (p.clone(), stack.cfg.data_dir.clone());
+        each.spawn(doze_os::task::apart("look", move || {
+            let over = || crate::stopping::is_asked(dir.as_ref(), std::process::id());
+            let mut line = |l: String| say(format_args!("{l}"));
+            p.left_alone(crate::container::LEFT_WAITS, &over, &mut line);
+        }));
+    }
+    while each.join_next().await.is_some() {}
 }
 
 /// Finishes the resets an earlier daemon was stopped in the middle of, and answers those that outlast the wait
@@ -70,9 +97,13 @@ pub(crate) fn leftovers_said(swept: &[doze_engine::pidfile::Swept]) -> String {
 /// stopped at once, and what has not exited 2 s later is killed.
 pub(super) async fn shut_down(
     engine: &doze_engine::Engine,
+    containers: &crate::container::Containers,
     mut stop: doze_os::signal::Stop,
     told: &crate::stopping::Stopping,
 ) {
+    if told.is_told_now() {
+        crate::container::stop_soon(&containers.now()).await;
+    }
     let shutdown = engine.shutdown();
     tokio::pin!(shutdown);
     let mut hurried = false;
@@ -87,6 +118,8 @@ pub(super) async fn shut_down(
                 hurried = true;
                 say(format_args!("told to stop now: stopping everything still running at once"));
                 engine.hurry();
+                let all = containers.now();
+                doze_os::task::spawn(async move { crate::container::cut_short(&all).await });
             }
         }
     }
@@ -103,13 +136,16 @@ pub(super) fn watch(
     )
 }
 
-/// The stack's containers made ready in the background, and followed while the daemon runs: those its stack takes out
-/// of the run stopped, and its picture of each held to the engine's (`crate::container::truth`).
+/// The stack's containers made ready in the background, unless nobody asked for this daemon (`crate::asleep`), and followed
+/// while it runs: those its stack takes out of the run stopped, and its picture of each held to the engine's
+/// (`crate::container::truth`).
 pub(super) fn start_containers(
     engine: &doze_engine::Engine,
     containers: &crate::container::Containers,
 ) -> [tokio::task::JoinHandle<()>; 3] {
-    crate::container::prepare_all(&containers.now());
+    if !crate::asleep::is() {
+        crate::container::prepare_all(&containers.now());
+    }
     [
         crate::container::pulling::tell_of_images(engine, containers),
         crate::container::keep_off_stopped(engine, containers),
@@ -120,18 +156,70 @@ pub(super) fn start_containers(
 /// After the engine's shutdown: no instance is taken out of the run any more, and every container the engine still has
 /// up is stopped, since no front door is left to wake it (`crate::container`'s settle table); so is every container a
 /// module instance started on the built-in engine.
+///
+/// Each has its own stop time, and one that the containers engine does not answer for is given up (`container::engine`).
+/// `doze down --now` waits for none of it: the engine is asked for all of them at once, which is what stops them, and has
+/// [`ASKED_WITHIN`] to take that in.
 pub(super) async fn settle_containers(
     watching: [tokio::task::JoinHandle<()>; 3],
     containers: &crate::container::Containers,
-    d: &crate::Daemon,
-    owned: tokio::task::JoinHandle<()>,
+    (d, owned): (&crate::Daemon, tokio::task::JoinHandle<()>),
+    told: &crate::stopping::Stopping,
 ) {
     for w in watching {
         w.abort();
     }
-    crate::container::stop_all_left(&containers.now()).await;
-    crate::container::for_modules::stop_all(d, owned).await;
+    told.waits_for(crate::stopping::THE_ENGINES);
+    let all = containers.now();
+    let owners = crate::container::for_modules::owners(d);
+    let up = crate::container::StillUp::of(&all, owners);
+    let run = d.inner.engine.stack().run_dir();
+    let stop = stop_containers(&all, &up, (d, owned), told);
+    up.handed_over(
+        &run,
+        &crate::container::engine_socket(&d.engine().stack().home),
+        stop,
+    )
+    .await;
 }
+
+async fn stop_containers(
+    all: &[Arc<crate::container::ContainerPlanner>],
+    up: &crate::container::StillUp,
+    (d, owned): (&crate::Daemon, tokio::task::JoinHandle<()>),
+    told: &crate::stopping::Stopping,
+) {
+    let in_order = async {
+        crate::container::stop_all_left(all, up).await;
+        crate::container::for_modules::stop_all(d, owned, up).await;
+    };
+    tokio::select! {
+        biased;
+        () = in_order => return,
+        () = told.told_now() => {}
+    }
+    say(format_args!(
+        "told to stop now: the containers engine is asked to stop what it still has up, and not waited for"
+    ));
+    // Another round: one whose turn had not come is asked for now, too.
+    let modules = crate::container::for_modules::stop_all_now(d, up);
+    let asked = async { tokio::join!(modules, crate::container::stop_all_left(all, up)) };
+    // One that is still being stopped then is killed, as is every process of the stack.
+    let cut = async {
+        crate::container::cut_short(all).await;
+        std::future::pending::<()>().await;
+    };
+    let _ = tokio::time::timeout(ASKED_WITHIN, async {
+        tokio::select! {
+            _ = asked => {}
+            () = cut => {}
+        }
+    })
+    .await;
+}
+
+/// How long the containers engine is given to take in what it is asked by a daemon that was told to stop now.
+const ASKED_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// The soft limit on open files the daemon asks for (at most the hard limit; macOS caps it at 10,240 anyway).
 #[cfg(unix)]

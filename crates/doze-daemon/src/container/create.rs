@@ -12,7 +12,7 @@ use super::engine::{all_volumes, free_port, said, stop_old};
 use super::first_start::{FirstStart, VOLUME_LABEL, new_id};
 use super::image::AnyDoes;
 use super::made_for::Elses;
-use super::request::{BLOCK_LABEL, Private, STACK_LABEL, Want};
+use super::request::{BLOCK_LABEL, KEPT_LABEL, Private, STACK_LABEL, Want};
 use super::{Volumes, kept, last};
 use doze_containers_client::Client;
 use doze_containers_proto::ErrorCode;
@@ -79,8 +79,22 @@ pub(super) fn create(
         });
     }
     last::note(notes, want, &v, &kept);
+    unnamed(want, &v, first)?;
     kept::write(notes, &want.container, &set_aside, &kept)?;
     Ok((v.id, private))
+}
+
+/// Notes the unnamed volumes that the engine made for the container `v`: those it did not take over (`kept.rs`). One that
+/// has run may have written to them, and nothing new is known of them.
+pub(super) fn unnamed(want: &Want, v: &ContainerView, first: &FirstStart) -> Result<(), String> {
+    if v.started_ms.is_some() {
+        return Ok(());
+    }
+    let over = v.request.labels.get(KEPT_LABEL).map(String::as_str);
+    let over: Vec<&str> = over.unwrap_or_default().split(',').collect();
+    let new = kept::named(&v.request.mounts)
+        .filter(|n| !over.contains(n) && !want.volumes.iter().any(|w| w == n));
+    first.unnamed(&new.map(str::to_owned).collect::<Vec<_>>())
 }
 
 /// The unnamed volumes for a container that has none before it to say which they are.

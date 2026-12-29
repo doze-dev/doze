@@ -314,7 +314,7 @@ pub fn found(dir: &Path, old: &Path) -> bool {
     says(dir, FOUND, old)
 }
 
-fn put(p: &mut Project, key: &str, value: &str) {
+pub(crate) fn put(p: &mut Project, key: &str, value: &str) {
     if let Ok(json) = serde_json::to_vec(value) {
         p.extra.insert(key.to_owned(), Raw(json));
     }
@@ -325,7 +325,7 @@ pub(crate) fn number_in(p: &Project) -> Option<String> {
     text(p, FOLDER)
 }
 
-fn text(p: &Project, key: &str) -> Option<String> {
+pub(crate) fn text(p: &Project, key: &str) -> Option<String> {
     serde_json::from_slice(p.extra.get(key)?.bytes()).ok()
 }
 

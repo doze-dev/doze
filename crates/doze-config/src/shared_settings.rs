@@ -26,6 +26,8 @@ pub struct SharedContainer {
     /// The file `env_file` names, whose variables are among the settings; empty if none. For the warning that there is no
     /// such file: where a project keeps its variables is no setting.
     pub env_file: String,
+    /// Why that file could not be read, though it is there: then nobody is asked for the container.
+    pub unread: Option<String>,
 }
 
 /// The settings of a shared container.
@@ -80,31 +82,30 @@ pub(crate) mod carried {
 }
 
 impl SharedSettings {
-    /// The settings of the container block `i`; `None` for any other block.
-    pub(crate) fn of(i: &Instance) -> Option<SharedSettings> {
+    /// The settings of the container block `i`, and why its `env_file` is not among them; `None` for any other block.
+    pub(crate) fn of(i: &Instance) -> Option<(SharedSettings, Option<String>)> {
         let mut container = i.container()?.clone();
         if let Ok(image) = container.image.parse::<Reference>() {
             // Two spellings of one image are one setting.
             container.image = image.familiar();
         }
-        let file = std::mem::take(&mut container.env_file);
-        if Path::new(&file).is_file() {
-            let mut env = doze_engine::process::parse_env_file(Path::new(&file));
-            env.append(&mut container.env);
-            container.env = env;
-        }
+        let file = crate::container_env::from_file(&std::mem::take(&mut container.env_file));
+        let mut env = file.vars;
+        env.append(&mut container.env);
+        container.env = env;
         container.unset_mounts.clear();
         container.volumes.order_by(|a, b| a.name.cmp(&b.name));
         container.mounts.order_by(|a, b| a.path.cmp(&b.path));
         let mut ports = i.ports.clone();
         ports.iter_mut().for_each(|p| p.url.clear());
         ports.order_by(|a, b| a.name.cmp(&b.name));
-        Some(SharedSettings {
+        let settings = SharedSettings {
             ports,
             port: i.port,
             protocol: i.protocol,
             container,
-        })
+        };
+        Some((settings, file.unread))
     }
 
     /// The image, as a person writes it.

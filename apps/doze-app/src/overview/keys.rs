@@ -12,22 +12,13 @@ pub(super) fn keys(
     t: &Tokens,
     v: &OverviewView,
     (lit, lens, small): (bool, bool, bool),
+    starting: bool,
 ) -> impl IntoElement {
     let arrows = |up: &str, down: &str| format!("{}{}", chip_of(up), chip_of(down));
     let (keys, note): (Vec<(String, &str)>, &str) = if v.view == View::Setup {
         super::setup::keys()
-    } else if v.home.stopped.is_some() {
-        (
-            vec![
-                (arrows("Service above", "Service below"), "move"),
-                (chip_of("Wake or sleep"), "start with this one"),
-                (chip_of("Up as last time"), "up as last time"),
-                (chip_of("Choose what starts…"), "choose what starts"),
-                (chip_of("Filter"), "filter"),
-                (chip_of("Close"), "home"),
-            ],
-            "nothing runs while the stack is down",
-        )
+    } else if starting || v.home.stopped.is_some() {
+        not_up_keys(starting, v.still_runs())
     } else {
         match v.view {
             View::Map if small => small_map_keys(lit),
@@ -77,6 +68,39 @@ pub(super) fn keys(
         }
     };
     keys_bar(t, &keys, note)
+}
+
+/// Of a stack that is not up.
+fn not_up_keys(starting: bool, still_runs: bool) -> (Vec<(String, &'static str)>, &'static str) {
+    match starting || still_runs {
+        true => moving_keys(),
+        false => stopped_keys(),
+    }
+}
+
+/// Of a stack on its way up, or not all stopped: no start is offered. What it starts with is chosen, or what still runs is
+/// to be stopped first; the page has the button.
+fn moving_keys() -> (Vec<(String, &'static str)>, &'static str) {
+    let arrows = chip_of("Service above") + &chip_of("Service below");
+    let keys = vec![
+        (arrows, "move"),
+        (chip_of("Filter"), "filter"),
+        (chip_of("Close"), "home"),
+    ];
+    (keys, "")
+}
+
+fn stopped_keys() -> (Vec<(String, &'static str)>, &'static str) {
+    let arrows = chip_of("Service above") + &chip_of("Service below");
+    let keys = vec![
+        (arrows, "move"),
+        (chip_of("Wake or sleep"), "start with this one"),
+        (chip_of("Up as last time"), "up as last time"),
+        (chip_of("Choose what starts…"), "choose what starts"),
+        (chip_of("Filter"), "filter"),
+        (chip_of("Close"), "home"),
+    ];
+    (keys, "nothing runs while the stack is down")
 }
 
 /// A small map's keys and note, as Go's flow has them: a click selects, ⏎ opens the selection.
@@ -136,4 +160,21 @@ fn map_keys(lit: bool, lens: bool) -> (Vec<(String, &'static str)>, &'static str
         ],
         note,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::not_up_keys;
+
+    /// What a start begins with is chosen when it is under way, and what still runs is to be stopped first.
+    #[test]
+    fn a_stack_that_starts_or_still_runs_offers_no_start() {
+        let offers = |starting, still_runs| {
+            let (keys, _) = not_up_keys(starting, still_runs);
+            keys.iter()
+                .any(|(_, what)| *what == "start with this one" || *what == "up as last time")
+        };
+        assert!(offers(false, false));
+        assert!(!offers(true, false) && !offers(false, true));
+    }
 }

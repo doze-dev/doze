@@ -65,11 +65,30 @@ fn a_fixtures_settings_touch_nothing_on_this_machine(cx: &mut TestAppContext) {
     let item = vcx.update(|_, cx| s.read(cx).login_item.clone());
     if let Some(p) = &item {
         assert!(p.starts_with(std::env::temp_dir()), "{p:?}");
-        vcx.update(|_, cx| s.update(cx, |s, cx| s.set_login(cx)));
+        vcx.update(|_, cx| s.update(cx, |s, cx| s.set_login(true, cx)));
+        vcx.run_until_parked();
         assert!(p.is_file());
-        vcx.update(|_, cx| s.update(cx, |s, cx| s.set_login(cx)));
+        vcx.update(|_, cx| s.update(cx, |s, cx| s.set_login(false, cx)));
+        vcx.run_until_parked();
         assert!(!p.exists());
     }
+    // Nor does it change what comes back after a restart.
+    let home = vcx.update(|_, cx| s.read(cx).hub.home().to_path_buf());
+    vcx.update(|_, cx| s.update(cx, |s, cx| s.set_after_restart(cx)));
+    vcx.run_until_parked();
+    assert!(!vcx.update(|_, cx| s.read(cx).after_restart));
+    assert!(!home.join(doze_projects::settings::FILE).exists());
+    // What the command says meanwhile is read, but not on the thread that draws, which would panic here.
+    doze_projects::settings::set_after_restart(&home, true).unwrap();
+    vcx.update(|_, cx| {
+        s.update(cx, |s, cx| {
+            s.fixture = false;
+            s.read_after_restart(cx);
+            s.fixture = true;
+        });
+    });
+    vcx.run_until_parked();
+    assert!(vcx.update(|_, cx| s.read(cx).after_restart));
     // Repair and clean-up say a fixture does nothing, and do nothing.
     vcx.update(|_, cx| {
         s.update(cx, |s, cx| {

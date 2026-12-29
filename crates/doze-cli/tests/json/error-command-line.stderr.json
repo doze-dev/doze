@@ -1,0 +1,14 @@
+{
+  "error": {
+    "code": "usage",
+    "exit": 2,
+    "fix": "doze containers ps --help",
+    "id": "DZ0101",
+    "message": "`--al` is not something this command takes",
+    "notes": [
+      "did you mean `--all`?"
+    ]
+  },
+  "kind": "Error",
+  "schema": "doze/v2"
+}

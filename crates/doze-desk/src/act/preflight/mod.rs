@@ -5,6 +5,7 @@
 //!
 //! What is looked at (who listens, which ports this user can bind, which domains are set up) is gathered first
 //! ([`Looked`]), so the checks themselves are a plain function the tests can feed.
+#![allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 
 mod instance;
 mod ports;
@@ -19,7 +20,7 @@ use doze_display as words;
 
 use super::dialog::and_words;
 use super::starting::{Starting, starting_set};
-use crate::overview::{Shape, config_error};
+use crate::overview::{Shape, config_error_in, read_text};
 use crate::ports::Holder;
 
 /// What the checks found.
@@ -181,11 +182,11 @@ pub fn preflight(
     }
     if let Some(msg) = &shape.error {
         p.blocked = true;
-        let c = config_error(
+        let c = config_error_in(
             &dir.join("doze.hcl"),
             msg,
-            None,
-            std::time::SystemTime::now(),
+            (None, std::time::SystemTime::now()),
+            &read_text,
         );
         let mut check = bad(
             "doze.hcl has a mistake".into(),

@@ -60,10 +60,12 @@ $ doze containers rm web
 exit 1
 stderr:
 | error[DZ0712]: You cannot remove a running container web. Stop the container before attempting removal or force remove
+|   files written in a container go with it; its volumes stay
 |   fix: doze containers rm -f web
 tty exit 1
 tty stderr:
 | ⟨1;38;5;203m▌⟨0m ⟨1;38;5;203merror[DZ0712]:⟨0m ⟨1mYou cannot remove a running container web. Stop the container before attempting removal or force remove⟨0m
+| ⟨1;38;5;203m▌⟨0m files written in a container go with it; its volumes stay
 | ⟨1;38;5;203m▌⟨0m ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze containers rm -f web⟨0m
 
 $ doze containers rm -f web
@@ -139,8 +141,9 @@ tty stderr:
 $ doze containers run -d -p 8081:80 --name web2 nginx
 exit 0
 stdout:
-|   ● web2 started
+| 7765623200000000000000000000000000000000000000000000000000000000
 stderr:
+|   ● web2 started
 |   Next: doze containers logs -f web2   ·   doze containers stop web2
 tty exit 0
 tty stdout:
@@ -211,8 +214,8 @@ stdout:
 |   "name": "job",
 |   "published": [],
 |   "request": {
-|     "network_mode": "Bridge",
-|     "restart": "No"
+|     "network": "bridge",
+|     "restart": "no"
 |   },
 |   "schema": "doze/v2",
 |   "sleep": {
@@ -236,8 +239,8 @@ tty stdout:
 |   "name": "job",
 |   "published": [],
 |   "request": {
-|     "network_mode": "Bridge",
-|     "restart": "No"
+|     "network": "bridge",
+|     "restart": "no"
 |   },
 |   "schema": "doze/v2",
 |   "sleep": {

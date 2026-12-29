@@ -12,7 +12,7 @@ stdout:
 | payments
 |   → sleep  its data stays; it does not wake with the rest: doze wake payments
 | notifications
-|   → sleep  its data stays; it does not wake with the rest: doze wake notifications
+|   → sleep  its data stays; it wakes on its next connection
 |   dry run: nothing was changed · doze sleep applies this
 json exit 0
 json:
@@ -57,7 +57,7 @@ json:
 |       {
 |         "changes": [
 |           {
-|             "detail": "its data stays; it does not wake with the rest: doze wake notifications",
+|             "detail": "its data stays; it wakes on its next connection",
 |             "op": "→",
 |             "subject": "sleep"
 |           }
@@ -72,7 +72,7 @@ $ doze sleep
 exit 0
 stdout:
 | ✓ everything is asleep
-|   payments and notifications do not wake with the rest; to wake: doze wake payments notifications
+|   payments does not wake with the rest; to wake: doze wake payments
 json exit 0
 json:
 | {

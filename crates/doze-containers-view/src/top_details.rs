@@ -29,7 +29,8 @@ fn row(f: &Fact) -> (String, Line) {
     let value = if f.note.is_empty() {
         value
     } else {
-        value.dim(format!(" {}", f.note))
+        let set_off = if f.v == "-" { "" } else { "· " };
+        value.dim(format!(" {set_off}{}", f.note))
     };
     (f.k.to_lowercase(), value)
 }
@@ -110,6 +111,9 @@ pub fn legend(c: &Container, vm: Option<VmPhase>, pane: Pane, here: crate::Here)
         keys.push(key("x", super::actions::stop_word(c)));
         keys.push(key("R", "restart"));
     } else {
+        if super::actions::can_end(c) {
+            keys.push(key("x", super::actions::stop_word(c)));
+        }
         keys.push(key("⌫", "remove"));
     }
     if crate::address::of(c, here).is_some() {

@@ -128,9 +128,8 @@ async fn served_after(tag: &str, planned: Duration) -> Served {
     };
     cfg.defaults.names = false;
     let zone = Zone::for_config(&cfg).unwrap();
-    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = free.local_addr().unwrap().port();
-    drop(free);
+    // One that the system gives nobody by itself: a program or test that still tries a port it once had would be a client.
+    let port = doze_engine::ports::free_port().unwrap();
     let front = Front::new(&e, Arc::new(zone));
     let fronted = Fronted {
         name: "db".into(),

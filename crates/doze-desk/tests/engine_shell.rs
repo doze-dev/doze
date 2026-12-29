@@ -1,5 +1,6 @@
 //! A container's shell through the hub, against an engine on a real socket: bash tried first and sh when the image
 //! has none, the stream's bytes carried both ways, the size sent, and how it ended from the engine's events.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -98,6 +99,45 @@ fn exited(code: i32) -> Value {
         },
     };
     json!({ "event": e })
+}
+
+/// A shell without a prompt is open all the same: the page does not say "opening" until its first word.
+#[test]
+fn a_shell_that_says_nothing_opens() {
+    let run = run_dir("quiet");
+    let exec = line(
+        "container.exec",
+        json!({}),
+        json!([{"ok": {"stream": "T2"}}]),
+    );
+    // Nothing is scripted for T2: the engine holds it open and silent.
+    let engine = FakeEngine::start(&run, &script(&[exec], "")).unwrap();
+    let h = hub(&engine, &run);
+    until("connected", || h.engine().reach == Reach::Connected);
+    let (link, asked) = (h.container_shell("blog-api-1", (100, 30)), Instant::now());
+    assert_eq!(next(&link.from), ShellOut::Began("bash".into()));
+    assert!(asked.elapsed() > Duration::from_secs(2), "it was not quiet");
+}
+
+/// Its end is told while the hub's connection is away, and nobody tells it again: the shell ends all the same.
+#[test]
+fn a_shell_that_ends_while_the_engine_is_away_ends_here_too() {
+    let run = run_dir("away");
+    let exec = line(
+        "container.exec",
+        json!({}),
+        json!([{"ok": {"stream": "T2"}}]),
+    );
+    let engine = FakeEngine::start(&run, &script(&[exec], "")).unwrap();
+    let h = hub(&engine, &run);
+    until("connected", || h.engine().reach == Reach::Connected);
+    let link = h.container_shell("blog-api-1", (100, 30));
+    assert_eq!(next(&link.from), ShellOut::Began("bash".into()));
+    engine.hang_up();
+    assert_eq!(next(&link.from), ShellOut::Ended(None));
+    until("connected again", || {
+        h.engine().readings == 2 && h.engine().reach == Reach::Connected
+    });
 }
 
 #[test]

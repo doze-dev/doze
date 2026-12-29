@@ -80,6 +80,7 @@ fn a_page_opens_only_while_something_answers_for_it() {
     assert_eq!(at(&st, "storefront"), "shut");
     let missing = std::env::temp_dir().join("doze-no-such-folder");
     st.dir = missing.to_string_lossy().into_owned();
+    st.folder = std::sync::Arc::new(crate::OnDisk::read(&missing, None));
     assert_eq!(at(&st, "storefront"), "the stack is gone");
     assert_eq!(at(&st, ""), "the stack is gone");
     assert_eq!(

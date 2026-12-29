@@ -64,19 +64,30 @@ pub(crate) fn program() -> Option<PathBuf> {
     if cfg!(test) {
         return None;
     }
-    let exe = std::env::current_exe().ok()?;
-    Some(linked(&exe).unwrap_or(exe))
+    // Looked at once: `app::run` asks before the window's thread draws.
+    static PROGRAM: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    let look = || {
+        let exe = std::env::current_exe().ok()?;
+        Some(linked(&exe).unwrap_or(exe))
+    };
+    PROGRAM.get_or_init(look).clone()
 }
 
 /// At the app's start: [`install_engine`], unless the engine under the doze home was uninstalled on purpose
 /// (`doze containers uninstall`, `dzc uninstall`): then nothing is installed, and the app's log says why, once. A
 /// fresh machine (no note) is still set up silently, and a present engine still upgraded.
 pub(crate) fn install_engine_at_start() {
-    let home = doze_os::home::doze_home().ok();
-    match home.as_deref().and_then(doze_desk::containers::uninstalled) {
-        Some(gone) => eprintln!("{}", left_uninstalled(&gone)),
-        None => install_engine(),
-    }
+    // On a thread of its own, as it reads the note.
+    let look = || {
+        let home = doze_os::home::doze_home().ok();
+        match home.as_deref().and_then(doze_desk::containers::uninstalled) {
+            Some(gone) => eprintln!("{}", left_uninstalled(&gone)),
+            None => install_engine(),
+        }
+    };
+    let _ = std::thread::Builder::new()
+        .name("engine-look".into())
+        .spawn(look);
 }
 
 /// The app log's line when the start leaves the engine uninstalled.
@@ -93,6 +104,10 @@ fn left_uninstalled(gone: &doze_desk::containers::Uninstalled) -> String {
 /// its own, so the window never waits for it. Already installed, it reads two files and asks launchd once; a newer
 /// engine in this bundle is switched to when no container runs (doze-containers-cli's `mac.rs`). A failure is
 /// written to the app's log, never shown: `doze containers doctor` says what is wrong and the fix.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "on a thread of its own, or before the window's thread draws"
+)]
 pub(crate) fn install_engine() {
     if !cfg!(target_os = "macos") {
         return;
@@ -118,6 +133,10 @@ pub(crate) fn install_engine() {
 }
 
 /// The `doze` beside `exe` when it is `exe` itself (a link to it).
+#[allow(
+    clippy::disallowed_methods,
+    reason = "on a thread of its own, or before the window's thread draws"
+)]
 fn linked(exe: &Path) -> Option<PathBuf> {
     let link = exe.with_file_name(format!("{CLI_NAME}{}", std::env::consts::EXE_SUFFIX));
     let same = std::fs::canonicalize(&link).ok()? == std::fs::canonicalize(exe).ok()?;
@@ -162,6 +181,8 @@ mod tests {
             "--version",
             "-V",
             "__refresh",
+            "__after-restart",
+            "settings",
             "dns-setup",
             "--doze-fixd",
         ] {

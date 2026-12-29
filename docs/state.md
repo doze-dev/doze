@@ -22,9 +22,11 @@ says who writes what, and which rules keep it from being lost.
 | `backups/<stack>/` | what `doze backup` wrote and what a restore replaced. Never deleted by doze itself |
 | `restores/`, `resets/`, `held/` | notes about somebody's data: a restore under way, a reset not finished, which folder has a container |
 | `locks/` | files that are only locked, never read |
-| `containers/` | the container engine's own: on a Mac its data too, on Linux that is `/var/lib/doze-containers` |
+| `containers/` | the container engine's own: on a Mac its data too, on Linux that is `/var/lib/doze-containers`. `left-volumes.json` in it is the command's: whose each unnamed volume was that `rm` kept |
 | `names.json`, `names.ports.json`, `routes.json`, `ca/` | names, their ports, the domains sent to doze, and the certificate authority |
 | `modules/`, `downloads/`, `cache/`, `registry/`, `registry-seen` | what was fetched, and the newest index seen |
+| `settings.json` | what `doze settings` set for every project |
+| `after-restart.json` | what the login item did last: in which start of the computer, which doze it was, why the login shell did not answer, and why it could not go on. Never a value of the shell's ([restart.md](restart.md)) |
 | `desk/`, `reports/` | the app's settings; what `doze bug` wrote |
 
 ## One project's state
@@ -34,16 +36,19 @@ for that reason, though on a Mac they are one folder.
 
 | | |
 |---|---|
-| `project.json` | where the project is, its name, and its folder's number on the disk, by which a moved folder is known |
+| `project.json` | where the project is (its `doze.hcl`, also when `-c` named the folder), its name, and its folder's number on the disk, by which a moved folder is known. Also when it was last up and down, and who ended it ([restart.md](restart.md)) |
 | `clusters/<name>/` | a block's own data, its `$DATA`. A container's volumes are in the engine instead |
+| `clusters/<name>/first-start.json` | for a container: what each volume was first filled with, as hashes, whether it was ever ready, and how far its first start came ([lifecycle.md](lifecycle.md)) |
 | `logs/<name>/` | what it printed |
 | `run/doze.daemon.lock` | held by the daemon for its whole life, with its pid in it |
 | `run/doze.ctl.lock` | held by `up`, `down` and other commands that start or stop the daemon |
 | `run/doze.admin.sock`, `run/doze.pid` | how to reach the daemon |
 | `run/backend-<name>.pid`, `.pids/` | the processes it started, for the next daemon if this one is killed |
+| `run/doze.not-stopped` | the containers that the last daemon could not stop, for the next `doze down` ([lifecycle.md](lifecycle.md)) |
 | `run/blocks.json`, `settings.prints`, `modules.pins` | what it started with, as prints and not as values, for `doze up` to compare |
 | `run/places.json` | where each container's data is |
 | `run/ports.given` | which port each block got without names |
+| `run/came-back` | which blocks are off, pinned, or run without an address, for after a restart |
 | `run/journal.jsonl`, `run/doze.log` | what happened and why; what the daemon did |
 
 The path of the socket may have 103 bytes on a Mac, so a very long `DOZE_HOME` is refused with a message (DZ0703).
@@ -72,6 +77,12 @@ them and not `std::fs::remove_dir_all`.
 `doze backup` puts the blocks to sleep, copies their data into one plain tar file and wakes what was awake.
 `doze restore` first makes a backup of what is there now, kept as `before-restore-….tar`, and then replaces it.
 `doze restore --undo` goes back.
+
+A database that is still setting itself up is never put to sleep for a copy. Named, it is refused; in a backup of the whole
+project it is left out. One whose first start was cut off is copied only when it is named, and the output and the backup's
+`manifest.json` (`unfinished`) say that it is not whole. One that may be whole, for its port is open but its `ready` check never
+passed, is copied with the others, also while it runs. That is said too, and it starts again after the copy without a question. A backup of the project that left one of these out says which, and
+ends with exit code 1; the file it wrote is good. A restore puts such a copy back as what it was: half made, and still not started by itself.
 
 From before the first file is replaced until the last one is in place, a note in `restores/` says what is going on,
 and nothing in any project starts on that data. If the restore is killed, the next doze that sees the note puts all of

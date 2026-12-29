@@ -79,27 +79,51 @@ pub fn build(stacks: &[StackView], now: SystemTime) -> Model {
             key: st.key.clone(),
             name,
             running: st.running,
-            sub: STOPPED.to_owned(),
-            trouble: false,
+            sub: if st.still_runs.is_some() {
+                crate::library::NOT_ALL_STOPPED.to_owned()
+            } else {
+                STOPPED.to_owned()
+            },
+            trouble: st.still_runs.is_some(),
             awake: false,
             used: None,
         };
         if st.running {
             awake += how(&mut l, st, now);
-            m.needs_you |= l.trouble;
         }
+        m.needs_you |= l.trouble;
         m.lines.push(l);
     }
     m.lines.sort_by(|a, b| a.name.cmp(&b.name));
-    if m.lines.iter().any(|l| l.running) {
-        m.tooltip = format!("doze · {awake} {}", words::Look::Awake.word());
-    }
+    let up = stacks.iter().filter(|s| s.running).count();
+    let silent = stacks.iter().filter(|s| s.daemon_lost(now)).count();
+    // What one that does not answer had awake is not known to be now.
+    let known = format!("{awake} {}", words::Look::Awake.word());
+    m.tooltip = match (up, silent) {
+        (0, _) => m.tooltip,
+        (_, 0) => format!("doze · {known}"),
+        (u, s) if u == s => format!("doze · {}", unanswered(s)),
+        (_, s) => format!("doze · {known} · {s} {}", unanswered(s)),
+    };
     m
+}
+
+/// Of `n` stacks.
+fn unanswered(n: usize) -> &'static str {
+    match n {
+        1 => "does not answer",
+        _ => "do not answer",
+    }
 }
 
 /// Fills in how a running stack is; returns how many of its services are awake.
 fn how(l: &mut Line, st: &StackView, now: SystemTime) -> usize {
-    let snap = st.words();
+    if st.daemon_lost(now) {
+        (l.trouble, l.used) = (true, st.since);
+        "doze does not answer".clone_into(&mut l.sub);
+        return 0;
+    }
+    let snap = st.words_at(now);
     let t = words::tally(&snap.instances);
     l.awake = t.awake + t.waking + t.dozing > 0;
     let woke = st.events.iter().rev().find(|e| e.kind == kind::WAKE);
@@ -131,7 +155,7 @@ fn how(l: &mut Line, st: &StackView, now: SystemTime) -> usize {
 fn running_sub(conn: Conn, t: &words::Tally) -> String {
     match conn {
         Conn::Connecting => "connecting…".into(),
-        Conn::Down => "daemon not answering".into(),
+        Conn::Down => "doze does not answer".into(),
         Conn::Live => {
             let mut s = format!("{} {}", t.awake, words::Look::Awake.word());
             if t.dozing > 0 {

@@ -156,9 +156,13 @@ fn press_keys(
 
 /// The instance put to sleep or woken by the daemon itself, as `doze sleep` and `doze wake` would (no question asked).
 fn daemon_verb(root: &Root, v: doze_control::Verb, name: &str) {
-    if let Some(k) = root.key().cloned()
-        && let Err(e) = root.hub().verb(&k, v, name)
-    {
+    let Some(k) = root.key().cloned() else {
+        return;
+    };
+    // This thread draws; the picture waits for the daemon all the same.
+    let hub = root.hub().clone();
+    let did = std::thread::scope(|s| s.spawn(|| hub.verb(&k, v, name)).join());
+    if let Ok(Err(e)) = did {
         eprintln!("doze-app shot: {} {name}: {e}", v.as_str());
     }
 }

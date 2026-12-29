@@ -1,5 +1,6 @@
 //! Containers several stacks share, through the hub and fixture daemons on real sockets: doze's own daemon for them is
 //! in no list, and each stack is told of its shared containers what that daemon says.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
@@ -10,10 +11,11 @@ use doze_control::Frame;
 use doze_control::fixture::FixtureDaemon;
 use doze_desk::{Batch, Hub, Parts, StackKey, StackView};
 use doze_display::{self as words, Look};
+use std::time::Duration;
 
 struct World {
     // Held for as long as the hub reads them.
-    _home: Home,
+    home: Home,
     _stacks: Vec<FixtureDaemon>,
     owner: FixtureDaemon,
     hub: Hub,
@@ -24,13 +26,23 @@ struct World {
 
 /// market and shop, and the daemon that runs what they share, each playing its script.
 fn world(shop: &str, owner: &str) -> Option<World> {
+    world_that_asks(shop, owner, None)
+}
+
+/// The same with a hub that asks who says nothing for `after`, on the real clock.
+fn world_that_asks(shop: &str, owner: &str, after: Option<Duration>) -> Option<World> {
     let home = Home::new();
     let m = daemon("sh-market", shared_script("market"))?;
     let s = daemon("sh-shop", shared_script(shop))?;
     let owner = daemon("sh-owner", shared_script(owner))?;
     let (market, shop) = (home.stack("market-1", &m), home.stack("shop-1", &s));
     let sharing = home.sharing(&owner);
-    let hub = Hub::start(home.options());
+    let mut o = home.options();
+    if let Some(after) = after {
+        o.ask_after = after;
+        o.clock = doze_desk::Clock::system();
+    }
+    let hub = Hub::start(o);
     let told = |s: &StackView| s.link.is_live() && !s.name.is_empty() && !s.instances.is_empty();
     until(&hub, &market, "market is live", told);
     until(&hub, &shop, "shop is live", told);
@@ -38,7 +50,7 @@ fn world(shop: &str, owner: &str) -> Option<World> {
         hub.sharing().is_some_and(|s| told(&s))
     });
     Some(World {
-        _home: home,
+        home,
         _stacks: vec![m, s],
         owner,
         hub,
@@ -164,6 +176,45 @@ fn a_change_there_is_a_change_of_each_stack_that_shares_and_its_end_reads_restar
             .find("db")
             .is_some_and(|v| words::look(v) == Look::Restarting)
     });
+}
+
+/// Their daemon freezes while the app is connected to it: nothing brings that back, so it is not said to be restarting. The
+/// connection it has stays open, and a new one is never answered.
+#[cfg(unix)]
+#[test]
+fn a_daemon_that_freezes_is_said_to_and_not_that_they_restart() {
+    let Some(w) = world_that_asks("shop", "shared", Some(Duration::from_millis(200))) else {
+        return;
+    };
+    let mute = doze_control::fixture::temp_socket("sh-mute");
+    let _mute = std::os::unix::net::UnixListener::bind(&mute).unwrap();
+    w.home.route(&w.sharing, &mute);
+    // It has five seconds to answer in.
+    std::thread::sleep(Duration::from_secs(3));
+    for (key, name) in [(&w.market, "postgres"), (&w.shop, "db")] {
+        let st = until(&w.hub, key, "it is said to hang", |s| {
+            s.words()
+                .find(name)
+                .is_some_and(|v| words::look(v) == Look::Unknown)
+        });
+        let said = says(&st, name);
+        assert!(
+            said.contains("daemon for shared containers") && said.contains("does not answer"),
+            "{said}"
+        );
+    }
+    // Its next word, on the connection it had.
+    w.owner.push(&Frame {
+        topic: "instances".into(),
+        instances: w.owner.status().instances,
+        ..Frame::default()
+    });
+    for (key, name) in [(&w.market, "postgres"), (&w.shop, "db")] {
+        until(&w.hub, key, "it says what they do", |s| {
+            says(s, name) == "awake · 12 connections, all stacks"
+        });
+    }
+    let _ = std::fs::remove_file(mute);
 }
 
 /// The daemon that runs them is found as soon as a stack that shares one says something, not at the next look.

@@ -6,7 +6,9 @@
     "id": "DZ0705",
     "message": "removing 2 volumes needs the word volumes typed at a terminal",
     "notes": [
-      "2 volumes (shop_pgdata, scratch): a volume is data, and this cannot be undone"
+      "shop_pgdata   400 MB   last used 23 days ago",
+      "scratch       size not known",
+      "a volume is data, and this cannot be undone"
     ]
   },
   "kind": "Error",

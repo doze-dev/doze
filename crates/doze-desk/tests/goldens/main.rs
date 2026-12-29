@@ -3,6 +3,7 @@
 //! same fixtures run through this hub over a real socket, and every fact a golden shows that comes from the hub's
 //! state (rather than from the view's layout) is checked against what the hub folded: the instances and their
 //! states, the meters and the series, the log lines, the journal, the console tables.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![allow(
     clippy::unwrap_used,
     clippy::panic,

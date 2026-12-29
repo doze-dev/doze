@@ -21,6 +21,10 @@ pub struct StackView {
     pub name: String,
     /// The folder its doze.hcl is in.
     pub dir: String,
+    /// That folder as last read, when the hub gave this view.
+    pub folder: Arc<crate::OnDisk>,
+    /// Of doze's own daemon for the shared containers: the folder of each project that uses one, as last read.
+    pub folders: Vec<(String, Arc<crate::OnDisk>)>,
     /// How long a service sits idle before it sleeps.
     pub idle_timeout: Duration,
     /// A daemon holds the control socket.
@@ -46,6 +50,10 @@ pub struct StackView {
     /// From the project record, for a stopped stack.
     pub last_up: Option<SystemTime>,
     pub last_down: Option<SystemTime>,
+    /// The computer's restart ended it, not a crash of its own.
+    pub ended_by_restart: bool,
+    /// Why it did not come back by itself after that restart, though it was to; empty otherwise.
+    pub not_back: String,
     /// What `doze up` started last time, from the project record; empty means everything.
     pub last_set: Vec<String>,
     /// When this stack's daemon started (when it read doze.hcl), or when the hub first saw it: "up 14m".
@@ -53,6 +61,9 @@ pub struct StackView {
     /// This app has an action in flight on the stack (up, down, restart, a wake that starts it; [`crate::Hub::set_acting`]):
     /// its daemon starting or exiting under it is the action's own doing, not a daemon that stopped answering.
     pub acting: bool,
+    /// It is not up, and its last stop did not end well: something of it may still run ([`crate::Hub::set_still_runs`]).
+    /// What is known of each block then.
+    pub still_runs: Option<std::sync::Arc<crate::still_runs::StillRuns>>,
     /// The doze its daemon runs, as the daemon said in its hello on the last connect (an empty version: a daemon that
     /// predates saying it). `None` until a connect has said, and for a stopped stack.
     pub daemon: Option<doze_control::Build>,
@@ -71,6 +82,8 @@ impl StackView {
             key,
             name: String::new(),
             dir: String::new(),
+            folder: Arc::default(),
+            folders: Vec::new(),
             idle_timeout: Duration::ZERO,
             running: false,
             link: Link::default(),
@@ -84,9 +97,12 @@ impl StackView {
             logs_added: 0,
             last_up: None,
             last_down: None,
+            ended_by_restart: false,
+            not_back: String::new(),
             last_set: Vec::new(),
             since: None,
             acting: false,
+            still_runs: None,
             daemon: None,
         }
     }
@@ -95,6 +111,11 @@ impl StackView {
     /// it. What Needs you, the Library's pill, the frozen rows and the menu bar all go by.
     pub fn daemon_lost(&self, now: SystemTime) -> bool {
         self.running && !self.acting && self.link.lost(now)
+    }
+
+    /// Its daemon has been lost for so long that ending it is offered.
+    pub fn may_be_ended(&self, now: SystemTime) -> bool {
+        self.daemon_lost(now) && self.link.lost_for(now, crate::OFFER_AFTER)
     }
 
     /// The connection as the pages say it: a drop that is not (yet) [`StackView::daemon_lost`] is connecting.
@@ -127,6 +148,17 @@ impl StackView {
     /// The instance named `name`.
     pub fn instance(&self, name: &str) -> Option<&InstanceView> {
         self.instances.iter().find(|v| v.name == name)
+    }
+
+    /// The stack as the words read it at `now`: of one whose daemon does not answer, how it was.
+    pub fn words_at(&self, now: SystemTime) -> doze_display::Snapshot {
+        let mut snap = self.words();
+        if self.daemon_lost(now) {
+            for v in &mut snap.instances {
+                v.last_word = true;
+            }
+        }
+        snap
     }
 
     /// The stack as the words read it.

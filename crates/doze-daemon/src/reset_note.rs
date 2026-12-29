@@ -70,6 +70,10 @@ use doze_order::Order;
 use serde_json::{Value, json};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// How long another daemon's reset of the same container is waited for: it stops the container, which has its own stop time.
+const RESET_WITHIN: Duration = Duration::from_secs(120);
 
 /// What a reset still has to delete (the module doc).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -179,6 +183,24 @@ impl Place {
         }
     }
 
+    /// The same of the daemon of the shared containers of the doze home `home`.
+    pub(crate) fn shared(home: &Path) -> Place {
+        let project = doze_projects::shared::config(home);
+        Place {
+            home: home.to_path_buf(),
+            project: whole(project.parent().unwrap_or(home)),
+            clusters: doze_projects::shared::key(home).dir().join("clusters"),
+        }
+    }
+
+    /// Whether anything that was asked for here is not finished, of whatever block.
+    pub(crate) fn owes(&self) -> bool {
+        let ours = |r: &Written| self.seen(r).whose == Whose::Ours;
+        let marked = |e: std::fs::DirEntry| e.path().extension().is_some_and(|x| x == "resetting");
+        self.all_records(None).iter().any(ours)
+            || std::fs::read_dir(&self.clusters).is_ok_and(|all| all.flatten().any(marked))
+    }
+
     /// The folder doze keeps for the project.
     pub(crate) fn data_dir(&self) -> &Path {
         self.clusters.parent().unwrap_or(&self.clusters)
@@ -273,12 +295,12 @@ impl Place {
         }
     }
 
-    /// Waits for a reset of `container` that another doze daemon is doing, and keeps others off until it is dropped: two
+    /// Waits, for [`RESET_WITHIN`], for a reset of `container` that another doze daemon is doing, and keeps others off until it is dropped: two
     /// copies of a project that is gone may both be its successor.
     pub(crate) fn alone(&self, container: &str) -> Result<doze_os::fs::Lock, String> {
         let path = self.records().join(format!("{container}.lock"));
-        let held =
-            doze_os::fs::create_private(&self.records()).and_then(|()| doze_os::fs::lock(&path));
+        let held = doze_os::fs::create_private(&self.records())
+            .and_then(|()| doze_os::fs::lock_within(&path, RESET_WITHIN));
         held.map_err(|err| format!("{} could not be locked first ({err})", path.display()))
     }
 

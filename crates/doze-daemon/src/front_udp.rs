@@ -9,6 +9,7 @@
 //! The instance sees the relay's address, not the client's, as with every relay doze has. A datagram the relay
 //! cannot pass on (held past its bounds, a backend that refuses) is dropped, as UDP allows.
 
+use crate::door::{Door, Entered};
 use crate::front::Shared;
 use crate::gate::Pass;
 use doze_module_host::BoxFuture;
@@ -56,6 +57,8 @@ impl Default for Limits {
 pub(crate) trait Backend: Send + Sync {
     /// Wakes the instance; where its listener is reached (`127.0.0.1:<port>`), or `None` when it cannot be.
     fn wake<'a>(&'a self, pass: &'a mut Pass) -> BoxFuture<'a, Option<String>>;
+    /// Where a session is counted from its first datagram to its end, and none begins once it is shut.
+    fn door(&self) -> &Door;
     /// Counts one more holder until the returned value is dropped.
     fn hold(&self) -> Box<dyn Send>;
     /// A session begins; `None`: nothing goes through now. It ends when what this answers says so.
@@ -93,6 +96,9 @@ pub(crate) async fn relay(socket: Arc<UdpSocket>, backend: Arc<dyn Backend>, lim
         };
         let mut all = crate::lock(&sessions);
         if !all.contains_key(&peer) {
+            let Some(inside) = backend.door().enter() else {
+                continue;
+            };
             if all.len() >= limits.sessions.max(1) {
                 evict_one(&mut all);
             }
@@ -114,6 +120,7 @@ pub(crate) async fn relay(socket: Arc<UdpSocket>, backend: Arc<dyn Backend>, lim
                 queued,
                 limits,
                 id: next,
+                _inside: inside,
             };
             doze_os::task::spawn(run.session(rx));
         }
@@ -151,6 +158,7 @@ struct Run {
     queued: Arc<AtomicUsize>,
     limits: Limits,
     id: u64,
+    _inside: Entered,
 }
 
 impl Run {
@@ -248,6 +256,10 @@ impl Backend for Woken {
             // A socket file carries no datagrams: a UDP listener's backend is a loopback port.
             to.filter(|b| !b.starts_with("unix:"))
         })
+    }
+
+    fn door(&self) -> &Door {
+        &self.shared.door
     }
 
     fn hold(&self) -> Box<dyn Send> {

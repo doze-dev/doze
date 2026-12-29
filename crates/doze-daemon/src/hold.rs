@@ -11,6 +11,7 @@
 //! |--------------------------------------------------------|---------------------------------------------------|
 //! | each name is claimed, as for a reset                   | nothing was stopped: what holds it is said        |
 //! | no task is at work on the data                         | the same                                          |
+//! | to copy: no first start of a container runs            | the same                                          |
 //! | what uses the data stops, then the blocks              | all of it goes back                               |
 //! | to replace: the containers go, their volumes stay      | the same                                          |
 //! | **held**: the client copies                            |                                                   |
@@ -155,7 +156,7 @@ impl Drop for WhileOpen {
 /// The `hold` op's stream.
 pub(crate) async fn hold(d: &Daemon, w: &Writer, req: &Request) -> Result<(), String> {
     let Some(inside) = d.inner.door.enter() else {
-        return Err(crate::share::LEAVING.into());
+        return Err(crate::share::leaving(d).into());
     };
     let (go, mut goes) = watch::channel(End::Stays);
     let (tell, done) = watch::channel(None);
@@ -339,6 +340,9 @@ impl Held {
             held.claims.push(claim);
         }
         at_work(d, names)?;
+        if !replaces {
+            sets_up(&held.containers).await?;
+        }
         let up = |n: &&String| crate::data::awake(d, n).contains(n);
         held.awake.extend(names.iter().filter(up).cloned());
         match held.stop(d, names, replaces).await {
@@ -382,7 +386,7 @@ impl Held {
         self.killed
             .extend(own.map(|(n, why)| left_by_a_kill(n, &why)));
         let containers = self.containers.clone();
-        let killed = d.heavy(move || {
+        let killed = doze_os::task::apart("look", move || {
             let mut killed = Vec::new();
             for c in &containers {
                 c.hold();
@@ -410,6 +414,7 @@ impl Held {
         let mut problems = crate::restores::settle(d, &self.names, &self.containers).await;
         for c in &self.containers {
             c.let_go();
+            c.resumes(true);
         }
         let e = d.engine();
         for n in &self.off {
@@ -426,6 +431,8 @@ impl Held {
                 Err(err) => problems.push(format!("{n} did not wake: {err}")),
             }
         }
+        // A later start of one that did not wake asks as ever.
+        self.containers.iter().for_each(|c| c.resumes(false));
         Response {
             ok: true,
             lines,
@@ -452,6 +459,27 @@ async fn woken(d: &Daemon, name: &str) -> Result<(), doze_engine::Error> {
             Err(_) => tokio::time::sleep(Duration::from_millis(500)).await,
         }
     }
+}
+
+/// Refuses while the first start of one of them runs: a stop would cut it, and a copy of a part is of no use.
+pub(crate) async fn sets_up(all: &[Arc<ContainerPlanner>]) -> Result<(), String> {
+    let all = all.to_vec();
+    let look = move || {
+        let busy = all.iter().find(|c| c.sets_up());
+        if busy.is_none() {
+            all.iter().for_each(|c| c.is_copied());
+        }
+        busy.map(|c| not_yet(&c.want().block))
+    };
+    match doze_os::task::apart("look", look).await? {
+        Some(why) => Err(why),
+        None => Ok(()),
+    }
+}
+
+/// Why a block whose first start runs is not copied.
+fn not_yet(block: &str) -> String {
+    format!("{block} has not finished its first start: wait for it, or leave it out")
 }
 
 /// Refuses while a task is at work on the data of one of `names`: what it did would be in the copy in part.

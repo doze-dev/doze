@@ -7,6 +7,7 @@ use doze_desk::containers::tools::{Said, Tool};
 use gpui::Context;
 
 use super::{ContainersEvent, ContainersView};
+use crate::aside::Aside as _;
 
 /// The preferences' note that the question was asked (`hints.containers_default`).
 const ASKED: &str = "containers_default";
@@ -23,7 +24,7 @@ impl ContainersView {
         cx.spawn(async move |this, cx| {
             let card = cx
                 .background_executor()
-                .spawn(async move { hub.docker_card() })
+                .aside(move || hub.docker_card())
                 .await;
             let _ = this.update(cx, |v, cx| {
                 if card.offer_default && crate::prefs::once_due(ASKED) {

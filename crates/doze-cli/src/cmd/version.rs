@@ -1,5 +1,5 @@
 //! `doze version`. The first line keeps Go's shape, `doze X.Y.Z (os/arch, …)`: the website's version picker parses
-//! what people paste.
+//! what people paste. A beta says so in a second line.
 //!
 //! `doze --json version` is the machine-readable answer a program that talks to doze reads (the desktop app checks a
 //! `doze` on the PATH with it, to say when that doze is too old). Its `data` is stable; fields are only ever added:
@@ -32,11 +32,12 @@ pub struct Info {
 impl Info {
     pub(crate) fn human(&self) -> String {
         format!(
-            "doze {} ({}/{}, module protocol {})\n",
+            "doze {} ({}/{}, module protocol {})\n{}",
             crate::ctx::shown_version(),
             self.os,
             self.arch,
-            self.protocol
+            self.protocol,
+            crate::ctx::beta_note().map_or_else(String::new, |n| format!("{n}\n"))
         )
     }
 }

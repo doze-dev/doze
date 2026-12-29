@@ -60,6 +60,11 @@ pub trait Host {
     fn watch_interrupt(&self) -> Interrupt {
         Interrupt::never()
     }
+    /// Whether the reader of standard output has gone (`| head` that has its lines): a follow ends then, though it has
+    /// nothing to write.
+    fn reader_gone(&self) -> bool {
+        false
+    }
     /// Whether this process's own standard input and terminal may be handed to a container (`doze containers run
     /// -it`, `exec -it`): only the real process's; a test's host has none to give.
     fn hands_terminal(&self) -> bool {
@@ -156,6 +161,15 @@ pub trait Host {
     fn person_home(&self) -> Option<PathBuf> {
         doze_names::known_homes::person_home()
     }
+    /// Which start of the computer this is ([`doze_os::identity::boot_id`]). A test's host says so, or nothing.
+    fn boot_id(&self) -> Option<String> {
+        None
+    }
+    /// Where the system looks for what starts at the person's login. `None`, as for a test's host that was given no folder
+    /// of its own: nothing is put there, and nothing is looked for.
+    fn login_items(&self) -> Option<LoginItems> {
+        None
+    }
     /// This user's doze programs that run now, on Windows none. A test's host has only the ones it was given: the person's
     /// own daemons and app run on the same machine.
     ///
@@ -179,6 +193,16 @@ pub trait Host {
         let _ = verb;
         doze_names::fixd_client::Asked::NotInstalled
     }
+}
+
+/// The folders the system reads at a person's login, and what does.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LoginItems {
+    /// The person's own folder.
+    pub home: PathBuf,
+    /// `$XDG_CONFIG_HOME`.
+    pub config: Option<PathBuf>,
+    pub session: doze_os::after_restart::Session,
 }
 
 /// A program that runs: its arguments, itself first, and the environment it was started with (empty where the system does
@@ -298,6 +322,16 @@ pub fn shown_version() -> String {
     }
 }
 
+/// What `doze version` and the app's About say under the version of a beta; nothing for any other doze.
+pub fn beta_note() -> Option<&'static str> {
+    note_of(VERSION)
+}
+
+fn note_of(version: &str) -> Option<&'static str> {
+    doze_module_proto::version::beta(version)
+        .then_some("This is a beta. doze update finds the next one, and then the final release.")
+}
+
 /// What About and `doze update` say of a build that is not a release, in place of any newer release: `development build
 /// · <commit>`, the commit as [`shown_version`] cuts it.
 pub fn development_build() -> String {
@@ -322,3 +356,13 @@ pub const COMMIT: Option<&str> = match option_env!("DOZE_COMMIT") {
     Some(c) if !c.is_empty() => Some(c),
     _ => None,
 };
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_a_beta_says_that_it_is_one() {
+        assert!(super::note_of("0.4.0-beta.1").is_some_and(|n| n.contains("beta")));
+        assert_eq!(super::note_of("0.4.0"), None);
+        assert_eq!(super::note_of("dev"), None);
+    }
+}

@@ -218,5 +218,9 @@ pub(crate) fn stop(ctx: &mut Ctx<'_>, stack: &Stack) -> Result<(), Diagnostic> {
         .fix("doze down"));
     }
     crate::cmd::down::clear(&crate::cmd::down::leftovers(&stack.key));
+    // It was started for a question, and the answer was no.
+    if let Ok(Some(_)) = doze_projects::load(stack.key.dir()) {
+        let _ = doze_projects::update(stack.key.dir(), doze_projects::Project::ended_by_person);
+    }
     Ok(())
 }

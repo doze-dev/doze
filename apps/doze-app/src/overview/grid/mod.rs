@@ -345,8 +345,5 @@ fn notes(t: &Tokens, g: &GridView) -> Vec<AnyElement> {
     if !g.apart.is_empty() {
         out.push(note(&doze_desk::overview::apart_note(&g.apart)));
     }
-    if !g.later.is_empty() {
-        out.push(note(&g.later));
-    }
     out
 }

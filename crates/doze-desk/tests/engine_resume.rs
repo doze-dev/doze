@@ -1,15 +1,13 @@
-//! Following the engine without a gap ("one fact, one owner"): the lists are read once and the
-//! events follow from the read's number, so a change made between the two is seen; a new connection resumes from
-//! the event the model expects next and reads nothing again; and when the engine no longer holds that far back,
-//! the engine is read whole again. Held twice: on `Client::follow` itself (the one the terminal UI's edge calls)
-//! and on the app's hub, against the scripted engine on a real socket.
+//! Following the engine without a gap ("one fact, one owner"), against the scripted engine on a real socket: the lists
+//! are read once and the events follow from the read's number, so a change made between the two is seen. The app's hub
+//! reads the engine whole on every new connection, as another engine may answer there.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use doze_containers_client::Client;
 use doze_containers_client::control::{ContainerPhase, ContainerView, Event, EventKind};
 use doze_containers_client::fake::FakeEngine;
 use doze_desk::containers::Reach;
@@ -102,60 +100,6 @@ fn asked_since(engine: &FakeEngine) -> Vec<u64> {
         .collect()
 }
 
-/// `Client::follow` once: what it read whole (the `since` each read said), and the events it handed on.
-fn follow(engine: &FakeEngine, next: Option<u64>, want: usize) -> (Vec<Option<u64>>, Vec<u64>) {
-    let mut c = Client::connect_as(engine.socket(), "test", "0").unwrap();
-    let (mut reads, mut seqs) = (Vec::new(), Vec::new());
-    c.follow(
-        next,
-        |c| {
-            let s = doze_containers_view::fold::Snapshot::read(|op| c.call(op))?;
-            reads.push(s.engine.seq);
-            Ok(s.engine.seq)
-        },
-        |e| {
-            seqs.push(e.seq);
-            seqs.len() < want
-        },
-    )
-    .unwrap();
-    (reads, seqs)
-}
-
-/// The three ways a follow begins: from a read (the events from its number, the one made in between among them),
-/// resumed (the last one seen is skipped, nothing is read), and resumed too late (read whole, then from there).
-#[test]
-fn follow_reads_once_resumes_and_reads_again_only_when_too_old() {
-    let run = run_dir("follow");
-    let x = container("x", ContainerPhase::Running);
-    let streams = vec![
-        // From the read at 7: the event made between the read and the subscription comes first.
-        (7, vec![told(7, &x), told(8, &x)], false),
-        // Resumed for 9: the engine replays 8 (seen) then 9.
-        (8, vec![told(8, &x), told(9, &x)], false),
-        // Resumed for 40: the engine holds nothing before 60.
-        (39, vec![told(60, &x)], false),
-        // The read again, at 61.
-        (61, vec![told(61, &x)], false),
-    ];
-    let engine = FakeEngine::start(&run, &script(&[7, 61], &streams)).unwrap();
-    assert_eq!(follow(&engine, None, 2), (vec![Some(7)], vec![7, 8]));
-    assert_eq!(
-        follow(&engine, Some(9), 1),
-        (vec![], vec![9]),
-        "resumed: read nothing, 8 skipped"
-    );
-    assert_eq!(count(&engine, "container.list"), 1);
-    assert_eq!(
-        follow(&engine, Some(40), 1),
-        (vec![Some(61)], vec![61]),
-        "too old: read whole again"
-    );
-    assert_eq!(asked_since(&engine), [7, 8, 39, 61]);
-    drop(engine);
-    let _ = std::fs::remove_dir_all(&run);
-}
-
 fn hub(engine: &FakeEngine, run: &std::path::Path) -> Hub {
     let mut o = Options::new(run.join("home"));
     o.engine = EngineSource::Socket(engine.socket().to_owned());
@@ -187,44 +131,91 @@ fn a_change_between_the_read_and_the_subscription_is_seen() {
     let _ = std::fs::remove_dir_all(&run);
 }
 
-/// A connection that ends is followed again from where the hub left: the replay's first event is the last one seen
-/// (skipped), the lists are not read again, and what happened while it was away is folded. When the engine has
-/// let go of that far back, the hub reads it whole again and follows from there.
+/// What the scripted engine answers from now on: its view numbered `seq`, these containers alone, and events that say
+/// nothing, from whatever number they are asked.
+fn holds(engine: &FakeEngine, seq: u64, containers: &[ContainerView]) {
+    let mut v = serde_json::to_value(evening().known.engine.as_ref().unwrap()).unwrap();
+    v["seq"] = json!(seq);
+    for (on, ok) in [
+        ("engine.status", json!({"engine": v})),
+        ("container.list", json!({"containers": containers})),
+        ("events", json!({"done": {}})),
+    ] {
+        let line = json!({"on": on, "frames": [{"ok": ok}], "repeat": true});
+        engine.answer(&line.to_string()).unwrap();
+    }
+}
+
+fn names(h: &Hub) -> Vec<String> {
+    let mut all: Vec<String> = h
+        .engine()
+        .containers
+        .iter()
+        .map(|c| c.name.clone())
+        .collect();
+    all.sort();
+    all
+}
+
+/// Another engine answers on the socket after a connection ended (an update, another home), and says nothing by itself:
+/// whether its numbers are behind the first one's or have reached them, what the first one held goes, in one step. Until
+/// it has been read, the last word stays and the hub does not say that it is connected.
 #[test]
-fn the_hub_resumes_a_connection_and_reads_again_only_when_too_old() {
-    let run = run_dir("resume");
-    let (a, b, c) = (
-        container("aa", ContainerPhase::Running),
-        container("bb", ContainerPhase::Running),
-        container("cc", ContainerPhase::Running),
-    );
-    let streams = vec![
-        // The first connection: event 7, then the engine goes.
-        (7, vec![told(7, &a)], true),
-        // Resumed from 7 (the last seen): 8 happened while away; then the engine goes again.
-        (7, vec![told(7, &a), told(8, &b)], true),
-        // Resumed from 8: the engine holds nothing before 50; the hub reads it whole (at 51).
-        (8, vec![told(50, &c)], false),
-        (51, vec![told(51, &c)], false),
-    ];
-    let engine = FakeEngine::start(&run, &script(&[7, 51], &streams)).unwrap();
+fn another_engine_on_the_socket_is_read_anew_before_it_is_said_to_answer() {
+    for (at, seq) in [("behind", 2), ("reached", 7), ("past", 90)] {
+        let run = run_dir(&format!("other-{at}"));
+        let engine = FakeEngine::start(&run, &script(&[7], &[(7, vec![], false)])).unwrap();
+        let h = hub(&engine, &run);
+        until("connected", || h.engine().reach == Reach::Connected);
+        until("following", || engine.open("events") == 1);
+        let first = names(&h);
+        assert!(!first.is_empty());
+
+        holds(&engine, seq, &[container("bb", ContainerPhase::Running)]);
+        engine.hold("engine.status");
+        engine.hang_up();
+        until("lost", || h.engine().reach == Reach::Lost);
+        until("asked again", || count(&engine, "engine.status") == 2);
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!((h.engine().reach, names(&h)), (Reach::Lost, first), "{at}");
+
+        engine.let_go("engine.status");
+        until("connected again", || h.engine().reach == Reach::Connected);
+        assert_eq!(names(&h), ["bb"], "{at}: only what this engine holds");
+        until("followed from its own number", || {
+            asked_since(&engine) == [7, seq]
+        });
+        drop(h);
+        let _ = std::fs::remove_dir_all(&run);
+    }
+}
+
+/// The same engine again: what happened while the connection was away is there with the reading, and the charts of what
+/// it still holds go on.
+#[test]
+fn what_happened_while_the_connection_was_away_is_read() {
+    let run = run_dir("away");
+    let aa = container("aa", ContainerPhase::Running);
+    let engine = FakeEngine::start(&run, &script(&[7], &[(7, vec![told(7, &aa)], false)])).unwrap();
     let h = hub(&engine, &run);
-    until("resumed, with what happened away", || {
-        phase(&h, "bb") == Some(ContainerPhase::Running)
-    });
-    assert_eq!(
-        count(&engine, "container.list"),
-        1,
-        "a resume reads no list"
+    until("the first event", || phase(&h, "aa").is_some());
+    let readings = h.engine().readings;
+    holds(
+        &engine,
+        9,
+        &[
+            container("aa", ContainerPhase::Asleep),
+            container("bb", ContainerPhase::Running),
+        ],
     );
-    until("read again when too old", || phase(&h, "cc").is_some());
-    until("following from the new read", || {
-        asked_since(&engine).len() == 4
+    engine.hang_up();
+    until("read again", || {
+        phase(&h, "aa") == Some(ContainerPhase::Asleep)
     });
-    assert_eq!(asked_since(&engine), [7, 7, 8, 51]);
-    assert_eq!(count(&engine, "container.list"), 2);
-    until("connected", || h.engine().reach == Reach::Connected);
-    assert_eq!(h.engine().next, Some(52));
+    assert_eq!(phase(&h, "bb"), Some(ContainerPhase::Running));
+    let e = h.engine();
+    assert_eq!((e.reach, e.next), (Reach::Connected, Some(9)));
+    assert_eq!(e.readings, readings + 1);
     drop(h);
     let _ = std::fs::remove_dir_all(&run);
 }

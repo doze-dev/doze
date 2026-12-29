@@ -92,15 +92,34 @@ pub struct Ps {
     pub all: bool,
 }
 
+/// How much of the end of a log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tail {
+    All,
+    Last(u64),
+}
+
+/// `all`, or a number; one below zero is all of it, as with Docker.
+fn tail(said: &str) -> Result<Tail, String> {
+    match said.parse::<i64>() {
+        Ok(n) => Ok(u64::try_from(n).map_or(Tail::All, Tail::Last)),
+        Err(_) if said == "all" => Ok(Tail::All),
+        Err(_) => Err("a number of lines, or all".to_owned()),
+    }
+}
+
 /// `logs [-f] [-n N] NAME`; with no name, what the engine's log was before (`engine logs`).
 #[derive(Debug, Args)]
 pub struct Logs {
     /// Keep printing as it writes (Ctrl-C to stop)
     #[arg(short, long)]
     pub follow: bool,
-    /// How many lines from the end
-    #[arg(short = 'n', long, value_name = "n")]
-    pub tail: Option<usize>,
+    /// How many lines from the end, or `all`
+    #[arg(short = 'n', long, value_name = "n", allow_negative_numbers = true, value_parser = tail)]
+    pub tail: Option<Tail>,
+    /// Only what came since: a time ago (10m, 1h30m), or a date or time (2026-12-29T09:00)
+    #[arg(long, value_name = "when")]
+    pub since: Option<String>,
     /// The time each line was written, in front of it
     #[arg(short, long)]
     pub timestamps: bool,
@@ -191,6 +210,25 @@ pub struct RmArgs {
     /// The containers
     #[arg(required = true, value_name = "container")]
     pub names: Vec<String>,
+}
+
+/// `kill [-s SIGNAL] NAME…`.
+#[derive(Debug, Args)]
+pub struct KillArgs {
+    /// The signal to send in place of KILL: HUP, INT, USR1
+    #[arg(short, long, value_name = "signal", default_value = "KILL")]
+    pub signal: String,
+    /// The containers
+    #[arg(required = true, value_name = "container")]
+    pub names: Vec<String>,
+}
+
+/// `rmi IMAGE…`.
+#[derive(Debug, Args)]
+pub struct RmiArgs {
+    /// The images: names, or the starts of digests
+    #[arg(required = true, value_name = "image")]
+    pub images: Vec<String>,
 }
 
 /// `pull IMAGE`.

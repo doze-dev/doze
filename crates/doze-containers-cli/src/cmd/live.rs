@@ -9,7 +9,7 @@ use doze_containers_client::control::{
     Answer, ContainerPhase, Create, Event, EventKind, Op, PullProgress, Sleep,
 };
 use doze_containers_view::doctor::{self, Check};
-use std::io::{Read as _, Write as _};
+use std::io::{ErrorKind, Read as _, Write as _};
 use std::time::{Duration, Instant};
 
 /// The image the real tests pull and run: small, with `nslookup` and `httpd`.
@@ -23,8 +23,8 @@ pub(crate) fn live(x: &Run<'_, '_>, place: &Place) -> Vec<Check> {
         Ok(c) => c,
         Err(d) => return asleep(&d.message),
     };
-    if let Err(d) = conn.call(Op::EngineWake) {
-        return asleep(&d.message);
+    if let Err(why) = ask(&mut conn, Op::EngineWake, WAKES) {
+        return asleep(&why);
     }
     let mut out = Vec::new();
     let pulled = pull(&mut conn);
@@ -58,6 +58,27 @@ pub(crate) fn live(x: &Run<'_, '_>, place: &Place) -> Vec<Check> {
     out
 }
 
+/// How long the pull of a small image may take.
+const PULLS: Duration = Duration::from_secs(120);
+/// How long the engine may take to wake.
+const WAKES: Duration = Duration::from_secs(60);
+/// How long it may take for one step of a test.
+const STEP: Duration = Duration::from_secs(20);
+
+/// What the engine says to `op`, which has `limit` for it: the doctor is asked about an engine that hangs.
+fn ask(conn: &mut Conn, op: Op, limit: Duration) -> Result<Answer, String> {
+    if conn.0.is_lost() {
+        return Err("the engine did not answer before".to_owned());
+    }
+    match conn.call_within(op, limit) {
+        Some(answer) => answer.map_err(said),
+        None => Err(format!(
+            "the engine did not answer in {} s: the machine its containers run in may hang",
+            limit.as_secs()
+        )),
+    }
+}
+
 /// The engine did not wake: nothing else could be tested.
 fn asleep(why: &str) -> Vec<Check> {
     vec![
@@ -74,6 +95,8 @@ fn ms(d: Duration) -> u64 {
 fn pull(conn: &mut Conn) -> Result<u64, String> {
     let started = Instant::now();
     let mut ready = false;
+    // In all: the image is a few MB.
+    conn.0.give_up_at(started + PULLS);
     conn.0
         .stream(
             Op::ImagePull {
@@ -106,22 +129,19 @@ fn create(
         ports,
         ..Default::default()
     };
-    conn.0
-        .call(Op::ContainerCreate(Box::new(Create {
-            name: Some(name.into()),
-            image: IMAGE.into(),
-            request,
-            sleep: Sleep::Never,
-            stack: None,
-            auto_remove: false,
-        })))
-        .map_err(said)?;
-    conn.0
-        .call(Op::ContainerStart {
-            container: name.into(),
-        })
-        .map_err(said)?;
-    Ok(())
+    let make = Op::ContainerCreate(Box::new(Create {
+        name: Some(name.into()),
+        image: IMAGE.into(),
+        request,
+        sleep: Sleep::Never,
+        stack: None,
+        auto_remove: false,
+    }));
+    ask(conn, make, STEP)?;
+    let start = Op::ContainerStart {
+        container: name.into(),
+    };
+    ask(conn, start, STEP).map(drop)
 }
 
 /// A refusal in the engine's words, with what it says to do about it.
@@ -133,11 +153,12 @@ fn said(f: Fault) -> String {
 }
 
 fn remove(conn: &mut Conn, name: &str) {
-    let _ = conn.try_call(Op::ContainerRemove {
+    let gone = Op::ContainerRemove {
         container: name.into(),
         force: true,
         volumes: true,
-    });
+    };
+    let _ = ask(conn, gone, STEP);
 }
 
 /// Runs `argv` in a new container and gives its exit code (at most 30 s), removing it after.
@@ -145,14 +166,15 @@ fn run_to_exit(conn: &mut Conn, name: &str, argv: &[&str]) -> Result<i32, String
     create(conn, name, argv, Vec::new())?;
     let deadline = Instant::now() + Duration::from_secs(30);
     let code = loop {
-        match conn.0.call(Op::ContainerInspect {
+        let look = Op::ContainerInspect {
             container: name.into(),
-        }) {
+        };
+        match ask(conn, look, STEP) {
             Ok(Answer::Container(c)) if c.phase == ContainerPhase::Exited => {
                 break Ok(c.exit_code.unwrap_or(-1));
             }
             Ok(_) => {}
-            Err(f) => break Err(f.message),
+            Err(why) => break Err(why),
         }
         if Instant::now() > deadline {
             break Err(format!("{} did not finish in 30 s", argv.join(" ")));
@@ -191,7 +213,7 @@ fn published(conn: &mut Conn, pid: u32, port: u16) -> Result<u64, String> {
     let started = Instant::now();
     let deadline = started + Duration::from_secs(20);
     let answer = loop {
-        match ask(port) {
+        match answers(port) {
             Ok(head) if head.starts_with("HTTP/1.") && head.contains(" 200") => break Ok(()),
             Ok(head) => break Err(format!("it answered {head:?}")),
             Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(200)),
@@ -202,9 +224,18 @@ fn published(conn: &mut Conn, pid: u32, port: u16) -> Result<u64, String> {
     answer.map(|()| ms(started.elapsed()))
 }
 
-fn ask(port: u16) -> std::io::Result<String> {
+/// Reads from `s` wait at most `limit`. macOS refuses that once the other side has closed; what it had said is still
+/// there to be read then, and there is nothing to wait for.
+fn reads_within(s: &std::net::TcpStream, limit: Duration) -> std::io::Result<()> {
+    match s.set_read_timeout(Some(limit)) {
+        Err(e) if cfg!(target_os = "macos") && e.kind() == ErrorKind::InvalidInput => Ok(()),
+        set => set,
+    }
+}
+
+fn answers(port: u16) -> std::io::Result<String> {
     let mut s = std::net::TcpStream::connect(("127.0.0.1", port))?;
-    s.set_read_timeout(Some(Duration::from_secs(5)))?;
+    reads_within(&s, Duration::from_secs(5))?;
     s.write_all(b"GET /hostname HTTP/1.0\r\n\r\n")?;
     let mut head = vec![0u8; 64];
     let n = s.read(&mut head)?;
@@ -216,4 +247,28 @@ fn ask(port: u16) -> std::io::Result<String> {
         .next()
         .unwrap_or_default()
         .to_owned())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_was_said_before_the_other_side_closed_is_read() {
+        let server = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let mut s = std::net::TcpStream::connect(server.local_addr().unwrap()).unwrap();
+        // It asks first, so that the server closes in full once it has read that.
+        s.write_all(b"?").unwrap();
+        s.shutdown(std::net::Shutdown::Write).unwrap();
+        let (mut theirs, _) = server.accept().unwrap();
+        theirs.read_to_end(&mut Vec::new()).unwrap();
+        theirs.write_all(b"HTTP/1.0 200 OK").unwrap();
+        drop(theirs);
+        std::thread::sleep(Duration::from_millis(100));
+        reads_within(&s, Duration::from_secs(5)).unwrap();
+        let mut said = String::new();
+        s.read_to_string(&mut said).unwrap();
+        assert_eq!(said, "HTTP/1.0 200 OK");
+    }
 }

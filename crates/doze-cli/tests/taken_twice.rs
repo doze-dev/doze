@@ -316,7 +316,7 @@ impl World {
 /// Until `doze` waits for the other one, which it says, or ended.
 fn waits(doze: &mut Child, said: &mut String) {
     let mut one = [0];
-    while !said.contains("waiting for another")
+    while !said.contains("waiting for ")
         && doze.stderr.as_mut().unwrap().read(&mut one).unwrap() == 1
     {
         said.push(char::from(one[0]));
@@ -352,7 +352,7 @@ fn another_comes(args: &[&str]) {
                 let under_way = Plan::of(w.new.dir()).unwrap().is_some();
                 waits(&mut doze, &mut said);
                 assert!(
-                    !under_way || said.contains("waiting for another"),
+                    !under_way || said.contains("waiting for "),
                     "{case}: {said}"
                 );
                 second.replace(Some((doze, said)));

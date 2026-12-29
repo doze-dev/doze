@@ -74,7 +74,8 @@ pub fn save(home: &Path, s: &State) -> io::Result<()> {
     fs::rename(&tmp, path(home))
 }
 
-/// Whether `latest` is newer than this doze. A development build is never told of one.
+/// Whether `latest` is a newer doze to offer to this one. A development build is never told of one, nor a final release of
+/// a beta.
 pub use doze_module_proto::version::newer;
 
 /// The line for this run, if there is one to say; starts the background check when the last is a day old. A

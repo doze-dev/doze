@@ -1,9 +1,9 @@
 //! An instance as the wire carries it (Go's `handler.view` and `snapshot`): what the engine knows (state, pid, conns,
 //! holders, times, restarts, a task's last run) with what the config says ([`Labels`]).
 
-use doze_control::{GoDuration, HolderView, InstanceView, TaskView, Timestamp};
+use doze_control::{GoDuration, HolderView, InstanceView, PullingView, TaskView, Timestamp};
 use doze_engine::applied::TaskRecord;
-use doze_engine::{Engine, Holder, Instance};
+use doze_engine::{Engine, Holder, Instance, State};
 use doze_order::Order;
 
 /// What the config says about one instance, for the view (the engine does not know these).
@@ -121,6 +121,8 @@ pub(crate) struct Around {
     pub(crate) kept_off: crate::work::KeptOff,
     /// Names lead nowhere on this machine, as far as it was looked at ([`crate::names::Zone::lost`]).
     pub(crate) names_lost: bool,
+    /// What of the run before a restart waits for the first use of the project.
+    pub(crate) kept: Option<std::sync::Arc<crate::came_back::Kept>>,
 }
 
 /// Every declared instance, in the engine's (name) order, and among them the shared containers that cannot be here. A
@@ -138,6 +140,16 @@ pub(crate) fn snapshot(
         if let Some(p) = containers.iter().find(|p| p.want().block == i.name) {
             followed(&mut v, i, &p.said());
             v.pulling = p.pulls();
+            // One that is late says what is missing itself.
+            let first = || p.first_start_said().filter(|_| v.checks.is_empty());
+            if let Some(name) = first().filter(|_| p.seen() == crate::container::Seen::Awake) {
+                v.checks.push(doze_control::CheckView {
+                    id: "first_start".into(),
+                    name,
+                    status: "warn".into(),
+                    ..Default::default()
+                });
+            }
             for shut in p.unopened() {
                 let its = v.ports.iter_mut().find(|port| port.name == shut.name);
                 its.into_iter().for_each(|port| port.unopened = shut.inside);
@@ -223,8 +235,12 @@ pub(crate) fn declared(
     }
 }
 
-/// Why `i` never sleeps, in the wire's word; empty when it does.
-fn stays(e: &Engine, i: &Instance) -> String {
+/// Why `i` never sleeps, in the wire's word, or that it wakes with the project's first use after a restart; empty when it
+/// does sleep.
+fn stays(e: &Engine, i: &Instance, around: &Around) -> String {
+    if around.kept.as_ref().is_some_and(|k| k.waits(&i.name)) {
+        return "first_use".into();
+    }
     let stack = e.stack();
     let why = stack
         .service(&i.name)
@@ -253,7 +269,7 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around
         idle_since: stamp(i.idle_since),
         idle_after: i.idle_after.map_or(GoDuration(0), go_duration),
         always_on: i.always_on,
-        stays: stays(e, i),
+        stays: stays(e, i, around),
         data_dir: e
             .stack()
             .cluster_dir(&i.name)
@@ -283,6 +299,16 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around
             .collect(),
         ..declared(&i.name, l, around.names.as_ref())
     };
+    if let Some(doing) = e.doing(&i.name) {
+        // Its program runs while `on_ready` does, and its start is not over: who connects waits still.
+        if matches!(i.state, State::Active | State::Idle) {
+            v.state = State::Booting.as_str().into();
+        }
+        v.doing = Some(PullingView {
+            said: doing.said,
+            since: stamp(Some(doing.since)),
+        });
+    }
     if let Some(why) = e.unreachable(&i.name) {
         v.nowhere(why.lines().next().unwrap_or_default());
     }

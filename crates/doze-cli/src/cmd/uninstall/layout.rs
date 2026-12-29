@@ -6,6 +6,7 @@ use doze_containers_cli::leaving as engine;
 use doze_fetch::registry::seen;
 use doze_names::ca_files;
 use doze_os::fs::{Sorted, Whose};
+use doze_projects::{at_login, settings};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -195,7 +196,7 @@ fn is_record(at: &Path, name: &str) -> bool {
 }
 
 /// The files doze keeps right in its home.
-const RECORDS: [&str; 12] = [
+const RECORDS: [&str; 14] = [
     "names.json",
     "names.ports.json",
     "routes.json",
@@ -204,6 +205,8 @@ const RECORDS: [&str; 12] = [
     "aws-ingress.json",
     "fixed.json",
     "update.json",
+    settings::FILE,
+    at_login::FILE,
     "netd.pid",
     "netd.resolver",
     "homes",
@@ -232,6 +235,8 @@ fn is_table(name: &str, all: &Map<String, Value>) -> bool {
             all,
             &["checked_at", "attempted_at", "latest", "shown_at", "failed"],
         ),
+        settings::FILE => only(all, &settings::ALL),
+        at_login::FILE => only(all, &at_login::ALL),
         // An older doze's, which left them empty.
         _ => all.is_empty(),
     }

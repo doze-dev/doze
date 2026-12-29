@@ -2,6 +2,9 @@
 //! stream out of a container and into it, and an image given as a file. HTTP/1.1, one connection a call, and nothing of
 //! it is held in memory but one buffer.
 
+mod ends;
+mod tries;
+
 pub use crate::heard::Ends;
 use crate::heard::Heard;
 use crate::polled::Polled;
@@ -9,6 +12,9 @@ use doze_local::LocalStream;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
+
+pub use ends::{Ended, Endings};
+pub use tries::Tries;
 
 /// The API version asked for: the oldest the engine takes.
 const VERSION: &str = "v1.44";
@@ -165,7 +171,7 @@ fn answer(from: Heard<'_>) -> io::Result<Body<BufReader<Heard<'_>>>> {
 /// The body of the answer on `from`, or what the engine refused with.
 ///
 /// # Errors
-/// It is no HTTP answer, or a refusal.
+/// It is no HTTP answer, or a refusal: `NotFound` for what the engine does not have, with no system error in it.
 pub fn read_answer<R: BufRead>(mut from: R) -> io::Result<Body<R>> {
     let bad = |why: &str| io::Error::new(io::ErrorKind::InvalidData, why.to_owned());
     let mut head = (&mut from).take(HEAD_MOST);
@@ -208,9 +214,11 @@ pub fn read_answer<R: BufRead>(mut from: R) -> io::Result<Body<R>> {
     let _ = (&mut body).take(HEAD_MOST).read_to_end(&mut said);
     let words = serde_json::from_slice::<serde_json::Value>(&said).ok();
     let words = words.and_then(|v| v.get("message")?.as_str().map(str::to_owned));
-    Err(io::Error::other(words.unwrap_or_else(|| {
-        format!("the containers engine answered {status}")
-    })))
+    let words = words.unwrap_or_else(|| format!("the containers engine answered {status}"));
+    Err(match status {
+        404 => io::Error::new(io::ErrorKind::NotFound, words),
+        _ => io::Error::other(words),
+    })
 }
 
 impl<R: BufRead> Body<R> {

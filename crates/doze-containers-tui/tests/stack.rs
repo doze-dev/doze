@@ -403,12 +403,12 @@ fn the_search_box_finds_a_group_by_its_name() {
  │ ● shop-api-1         │ Stacks                                                               │                      │
  │   acme/api:1 · api.sh│   shop                                        compose · 2 of 3 awake │                      │
  │                      │ Containers                                                           │                      │
- │ · shop-db-1          │   shop-web-1                                                   awake │                      │
- │   postgres:17 · db.sh│   shop-api-1                                                   awake │                      │
+ │ · shop-db-1          │   shop-api-1                                                   awake │                      │
+ │   postgres:17 · db.sh│   shop-web-1                                                   awake │                      │
  │                      │   shop-db-1                                                   asleep │ze                    │
- │ ● shop-web-1         │ Actions                                                              │this Mac's port →     │
+ │ ● shop-web-1         │ Actions                                                              │· this Mac's port →   │
  │   node:22-alpine · we│   Connect to shop-web-1                              its address · ⏎ │                      │
- │                      │   Logs of shop-web-1                       reading wakes nothing · l │                      │
+ │                      │   Logs of shop-web-1                       reading wakes nothing · l │l                     │
  │ on their own         │   Shell in shop-web-1                                              s │s> gives it a rule    │
  │ ✗ build-tmp          │   Details of shop-web-1                                            d │                      │
  │   nginx              │   Files of shop-web-1                    looking wakes nothing · d f │                      │
@@ -454,7 +454,7 @@ fn a_sample_that_reorders_the_members_reads_no_log_again_and_keeps_the_selection
         fn count(cmds: &[Cmd]) -> usize {
             let one = |c: &Cmd| match c {
                 Cmd::GroupLogs(_) => 1,
-                Cmd::Each(inner) => count(inner),
+                Cmd::Each(inner) | Cmd::Together(inner) => count(inner),
                 _ => 0,
             };
             cmds.iter().map(one).sum()

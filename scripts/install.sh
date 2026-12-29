@@ -8,9 +8,12 @@
 # cannot write is an error that says so, not a sudo prompt.
 #
 #   DOZE_INSTALL_DIR   where doze goes (default: ~/.local/bin)
-#   DOZE_VERSION       a version to install, 0.3.0 or v0.3.0 (default: the latest release)
+#   DOZE_VERSION       a version to install, 0.3.0 or v0.4.0-beta.1 (default: the latest release)
+#   DOZE_BETA=1        the latest of all, betas too
 #
-# Through a pipe, pass the same as arguments: `| sh -s -- --version 0.3.0 --dir /opt/doze/bin`.
+# Without either it takes the latest final release. While there is none yet, it takes the latest beta, and says so.
+#
+# Through a pipe, pass the same as arguments: `| sh -s -- --version 0.3.0 --dir /opt/doze/bin`, `| sh -s -- --beta`.
 # The desktop app is the Doze download (https://doze-dev.com/download) or `brew install --cask doze-dev/tap/doze`.
 set -eu
 
@@ -27,15 +30,20 @@ usage() {
 	cat <<'EOF'
 Installs doze from https://github.com/doze-dev/doze/releases.
 
-  install.sh [--version X.Y.Z] [--dir PATH]
+  install.sh [--version X.Y.Z | --beta] [--dir PATH]
 
   --version X.Y.Z   install this release (default: the latest; or DOZE_VERSION)
+  --beta            install the latest of all, betas too (or DOZE_BETA=1)
   --dir PATH        install into PATH (default: ~/.local/bin; or DOZE_INSTALL_DIR)
   -h, --help        this help
+
+On a Mac it also puts the containers engine beside PATH, in PATH/../libexec/doze-containers
+(default: ~/.local/libexec/doze-containers), where doze looks for it.
 EOF
 }
 
 version=${DOZE_VERSION:-}
+beta=${DOZE_BETA:-}
 dir=${DOZE_INSTALL_DIR:-}
 while [ $# -gt 0 ]; do
 	case $1 in
@@ -46,6 +54,10 @@ while [ $# -gt 0 ]; do
 		;;
 	--version=*)
 		version=${1#*=}
+		shift
+		;;
+	--beta)
+		beta=1
 		shift
 		;;
 	--dir)
@@ -102,9 +114,24 @@ else
 fi
 have tar || die "needs tar"
 
+# The newest version among release tags, a line each. Final releases only, unless `$1` is 1 or there is no final release: then
+# betas count too. A final release is above every beta of its number. Other tags (modules have some) are passed over.
+newest() {
+	awk -v betas="$1" '
+		/^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$/ {
+			v = substr($0, 2)
+			n = split(v, p, /[.-]/)
+			key = sprintf("%09d%09d%09d%09d", p[1], p[2], p[3], n > 3 ? p[5] : 999999999)
+			if (key > all_key) { all_key = key; all = v }
+			if (n == 3 && key > final_key) { final_key = key; final = v }
+		}
+		END { print (betas != 1 && final != "") ? final : all }'
+}
+
 if [ -z "$version" ]; then
-	version=$(get "https://api.github.com/repos/$REPO/releases/latest" |
-		sed -n 's/^ *"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1) || true
+	# The list, not `/releases/latest`: GitHub never gives a prerelease there, and the repository has other releases too.
+	version=$(get "https://api.github.com/repos/$REPO/releases?per_page=100" |
+		tr ',' '\n' | sed -n 's/^.*"tag_name": *"\([^"]*\)".*/\1/p' | newest "$beta") || true
 	[ -n "$version" ] || die "could not find the latest release (GitHub's API did not answer); name one with DOZE_VERSION=X.Y.Z"
 fi
 version=${version#v}
@@ -115,7 +142,10 @@ tmp=$(mktemp -d 2>/dev/null || mktemp -d -t doze)
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' INT TERM
 
-echo "doze $version for $os/$arch"
+case $version in
+*-beta.*) echo "doze $version for $os/$arch (a beta)" ;;
+*) echo "doze $version for $os/$arch" ;;
+esac
 save "$base/$asset" "$tmp/$asset" || die "could not download $base/$asset"
 save "$base/checksums.txt" "$tmp/checksums.txt" || die "could not download $base/checksums.txt"
 want=$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1 }' "$tmp/checksums.txt")

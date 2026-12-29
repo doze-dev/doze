@@ -103,6 +103,8 @@ pub(crate) struct MapView {
     pub(crate) said: HashMap<String, said::Said>,
     /// The stack is running (a stopped stack's cards have no page to open).
     pub(crate) running: bool,
+    /// The page is the last word of a daemon that does not answer now.
+    pub(crate) last_word: bool,
     /// On a small map, the card under the pointer: its border turns `line2` (Go `.node:hover`), nothing else.
     pub(crate) framed: Option<CardId>,
     /// This view's entity, which the scene notifies when it learns the viewport's size.
@@ -153,6 +155,7 @@ impl MapView {
             folds: HashMap::new(),
             said: HashMap::new(),
             running: false,
+            last_word: false,
             framed: None,
             me: cx.entity_id(),
             cam: Camera::default(),
@@ -219,6 +222,10 @@ impl MapView {
         }
         if page.running != self.running {
             self.running = page.running;
+            changed = true;
+        }
+        if page.last_word != self.last_word {
+            self.last_word = page.last_word;
             changed = true;
         }
         if page.said != self.said {

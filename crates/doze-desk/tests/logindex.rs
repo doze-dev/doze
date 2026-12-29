@@ -1,6 +1,7 @@
 //! The logs page's index over a ring: kept up line by line it shows what a fresh pass shows, the merged page is in
 //! time order however the lines arrive, the counts follow the ring as it lets lines go, and find mode steps through
 //! its hits.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![allow(clippy::unwrap_used, clippy::cast_possible_truncation)]
 
 use doze_control::{LogFrame, Timestamp};

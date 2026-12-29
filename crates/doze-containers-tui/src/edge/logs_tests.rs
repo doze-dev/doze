@@ -38,3 +38,13 @@ fn saving_a_log_again_leaves_the_first_one_alone() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Once a log is read again, nothing of the reading before reaches the screen: it would stand there twice.
+#[test]
+fn a_reading_that_was_stopped_says_nothing_more() {
+    let reading = Reading::default();
+    assert!(reading.give(0, || true));
+    reading.stop();
+    assert!(!reading.give(0, || panic!("it spoke")));
+    assert!(reading.give(1, || true));
+}

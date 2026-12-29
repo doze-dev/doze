@@ -164,7 +164,7 @@ impl Bell {
                     .text_color(if it.fixed { t.dim } else { t.bright })
                     // A long one takes more lines: what to do is at its end.
                     .child(div().min_w_0().child(SharedString::from(it.title.clone())))
-                    .when(!it.stack.is_empty(), |d| {
+                    .when(!it.beside().is_empty(), |d| {
                         d.child(
                             div()
                                 .flex_none()
@@ -180,12 +180,12 @@ impl Bell {
                 .text_color(t.dim)
                 .overflow_hidden()
                 .text_ellipsis()
-                .whitespace_nowrap()
                 .child(SharedString::from(it.detail.clone()));
             text = text.child(if it.mono {
-                d.mono_face().text_size(px(ty::XS_UP))
+                d.mono_face().text_size(px(ty::XS_UP)).whitespace_nowrap()
             } else {
-                d
+                // Two lines: what to do about it comes last.
+                d.line_clamp(2)
             });
         }
         text
@@ -377,7 +377,7 @@ impl Bell {
                     .min_w_0()
                     .overflow_hidden()
                     .text_ellipsis()
-                    .child("leaves by itself once fixed"),
+                    .child("leaves once fixed"),
             )
     }
 }

@@ -162,6 +162,10 @@ impl Menu {
 
     /// The item's picture and place, and the Dock badge, to `$DOZE_APP_TRAY_FRAME` when it is set: a line each time
     /// either changes, so a picture of exactly that region can be taken from outside.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "only with the variable set: a check's evidence"
+    )]
     pub(crate) fn evidence(&mut self, badge: usize) {
         let Some(path) = std::env::var_os("DOZE_APP_TRAY_FRAME") else {
             return;
@@ -218,6 +222,10 @@ impl Menu {
 
 /// The menu as text, to `$DOZE_APP_TRAY_TEXT` when it is set: what the native menu shows, as evidence a status
 /// item's menu cannot be shot offscreen.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "only with the variable set: a check's evidence"
+)]
 fn write_text(entries: &[Entry]) {
     if let Some(path) = std::env::var_os("DOZE_APP_TRAY_TEXT") {
         let _ = std::fs::write(path, tray::text(entries));

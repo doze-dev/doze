@@ -10,6 +10,7 @@ use doze_containers_view::Container;
 use doze_containers_view::Here;
 use doze_containers_view::address;
 use doze_containers_view::container;
+use doze_containers_view::restarting;
 use doze_containers_view::shared;
 use doze_containers_view::text::{Line, Mark};
 use doze_order::Distinct;
@@ -18,22 +19,29 @@ use std::collections::BTreeSet;
 pub(crate) fn run(x: &mut Run<'_, '_>, all: bool) -> Outcome {
     let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
-    let every = super::told(x, conn.containers()?);
+    let mut every = super::told(x, conn.containers()?);
+    let engine = conn.status().ok();
+    let notices = engine.as_ref().map_or(&[][..], |e| &e.needs_you);
+    restarting::tell(&mut every, notices);
     let names: BTreeSet<String> = every.iter().map(|c| c.name.clone()).distinct();
     let crashed = |c: &&_| container::mark(c) == Mark::CROSS;
     let failed = if all {
         0
     } else {
-        every.iter().filter(crashed).count()
+        let gone = |c: &&_| crashed(c) && !restarting::is(c);
+        every.iter().filter(gone).count()
     };
     let (items, hidden) = container::listed(every, all);
-    let engine = conn.status().ok();
     // Their daemon not answering is no reason not to list what the engine has.
     let all_shared = x.io.host.shared().unwrap_or_default();
-    let mut shared = shared::troubles(&all_shared);
-    shared.extend(shared::not_made(&all_shared, |n| names.contains(n)));
+    let mut said: Vec<Line> = items
+        .iter()
+        .filter_map(|c| restarting::note(c, x.inv))
+        .collect();
+    said.extend(shared::troubles(&all_shared));
+    said.extend(shared::not_made(&all_shared, |n| names.contains(n)));
     let here = super::open::here(x);
-    shared.extend(unsaid(&items, here));
+    said.extend(unsaid(&items, here));
     // Docker's side is said only under an empty list: it is not looked at otherwise.
     let docker = (items.is_empty() && hidden == 0).then(|| docker::facts(x, &place, false));
     Ok(Done::ok(Listing {
@@ -43,7 +51,7 @@ pub(crate) fn run(x: &mut Run<'_, '_>, all: bool) -> Outcome {
         now_ms: x.now_ms(),
         engine,
         docker,
-        shared,
+        said,
         inv: *x.inv,
         here,
         styled: x.mode.color_out && x.mode.columns.is_some(),

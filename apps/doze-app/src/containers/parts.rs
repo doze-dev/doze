@@ -67,7 +67,12 @@ pub(super) fn side(
         }))
         .child(div().flex_1())
         .child(div().h(px(1.)).mx(px(8.)).mb(px(6.)).bg(t.line))
-        .child(super::corner::corner(t, &v.vitals, cx))
+        .child(super::corner::corner(
+            t,
+            &v.vitals,
+            v.state.is_last_word(),
+            cx,
+        ))
 }
 
 /// The height of the line beside a page's title.

@@ -13,7 +13,7 @@
 use crate::archive;
 use crate::http;
 use crate::registry::signed;
-use crate::verified::{DOWNLOAD_BUDGET, lock_build, said};
+use crate::verified::{lock_build, said};
 use std::path::{Path, PathBuf};
 
 /// Where a URL is cached under the doze home.
@@ -24,9 +24,15 @@ pub fn content_dir(home: &Path, url: &str) -> PathBuf {
 
 /// Makes what `url` serves present and returns the folder a command runs in and the digest (`sha256:<hex>`).
 /// `expected` is the lock's pin; empty on first use, when the caller pins whatever arrived.
-pub fn ensure(home: &Path, url: &str, expected: Option<&str>) -> Result<(PathBuf, String), String> {
+/// `say` hears how far it is.
+pub fn ensure(
+    home: &Path,
+    url: &str,
+    expected: Option<&str>,
+    say: fn(&str),
+) -> Result<(PathBuf, String), String> {
     let content = content_dir(home, url);
-    let _held = lock_build(&content)?;
+    let _held = lock_build(&content, url, say)?;
     if let Some(have) = archive::recorded_sha(&content) {
         if let Some(pin) = expected.filter(|p| *p != have) {
             return Err(format!(
@@ -37,8 +43,8 @@ pub fn ensure(home: &Path, url: &str, expected: Option<&str>) -> Result<(PathBuf
         }
         return Ok((root(&content), have));
     }
-    let bytes = http::get_up_to(url, DOWNLOAD_BUDGET, http::ARCHIVE_LIMIT)
-        .map_err(|f| format!("downloading {url}: {}", said(&f)))?;
+    let bytes =
+        http::get_archive(url, say).map_err(|f| format!("downloading {url}: {}", said(&f)))?;
     let digest = format!("sha256:{}", signed::sha256_hex(&bytes));
     if let Some(pin) = expected.filter(|p| *p != digest) {
         return Err(format!(
@@ -137,7 +143,7 @@ mod tests {
         let h = h_dir.path();
         let a = archive::tests::targz(&[("tool-1.0/bin/serve", b"#!/bin/sh\n", true)]);
         let url = served(h, "tool.tgz", &a);
-        let (dir, digest) = ensure(h, &url, None).unwrap();
+        let (dir, digest) = ensure(h, &url, None, |_| {}).unwrap();
         assert!(
             dir.ends_with("tool-1.0") && dir.join("bin/serve").exists(),
             "{}",
@@ -145,20 +151,20 @@ mod tests {
         );
         assert!(digest.starts_with("sha256:"));
         // Cached: the same folder, the pin satisfied.
-        assert_eq!(ensure(h, &url, Some(&digest)).unwrap().0, dir);
+        assert_eq!(ensure(h, &url, Some(&digest), |_| {}).unwrap().0, dir);
         // Another machine with the same lock, the archive replaced at the source.
         let other_dir = home("tgz-other");
         let other = other_dir.path();
         let b = archive::tests::targz(&[("tool-1.0/bin/serve", b"tampered", true)]);
         let url = served(other, "tool.tgz", &b);
-        let e = ensure(other, &url, Some(&digest)).unwrap_err();
+        let e = ensure(other, &url, Some(&digest), |_| {}).unwrap_err();
         assert!(
             e.contains("checksum mismatch") && e.contains("nothing was unpacked"),
             "{e}"
         );
         assert!(!content_dir(other, &url).exists(), "nothing was unpacked");
         // A cache entry pinned to something else is refused too.
-        let e = ensure(h, &served(h, "tool.tgz", &a), Some("sha256:00")).unwrap_err();
+        let e = ensure(h, &served(h, "tool.tgz", &a), Some("sha256:00"), |_| {}).unwrap_err();
         assert!(e.contains("doze.lock pins sha256:00"), "{e}");
     }
 
@@ -167,7 +173,7 @@ mod tests {
         let h_dir = home("bare");
         let h = h_dir.path();
         let url = served(h, "mytool", b"#!/bin/sh\necho hi\n");
-        let (dir, _) = ensure(h, &url, None).unwrap();
+        let (dir, _) = ensure(h, &url, None, |_| {}).unwrap();
         let tool = dir.join("mytool");
         assert!(tool.exists());
         #[cfg(unix)]
@@ -176,7 +182,7 @@ mod tests {
             let mode = std::fs::metadata(&tool).unwrap().permissions().mode();
             assert_eq!(mode & 0o111, 0o111, "{mode:o}");
         }
-        let e = ensure(h, &served(h, "x.zip", b"PK\x03\x04rest"), None).unwrap_err();
+        let e = ensure(h, &served(h, "x.zip", b"PK\x03\x04rest"), None, |_| {}).unwrap_err();
         assert!(e.contains(".zip"), "{e}");
     }
 
@@ -195,7 +201,7 @@ mod tests {
             ("e", tar.as_slice(), "not compressed"),
         ] {
             let url = served(h, name, bytes);
-            let e = ensure(h, &url, None).unwrap_err();
+            let e = ensure(h, &url, None, |_| {}).unwrap_err();
             assert!(e.contains(what), "{name}: {e}");
             assert!(!content_dir(h, &url).exists(), "{name}");
         }

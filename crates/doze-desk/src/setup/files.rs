@@ -1,5 +1,6 @@
 //! Which files a stack's load reads, by doze-config's rule (`files::gather`): doze.hcl and its sibling `*.doze.hcl`,
 //! sorted; or, in a folder with no doze.hcl, every `*.hcl` in it, sorted. And a stamp of them, so a change is seen.
+#![allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -22,19 +23,14 @@ pub fn config_files(dir: &Path) -> Vec<PathBuf> {
 
 pub use doze_config::dotenv::NAME as DOTENV;
 
-/// Whether one of `files`, a stack's config, calls `env()`, which reads the project's `.env`: an edit to that is then
-/// an edit to the config. By its text alone, as a load would cost more than it saves.
+/// Whether `text`, one of a stack's config files, calls `env()`, which reads the project's `.env`: an edit to that is
+/// then an edit to the config. By its text alone, as a load would cost more than it saves.
 #[must_use]
-pub fn reads_dotenv(files: &[PathBuf]) -> bool {
-    let calls = |text: String| {
-        text.match_indices("env(").any(|(at, _)| {
-            let before = text.get(..at).and_then(|t| t.chars().next_back());
-            !before.is_some_and(|c| c.is_alphanumeric() || ['_', '-'].contains(&c))
-        })
-    };
-    files
-        .iter()
-        .any(|f| std::fs::read_to_string(f).is_ok_and(calls))
+pub fn calls_env(text: &str) -> bool {
+    text.match_indices("env(").any(|(at, _)| {
+        let before = text.get(..at).and_then(|t| t.chars().next_back());
+        !before.is_some_and(|c| c.is_alphanumeric() || ['_', '-'].contains(&c))
+    })
 }
 
 /// The files in `dir` whose names `want`, sorted by name.

@@ -8,20 +8,25 @@
 //! the checks' sheet, the start sheet. It outlives the window, so recent lines survive a close.
 
 mod check;
+mod cut;
+mod left;
 mod run;
 mod shared;
 
+use crate::aside::Aside as _;
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
 use doze_desk::act::{
-    Busy, Cli, Dialog, Failure, Left, Notices, Preflight, StackAction, StartSheet,
+    Busy, Cli, Dialog, Failure, Halt, Left, Notices, Preflight, StackAction, StartSheet,
 };
 use doze_desk::{Hub, StackKey};
 use gpui::{App, AppContext as _, Context, Entity, EventEmitter, Global, Task};
 
 pub(crate) use check::Then;
+#[cfg(feature = "capture")]
+pub(crate) use cut::LONG_STOP;
 
 /// What a dialog's buttons act on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,10 +75,15 @@ pub(crate) struct Acts {
     /// When each stack's action began, and the services it was asked to start by name (a stopped stack's row
     /// switched on): what the busy state is drawn on, once it has lasted [`SHOW_BUSY_AFTER`].
     pub(crate) begun: HashMap<StackKey, (Instant, Vec<String>)>,
+    /// The hand on each action in flight, to end it, and what the person asked instead ([`cut`]).
+    halts: HashMap<StackKey, Halt>,
+    instead: HashMap<StackKey, StackAction>,
     /// The last stack action that did not work, by stack, until dismissed.
     pub(crate) failed: HashMap<StackKey, Failure>,
     /// The data each stack's containers start without since its last up from here, until put away or up again.
     pub(crate) without: HashMap<StackKey, Vec<String>>,
+    /// The looks at what stops left running ([`left`]).
+    looks: HashMap<StackKey, Task<()>>,
     /// Services with a verb in flight.
     pub(crate) doing: HashMap<(StackKey, String), doze_control::Verb>,
     /// The Recent popover is open.
@@ -121,8 +131,11 @@ pub(crate) fn ensure(hub: &Hub, mode: &crate::facts::Mode, cx: &mut App) -> Enti
         notices: Notices::default(),
         busy: HashMap::new(),
         begun: HashMap::new(),
+        halts: HashMap::new(),
+        instead: HashMap::new(),
         failed: HashMap::new(),
         without: HashMap::new(),
+        looks: HashMap::new(),
         doing: HashMap::new(),
         recent: false,
         writing: None,
@@ -151,6 +164,17 @@ impl Acts {
         let id = self
             .notices
             .say(text, bad, SystemTime::now(), Instant::now());
+        self.schedule(cx);
+        cx.notify();
+        id
+    }
+
+    /// [`Acts::say_id`], of something that is under way.
+    pub(crate) fn say_going(&mut self, text: impl Into<String>, cx: &mut Context<Self>) -> u64 {
+        let text = text.into();
+        #[cfg(feature = "fixtures")]
+        crate::driver::toast(&text);
+        let id = (self.notices).say_going(text, SystemTime::now(), Instant::now());
         self.schedule(cx);
         cx.notify();
         id
@@ -295,7 +319,7 @@ impl Acts {
         cx.spawn(async move |this, cx| {
             let shape = cx
                 .background_executor()
-                .spawn(async move { check::shape_now(&mode, &dir) })
+                .aside(move || check::shape_now(&mode, &dir))
                 .await;
             let sheet = StartSheet::new(&name, &shape.decls, &last);
             let _ = this.update(cx, |_, cx| cx.emit(ActsEvent::Start(key, sheet)));
@@ -309,7 +333,9 @@ impl Acts {
         let Some(st) = self.hub.stack(key) else {
             return;
         };
-        if let Some(b) = self.busy_of(key) {
+        if let Some(b) = self.busy_of(key)
+            && !cut::cuts(&action, b)
+        {
             self.say(format!("{} is already {}", st.name, b.word()), true, cx);
             return;
         }
@@ -322,6 +348,9 @@ impl Acts {
                 } else {
                     self.run_stack(key, StackAction::Down, cx);
                 }
+            }
+            StackAction::DownNow => {
+                self.ask(Some(key), doze_desk::act::stop_now_dialog(&st), cx);
             }
             StackAction::Restart => self.restart_stack(key, cx),
             up => self.check_up(key, up, cx),

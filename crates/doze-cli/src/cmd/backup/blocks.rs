@@ -25,6 +25,8 @@ pub(crate) struct Blocks {
     pub(crate) stack: String,
     pub(crate) project: PathBuf,
     pub(crate) all: Vec<Block>,
+    /// What the project has and is not in `all`, for its first start is not finished ([`Blocks::without_unfinished`]).
+    pub(crate) unfinished: Vec<LeftOut>,
 }
 
 pub(crate) struct Block {
@@ -175,7 +177,7 @@ impl Blocks {
 
     /// What the project has of these and a copy has not.
     pub(crate) fn left_out(&self) -> Vec<LeftOut> {
-        let mut out = Vec::new();
+        let mut out = self.unfinished.clone();
         for b in &self.all {
             let none = b.parts().next().is_none() && b.data.left_out.is_empty();
             let left = |what: &str, why: &str| LeftOut {
@@ -189,6 +191,11 @@ impl Blocks {
             out.extend(b.data.left_out.iter().map(|l| left(&l.what, &l.why)));
         }
         out
+    }
+
+    /// Of a whole project: without those whose first start is not finished.
+    pub(crate) fn without_unfinished(&mut self) {
+        (self.all, self.unfinished) = finished(std::mem::take(&mut self.all));
     }
 
     /// What is stopped, once each.
@@ -244,6 +251,31 @@ impl Blocks {
     }
 }
 
+/// Those of `all` that a copy of the whole project has, and why it has not the others. One whose first start runs would be cut,
+/// and what one that was cut left is copied for who asks for it by name.
+pub(crate) fn finished(all: Vec<Block>) -> (Vec<Block>, Vec<LeftOut>) {
+    // One that may be whole can have a person's data in it: it goes with the others, and that is said.
+    let cut = |b: &Block| {
+        let how = &b.data.unfinished;
+        !how.is_empty() && !doze_daemon::container::unfinished::may_be_whole(how)
+    };
+    let not = |b: &Block| b.data.refused.is_empty() && (b.data.sets_up || cut(b));
+    let (out, all): (Vec<Block>, Vec<Block>) = all.into_iter().partition(not);
+    let why = |b: &Block| match b.data.sets_up {
+        true => "its first start is not finished: once it is, back it up again".to_owned(),
+        false => {
+            let how = &b.data.unfinished;
+            format!("{how}. `doze backup {}` copies what is there", b.name)
+        }
+    };
+    let left = |b: Block| LeftOut {
+        what: "its data".into(),
+        why: why(&b),
+        block: b.name,
+    };
+    (all, out.into_iter().map(left).collect())
+}
+
 /// What is known of the blocks `names`; none: every one of the project's that has data. The daemons are started when
 /// they are down, and wake nothing; `what`: the command that does it, as it is said then.
 pub(crate) fn gather(
@@ -293,6 +325,7 @@ pub(crate) fn gather(
         stack,
         project,
         all,
+        unfinished: Vec::new(),
     })
 }
 

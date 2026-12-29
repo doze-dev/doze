@@ -82,7 +82,7 @@ pub(crate) use gone::remove;
 pub(crate) use hidden::Hidden;
 pub use hidden::ask_daemon;
 pub(crate) use host::Host;
-pub(crate) use leave::{LEAVING, stop};
+pub(crate) use leave::{LEAVING, leaving, stop};
 pub(crate) use on_disk::on_record;
 
 pub(crate) use moved::Waiting;

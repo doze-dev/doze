@@ -1996,6 +1996,7 @@ version = "0.0.0"
 dependencies = [
  "doze-containers-client",
  "doze-containers-view",
+ "doze-display",
  "doze-order",
  "ratatui-core",
  "ratatui-crossterm",
@@ -2058,6 +2059,7 @@ dependencies = [
  "doze-os",
  "doze-projects",
  "doze-runspec",
+ "doze-volume-copy",
  "getrandom 0.3.4",
  "hex",
  "p256",

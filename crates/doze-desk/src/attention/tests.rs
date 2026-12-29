@@ -9,6 +9,7 @@ use crate::view::StackView;
 use doze_control::{Event, InstanceView, Timestamp};
 use doze_projects::StackKey;
 use serde_json::json;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -373,6 +374,27 @@ fn a_stack_that_ended_unasked_is_red() {
     assert!(stack_items(&st, &StackFacts::default(), t0()).is_empty());
 }
 
+#[test]
+fn a_restart_of_the_computer_is_no_crash_and_what_did_not_come_back_says_why() {
+    let mut st = StackView::new(StackKey::new("k"));
+    (st.name, st.dir) = ("shop".into(), "/code/shop".into());
+    st.last_up = Some(t0() - Duration::from_secs(13 * 60));
+    st.ended_by_restart = true;
+    assert!(stack_items(&st, &StackFacts::default(), t0()).is_empty());
+    st.not_back = "doze.hcl was edited since it ran".into();
+    // The app's stop at the shutdown came after it was up.
+    st.last_down = Some(t0() - Duration::from_secs(60));
+    let items = stack_items(&st, &StackFacts::default(), t0());
+    let said: Vec<_> = items
+        .iter()
+        .map(|i| (i.title.as_str(), i.detail.as_str(), i.red))
+        .collect();
+    let title = "shop did not come back after the restart";
+    assert_eq!(said, [(title, "doze.hcl was edited since it ran", false)]);
+    st.running = true;
+    assert!(stack_items(&st, &StackFacts::default(), t0()).is_empty());
+}
+
 /// Builds the list as the app does at `now`.
 fn build(
     s: &mut Steady,
@@ -574,4 +596,51 @@ fn unused_data_is_said_and_leaves_quietly() {
     assert_eq!(of(&a), 1);
     let a = steady.step(Vec::new(), &stacks, &|_| false, &none, t0());
     assert_eq!(of(&a), 0);
+}
+
+/// "Not now" is for the one time: a daemon or a folder that stops answering again is told again.
+#[test]
+fn what_hangs_again_is_told_again() {
+    let hides = |st: &StackView, not_now: &BTreeMap<String, String>| {
+        let items = stack_items(st, &StackFacts::default(), t0());
+        assert_eq!(items.len(), 1);
+        attention_of(items, not_now).hidden == 1
+    };
+    let put_aside = |st: &StackView| -> BTreeMap<String, String> {
+        let items = stack_items(st, &StackFacts::default(), t0());
+        items.into_iter().map(|i| (i.id, i.print)).collect()
+    };
+    let mut st = dropped(Duration::from_secs(60));
+    let not_now = put_aside(&st);
+    assert!(hides(&st, &not_now));
+    st.link.down_since = Some(t0() - Duration::from_secs(20));
+    assert!(!hides(&st, &not_now), "it answered in between");
+
+    let mut st = running(json!([]));
+    let mut silent = |secs| {
+        Arc::make_mut(&mut st.folder).silent = Some(t0() - Duration::from_secs(secs));
+        st.clone()
+    };
+    let not_now = put_aside(&silent(60));
+    assert!(hides(&silent(60), &not_now));
+    assert!(!hides(&silent(20), &not_now));
+}
+
+/// To end it is spoken of once it is offered.
+#[test]
+fn a_daemon_that_is_silent_is_ended_only_after_a_while() {
+    let said = |secs| {
+        let items = stack_items(
+            &dropped(Duration::from_secs(secs)),
+            &StackFacts::default(),
+            t0(),
+        );
+        let offered = items[0]
+            .fixes
+            .iter()
+            .any(|f| f.label.starts_with("Stop it now"));
+        (items[0].detail.contains("stop it now"), offered)
+    };
+    assert_eq!(said(5), (false, false));
+    assert_eq!(said(11), (true, true));
 }

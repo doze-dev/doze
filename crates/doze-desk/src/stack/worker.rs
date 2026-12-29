@@ -1,6 +1,7 @@
 //! A stack's thread. It owns the follower of the long-lived subscription (instances and the journal, stats and logs
 //! while wanted) and one follower per console a page shows, folds what they say into the stack's state, and says
 //! what changed. The followers reconnect by themselves; the thread only tells them what to follow.
+#![allow(clippy::disallowed_methods, reason = "the stack's own thread")]
 
 use super::{Cmd, Ctx, StackState, Wanted, lock};
 use crate::changed::{Changed, Parts};

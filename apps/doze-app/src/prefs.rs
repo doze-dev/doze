@@ -2,10 +2,17 @@
 //! moving between the two apps keeps the window's frame and the mode. A write changes only the keys this app owns
 //! and keeps every other key as it was. Written atomically (a temporary file renamed over it).
 //!
+//! The file is read once, before the window's thread draws; from then on what it holds is kept here, and a change is
+//! written by a thread of its own ([`Kept`]), so a disk that hangs holds up no click.
+//!
 //! Nothing is written until [`set_home`] names the home: a screenshot or a bench run has none.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "read before the window's thread draws, written by the thread of `Kept`"
+)]
 
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError, mpsc};
 use std::time::SystemTime;
 
 use serde_json::{Map, Value, json};
@@ -15,7 +22,86 @@ use crate::theme::{Choice, Mode};
 pub(crate) mod page;
 pub(crate) mod recall;
 
-static HOME: OnceLock<PathBuf> = OnceLock::new();
+static KEPT: OnceLock<Kept> = OnceLock::new();
+
+/// The file as this run has it, and the thread that writes it.
+struct Kept {
+    path: PathBuf,
+    now: Mutex<Map<String, Value>>,
+    write: Mutex<mpsc::Sender<Write>>,
+}
+
+/// What the writing thread is asked.
+enum Write {
+    /// The file whole, as it is to be.
+    All(Map<String, Value>),
+    /// To say so once all before it is written.
+    Tell(async_channel::Sender<()>),
+}
+
+impl Kept {
+    fn at(path: PathBuf) -> Kept {
+        let (write, asked) = mpsc::channel();
+        let now = Mutex::new(load_at(&path));
+        let file = path.clone();
+        let _ = std::thread::Builder::new()
+            .name("doze-app prefs".into())
+            .spawn(move || write_all(&file, &asked));
+        Kept {
+            path,
+            now,
+            write: Mutex::new(write),
+        }
+    }
+
+    fn load(&self) -> Map<String, Value> {
+        let now = self.now.lock();
+        now.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    fn save(&self, edit: impl FnOnce(&mut Map<String, Value>)) {
+        let mut now = self.now.lock().unwrap_or_else(PoisonError::into_inner);
+        let was = now.clone();
+        edit(&mut now);
+        // Sent before the next change is made, so the file ends as the last one left it.
+        if *now != was {
+            self.ask(Write::All(now.clone()));
+        }
+    }
+
+    fn ask(&self, w: Write) {
+        let write = self.write.lock().unwrap_or_else(PoisonError::into_inner);
+        let _ = write.send(w);
+    }
+
+    /// Ends once what was changed until now is in the file.
+    fn written(&self) -> impl Future<Output = ()> + use<> {
+        let (tell, told) = async_channel::bounded(1);
+        self.ask(Write::Tell(tell));
+        async move {
+            let _ = told.recv().await;
+        }
+    }
+}
+
+/// Writes what is asked for, the newest alone when several wait.
+fn write_all(path: &Path, asked: &mpsc::Receiver<Write>) {
+    while let Ok(first) = asked.recv() {
+        let (mut all, mut tell) = (None, Vec::new());
+        for w in std::iter::once(first).chain(asked.try_iter()) {
+            match w {
+                Write::All(m) => all = Some(m),
+                Write::Tell(t) => tell.push(t),
+            }
+        }
+        if let Some(m) = all {
+            write_at(path, m);
+        }
+        for t in tell {
+            let _ = t.try_send(());
+        }
+    }
+}
 
 /// The project the window last showed (Go's `lastDir`), written with the frame when the window closes.
 static LAST_DIR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
@@ -30,17 +116,24 @@ pub(crate) fn note_dir(dir: &str) {
     }
 }
 
-/// Names the doze home whose prefs this run reads and writes.
+/// Names the doze home whose prefs this run reads and writes, and reads them.
 pub(crate) fn set_home(home: &Path) {
-    let _ = HOME.set(home.to_path_buf());
+    let _ = KEPT.set(Kept::at(home.join("desk").join("prefs.json")));
+}
+
+/// Ends once every change is in the file: the app waits for it before it quits.
+pub(crate) async fn written() {
+    if let Some(k) = KEPT.get() {
+        k.written().await;
+    }
 }
 
 fn path() -> Option<PathBuf> {
-    HOME.get().map(|h| h.join("desk").join("prefs.json"))
+    KEPT.get().map(|k| k.path.clone())
 }
 
 fn load() -> Map<String, Value> {
-    path().map(|p| load_at(&p)).unwrap_or_default()
+    KEPT.get().map(Kept::load).unwrap_or_default()
 }
 
 fn load_at(path: &Path) -> Map<String, Value> {
@@ -55,14 +148,12 @@ fn load_at(path: &Path) -> Map<String, Value> {
 }
 
 fn save(edit: impl FnOnce(&mut Map<String, Value>)) {
-    if let Some(path) = path() {
-        save_at(&path, edit);
+    if let Some(k) = KEPT.get() {
+        k.save(edit);
     }
 }
 
-fn save_at(path: &Path, edit: impl FnOnce(&mut Map<String, Value>)) {
-    let mut m = load_at(path);
-    edit(&mut m);
+fn write_at(path: &Path, m: Map<String, Value>) {
     let Ok(mut text) = serde_json::to_string_pretty(&Value::Object(m)) else {
         return;
     };
@@ -261,7 +352,7 @@ mod chrono_free {
 
 #[cfg(test)]
 mod tests {
-    use super::{choice_of, frame_of, load_at, recall, save_at};
+    use super::{Kept, choice_of, frame_of, load_at, recall};
     use crate::theme::Mode;
     use doze_desk::favourites::Favourite;
     use serde_json::json;
@@ -293,21 +384,25 @@ mod tests {
     fn favourites_are_kept_beside_the_rest_and_a_file_from_before_them_reads() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("desk").join("prefs.json");
-        assert!(recall::list_in::<Favourite>(&load_at(&file), "favourites").is_empty());
-        save_at(&file, |m| {
+        let kept = Kept::at(file.clone());
+        assert!(recall::list_in::<Favourite>(&kept.load(), "favourites").is_empty());
+        kept.save(|m| {
             m.insert("density".into(), json!("cosy"));
         });
-        assert!(recall::list_in::<Favourite>(&load_at(&file), "favourites").is_empty());
+        assert!(recall::list_in::<Favourite>(&kept.load(), "favourites").is_empty());
         let page = Favourite {
             key: "/state/market".into(),
             stack: "market".into(),
             service: "storefront".into(),
         };
         let list = vec![page];
-        save_at(&file, |m| {
+        kept.save(|m| {
             m.insert("favourites".into(), serde_json::to_value(&list).unwrap());
         });
+        // The file has it once the app that quits has waited for it.
+        doze_wait(kept.written());
         let m = load_at(&file);
+        assert_eq!(m, kept.load());
         assert_eq!(recall::list_in::<Favourite>(&m, "favourites"), list);
         assert_eq!(m.get("density"), Some(&json!("cosy")));
         // One that does not read is left out; the others stay.
@@ -316,6 +411,15 @@ mod tests {
             recall::list_in::<Favourite>(odd.as_object().unwrap(), "favourites").len(),
             1
         );
+    }
+
+    fn doze_wait(f: impl Future<Output = ()>) {
+        let (mut f, start) = (std::pin::pin!(f), std::time::Instant::now());
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        while f.as_mut().poll(&mut cx).is_pending() {
+            assert!(start.elapsed().as_secs() < 10, "never written");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
 
     #[test]

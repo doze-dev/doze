@@ -4,6 +4,7 @@ use crate::out::{Render, doc, object};
 use crate::paint::Paint;
 use doze_containers_client::control::{DiskReclaimView, DiskView};
 use doze_containers_view::disk::{self, Counts, Plan};
+use doze_containers_view::left_volumes::Origins;
 use serde_json::{Value, json};
 
 /// What the engine holds on disk.
@@ -49,6 +50,8 @@ pub(crate) struct Reclaim {
     /// Without `--volumes`: the volumes no container mounts, when counted.
     pub unused_volumes: Option<usize>,
     pub now_ms: u64,
+    /// Whose the unnamed volumes were, as far as it is known.
+    pub origins: Origins,
 }
 
 impl Reclaim {
@@ -58,6 +61,7 @@ impl Reclaim {
             volumes: self.volumes,
             unused_volumes: self.unused_volumes,
             now_ms: self.now_ms,
+            origins: &self.origins,
         }
     }
 }
@@ -84,7 +88,15 @@ impl Render for Reclaim {
         let volumes: Vec<Value> = r
             .volumes
             .iter()
-            .map(|v| json!({"name": v.name, "bytes": v.bytes}))
+            .map(|v| {
+                let from = self.origins.get(&v.name);
+                object(json!({
+                    "name": v.name,
+                    "bytes": v.bytes,
+                    "container": from.map(|o| &o.container),
+                    "image": from.map(|o| &o.image),
+                }))
+            })
             .collect();
         doc(
             "Reclaim",

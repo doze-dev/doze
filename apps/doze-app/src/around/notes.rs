@@ -128,6 +128,10 @@ pub(crate) fn in_app(cx: &mut App, n: &Native) {
 
 /// What was posted, a line a note, to `$DOZE_APP_NOTIFY_LOG` when it is set (evidence: a notification is not a
 /// picture the app can take).
+#[allow(
+    clippy::disallowed_methods,
+    reason = "only with the variable set: a check's evidence"
+)]
 fn record(n: &Native, bundled: bool) {
     let Some(path) = std::env::var_os("DOZE_APP_NOTIFY_LOG") else {
         return;
@@ -179,6 +183,10 @@ pub(super) fn respond(r: gpui::SystemNotificationResponse, cx: &mut App) {
     show_instance(cx, &note.key, &note.instance);
 }
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "only with the variable set: a check's evidence"
+)]
 fn record_click(r: &gpui::SystemNotificationResponse) {
     if let Some(path) = std::env::var_os("DOZE_APP_NOTIFY_LOG") {
         let line = format!("click | tag={} | action={:?}\n", r.tag, r.action_id);
@@ -269,6 +277,10 @@ fn withdraw(cx: &mut App) {
 }
 
 /// A line to `$DOZE_APP_NOTIFY_LOG`, when it is set.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "only with the variable set: a check's evidence"
+)]
 fn log_line(line: &str) {
     if let Some(path) = std::env::var_os("DOZE_APP_NOTIFY_LOG") {
         let _ = std::fs::OpenOptions::new()

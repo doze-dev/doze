@@ -2,6 +2,7 @@
 //! consoles.ts) holds the spec each module publishes (kafka, aws, the two echo modules), those of made-up modules that
 //! use the other blocks, and a module newer than this doze. Each tab and each Overview extension must resolve with nothing
 //! left blank: a block of a kind this doze does not know says so instead of leaving a hole.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::expect_used)]
 
 use doze_control::fixture::{Script, Step};

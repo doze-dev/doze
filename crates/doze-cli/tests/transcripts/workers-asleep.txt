@@ -14,7 +14,7 @@ stdout:
 |   ·   db              postgres:18   asleep   127.0.0.1:5432   -       -     -
 | 
 | 0 awake · connect to any endpoint to wake it
-| payments and notifications do not wake with the rest; to wake: doze wake payments notifications
+| payments does not wake with the rest; to wake: doze wake payments
 json exit 0
 json:
 | {

@@ -108,8 +108,8 @@ fn holds(p: &Program, at: &Path) -> bool {
 }
 
 fn remover(ctx: &Ctx<'_>, at: &Path) -> Remover {
-    if Install::of(Some(at)) == Install::Brew {
-        return Remover::Command("brew uninstall doze".into());
+    if let Some(package) = Install::of(Some(at)).package() {
+        return Remover::Command(format!("brew uninstall {package}"));
     }
     if let Some(bundle) = at
         .ancestors()

@@ -1,0 +1,185 @@
+{
+  "command": [
+    "serve"
+  ],
+  "entrypoint": [
+    "/bin/web"
+  ],
+  "env": [
+    "A=1",
+    "EMPTY="
+  ],
+  "user": "1000",
+  "group_add": [
+    "staff"
+  ],
+  "working_dir": "/app",
+  "hostname": "web",
+  "domainname": "local",
+  "tty": true,
+  "open_stdin": true,
+  "labels": {
+    "team": "shop",
+    "flag": ""
+  },
+  "stop_signal": "SIGQUIT",
+  "stop_timeout": 30,
+  "init": true,
+  "privileged": true,
+  "read_only_rootfs": true,
+  "cap_add": [
+    "NET_ADMIN"
+  ],
+  "cap_drop": [
+    "ALL"
+  ],
+  "security_opts": [
+    "no-new-privileges"
+  ],
+  "sysctls": {
+    "net.core.somaxconn": "1024"
+  },
+  "ulimits": [
+    {
+      "name": "nofile",
+      "soft": 1024,
+      "hard": 2048
+    }
+  ],
+  "resources": {
+    "memory": 268435456,
+    "memory_swap": -1,
+    "memory_reservation": 1024,
+    "nano_cpus": 1500000000,
+    "cpu_shares": 512,
+    "cpuset_cpus": "0-1",
+    "pids_limit": 100,
+    "shm_size": 1024,
+    "oom_score_adj": -5,
+    "oom_kill_disable": true
+  },
+  "mounts": [
+    {
+      "Bind": {
+        "source": "/Users/me/app",
+        "target": "/app",
+        "read_only": true,
+        "propagation": "RShared"
+      }
+    },
+    {
+      "Volume": {
+        "name": "data",
+        "target": "/data",
+        "read_only": false,
+        "nocopy": true,
+        "subpath": "pg"
+      }
+    },
+    {
+      "Volume": {
+        "name": null,
+        "target": "/cache",
+        "read_only": false,
+        "nocopy": false,
+        "subpath": null
+      }
+    },
+    {
+      "Tmpfs": {
+        "target": "/run",
+        "size_bytes": 1024,
+        "mode": 448,
+        "read_only": false
+      }
+    }
+  ],
+  "tmpfs": {
+    "/tmp": ""
+  },
+  "devices": [
+    {
+      "host_path": "/dev/fuse",
+      "container_path": "/dev/fuse",
+      "permissions": "rwm"
+    }
+  ],
+  "extra_hosts": [
+    "db:10.0.0.1"
+  ],
+  "dns": [
+    "1.1.1.1"
+  ],
+  "dns_search": [
+    "local"
+  ],
+  "dns_options": [
+    "ndots:1"
+  ],
+  "network_mode": {
+    "Container": "db"
+  },
+  "ports": [
+    {
+      "host_ip": "127.0.0.1",
+      "host_port": {
+        "Fixed": 8080
+      },
+      "container_port": 80,
+      "protocol": "Tcp"
+    },
+    {
+      "host_ip": null,
+      "host_port": "Any",
+      "container_port": 53,
+      "protocol": "Udp"
+    },
+    {
+      "host_ip": null,
+      "host_port": {
+        "Range": [
+          9000,
+          9005
+        ]
+      },
+      "container_port": 90,
+      "protocol": "Tcp"
+    }
+  ],
+  "expose": [
+    "81"
+  ],
+  "restart": {
+    "OnFailure": {
+      "max_retries": 3
+    }
+  },
+  "healthcheck": {
+    "test": [
+      "CMD",
+      "ok"
+    ],
+    "interval": 5000000000,
+    "timeout": 1000000000,
+    "start_period": 0,
+    "start_interval": 500000000,
+    "retries": 4
+  },
+  "platform": {
+    "os": "linux",
+    "architecture": "arm64",
+    "variant": ""
+  },
+  "extra_networks": [
+    "back"
+  ],
+  "network_aliases": [
+    "www"
+  ],
+  "ipv4_address": "10.1.0.2",
+  "ipv6_address": "fd00::2",
+  "mac_address": "02:42:ac:11:00:02",
+  "links": [
+    "db:database"
+  ]
+}

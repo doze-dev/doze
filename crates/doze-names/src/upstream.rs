@@ -5,7 +5,7 @@
 //! answer is relayed. Nothing in the zone is ever forwarded: a typo there is NXDOMAIN.
 
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::net::UdpSocket;
 
@@ -60,11 +60,9 @@ pub fn resolv_conf_servers(text: &str) -> Vec<SocketAddr> {
 
 fn find() -> Vec<SocketAddr> {
     if cfg!(target_os = "macos") {
-        let out = std::process::Command::new("/usr/sbin/scutil")
-            .arg("--dns")
-            .output();
-        return out
-            .map(|o| scutil_servers(&String::from_utf8_lossy(&o.stdout)))
+        let mut cmd = std::process::Command::new("/usr/sbin/scutil");
+        return doze_os::process::output_within(cmd.arg("--dns"), TIMEOUT)
+            .map(|out| scutil_servers(&out))
             .unwrap_or_default();
     }
     for path in ["/run/systemd/resolve/resolv.conf", "/etc/resolv.conf"] {
@@ -102,18 +100,19 @@ impl Upstreams {
         }
     }
 
-    fn addrs(&self) -> Vec<SocketAddr> {
+    /// They are asked of another program, which gets a thread of its own; two queries at once may each ask.
+    async fn addrs(&self) -> Vec<SocketAddr> {
         if let Some(f) = &self.fixed {
             return f.clone();
         }
-        let Ok(mut cache) = self.cache.lock() else {
-            return find();
-        };
-        match cache.as_ref() {
-            Some((at, addrs)) if at.elapsed() < REFRESH => addrs.clone(),
+        let cache = || self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = cache().clone();
+        match known {
+            Some((at, addrs)) if at.elapsed() < REFRESH => addrs,
             _ => {
-                let addrs = find();
-                *cache = Some((Instant::now(), addrs.clone()));
+                let addrs = doze_os::task::apart("upstream", find).await;
+                let addrs = addrs.unwrap_or_default();
+                *cache() = Some((Instant::now(), addrs.clone()));
                 addrs
             }
         }
@@ -121,7 +120,7 @@ impl Upstreams {
 
     /// The first answer an upstream gives within four seconds, or `None`.
     pub(crate) async fn forward(&self, q: &[u8]) -> Option<Vec<u8>> {
-        for addr in self.addrs() {
+        for addr in self.addrs().await {
             let bind: SocketAddr = if addr.is_ipv4() {
                 ([0, 0, 0, 0], 0).into()
             } else {

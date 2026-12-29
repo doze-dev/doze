@@ -4,6 +4,7 @@
 use super::engine::{all_volumes, connect_within, inspect};
 use super::request::{BLOCK_LABEL, STACK_LABEL, Want, volume_of};
 use super::reset::Found;
+use super::unfinished::Copies;
 use super::{ContainerPlanner, kept};
 use crate::reset_note::Owed;
 use doze_containers_proto::control::VolumeView;
@@ -90,6 +91,9 @@ impl ContainerPlanner {
             );
         }
         v.volumes = self.its_volumes(&all, &found);
+        let (does, said) = self.copies()?;
+        v.sets_up = does == Copies::Waits;
+        v.unfinished = said.map(|u| u.happened()).unwrap_or_default();
         v.left_out = self.left_out(&found, &unnamed, &all);
         Ok(())
     }

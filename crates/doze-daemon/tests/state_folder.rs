@@ -412,3 +412,64 @@ fn a_folder_is_deleted_while_a_project_moves_there() {
         std::fs::remove_dir_all(home.join("projects")).unwrap();
     }
 }
+
+/// Who has the lock may set the folder aside to move another into its place: a folder that the one who waits made anew
+/// would be in the way of that ("Directory not empty").
+#[test]
+fn who_waits_for_the_lock_makes_no_folder_in_place_of_one_that_is_moved() {
+    let w = World::new();
+    let (dir, aside) = (w.folder("shop-1"), w.home().join("projects/aside-1"));
+    let run = RunDir::of(&dir);
+    let has = StackLock::take(&run).unwrap();
+    let (said, first) = std::sync::mpsc::channel();
+    let waits = std::thread::spawn(move || {
+        let mut say = |w: &doze_daemon::ctl::Waited| drop(said.send(w.to_string()));
+        StackLock::take_saying(&run, Some(Duration::from_secs(20)), &mut say)
+    });
+    first.recv_timeout(Duration::from_secs(10)).unwrap();
+    std::fs::rename(&dir, &aside).unwrap();
+    for _ in 0..20 {
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(!dir.exists(), "it was made anew");
+    }
+    drop(has);
+    // The lock it waited for is that of the folder with the other name.
+    assert!(waits.join().unwrap().unwrap().is_some());
+    assert!(dir.join("run").exists());
+}
+
+/// The words of another project's lock in this one's file do not get that project's daemon killed; its own do, wherever the
+/// data folder is.
+#[test]
+fn only_the_daemon_of_this_project_is_killed() {
+    let mut w = World::new();
+    let project = |w: &World, name: &str| {
+        let at = w.tmp.path().join(name);
+        std::fs::create_dir_all(&at).unwrap();
+        std::fs::canonicalize(at).unwrap()
+    };
+    let (ours, other) = (project(&w, "ours"), project(&w, "other"));
+    let (dir, own_place) = (w.folder_of(&ours), w.folder("elsewhere"));
+    for (dir, serves, dies) in [
+        (&dir, &other, false),
+        (&dir, &ours, true),
+        (&own_place, &ours, true),
+    ] {
+        let pid = w.leader();
+        let words = format!("{pid} {}\nserves {}\n", mark(pid), serves.display());
+        let lock = held(dir, &words);
+        let killed = doze_daemon::state_folder::kill(dir, pid);
+        let mut child = w.children.pop().unwrap();
+        if dies {
+            assert_eq!(killed, Ok(()));
+            assert!(!child.wait().unwrap().success());
+        } else {
+            let why = killed.unwrap_err();
+            assert!(why.contains("another project"), "{why}");
+            assert!(child.try_wait().unwrap().is_none(), "it was killed");
+            child.kill().unwrap();
+            child.wait().unwrap();
+        }
+        drop(lock);
+    }
+}

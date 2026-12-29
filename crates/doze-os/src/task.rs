@@ -11,6 +11,7 @@ use std::future::Future;
 use std::marker::PhantomData;
 use std::pin::Pin;
 use std::task::{Context, Poll, ready};
+use tokio::sync::oneshot;
 use tokio::task::{JoinError, JoinHandle};
 
 type Work = Pin<Box<dyn Future<Output = ()> + Send>>;
@@ -54,6 +55,67 @@ impl<T: 'static> Future for Blocking<T> {
         let answer = done.map_err(|e| Lost(Some(e)))?;
         Poll::Ready(answer.downcast().map(|a| *a).map_err(|_| Lost(None)))
     }
+}
+
+/// Runs `work`, which waits for another program, on a thread of its own called `name`. It starts now, and goes on when
+/// nobody waits for the answer any more.
+///
+/// A daemon has few of the threads that [`blocking`] uses, for work that is short. A wait there is a wait for everything
+/// the daemon serves, and another program may hang. A thread of its own is made for the wait and gone with it, and nobody
+/// waits for it when the runtime ends.
+pub fn apart<T: Send + 'static>(
+    name: &'static str,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Apart<T> {
+    let (tell, told) = oneshot::channel();
+    let made = std::thread::Builder::new()
+        .name(name.to_owned())
+        .spawn(move || {
+            let _ = tell.send(work());
+        });
+    Apart {
+        name,
+        told: made.map(|_| told).map_err(|e| e.to_string()),
+    }
+}
+
+/// Waits for the answer of [`apart`]: `Err`, in words, when there was no thread to be had or `work` panicked.
+#[derive(Debug)]
+pub struct Apart<T> {
+    name: &'static str,
+    told: Result<oneshot::Receiver<T>, String>,
+}
+
+impl<T> Future for Apart<T> {
+    type Output = Result<T, String>;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let name = self.name;
+        match &mut self.told {
+            Ok(told) => {
+                let said = ready!(Pin::new(told).poll(cx));
+                Poll::Ready(said.map_err(|_| format!("the {name} broke off")))
+            }
+            Err(why) => Poll::Ready(Err(format!("no thread for the {name}: {why}"))),
+        }
+    }
+}
+
+/// The name tokio gives its threads, the few that [`blocking`] uses too.
+const SERVES: &str = "tokio-rt-worker";
+
+/// In a debug build, so in every test: a wait for `whom`, who may hang, is not on one of the threads that serve
+/// everybody ([`apart`]).
+///
+/// # Panics
+/// It is on one.
+#[inline]
+pub fn may_wait_for(whom: &str) {
+    debug_assert_ne!(
+        std::thread::current().name(),
+        Some(SERVES),
+        "a wait for {whom} on a thread that serves everybody: run it with doze_os::task::apart"
+    );
 }
 
 /// Work that ended without an answer: it panicked, or the runtime was shutting down.
@@ -102,6 +164,22 @@ mod tests {
     async fn a_panic_is_told_as_tokio_tells_it() {
         let lost = blocking(|| panic!("gone")).await.unwrap_err();
         assert!(lost.to_string().contains("panicked"), "{lost}");
+    }
+
+    #[tokio::test]
+    async fn work_apart_starts_at_once_and_its_panic_is_told() {
+        let (tx, rx) = mpsc::channel();
+        drop(apart("look", move || tx.send(7)));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(10)), Ok(7));
+        assert_eq!(apart("look", || 3).await, Ok(3));
+        let lost = apart("look", || panic!("gone")).await;
+        assert_eq!(lost, Err::<(), _>("the look broke off".to_owned()));
+    }
+
+    #[tokio::test]
+    async fn a_wait_for_another_program_is_refused_where_everybody_is_served() {
+        blocking(|| may_wait_for("the engine")).await.unwrap_err();
+        apart("look", || may_wait_for("the engine")).await.unwrap();
     }
 
     #[tokio::test]

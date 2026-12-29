@@ -3,7 +3,7 @@
 //!
 //! - General: the mode, the rows' density, Open at login (a
 //!   LaunchAgent through `doze_os::autostart`, in a folder the source names: a fixture's is a temporary one), Reopen
-//!   the page I had, and where the prefs live.
+//!   the page I had, whether projects come back after a restart ([`after_restart`]), and where the prefs live.
 //! - Machine: the setup part by part with each fix (`doze --json doctor`, plus whether a terminal finds doze), Repair
 //!   through the system's administrator prompt, and what stacks left behind with a way to clear each. Looking only
 //!   reads; acting needs a click, and a fixture acts on nothing.
@@ -13,6 +13,7 @@
 //! Every word and rule is `doze_desk::settings`'; this draws them and runs the slow parts off the UI thread.
 
 mod about;
+pub(crate) mod after_restart;
 mod favourites;
 mod general;
 mod left;
@@ -100,6 +101,9 @@ pub(crate) struct SettingsView {
     /// Where the login item lives (a fixture's is under a temporary folder).
     pub(crate) login_item: Option<PathBuf>,
     pub(crate) login: bool,
+    /// Projects that ran come back after a restart (doze's own setting, not this app's).
+    pub(crate) after_restart: bool,
+    pub(crate) after_restart_looks: after_restart::Looks,
     /// The rows' density now (the Library's and the List's).
     pub(crate) density: Density,
     pub(crate) reopen: bool,
@@ -139,9 +143,9 @@ impl SettingsView {
             facts,
             fixture,
             section: Section::General,
-            login: login_item
-                .as_deref()
-                .is_some_and(doze_os::autostart::enabled),
+            login: false,
+            after_restart: true,
+            after_restart_looks: after_restart::Looks::default(),
             login_item,
             reopen: crate::prefs::page::reopen(),
             density: Density::parse(&crate::prefs::density()).unwrap_or_default(),
@@ -159,6 +163,7 @@ impl SettingsView {
             scroll: gpui::ScrollHandle::new(),
             focus: cx.focus_handle(),
         };
+        v.read_login(cx);
         v.refresh(cx);
         v
     }
@@ -175,6 +180,8 @@ impl SettingsView {
             self.parts = next;
             cx.notify();
         }
+        // The command may have changed it meanwhile.
+        self.read_after_restart(cx);
         // Every part reads the look (the side says what was left behind), not Machine alone.
         self.read_left(cx);
     }

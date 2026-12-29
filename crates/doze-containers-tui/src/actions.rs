@@ -9,6 +9,7 @@ use crate::screens::Ask;
 use doze_containers_client::control::{ContainerPhase, VmPhase};
 use doze_containers_view::Container;
 use doze_containers_view::Here;
+use doze_containers_view::left_volumes;
 use doze_containers_view::stack::{StackVerb, route};
 use doze_containers_view::top::actions;
 
@@ -42,7 +43,7 @@ fn clear(m: &mut Model) {
     let ids: Vec<String> = m
         .containers
         .iter()
-        .filter(|c| c.phase == ContainerPhase::Exited && shown.contains(&c.id))
+        .filter(|c| actions::can_clear(c) && shown.contains(&c.id))
         .map(|c| c.id.clone())
         .collect();
     if !ids.is_empty() {
@@ -50,9 +51,31 @@ fn clear(m: &mut Model) {
     }
 }
 
+/// A shell in `c`, or why there is none.
+pub(crate) fn shell(m: &mut Model, c: &doze_containers_view::Container, cmds: &mut Vec<Cmd>) {
+    if doze_containers_view::top::shell_key(c, m.vm()).is_some() {
+        cmds.push(Cmd::Shell(c.id.clone()));
+    } else {
+        let why = doze_containers_view::verbs::not_running(c, &m.inv);
+        m.refused = why.map(|p| (p.message, m.now_ms));
+    }
+}
+
+/// The engine had nothing to stop in container `id`. One that is over is as was asked, unless it is about to be
+/// started again all the same.
+pub(crate) fn nothing_to_stop(m: &mut Model, id: &str) {
+    let mut looping = m
+        .containers
+        .iter()
+        .filter(|c| doze_containers_view::restarting::is(c));
+    if let Some(c) = looping.find(|c| c.id == id) {
+        m.refused = Some((actions::ends_too_soon(c, &m.inv), m.now_ms));
+    }
+}
+
 /// `x`: stops the selected container.
 fn stop(m: &mut Model, cmds: &mut Vec<Cmd>) {
-    let Some(c) = m.selected().filter(|c| actions::can_stop(c)) else {
+    let Some(c) = m.selected().filter(|c| actions::can_end(c)) else {
         return;
     };
     let (id, stacked) = (c.id.clone(), route(c, StackVerb::Off));
@@ -148,7 +171,7 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) -> bool {
                 cmds.push(Cmd::Copy(a));
             }
         }
-        Key::Char('?') => m.sheet = true,
+        Key::Char('?') => m.sheet = Some(0),
         _ => return false,
     }
     true
@@ -159,7 +182,13 @@ pub(crate) fn on_ask(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     let Some(ask) = m.ask.take() else { return };
     match (ask, key) {
         (Ask::Container { id }, Key::Char('y' | 'Y')) => {
-            cmds.push(Cmd::Remove { id, volumes: false })
+            let c = m.containers.iter().find(|c| c.id == id);
+            m.leaves = c.and_then(|c| {
+                let left = left_volumes::of(c, &m.volumes);
+                let said = left_volumes::stays(&c.name, &left, &m.inv)?;
+                Some((id.clone(), said.plain()))
+            });
+            cmds.push(Cmd::Remove { id, volumes: false });
         }
         (Ask::Container { id }, Key::Char('v' | 'V')) => {
             // `v` is a key only when the question offered it: the container has an unnamed volume of its own.
@@ -167,10 +196,15 @@ pub(crate) fn on_ask(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
                 .containers
                 .iter()
                 .find(|c| c.id == id)
-                .is_some_and(|c| actions::own_volumes(c, &m.volumes).0 > 0);
+                .is_some_and(|c| !actions::own_volumes(c, &m.volumes).is_empty());
             if has {
                 cmds.push(Cmd::Remove { id, volumes: true });
             }
+        }
+        // It is done to the container the question named, wherever the selection has gone since.
+        (Ask::Sure { id, key, .. }, Key::Char('y' | 'Y')) => {
+            m.selected = Some(id);
+            on_key(m, key, cmds);
         }
         (Ask::ClearExited { ids }, Key::Char('y' | 'Y')) => {
             cmds.extend(ids.into_iter().map(|id| Cmd::Remove { id, volumes: false }));
@@ -191,6 +225,7 @@ pub(crate) fn question(
             let c = m.containers.iter().find(|c| c.id == *id)?;
             Some(actions::remove_question(c, &m.volumes))
         }
+        Ask::Sure { title, .. } => Some(doze_containers_view::top::search::sure(title)),
         Ask::ClearExited { ids } => {
             let names: Vec<String> = ids
                 .iter()

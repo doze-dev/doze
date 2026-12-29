@@ -151,11 +151,14 @@ pub fn cards(e: &EngineState) -> Cards {
 }
 
 /// Whether the settings read while the engine was as in `before` may no longer hold now that it is as in `after`:
-/// its VM changed phase (a size that waited is in force once it has slept and woken), it answers again, or
-/// another version of it answers. The engine tells no event for its settings, and nothing here is a timer.
+/// its VM changed phase (a size that waited is in force once it has slept and woken), it answers again, or it was read
+/// again on a new connection (another may answer there). The engine tells no event for its settings, and nothing here is a timer.
 #[must_use]
 pub fn stale(before: &EngineState, after: &EngineState) -> bool {
     let of = |e: &EngineState| e.engine.as_ref().map(|v| (v.vm, v.version.clone()));
+    if after.readings != before.readings {
+        return true;
+    }
     let answers_again = after.reach == Reach::Connected && before.reach != Reach::Connected;
     answers_again || (of(after).is_some() && of(before) != of(after))
 }
@@ -222,14 +225,24 @@ fn said(label: &str, e: &EngineState) -> String {
 
 /// Sends the filled sheet of `label`: read as typing is read (a field that does not hold what it takes is said
 /// under it and nothing is sent), then asked of the engine, whose refusal is said in its own words while the
-/// sheet stays. Call it off the UI thread.
+/// sheet stays. `readings` is the reading the sheet was filled from: another engine is not sent it. Call it off the UI
+/// thread.
 #[must_use]
-pub fn send(hub: &Hub, label: &str, values: &BTreeMap<String, String>) -> FormOutcome {
+pub fn send(
+    hub: &Hub,
+    readings: u64,
+    label: &str,
+    values: &BTreeMap<String, String>,
+) -> FormOutcome {
     let refused = |message: String, field: &str| FormOutcome::Refused {
         message,
         field: field.to_owned(),
     };
-    let Kept::Known(kept) = hub.engine().settings else {
+    let engine = hub.engine();
+    if let Err(why) = engine.still(readings) {
+        return refused(why.to_owned(), "");
+    }
+    let Kept::Known(kept) = engine.settings else {
         return refused("the engine's settings are not known".to_owned(), "");
     };
     let change = match sheets::filled(label, values, &kept) {

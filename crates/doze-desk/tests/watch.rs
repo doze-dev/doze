@@ -1,5 +1,6 @@
 //! What streams, and when: the Go hub's watch tests (`rings_test.go`), the resubscription when a watch count crosses
 //! zero, and module consoles.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 mod common;

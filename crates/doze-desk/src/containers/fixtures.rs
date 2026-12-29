@@ -354,12 +354,20 @@ pub fn stopped() -> EngineState {
     e
 }
 
+/// The day's engine, suspended three minutes ago.
+fn hangs() -> EngineState {
+    let mut e = day();
+    (e.reach, e.hangs_since) = (Reach::Lost, Some(NOW - 180_000));
+    e
+}
+
 /// The fixture a shot names (`doze-app shot --engine NAME`).
 #[must_use]
 pub fn named(name: &str) -> Option<EngineState> {
     let mut e = match name {
         "day" => Some(day()),
         "evening" => Some(evening()),
+        "hangs" => Some(hangs()),
         "broken" => Some(broken()),
         "shared" => Some(shared()),
         "day-one" => Some(day_one()),

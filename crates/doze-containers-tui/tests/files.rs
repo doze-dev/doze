@@ -658,7 +658,11 @@ fn the_sheet_of_keys_and_the_details_name_the_files_keys() {
     assert!(run.text(120, 30).contains(" f files "));
     run.keys("?");
     let sheet = run.text(120, 30);
-    for said in ["files", "in files: open, up", "in files: save a copy"] {
-        assert!(sheet.contains(said), "{said}");
+    assert!(sheet.contains("f        files"), "{sheet}");
+    // On the files, theirs.
+    run.keys("\x1bf?");
+    let sheet = run.text(120, 30);
+    for said in ["open, preview", "the folder above", "save a copy"] {
+        assert!(sheet.contains(said), "{said}\n{sheet}");
     }
 }

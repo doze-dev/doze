@@ -102,7 +102,10 @@ pub fn chips(e: &EngineState, chosen: Option<Status>) -> Vec<Chip> {
     })
     .chain(counts.iter().map(|(s, n)| Chip {
         status: Some(*s),
-        label: format!("{} {n}", s.word()),
+        label: match e.is_last_word() {
+            true => super::last_word::chip(s.word(), *n),
+            false => format!("{} {n}", s.word()),
+        },
         on: on == Some(*s),
     }))
     .collect()

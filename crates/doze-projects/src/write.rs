@@ -2,7 +2,7 @@
 //! a stack the Go doze and this one both use keeps one file whichever wrote it last.
 //!
 //! Go's bytes are `json.Marshal`'s: the fields in the struct's order (`schema`, `config`, then `name`, `last_up`,
-//! `last_down`, `last_set` when set), strings with `<`, `>`, `&`, U+2028 and U+2029 escaped, times as RFC 3339 with
+//! `last_down`, `last_set` when set, then doze's own for a restart, which Go keeps as it keeps a newer doze's), strings with `<`, `>`, `&`, U+2028 and U+2029 escaped, times as RFC 3339 with
 //! the nanoseconds trimmed and the offset they were read with. When the record has fields a newer doze wrote, Go
 //! re-marshals through a map, so every key, ours and theirs, comes out sorted, and their values compacted. Then a
 //! newline. The file is written beside the record and renamed over it, so a reader never sees half of one, and it is
@@ -109,7 +109,12 @@ pub fn encode(p: &Project) -> io::Result<Vec<u8>> {
     if !p.name.is_empty() {
         ours.push(("name", string(&p.name)));
     }
-    for (key, t) in [("last_up", p.last_up), ("last_down", p.last_down)] {
+    let times = [
+        ("last_up", p.last_up),
+        ("last_down", p.last_down),
+        ("shutdown_at", p.shutdown_at),
+    ];
+    for (key, t) in times {
         if let Some(t) = t {
             ours.push((key, time(t)?));
         }
@@ -118,6 +123,9 @@ pub fn encode(p: &Project) -> io::Result<Vec<u8>> {
         let items: Vec<String> = p.last_set.iter().map(|s| string(s)).collect();
         ours.push(("last_set", format!("[{}]", items.join(","))));
     }
+    let own = [("up_in", &p.up_in), ("not_back", &p.not_back)];
+    let set = own.into_iter().filter(|(_, v)| !v.is_empty());
+    ours.extend(set.map(|(k, v)| (k, string(v))));
     let ours = ours
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v.into_bytes()));
@@ -223,6 +231,33 @@ mod tests {
         assert_eq!(
             compact(b" { \"a b\" : [ 1 , \"x\\\" y\xff\" ] }\n"),
             b"{\"a b\":[1,\"x\\\" y\xff\"]}"
+        );
+    }
+
+    #[test]
+    fn what_is_kept_for_a_restart_is_read_as_it_was_written() {
+        let dir = tempfile::tempdir().unwrap();
+        update(dir.path(), |p| {
+            p.came_up(OffsetDateTime::UNIX_EPOCH, Some("b-1".into()));
+            p.last_up = None;
+            p.last_down = Some(OffsetDateTime::UNIX_EPOCH);
+            p.ended_by_computer();
+        })
+        .unwrap();
+        let text = std::fs::read_to_string(dir.path().join(FILE_NAME)).unwrap();
+        assert_eq!(
+            text,
+            "{\"schema\":1,\"config\":\"\",\"last_down\":\"1970-01-01T00:00:00Z\",\"shutdown_at\":\"1970-01-01T00:00:00Z\",\"up_in\":\"b-1\"}\n"
+        );
+        update(dir.path(), |p| p.left_down("b-2".into(), "why <not>")).unwrap();
+        let p = load(dir.path()).unwrap().unwrap();
+        assert_eq!((p.up_in.as_str(), p.not_back()), ("b-2", Some("why <not>")));
+        assert!(p.is_ended_by_computer() && p.extra.is_empty());
+        update(dir.path(), Project::ended_by_person).unwrap();
+        let text = std::fs::read_to_string(dir.path().join(FILE_NAME)).unwrap();
+        assert_eq!(
+            text,
+            "{\"schema\":1,\"config\":\"\",\"last_down\":\"1970-01-01T00:00:00Z\"}\n"
         );
     }
 

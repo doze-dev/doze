@@ -30,6 +30,10 @@ pub struct Project {
     pub last_down: Option<OffsetDateTime>,
     /// What was started last time, as the names asked for (their dependencies follow). Empty means everything.
     pub last_set: Vec<String>,
+    /// Whether it comes back after a restart; `crate::after_restart` says what each means and alone writes them.
+    pub(crate) up_in: String,
+    pub(crate) shutdown_at: Option<OffsetDateTime>,
+    pub(crate) not_back: String,
     /// Fields a newer doze wrote, as written (their bytes, as Go's `json.RawMessage` keeps them); a save keeps them.
     pub extra: BTreeMap<String, Raw>,
     dir: PathBuf,
@@ -93,17 +97,32 @@ pub fn load(dir: &Path) -> Result<Option<Project>, Error> {
     };
     let mut p = decode_bytes(&bytes).map_err(|e| Error::Decode(path, e))?;
     p.dir = dir.to_path_buf();
+    p.mend_folder();
     Ok(Some(p))
 }
 
-/// The keys Go's record knows, matched exactly as Go matches them when it sets the rest aside.
-const KNOWN: [&str; 6] = [
+/// Whether a daemon ever ran with the state folder `dir`, as far as that says: its log, an `up` on its record, or something
+/// of a block; a record that cannot be read may say so. A command that only looked, or a `down`, leaves none of them.
+#[must_use]
+pub fn ever_ran(dir: &Path) -> bool {
+    let key = crate::StackKey::new(dir);
+    let up = || load(key.dir()).map_or(true, |p| p.is_some_and(|p| p.last_up.is_some()));
+    key.log_file().exists()
+        || !crate::moved::held_in(key.dir()).is_empty()
+        || (key.record().exists() && up())
+}
+
+/// The keys Go's record knows and doze's own for a restart, matched exactly as Go matches them when it sets the rest aside.
+const KNOWN: [&str; 9] = [
     "schema",
     "config",
     "name",
     "last_up",
     "last_down",
     "last_set",
+    "up_in",
+    "shutdown_at",
+    "not_back",
 ];
 
 /// A field a newer doze wrote: its value's bytes as they are in the file (invalid UTF-8 and lone surrogate escapes
@@ -159,6 +178,12 @@ fn field(key: &str, raw: &serde_json::value::RawValue, p: &mut Project) -> serde
         set(&mut p.last_down, gojson::time(raw)?.map(Some));
     } else if is(key, "last_set") {
         p.last_set = gojson::strings(raw)?;
+    } else if is(key, "up_in") {
+        set(&mut p.up_in, gojson::value(raw)?);
+    } else if is(key, "shutdown_at") {
+        set(&mut p.shutdown_at, gojson::time(raw)?.map(Some));
+    } else if is(key, "not_back") {
+        set(&mut p.not_back, gojson::value(raw)?);
     }
     Ok(())
 }
@@ -167,6 +192,15 @@ fn set<T>(slot: &mut T, v: Option<T>) {
     if let Some(v) = v {
         *slot = v;
     }
+}
+
+/// Whether the state folder `dir` is one of those that [`list`] goes through, and not a folder that a person chose.
+pub fn is_among(home: &Path, dir: &Path) -> bool {
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let dir = real(dir);
+    crate::paths::project_dirs(home)
+        .iter()
+        .any(|d| real(d) == dir)
 }
 
 /// Every recorded project under `home`, most recently used first (ties keep folder-name order). A record that cannot

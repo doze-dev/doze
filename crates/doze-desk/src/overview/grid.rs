@@ -14,9 +14,6 @@ use serde::Serialize;
 use super::and_list;
 use super::shape::Refs;
 
-/// The modules an app consumes events from; the Grid says what it cannot show for them yet.
-const EVENT_ENGINES: [&str; 6] = ["kafka", "redpanda", "nats", "rabbitmq", "sqs", "pulsar"];
-
 /// The stack as the Grid draws it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct GridView {
@@ -26,9 +23,6 @@ pub struct GridView {
     pub rows: Vec<GridRow>,
     /// "needed by": a count per column.
     pub foot: Vec<String>,
-    /// What the grid cannot show yet, when the stack has a broker.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub later: String,
     /// The apps that refer to nothing and that nothing refers to: no row of blanks for them, their names under the
     /// table instead.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -276,7 +270,6 @@ pub fn grid(ins: &[Pair<'_>], now: SystemTime) -> GridView {
             }
         })
         .collect();
-    g.later = later(&f, &g.cols);
     if g.cols.is_empty() {
         g.empty = Some(super::grid_empty::empty(ins, &order));
         g.apart.clear();
@@ -446,22 +439,6 @@ fn task_line(f: &Flow<'_>, t: &str, now: SystemTime) -> String {
         Some(r) if r.result == "failed" => format!("{t} failed {} ago", ago()),
         Some(_) => format!("{t} ✓ {} ago", ago()),
     }
-}
-
-/// What the Grid cannot show yet, when the stack shares an event broker.
-fn later(f: &Flow<'_>, cols: &[GridCol]) -> String {
-    cols.iter()
-        .filter(|c| c.kind == "shared")
-        .find_map(|c| {
-            let e = f.by_name.get(c.name.as_str()).map_or("", |(v, _)| v.engine.as_str());
-            EVENT_ENGINES.contains(&e).then(|| {
-                format!(
-                    "Not drawn yet: which {e} topics each service writes and reads. doze sees that a service connects to {}, not what it publishes; that needs the module to tell doze which connection is which service.",
-                    c.name
-                )
-            })
-        })
-        .unwrap_or_default()
 }
 
 impl GridView {

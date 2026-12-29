@@ -78,7 +78,7 @@ fn down_on_a_stack_that_never_ran_takes_the_lock_in_a_new_run_folder() {
     );
     assert!(
         ran.stderr
-            .contains("waiting for another doze up, run or down"),
+            .contains(&format!("waiting for doze (pid {})", std::process::id())),
         "{}",
         ran.stderr
     );
@@ -103,7 +103,7 @@ fn up_against_a_running_daemon_waits_for_the_lock() {
     );
     assert!(
         ran.stderr
-            .contains("waiting for another doze up, run or down"),
+            .contains(&format!("waiting for doze (pid {})", std::process::id())),
         "{}",
         ran.stderr
     );

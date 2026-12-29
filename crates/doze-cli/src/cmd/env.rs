@@ -63,7 +63,7 @@ impl Vars {
 }
 
 /// A POSIX shell's single-quoted word (Go `shellQuote`).
-fn quote(s: &str) -> String {
+pub(crate) fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 

@@ -4,6 +4,7 @@
 //! finishes what it was asked; only the waiting stops.
 
 use super::image::Image;
+use super::told::Told;
 use crate::ctx::Ctx;
 use crate::output::Mode;
 use doze_control::{Connection, Error, Request, Response, Verb};
@@ -75,6 +76,17 @@ impl Asker {
         self.verb_while(verb, target, &mut |_| {})
     }
 
+    /// [`Asker::verb`], which tells `err` what is waited for once that takes a while.
+    pub(crate) fn verb_told(
+        &self,
+        err: &mut dyn std::io::Write,
+        verb: Verb,
+        target: &str,
+    ) -> Result<(), Stop> {
+        let mut told = Told::of(target);
+        self.verb_while(verb, target, &mut |at| told.poll(err, at))
+    }
+
     /// [`Asker::verb`] of one that no Ctrl-C ends.
     pub(crate) fn verb_done(&self, verb: Verb, target: &str) -> Result<(), Error> {
         self.verb(verb, target).map_err(|stop| match stop {
@@ -97,7 +109,7 @@ impl Asker {
         self.waited(request, self.timeout, &mut || {
             let on_its_way = if starts { image.look() } else { None };
             meanwhile(on_its_way);
-            on_its_way.is_some()
+            image.comes()
         })
         .map(drop)
     }

@@ -13,7 +13,7 @@ use crate::view::StackView;
 use async_channel::Sender;
 use doze_control::{Backoff, Client};
 use doze_projects::StackKey;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 /// Which optional topics pages watch.
@@ -68,12 +68,10 @@ pub(crate) struct Stack {
     /// The daemon's pid when it was found: another pid on the same socket is a new daemon, followed afresh.
     pub(crate) pid: Option<u32>,
     /// Whether the last look found its daemon lost ([`crate::Link::lost`]): a change is said once, when it turns.
-    pub(crate) lost_seen: bool,
+    pub(crate) lost_seen: (bool, bool),
 }
 
-pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(PoisonError::into_inner)
-}
+pub(crate) use crate::apart::lock;
 
 impl Stack {
     /// Starts following the daemon `client` dials, streaming what is `wanted` and the consoles `shown`.
@@ -106,7 +104,7 @@ impl Stack {
             cmds,
             client,
             pid: None,
-            lost_seen: false,
+            lost_seen: (false, false),
         }
     }
 

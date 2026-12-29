@@ -91,6 +91,9 @@ pub(crate) fn took(t: &TaskRecord, to: i64) -> String {
 pub fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
     if v.paused {
         "enabled = false in doze.hcl".to_owned()
+    } else if v.last_word && !v.disabled && (v.kind != Kind::Task || v.state == State::Booting) {
+        // What it was down to then may be over, and what was to come has or has not.
+        String::new()
     } else if let Some(who) = kept_asleep(v) {
         who
     } else if v.shared.is_some() {

@@ -6,6 +6,7 @@ pub use super::image::AnyDoes;
 use super::image::{self, There};
 use super::request::{Private, SPEC_LABEL, Want};
 use super::usage::Sampled;
+use doze_containers_client::patience::Silent;
 use doze_containers_client::{Client, ConnectError};
 use doze_containers_proto::control::{Answer, ContainerPhase, ContainerView, Op, VolumeView};
 use doze_containers_proto::{ErrorCode, Fault};
@@ -14,8 +15,9 @@ use doze_containers_view::{Invocation, Os};
 use doze_order::{Distinct, Keyed, Order};
 use doze_runspec::HostPort;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// The name this daemon gives itself in the engine's hello (the engine's log and `who` say it).
 pub const CLIENT: &str = "doze stack";
@@ -23,7 +25,7 @@ pub const CLIENT: &str = "doze stack";
 /// The least the engine takes for a sample.
 const SAMPLE_MS: u32 = 250;
 /// How long a sample is waited for.
-const SAMPLE_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
+const SAMPLE_WITHIN: Duration = Duration::from_secs(2);
 
 /// What a ready container is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,28 +35,104 @@ pub struct Prepared {
     pub private: Private,
 }
 
-/// Connects, saying who asks.
+/// How long an engine that runs may take to say hello to a daemon: longer than a person waits, for a wake that fails is
+/// worse than one that is late on a machine with much to do.
+const HELLO_WITHIN: Duration = Duration::from_secs(10);
+
+/// How long a look at one container may take, that is made again if need be (`look_again.rs`): a verb looks before it acts,
+/// and then has the whole time above.
+const LOOK_WITHIN: Duration = Duration::from_secs(3);
+
+/// Connects to do something, saying who asks: a start or a stop has all of its own patience, whoever waited in vain a moment
+/// ago. What it then asks is waited for as the engine's client does (`doze_containers_client::patience`): an engine that
+/// hangs is told from one at work.
 pub fn connect(socket: &Path) -> Result<Client, String> {
-    connected(Client::connect_as(
+    connected(greeted(socket))
+}
+
+/// [`connect`], for one who tells the ways apart in which that fails.
+pub(super) fn greeted(socket: &Path) -> Result<Client, ConnectError> {
+    doze_os::task::may_wait_for("the containers engine");
+    let limit = doze_containers_client::patience::hello_within(socket, HELLO_WITHIN);
+    noted(
         socket,
-        CLIENT,
-        env!("CARGO_PKG_VERSION"),
-    ))
+        Client::greeted_within(socket, CLIENT, env!("CARGO_PKG_VERSION"), limit),
+    )
+}
+
+/// [`connect`], for a look at one container after the other, which decides nothing: all of them wait for a silent engine
+/// once.
+fn connect_to_look(socket: &Path) -> Result<Client, String> {
+    match just_silent(socket) {
+        Some(silent) => connected(Err(ConnectError::Silent(silent))),
+        None => connect_within(socket, LOOK_WITHIN),
+    }
+}
+
+/// Keeps whether the engine greeted.
+fn noted(socket: &Path, made: Result<Client, ConnectError>) -> Result<Client, ConnectError> {
+    match &made {
+        Ok(_) => {
+            crate::lock(&SILENT).take_if(|(at, ..)| at == socket);
+        }
+        Err(ConnectError::Silent(silent)) => was_silent(socket, silent),
+        Err(_) => {}
+    }
+    made
+}
+
+/// For the looks that follow. Not of a sample, which gives up at a pause that says nothing of the engine.
+fn was_silent(socket: &Path, silent: &Silent) {
+    if silent.waited >= LOOK_WITHIN {
+        *crate::lock(&SILENT) = Some((socket.to_owned(), Instant::now(), silent.clone()));
+    }
+}
+
+/// What is said of an engine that was given `within` in all, greeting and answers, and did not say all it was asked.
+pub(crate) fn not_in_time(socket: &Path, within: Duration) -> String {
+    let silent = ConnectError::Silent(Silent::at(socket, within));
+    connected(Err(silent)).err().unwrap_or_default()
+}
+
+/// What is said of an engine that does not greet within `limit`; `None`: it does, or there is none.
+pub(crate) fn silent(socket: &Path, limit: Duration) -> Option<String> {
+    let made = Client::greeted_within(socket, "doze status", env!("CARGO_PKG_VERSION"), limit);
+    let silent = matches!(made, Err(ConnectError::Silent(_)));
+    silent.then(|| connected(made).err()).flatten()
+}
+
+/// The engine that was silent last, and when.
+static SILENT: Mutex<Option<(PathBuf, Instant, Silent)>> = Mutex::new(None);
+/// How long no look waits for it again.
+const NOT_AGAIN_WITHIN: Duration = Duration::from_secs(2);
+
+fn just_silent(socket: &Path) -> Option<Silent> {
+    let last = crate::lock(&SILENT);
+    let (at, when, silent) = last.as_ref()?;
+    (at == socket && when.elapsed() < NOT_AGAIN_WITHIN).then(|| silent.clone())
 }
 
 /// The same, but a call the engine says nothing to for `limit` fails.
-pub fn connect_within(socket: &Path, limit: std::time::Duration) -> Result<Client, String> {
+pub fn connect_within(socket: &Path, limit: Duration) -> Result<Client, String> {
+    doze_os::task::may_wait_for("the containers engine");
     let version = env!("CARGO_PKG_VERSION");
-    connected(Client::connect_within(socket, CLIENT, version, limit))
+    connected(noted(
+        socket,
+        Client::connect_within(socket, CLIENT, version, limit),
+    ))
 }
 
 /// The same, but only until the engine has answered at all: what it is then asked has all its time.
-pub(super) fn connect_greeted(socket: &Path, limit: std::time::Duration) -> Result<Client, String> {
+pub(super) fn connect_greeted(socket: &Path, limit: Duration) -> Result<Client, String> {
+    doze_os::task::may_wait_for("the containers engine");
     let version = env!("CARGO_PKG_VERSION");
-    connected(Client::greeted_within(socket, CLIENT, version, limit))
+    connected(noted(
+        socket,
+        Client::greeted_within(socket, CLIENT, version, limit),
+    ))
 }
 
-fn connected(made: Result<Client, ConnectError>) -> Result<Client, String> {
+pub(super) fn connected(made: Result<Client, ConnectError>) -> Result<Client, String> {
     made.map_err(|e| match e {
         ConnectError::NoEngine { socket, why } => {
             let found = Down::found(&socket, &why, doze_os::privilege::joined_since);
@@ -62,6 +140,8 @@ fn connected(made: Result<Client, ConnectError>) -> Result<Client, String> {
             let start = start_engine(Os::here(), None, "", &inv);
             engine_down(&at, &found, Os::here(), &start, true).line()
         }
+        // On a line of its own, as who shows it wants it.
+        ConnectError::Silent(silent) => format!("{silent}\nfix: {}", silent.fix()),
         e => format!("the containers engine: {e}"),
     })
 }
@@ -90,6 +170,7 @@ pub fn ensure(
     {
         super::kept::settle(first.folder(), v)?;
         super::last::note(first.folder(), want, v, &[]);
+        super::create::unnamed(want, v, first)?;
         return Ok(Prepared {
             private: published(v, want),
             id: v.id.clone(),
@@ -203,7 +284,7 @@ pub(super) fn stop_old(c: &mut Client, id: String) -> Result<(), String> {
 pub(super) fn find(
     socket: &Path,
     want: &Want,
-    limit: std::time::Duration,
+    limit: Duration,
 ) -> Result<super::reset::Has, String> {
     let mut c = connect_within(socket, limit)?;
     let containers = inspect(&mut c, &want.container)?.into_iter().collect();
@@ -223,6 +304,11 @@ pub(super) fn found(socket: &Path, want: &Want) -> Result<Option<ContainerView>,
     inspect(&mut connect(socket)?, &want.container)
 }
 
+/// [`found`], for a look that decides nothing ([`connect_to_look`]).
+pub(super) fn glimpsed(socket: &Path, want: &Want) -> Result<Option<ContainerView>, String> {
+    inspect(&mut connect_to_look(socket)?, &want.container)
+}
+
 /// The container named `name`, if there is one.
 pub fn inspect(c: &mut Client, name: &str) -> Result<Option<ContainerView>, String> {
     match c.call(Op::ContainerInspect {
@@ -231,14 +317,30 @@ pub fn inspect(c: &mut Client, name: &str) -> Result<Option<ContainerView>, Stri
         Ok(Answer::Container(v)) => Ok(Some(*v)),
         Ok(_) => Err("the engine answered container.inspect with something else".into()),
         Err(f) if f.code == ErrorCode::NotFound => Ok(None),
-        Err(f) => Err(said("looking for it", &f)),
+        Err(f) => {
+            // It greets, and hangs after that: who asks for the next container need not wait to learn it.
+            if let Some((socket, silent)) = c.went_silent() {
+                was_silent(socket, silent);
+            }
+            Err(said("looking for it", &f))
+        }
     }
 }
 
-/// Whether the engine says that it has no container with this `id`. One that does not answer says nothing of it.
-pub(super) fn is_gone(socket: &Path, id: &str) -> bool {
-    let there = connect(socket).and_then(|mut c| inspect(&mut c, id));
-    matches!(there, Ok(None))
+/// Whether the engine says that it has no container with this `id`. One that is not there, or refuses, says nothing of it.
+///
+/// # Errors
+/// It runs and is silent: a start would only wait for the same silence once more.
+pub(super) fn is_gone(socket: &Path, id: &str) -> Result<bool, String> {
+    let mut c = match greeted(socket) {
+        Ok(c) => c,
+        Err(silent @ ConnectError::Silent(_)) => return connected(Err(silent)).map(|_| false),
+        Err(_) => return Ok(false),
+    };
+    match inspect(&mut c, id) {
+        Err(why) if c.went_silent().is_some() => Err(why),
+        there => Ok(matches!(there, Ok(None))),
+    }
 }
 
 /// What the engine says of container `name` now.
@@ -253,19 +355,64 @@ pub fn look(socket: &Path, name: &str) -> Result<super::truth::Heard, String> {
 /// going): a stop of a sleeper ends nothing, it only says it is stopped and lets its ports go, so no connection to
 /// them wakes it behind the stack's back. One stopped or gone is left.
 pub fn stop_if_up(socket: &Path, name: &str) -> Result<(), String> {
+    stop_if(socket, name, None, |_| true)
+}
+
+/// [`stop_if_up`], but only one that `is_its`: who it belongs to is told by the same answer that says it is up. With
+/// `grace_secs` it is killed that long after it was asked to end, instead of after its own stop time.
+///
+/// # Errors
+/// As [`stop_if_up`].
+pub(crate) fn stop_if(
+    socket: &Path,
+    name: &str,
+    grace_secs: Option<u32>,
+    is_its: impl Fn(&ContainerView) -> bool,
+) -> Result<(), String> {
     let mut c = connect(socket)?;
     match inspect(&mut c, name)? {
-        Some(v) if !matches!(v.phase, ContainerPhase::Created | ContainerPhase::Exited) => {}
+        Some(v) if is_up(&v) && is_its(&v) => {}
         _ => return Ok(()),
     }
     match c.call(Op::ContainerStop {
         container: name.to_owned(),
-        grace_secs: None,
+        grace_secs,
     }) {
         Ok(_) => Ok(()),
         Err(f) if matches!(f.code, ErrorCode::Unchanged | ErrorCode::NotFound) => Ok(()),
         Err(f) => Err(said(&format!("stopping {name}"), &f)),
     }
+}
+
+/// Kills what runs in the container `name` when that `is_its`, also while it is being stopped. Not while it is being put to sleep: its
+/// record says asleep from the first moment, and the engine kills none that sleeps.
+///
+/// # Errors
+/// The engine does not say that it did.
+pub(super) fn kill_if(
+    socket: &Path,
+    name: &str,
+    is_its: impl Fn(&ContainerView) -> bool,
+) -> Result<(), String> {
+    let mut c = connect(socket)?;
+    match inspect(&mut c, name)? {
+        Some(v) if is_up(&v) && v.phase != ContainerPhase::Asleep && is_its(&v) => {}
+        _ => return Ok(()),
+    }
+    match c.call(Op::ContainerSignal {
+        container: name.to_owned(),
+        signal: "SIGKILL".into(),
+    }) {
+        Ok(_) => Ok(()),
+        // It ended meanwhile.
+        Err(f) if matches!(f.code, ErrorCode::Conflict | ErrorCode::NotFound) => Ok(()),
+        Err(f) => Err(said(&format!("killing {name}"), &f)),
+    }
+}
+
+/// Awake or asleep, or on its way.
+pub(crate) fn is_up(v: &ContainerView) -> bool {
+    !matches!(v.phase, ContainerPhase::Created | ContainerPhase::Exited)
 }
 
 /// The container of `want` gone from the engine; one that is not there is as good. Its volumes stay, and are answered by
@@ -342,7 +489,12 @@ pub(super) fn all_volumes(c: &mut Client) -> Result<Vec<VolumeView>, String> {
 /// none to give (its VM is asleep) or does not answer.
 pub fn usage(socket: &Path) -> Option<BTreeMap<String, Sampled>> {
     let mut out = None;
-    let mut c = connect(socket).ok()?;
+    if just_silent(socket).is_some() {
+        return None;
+    }
+    // Numbers beside a row: not worth the time that a wake gives a slow engine.
+    let made = Client::greeted_within(socket, CLIENT, env!("CARGO_PKG_VERSION"), SAMPLE_WITHIN);
+    let mut c = noted(socket, made).ok()?;
     // A VM that falls asleep meanwhile says nothing until it is up again.
     c.give_up_at(std::time::Instant::now() + SAMPLE_WITHIN);
     let asked = c.stats(Some(SAMPLE_MS), |_, view| {
@@ -378,6 +530,7 @@ pub(super) fn ran(socket: &Path, want: &Want) -> Result<Ran, String> {
     Ok(Ran {
         image: want.image.clone(),
         digest: is.image_digest.to_string(),
+        run: super::first_run::run_of(&is),
         volumes: all_volumes(&mut c)?.into_iter().filter(its).map(id).keyed(),
     })
 }
@@ -431,3 +584,7 @@ pub fn said(doing: &str, f: &Fault) -> String {
         _ => format!("{doing}: {}", f.message),
     }
 }
+
+#[cfg(test)]
+#[path = "silence_tests.rs"]
+mod silence_tests;

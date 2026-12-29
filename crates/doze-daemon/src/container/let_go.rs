@@ -40,7 +40,7 @@ pub enum Asked {
 #[must_use]
 pub fn held(cfg: &Config, names: &[String], asked: Asked) -> Vec<Held> {
     let own = cfg.instances.iter().filter(|i| names.contains(&i.name));
-    own.filter_map(|i| ContainerPlanner::to_look(cfg, i))
+    own.filter_map(|i| ContainerPlanner::new(cfg, i, PathBuf::new()))
         .filter_map(|p| p.held(asked))
         .collect()
 }
@@ -55,7 +55,7 @@ pub fn take(cfg: &Config, held: &[Held], asked: Asked) -> Result<(), String> {
             .instances
             .iter()
             .find(|i| i.name == h.block)
-            .and_then(|i| ContainerPlanner::to_look(cfg, i));
+            .and_then(|i| ContainerPlanner::new(cfg, i, PathBuf::new()));
         let Some(p) = planner else {
             continue;
         };

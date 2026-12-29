@@ -177,7 +177,7 @@ fn the_panel_ends_with_the_selected_ones_last_lines_read_without_a_wake() {
     let lines = ["one", "two", "three", "four", "listening on 80"];
     run.send(Msg::WhyLines {
         id,
-        lines: lines.iter().map(|l| (*l).to_owned()).collect(),
+        lines: Ok(lines.iter().map(|l| (*l).to_owned()).collect()),
     });
     let screen = run.text(130, 44);
     assert!(
@@ -186,4 +186,12 @@ fn the_panel_ends_with_the_selected_ones_last_lines_read_without_a_wake() {
     );
     assert!(screen.contains("listening on 80"), "{screen}");
     assert!(!screen.contains("│ one "), "only the last four: {screen}");
+    // A read that failed says so where the lines were.
+    let id = run.model.selected.clone().unwrap();
+    run.send(Msg::WhyLines {
+        id,
+        lines: Err("connection reset".into()),
+    });
+    let screen = run.text(130, 44);
+    assert!(screen.contains("its log could not be read"), "{screen}");
 }

@@ -60,7 +60,7 @@ pub struct Crash {
 
 /// The pane for the instance `name` of `st`, at `now`; `None` when the stack has none of that name.
 pub fn pane(st: &StackView, name: &str, now: SystemTime) -> Option<Pane> {
-    let snap = st.words();
+    let snap = st.words_at(now);
     let (v, i) = st
         .instances
         .iter()
@@ -87,7 +87,7 @@ pub fn pane(st: &StackView, name: &str, now: SystemTime) -> Option<Pane> {
         ..Pane::default()
     };
     if matches!(i.state, words::State::Active | words::State::Idle)
-        && let Some(s) = i.started_at
+        && let Some(s) = i.started_at.filter(|_| !i.last_word)
     {
         p.up = words::ago(now.duration_since(s).unwrap_or_default());
     }

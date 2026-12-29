@@ -46,13 +46,14 @@ pub enum Msg {
     Resize,
     /// Time passed (the edge sends one when [`crate::Model::tick_after_ms`] runs out).
     Tick,
-    /// The stored state, read whole at opening, and after a reconnect that could not resume: none of it wakes
-    /// anything.
+    /// The stored state, read whole at opening and on every new connection: none of it wakes anything.
     Snapshot(Box<Snapshot>),
-    /// A reconnect resumed: the engine answers again, and its events follow from where the model left.
-    Resumed,
     /// `engine.status`, asked while the engine wakes to read the step it is at.
     Status(EngineView),
+    /// The engine answered a [`Cmd::Knock`].
+    Answered,
+    /// Something was asked of the engine just now, and whether it answers at all along with it.
+    Asked,
     /// An event of the `events` stream.
     Event(Event),
     /// What the doze that runs each container's stack says of it, by the container's id.
@@ -68,19 +69,26 @@ pub enum Msg {
         /// The sample.
         sample: StatsView,
     },
+    /// Container `id`'s log is read from its kept end from here on: no line of an earlier reading follows.
+    LogBegins {
+        /// The container.
+        id: String,
+    },
     /// Lines of the log being read (of container `id`).
     LogLines {
         /// The container.
         id: String,
         /// The lines, safe to draw.
         lines: Vec<String>,
+        /// How many lines before these came too fast to be drawn, and were let go.
+        skipped: usize,
     },
     /// The last lines of container `id`'s kept log, read once for why it stopped.
     WhyLines {
         /// The container.
         id: String,
-        /// The lines, safe to draw.
-        lines: Vec<String>,
+        /// The lines, safe to draw; or why they could not be read.
+        lines: Result<Vec<String>, String>,
     },
     /// The log stream of container `id` ended: it sleeps or exited, or the screen was left.
     LogEnded {
@@ -93,6 +101,15 @@ pub enum Msg {
         /// The container.
         id: String,
     },
+    /// What takes more than one request ([`Cmd::Restart`], [`Cmd::Each`], [`Cmd::SaveFile`]) is over, done or refused.
+    Done(Box<Cmd>),
+    /// The engine found nothing to stop in container `id`: it had ended by itself.
+    NothingToStop {
+        /// The container.
+        id: String,
+    },
+    /// The volumes, read again with their sizes ([`Cmd::Volumes`]).
+    Volumes(Vec<doze_containers_client::control::VolumeView>),
     /// A clean-up was done: what went.
     Cleaned(DiskReclaimView),
     /// The engine's settings, as it said them: read, or just changed.
@@ -151,6 +168,8 @@ pub enum Cmd {
     Tell,
     /// Ask `engine.status` (never wakes anything).
     Status,
+    /// Ask whether the engine answers at all. Wakes nothing.
+    Knock,
     /// `engine.wake`: the person pressed `w`, or `r` after a failed wake.
     WakeEngine,
     /// `container.start` of a sleeping container (its id): the person pressed ⏎ on it.
@@ -215,8 +234,10 @@ pub enum Cmd {
     /// Read a file of this machine (a Compose project's file, for its screen). Nothing is asked of the engine.
     ReadFile(String),
     /// These, one after another, each once the one before it was answered: a group's members started in the order
-    /// they wait for each other, or stopped in the reverse of it.
+    /// they wait for each other.
     Each(Vec<Cmd>),
+    /// These at once: a group's members stopped or put to sleep. None is lost when the view is left meanwhile.
+    Together(Vec<Cmd>),
     /// Stop reading the log.
     LogsStop,
     /// Write `lines` to `file` in the folder the program was started in.
@@ -257,6 +278,9 @@ pub enum Cmd {
     },
     /// Read the engine's own log from its file, and follow it. Wakes nothing: it needs no engine at all.
     EngineLog,
+    /// `volume.list`: reading the list is what has the engine measure its volumes, and until then it knows no size of
+    /// a new one. Asked when a size is about to be shown. Wakes nothing.
+    Volumes,
     /// `image.remove`: the person said yes to the question.
     RemoveImage(String),
     /// `volume.remove`: the person typed the volume's name. The engine wakes for a volume its VM holds.
@@ -271,16 +295,34 @@ pub enum Cmd {
     TurnOff { id: String, ask: Routed },
     /// Enter on a sleeping one of a stack: turned on if it was off, then woken, by its stack.
     TurnOn { ask: Routed },
-    /// Connect again, the person pressed `r` while nothing answered: follow from the event the model expects next
-    /// (its `next`), or read the stored state when it has none or the engine no longer holds that far back.
-    Reconnect(Option<u64>),
+    /// Connect again and read the stored state: nothing answered, and what does now may be another engine.
+    Reconnect,
 }
 
 impl Cmd {
+    /// Whether it is the engine that does it.
+    #[must_use]
+    pub fn asks_engine(&self) -> bool {
+        !matches!(
+            self,
+            Cmd::Tell
+                | Cmd::Status
+                | Cmd::Knock
+                | Cmd::Open(_)
+                | Cmd::Copy(_)
+                | Cmd::Shell(_)
+                | Cmd::ReadFile(_)
+                | Cmd::LogsStop
+                | Cmd::SaveLog { .. }
+                | Cmd::EngineLog
+                | Cmd::Reconnect
+        )
+    }
+
     /// Whether doing it can wake the engine or a container.
     #[must_use]
     pub fn wakes(&self) -> bool {
-        if let Cmd::Each(cmds) = self {
+        if let Cmd::Each(cmds) | Cmd::Together(cmds) = self {
             return cmds.iter().any(Cmd::wakes);
         }
         matches!(

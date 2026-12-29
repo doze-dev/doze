@@ -52,6 +52,8 @@ pub(crate) fn shape_of(
 pub(crate) struct Loader {
     host: CliHost,
     vars: BTreeMap<String, String>,
+    /// Why doze.hcl is not to be read at all: its folder does not answer, and whoever reads there may wait for ever.
+    away: Option<String>,
 }
 
 impl std::fmt::Debug for Loader {
@@ -67,6 +69,15 @@ impl Loader {
         Loader {
             host: CliHost::new(ctx),
             vars: mode.vars.clone(),
+            away: None,
+        }
+    }
+
+    /// A loader that reads nothing, and says `why`.
+    pub(crate) fn away(self, why: String) -> Loader {
+        Loader {
+            away: Some(why),
+            ..self
         }
     }
 
@@ -85,6 +96,7 @@ impl Loader {
                 certs_skipped: std::cell::Cell::new(false),
             },
             vars: BTreeMap::new(),
+            away: None,
         }
     }
 
@@ -103,6 +115,7 @@ impl Loader {
                 certs_skipped: std::cell::Cell::new(false),
             },
             vars: BTreeMap::new(),
+            away: None,
         }
     }
 
@@ -137,6 +150,9 @@ impl Loader {
 
     /// The project's shape, offline; exit 5 with what is wrong in it.
     pub(crate) fn shape(&self, project: &Project) -> Result<Config, Diagnostic> {
+        if let Some(why) = &self.away {
+            return Err(Diagnostic::new(crate::diag::ids::NO_CONFIG, why.clone()));
+        }
         let opts = self.options();
         let path = self.relative(&source(project));
         doze_config::load_shape(&path.to_string_lossy(), &opts)

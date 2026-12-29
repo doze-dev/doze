@@ -15,18 +15,21 @@ use crate::ctl::RunDir;
 use doze_engine::Engine;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const SAID: &str = "doze.stopping";
 const NOW: &str = "doze.stop-now";
-const ASKED: &str = "doze.asked";
+pub(crate) const ASKED: &str = "doze.asked";
+/// What a daemon waits for last, which is no block.
+pub const THE_ENGINES: &str = "what the containers engine still has up";
 /// A daemon that was asked says that it stops within this, or is of an older doze and never does.
 const SAYS_WITHIN: Duration = Duration::from_secs(3);
 /// How often the daemon looks, only while it stops.
 const LOOK: Duration = Duration::from_millis(200);
 
 /// The process `pid` as it is now, not one that had its number before.
-fn who(pid: u32) -> Option<String> {
+pub(crate) fn who(pid: u32) -> Option<String> {
     doze_os::identity::mark(pid).map(|mark| format!("{pid} {mark}"))
 }
 
@@ -44,6 +47,16 @@ pub fn waits_for(dir: &Path, pid: u32) -> Option<Vec<String>> {
 pub fn is_asked(dir: &Path, pid: u32) -> bool {
     let asked = || std::fs::read_to_string(RunDir::of(dir).path().join(ASKED)).ok();
     waits_for(dir, pid).is_some() || who(pid).is_some_and(|who| asked() == Some(who))
+}
+
+/// Whether the daemon that had the number `pid`, and is gone, was asked to stop: it did not get to take these files with it.
+pub(crate) fn was_asked(dir: &Path, pid: u32) -> bool {
+    let run = RunDir::of(dir);
+    let its = |file: &str| {
+        let text = std::fs::read_to_string(run.path().join(file)).unwrap_or_default();
+        text.split(' ').next() == Some(&pid.to_string())
+    };
+    its(SAID) || its(ASKED)
 }
 
 /// Asks the daemon `pid` of the state folder `dir` to stop, unless somebody did: whoever asks, asks here.
@@ -114,49 +127,126 @@ fn put(file: &Path, text: &str) -> io::Result<()> {
 /// The daemon's side: says what it waits for until this is dropped.
 pub(crate) struct Stopping {
     run: PathBuf,
-    says: tokio::task::JoinHandle<()>,
+    says: Arc<Mutex<Says>>,
+    writes: tokio::task::JoinHandle<()>,
+}
+
+#[derive(Default)]
+struct Says {
+    /// What it waits for once nothing of the engine is left.
+    last: Option<&'static str>,
+    /// Nothing is written any more: a task that is told to end may be in the middle of a write.
+    over: bool,
+}
+
+/// `doze.stopping`, written anew when what is in it changes.
+struct Page {
+    engine: Engine,
+    file: PathBuf,
+    who: Option<String>,
+    says: Arc<Mutex<Says>>,
+    before: Option<Vec<String>>,
+}
+
+impl Page {
+    fn write(&mut self) {
+        let mut left = self.engine.left();
+        // Held until it is written, so that whoever says that it is over finds the file and takes it away.
+        let says = crate::lock(&self.says);
+        left.extend(says.last.map(str::to_owned));
+        if let Some(who) = &self.who
+            && !says.over
+            && self.before.as_ref() != Some(&left)
+        {
+            // Only for who waits: a full disk does not keep anything from stopping.
+            let _ = put(&self.file, &format!("{who}\n{}", left.join("\n")));
+            self.before = Some(left);
+        }
+    }
 }
 
 impl Stopping {
-    pub(crate) fn begin(engine: &Engine, run: &RunDir) -> Stopping {
+    /// It is written down before `say` says it, and before anything ends: whoever hears of it, or asks from now on, finds
+    /// that it stops, and what it waits for.
+    pub(crate) fn begin(engine: &Engine, run: &RunDir, say: &mut dyn FnMut()) -> Stopping {
         let run = run.path().to_owned();
-        let (e, file) = (engine.clone(), run.join(SAID));
-        let says = doze_os::task::spawn(async move {
-            let Some(who) = who(std::process::id()) else {
-                return;
-            };
-            let mut last = None;
+        let says = Arc::new(Mutex::new(Says::default()));
+        let mut page = Page {
+            engine: engine.clone(),
+            file: run.join(SAID),
+            who: who(std::process::id()),
+            says: says.clone(),
+            before: None,
+        };
+        page.write();
+        say();
+        let writes = doze_os::task::spawn(async move {
             loop {
-                let left = e.left();
-                if last.as_ref() != Some(&left) {
-                    // Only for who waits: a full disk does not keep anything from stopping.
-                    let _ = put(&file, &format!("{who}\n{}", left.join("\n")));
-                    last = Some(left);
-                }
                 tokio::time::sleep(LOOK).await;
+                page.write();
             }
         });
-        Stopping { run, says }
+        Stopping { run, says, writes }
+    }
+
+    /// From now on it waits for `what`, too.
+    pub(crate) fn waits_for(&self, what: &'static str) {
+        crate::lock(&self.says).last = Some(what);
     }
 
     /// Comes back once somebody has said `doze down --now` of this daemon.
     pub(crate) async fn told_now(&self) {
-        let me = who(std::process::id());
-        let file = self.run.join(NOW);
-        while std::fs::read_to_string(&file)
-            .ok()
-            .is_none_or(|said| Some(said) != me)
-        {
+        while !self.is_told_now() {
             tokio::time::sleep(LOOK).await;
         }
+    }
+
+    /// Whether somebody has. It is written before the daemon is asked to stop ([`hurry`]).
+    pub(crate) fn is_told_now(&self) -> bool {
+        let said = std::fs::read_to_string(self.run.join(NOW)).ok();
+        said.is_some() && said == who(std::process::id())
     }
 }
 
 impl Drop for Stopping {
     fn drop(&mut self) {
-        self.says.abort();
+        self.writes.abort();
+        crate::lock(&self.says).over = true;
         for file in [SAID, NOW, ASKED] {
             let _ = std::fs::remove_file(self.run.join(file));
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    /// A second `doze down` that comes the moment the daemon says that it stops finds that it does.
+    #[tokio::test]
+    async fn that_it_stops_is_written_down_before_it_is_said() {
+        let dir = std::env::temp_dir().join(format!("dz-stopping-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let run = RunDir::of(&dir);
+        std::fs::create_dir_all(run.path()).unwrap();
+        let engine = Engine::builder("t", dir.clone()).build().unwrap();
+        let me = std::process::id();
+        assert!(!is_asked(&dir, me));
+        let mut found = None;
+        let stopping = Stopping::begin(&engine, &run, &mut || found = waits_for(&dir, me));
+        assert_eq!(found, Some(Vec::new()));
+        // The task writes once more as it is told to end.
+        let mut late = Page {
+            engine: engine.clone(),
+            file: run.path().join(SAID),
+            who: who(me),
+            says: stopping.says.clone(),
+            before: None,
+        };
+        drop(stopping);
+        late.write();
+        assert!(!is_asked(&dir, me));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

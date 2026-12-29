@@ -11,7 +11,10 @@
 //! signature: <base64 ed25519 over "doze latest " and the hex SHA-256 of {"news":[…],"security":false,"version":"0.3.0"}>
 //! ```
 //!
-//! doze-registry writes it: its workflow `announce`, run by hand after a release with the version and the news
+//! A beta is told in a file of its own, `latest-beta.yaml`, of the same form. Only a doze that is a beta reads it, beside
+//! the other one: it is offered whichever is newer, so the next beta and then the final release.
+//!
+//! doze-registry writes both: its workflow `announce`, run by hand after a release with the version and the news
 //! (docs/releasing.md). Until a release is announced the check finds nothing newer, and no one is told anything.
 
 use super::signed;
@@ -21,6 +24,8 @@ use serde::{Deserialize, Serialize};
 
 /// The path under the registry's root.
 pub const PATH: &str = "latest.yaml";
+/// The newest beta's, beside it.
+pub const BETA_PATH: &str = "latest-beta.yaml";
 
 /// What the release file says.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

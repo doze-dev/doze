@@ -45,6 +45,44 @@ async fn echo<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + '
     let _ = tokio::io::copy(&mut r, &mut w).await;
 }
 
+/// A client that got an answer through doze is what finishes a first start; one that found nobody is not.
+#[tokio::test]
+async fn the_first_answer_to_a_client_is_told() {
+    let dir = std::env::temp_dir().join(format!("dzd-front-answered-{}", std::process::id()));
+    let e = Engine::builder("t", &dir).build().unwrap();
+    let front = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let program = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let backend = program.local_addr().unwrap().to_string();
+    for answers in [false, true] {
+        let mut c = TcpStream::connect(front.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (mut conn, _) = front.accept().await.unwrap();
+        let (told, mut heard) = tokio::sync::mpsc::unbounded_channel();
+        let then: Box<dyn FnOnce() + Send> = Box::new(move || told.send(()).unwrap());
+        let serves = async {
+            let (s, _) = program.accept().await.unwrap();
+            if answers {
+                echo(s).await;
+            }
+        };
+        let client = async {
+            let _ = c.write_all(b"hi").await;
+            let _ = c.shutdown().await;
+            let _ = c.read_to_end(&mut Vec::new()).await;
+        };
+        // The connection ends with it, as in the front.
+        let e = &e;
+        let backend = &backend;
+        let carried = async move {
+            splice(e, "db", (&mut conn, Some(then)), backend, Duration::ZERO).await;
+        };
+        tokio::join!(carried, serves, client);
+        assert_eq!(heard.recv().await.is_some(), answers);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The ways a client ends, each run twice with four connections open: the count comes back to 0 every time.
 async fn every_end(e: &Engine, backend: &str) {
     let front = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -58,7 +96,7 @@ async fn every_end(e: &Engine, backend: &str) {
                 let (mut conn, _) = front.accept().await.unwrap();
                 let (e, backend) = (e.clone(), backend.to_string());
                 splices.push(tokio::spawn(async move {
-                    splice(&e, "db", &mut conn, &backend, Duration::ZERO).await;
+                    splice(&e, "db", (&mut conn, None), &backend, Duration::ZERO).await;
                 }));
                 c.write_all(b"hi").await.unwrap();
                 let mut back = [0u8; 2];

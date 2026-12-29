@@ -36,9 +36,9 @@ pub(crate) fn run(x: &mut Run<'_, '_>, watch: bool) -> Outcome {
         tty: x.io.term.stdout,
         last: None,
     };
-    let _ = screen.draw(x, &e);
+    let mut read = screen.draw(x, &e).is_ok();
     let problem = loop {
-        if interrupted() {
+        if interrupted() || !read {
             break None;
         }
         match rx.recv_timeout(Duration::from_millis(100)) {
@@ -62,10 +62,9 @@ pub(crate) fn run(x: &mut Run<'_, '_>, watch: bool) -> Outcome {
                     },
                 };
                 e.now_ms = x.now_ms();
-                if changed && screen.draw(x, &e).is_err() {
-                    break None;
-                }
+                read = !changed || screen.draw(x, &e).is_ok();
             }
+            Err(mpsc::RecvTimeoutError::Timeout) if x.io.host.reader_gone() => break None,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => {
                 break match ended.join() {

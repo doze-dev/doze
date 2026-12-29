@@ -102,6 +102,12 @@ pub(super) fn lost(w: &Wanted, a: &Restore) -> Result<bool, Diagnostic> {
 
 /// The backup does not say which image wrote it.
 fn unknown(b: &Block, m: &manifest::Block, written: &str) -> Option<String> {
+    if !m.unfinished.is_empty() {
+        let how = &m.unfinished;
+        return Some(format!(
+            "it is not a whole copy, and nothing starts on it by itself: {how}"
+        ));
+    }
     let some = m.kind == "container" && m.parts.iter().any(|p| p.file.is_some());
     (some && m.image.is_empty()).then(|| {
         format!(

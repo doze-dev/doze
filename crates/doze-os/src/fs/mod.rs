@@ -4,6 +4,7 @@
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 mod disks;
 mod folder;
@@ -69,11 +70,39 @@ fn open_lock_file(path: &Path) -> io::Result<File> {
         .open(path)
 }
 
-/// Takes the lock at `path` (creating the file), waiting while another process holds it.
+/// How long [`lock`] waits: whoever has one of these reads and writes a small file under it.
+pub const LOCK_WITHIN: Duration = Duration::from_secs(10);
+
+/// Takes the lock at `path` (creating the file), waiting while another process holds it, but not for ever: one that was
+/// suspended, or hangs, has it as long as it is there.
+///
+/// # Errors
+/// It cannot be opened or locked, or is still held after [`LOCK_WITHIN`] ([`io::ErrorKind::TimedOut`]).
 pub fn lock(path: &Path) -> io::Result<Lock> {
-    let f = open_lock_file(path)?;
-    f.lock()?;
-    Ok(Lock(f, Opened::at(path)))
+    lock_within(path, LOCK_WITHIN)
+}
+
+/// [`lock`], waiting for `most`.
+///
+/// # Errors
+/// As [`lock`]'s.
+pub fn lock_within(path: &Path, most: Duration) -> io::Result<Lock> {
+    let from = Instant::now();
+    loop {
+        if let Some(held) = try_lock(path)? {
+            return Ok(held);
+        }
+        if from.elapsed() >= most {
+            let why = format!(
+                "another program has had {} locked for {}s; lsof {} shows which",
+                shown(path),
+                most.as_secs(),
+                shown(path)
+            );
+            return Err(io::Error::new(io::ErrorKind::TimedOut, why));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// Takes the lock at `path` together with any number of others who take it so, unless somebody has it alone:
@@ -116,16 +145,25 @@ pub fn open_lock_to_look(path: &Path) -> io::Result<File> {
     }
 }
 
-/// The text of the file `path`. Only of a file: a pipe is not opened, for that alone waits for who writes to it, or takes
-/// what was meant for another reader.
+/// The named pipe at `path`, opened for reading. Neither this nor a read of it waits: a read of nothing is `Ok(0)` while
+/// nobody has it open for writing, and [`io::ErrorKind::WouldBlock`] while somebody has.
 ///
 /// # Errors
-/// It is not there, cannot be read, or is no file or no text.
-pub fn read_regular(path: &Path) -> io::Result<String> {
-    if !std::fs::metadata(path)?.is_file() {
-        return Err(io::Error::other("it is not a file"));
+/// It is not there, cannot be opened, or is something else.
+pub fn open_pipe(path: &Path) -> io::Result<File> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{FileTypeExt as _, OpenOptionsExt as _};
+        let mut o = OpenOptions::new();
+        o.read(true).custom_flags(libc::O_NONBLOCK);
+        let file = o.open(path)?;
+        if file.metadata()?.file_type().is_fifo() {
+            return Ok(file);
+        }
     }
-    io::read_to_string(open_lock_to_look(path)?)
+    #[cfg(not(unix))]
+    let _ = path;
+    Err(io::Error::other("it is neither a file nor a named pipe"))
 }
 
 /// Whether `file`, opened by the name `path`, is what has that name still: a lock on one whose folder got another name
@@ -293,6 +331,24 @@ pub fn open_nofollow(path: &Path, append: bool, mode: u32) -> io::Result<File> {
 #[cfg(test)]
 mod lock_tests {
     use super::*;
+
+    #[test]
+    fn a_lock_that_stays_held_is_not_waited_for_without_end() {
+        let d = tempfile::tempdir().unwrap();
+        let at = d.path().join("x.lock");
+        let held = lock(&at).unwrap();
+        let from = Instant::now();
+        let why = lock_within(&at, Duration::from_millis(300)).unwrap_err();
+        assert_eq!(why.kind(), io::ErrorKind::TimedOut);
+        assert!(why.to_string().contains("x.lock locked for"), "{why}");
+        assert!(from.elapsed() >= Duration::from_millis(300));
+        let after = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            drop(held);
+        });
+        assert!(lock(&at).is_ok());
+        after.join().unwrap();
+    }
 
     /// A program that starts has a copy of every open file until it runs, and a copy keeps a lock that is only closed.
     #[test]

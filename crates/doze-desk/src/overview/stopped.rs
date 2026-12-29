@@ -3,7 +3,6 @@
 //! down, its switch off, ticked when Up as last time starts it.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
 use std::time::SystemTime;
 
 use doze_control::InstanceView;
@@ -42,7 +41,7 @@ pub fn stopped_home(st: &StackView, shape: &Shape, now: SystemTime) -> Home {
     let mut h = head(st, now);
     let mut out = stopped(st, now);
     if let Some(err) = &shape.error {
-        let mut ce = config_error(&Path::new(&st.dir).join("doze.hcl"), err, None, now);
+        let mut ce = config_error(st, err, None, now);
         ce.text.clear();
         out.problem = ce.problem();
         out.config = Some(ce);
@@ -64,7 +63,9 @@ fn stopped(st: &StackView, now: SystemTime) -> Stopped {
             ),
             None => "never up".to_owned(),
         },
-        last_line: if st.last_set.is_empty() {
+        last_line: if !st.not_back.is_empty() {
+            format!("It did not come back after the restart: {}.", st.not_back)
+        } else if st.last_set.is_empty() {
             "Up starts everything, as last time.".to_owned()
         } else {
             format!(
@@ -103,6 +104,9 @@ fn down_groups(h: &mut Home, st: &StackView, shape: &Shape, now: SystemTime) {
             };
             ordered.push((v, r.v));
             let mut row = down_row(d, &on, &dependants(&shape.decls, &d.name));
+            if let Some(known) = &st.still_runs {
+                known.row(&mut row);
+            }
             row.depth = depth.get(d.name.as_str()).copied().unwrap_or(0);
             if d.kind != "task" {
                 h.total += 1;

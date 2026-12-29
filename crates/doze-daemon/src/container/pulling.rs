@@ -24,29 +24,11 @@ pub(crate) async fn pulling<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, String> {
     let place = PLACES.acquire().await.map_err(|e| e.to_string())?;
-    on_its_own("pull", move || {
+    doze_os::task::apart("pull", move || {
         let _place = place;
         work()
     })
     .await
-}
-
-/// Runs `work` on a thread of its own, called `name`.
-///
-/// # Errors
-/// As [`pulling`].
-pub(super) async fn on_its_own<T: Send + 'static>(
-    name: &str,
-    work: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, String> {
-    let (tell, told) = tokio::sync::oneshot::channel();
-    std::thread::Builder::new()
-        .name(name.to_owned())
-        .spawn(move || {
-            let _ = tell.send(work());
-        })
-        .map_err(|e| format!("no thread for the {name}: {e}"))?;
-    told.await.map_err(|_| format!("the {name} broke off"))
 }
 
 /// The last pull that failed: when, and why.
@@ -200,25 +182,24 @@ impl ContainerPlanner {
         self.briefly(turn, Self::prepare).await?.1
     }
 
-    /// `look` on one of the daemon's blocking threads, which it holds for a moment; the turn stays taken until it is done.
+    /// `look`, which asks the engine; the turn stays taken until it is done.
     async fn briefly<T: Send + 'static>(
         &self,
         turn: OwnedMutexGuard<Failed>,
         look: fn(&Self) -> T,
     ) -> Result<(OwnedMutexGuard<Failed>, T), String> {
         let me = self.clone();
-        doze_os::task::blocking(move || {
+        doze_os::task::apart("look", move || {
             let said = look(&me);
             (turn, said)
         })
         .await
-        .map_err(|e| e.to_string())
     }
 
     /// Refused for what [`Self::prepare`] refuses, before anything is pulled for it.
     fn there(&self) -> Result<There, String> {
         super::mounted::there(&self.want)?;
-        if let Some(p) = self.made() {
+        if let Some(p) = self.made()? {
             return Ok(There::Made(p));
         }
         // Once in a daemon's life, for the container may be there from a doze that did not: its volumes are in the

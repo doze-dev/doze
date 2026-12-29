@@ -180,7 +180,7 @@ impl ProcessSpec {
     }
 
     /// [`Self::env_for`], with what [`Self::env_file_vars`] read.
-    fn env_with(
+    pub(crate) fn env_with(
         &self,
         ctx: &PlanCtx,
         private: Option<u16>,
@@ -202,7 +202,7 @@ impl ProcessSpec {
         let Some(file) = &self.env_file else {
             return Ok(BTreeMap::new());
         };
-        Ok(self.gets_of(read_env_file(file)?))
+        Ok(self.gets_of(doze_os::dotenv::read(file)?))
     }
 
     /// What its program gets of the `vars` of its `env_file`.
@@ -365,10 +365,21 @@ pub fn idle_policy(supervised: bool, proxied: bool, sleep: Sleep) -> (bool, Opti
     }
 }
 
+/// [`idle_policy`] of `svc` before it ever ran: what waits for a person to wake it is said of a stack that just started.
+pub(crate) fn declared_policy(svc: &crate::Service) -> (bool, Option<Duration>) {
+    use crate::stack::Kind;
+    match &svc.kind {
+        Kind::Process(spec) => idle_policy(true, spec.proxied(), svc.sleep),
+        Kind::Planned(planner) => idle_policy(planner.supervised(), false, svc.sleep),
+        Kind::Task(_) | Kind::Outside(_) => (false, None),
+    }
+}
+
 /// Why an instance is never put to sleep for being idle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stays {
-    /// Its block says `sleep = "never"`.
+    /// Its block says `sleep = "never"`. A connection wakes it all the same when it was put to sleep: one that none can wake is
+    /// one of the others, whatever its block says.
     Told,
     /// It has no port, so no connection could wake it.
     NoPort,
@@ -396,21 +407,25 @@ pub fn stays(i: &crate::Instance, svc: &crate::Service) -> Option<Stays> {
         crate::stack::Kind::Process(spec) => spec.port.is_some(),
         _ => !i.backend.is_empty(),
     };
-    Some(match (svc.sleep, port) {
-        (Sleep::Never, _) => Stays::Told,
+    Some(match (wakes_by_connection(svc), port) {
+        (true, _) => Stays::Told,
         (_, true) => Stays::OwnPort,
         (_, false) => Stays::NoPort,
     })
 }
 
-/// What an `env_file` sets, read as every `.env` is ([`doze_os::dotenv`]). A missing file gives nothing.
-pub fn parse_env_file(path: &Path) -> BTreeMap<String, String> {
-    read_env_file(path).unwrap_or_default()
+/// Whether doze sits in front of `svc`, so that a connection to its address starts it.
+pub fn wakes_by_connection(svc: &crate::Service) -> bool {
+    match &svc.kind {
+        crate::stack::Kind::Process(spec) => spec.proxied(),
+        crate::stack::Kind::Planned(planner) => !planner.supervised(),
+        _ => false,
+    }
 }
 
-/// [`parse_env_file`], where one that cannot be read is an error.
-fn read_env_file(path: &Path) -> std::io::Result<BTreeMap<String, String>> {
-    Ok(doze_os::dotenv::parse(&std::fs::read_to_string(path)?))
+/// What an `env_file` sets, read as every `.env` is ([`doze_os::dotenv`]). A missing file gives nothing.
+pub fn parse_env_file(path: &Path) -> BTreeMap<String, String> {
+    doze_os::dotenv::read(path).unwrap_or_default()
 }
 
 #[cfg(test)]

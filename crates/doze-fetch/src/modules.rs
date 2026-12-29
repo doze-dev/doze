@@ -122,13 +122,19 @@ impl Modules {
         Ok((old, r))
     }
 
+    /// Whether [`Modules::resolve`] of `src` takes the build that `lock` pins from this machine, with nothing downloaded.
+    pub fn is_here(&self, src: &Source, lock: &Lock) -> bool {
+        let pin = lock.modules.get(&src.to_string());
+        pin.is_some_and(|pin| {
+            pin.protocol >= self.protocol
+                && crate::archive::has_files(&self.content_dir(src, &pin.version).join("bin"))
+        })
+    }
+
     fn pinned(&self, src: &Source, majors: &[String], pin: &Pin) -> Result<Resolved, String> {
         let key = src.to_string();
         let doze = self.doze.trim_start_matches('v');
-        if version::released(&self.doze)
-            && !pin.doze.is_empty()
-            && version::compare(&pin.doze, doze).is_gt()
-        {
+        if version::too_old(doze, &pin.doze) {
             return Err(format!(
                 "module {key} {} (pinned in doze.lock) needs doze {} or newer; this doze is {doze}. Update doze (in the app: Settings › About); the lock was written by a newer doze",
                 pin.version, pin.doze
@@ -327,7 +333,7 @@ impl Modules {
         };
         let what = format!("module {src} {version} ({})", self.triple);
         let content = self.content_dir(src, version);
-        let (bin, _) = verified::download(&url, &content, &what, &want)?;
+        let (bin, _) = verified::download(&url, &content, &what, &want, self.registry.waiting)?;
         // The verified release's protocol, beside the build: the offline fallback takes only builds this doze speaks
         // (the Go doze shares this cache, and its builds speak protocol 1).
         std::fs::write(content.join(PROTOCOL_FILE), format!("{}\n", rel.protocol))

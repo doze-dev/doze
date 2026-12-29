@@ -6,8 +6,9 @@ use super::request::wrong;
 use crate::place::Place;
 use doze_containers_client::docker::{Docker, Ends};
 use doze_containers_view::problem::{Problem, codes};
+use doze_containers_view::{Invocation, elsewhere};
 use doze_runspec::{ContainerRequest, NetworkMode};
-use std::io::Read;
+use std::io::{self, ErrorKind, Read};
 
 /// The network the container is made on, and those it is on besides.
 pub(super) fn read(
@@ -69,24 +70,23 @@ pub(super) fn there(
         };
         let looked = docker
             .get(&format!("/networks/{name}"), ends)
-            .and_then(|mut body| body.read_to_end(&mut Vec::new()));
+            .and_then(|body| body.take(1 << 20).read_to_end(&mut Vec::new()));
         // Any other trouble is the engine's to say when it makes the container.
-        if looked.is_err_and(|e| e.to_string().contains("not found")) {
-            return Err(missing(name, &x.inv.cmd("env")));
+        let unknown = |e: io::Error| e.kind() == ErrorKind::NotFound && e.raw_os_error().is_none();
+        if looked.is_err_and(unknown) {
+            return Err(missing(name, x.inv));
         }
     }
     Ok(())
 }
 
-fn missing(name: &str, env: &str) -> Problem {
+fn missing(name: &str, inv: &Invocation) -> Problem {
     Problem::new(
         codes::ENGINE_NO_SUCH,
         format!("there is no network {name}, so nothing was made"),
     )
-    .note(format!(
-        "networks are made with Docker's own command, pointed at this engine: {env}"
-    ))
-    .fix(format!("docker network create {name}"))
+    .note("networks are made with Docker's own command, once it is pointed at this engine")
+    .fix(elsewhere::by_client(&format!("network create {name}"), inv))
 }
 
 #[cfg(test)]
@@ -114,6 +114,13 @@ mod tests {
             of(&["container:db"], false).unwrap().0,
             NetworkMode::Container("db".to_owned())
         );
+    }
+
+    #[test]
+    fn the_way_to_make_one_reaches_this_engine() {
+        let p = missing("ops", &Invocation::dzc());
+        let fix = "eval \"$(dzc shell-init)\"\ndocker network create ops";
+        assert_eq!(p.fix.as_deref(), Some(fix));
     }
 
     #[test]

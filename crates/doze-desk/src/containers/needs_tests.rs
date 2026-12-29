@@ -56,3 +56,14 @@ fn every_ask_has_a_word_that_reads_back() {
     assert_eq!(Ask::of("sleep"), None);
     assert!(items(&EngineState::default(), NOW).is_empty());
 }
+
+#[test]
+fn an_engine_that_hangs_again_is_told_again() {
+    let first = vec![hangs(1_000)];
+    let not_now = first
+        .iter()
+        .map(|i| (i.id.clone(), i.print.clone()))
+        .collect();
+    assert_eq!(attention_of(first, &not_now).hidden, 1);
+    assert_eq!(attention_of(vec![hangs(90_000)], &not_now).hidden, 0);
+}

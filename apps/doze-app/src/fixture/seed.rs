@@ -1,5 +1,9 @@
 //! The stopped stacks a fixture home holds (acme, and for a shot of a long list more of its kind), and the running
 //! stacks' own doze.hcl where their scripts say they run from.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a fixture's files, made before the window"
+)]
 
 use std::path::Path;
 

@@ -609,3 +609,16 @@ async fn a_shared_container_that_is_held_says_whose_it_is_and_who_holds_it() {
     s.told(Op::ShareReady, "db", "shop").await;
     s.end().await;
 }
+
+/// A project's daemon that makes room for another is not the one of the shared containers, and does not say so.
+#[tokio::test]
+async fn a_hold_that_comes_after_the_door_is_shut_hears_which_daemon_goes() {
+    let (d, _e, dir) = stack("shut");
+    d.inner.door.close();
+    let (w, _says) = crate::outbox::Writer::new(1 << 20);
+    let ask = Request::hold(&names(&["db"]), false, WHO);
+    let no = hold(&d, &w, &ask).await.unwrap_err();
+    assert_eq!(no, crate::share::leaving(&d));
+    assert!(!no.contains("shared containers"), "{no}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

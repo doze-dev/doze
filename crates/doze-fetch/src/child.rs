@@ -5,13 +5,12 @@
 use crate::lock::Lock;
 use crate::modules::Modules;
 use crate::registry::source::Source;
-use crate::verified::DOWNLOAD_BUDGET;
 use doze_module_proto::msg::error::{Error, ErrorKind};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 
 /// What the child is asked to do.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,7 +92,12 @@ pub fn serve(req: &Request, place: &Place) -> Reply {
             persist,
         } => module(place, source, majors, lock.as_deref(), *persist),
         Request::Download { url, expected_sha } => {
-            match crate::download::ensure(&place.modules.home, url, expected_sha.as_deref()) {
+            match crate::download::ensure(
+                &place.modules.home,
+                url,
+                expected_sha.as_deref(),
+                place.modules.registry.waiting,
+            ) {
                 Ok((dir, digest)) => Reply {
                     bin_dir: dir.display().to_string(),
                     digest,
@@ -229,8 +233,10 @@ pub fn run(
     Ok(reply)
 }
 
-/// The longest a child may take: the download budget, and a little to start and unpack.
-pub const CHILD_LIMIT: Duration = Duration::from_secs(DOWNLOAD_BUDGET.as_secs() + 60);
+/// The longest a child may say nothing. It says every few seconds how far a download is, and gives up one that stands still
+/// itself ([`crate::http::SILENT`]); to unpack a large one takes a while too. An older doze's child says nothing at all, and
+/// ends within this.
+pub const CHILD_SILENT: Duration = Duration::from_secs(660);
 
 /// The daemon's side: each request runs in `program args… __fetch`, a child of its own.
 #[derive(Debug, Clone)]
@@ -263,16 +269,28 @@ impl ChildDownloads {
                 stdin.write_all(format!("{line}\n").as_bytes()).await?;
             }
             let mut out = String::new();
-            if let Some(mut stdout) = child.stdout.take() {
-                stdout.read_to_string(&mut out).await?;
+            // An empty line says that it is at work; the reply is the last.
+            if let Some(stdout) = child.stdout.take() {
+                let mut lines = tokio::io::BufReader::new(stdout).lines();
+                loop {
+                    let line = tokio::time::timeout(CHILD_SILENT, lines.next_line()).await;
+                    let line = line.map_err(|_| std::io::ErrorKind::TimedOut)?;
+                    match line? {
+                        Some(line) => out.push_str(&line),
+                        None => break,
+                    }
+                }
             }
             child.wait().await?;
             Ok::<_, std::io::Error>(out)
         };
-        let out = tokio::time::timeout(CHILD_LIMIT, talk)
-            .await
-            .map_err(|_| Error::new(ErrorKind::TimedOut, "the download did not finish in time"))?
-            .map_err(|e| Error::new(ErrorKind::Unavailable, format!("the fetch: {e}")))?;
+        let out = talk.await.map_err(|e| match e.kind() {
+            std::io::ErrorKind::TimedOut => Error::new(
+                ErrorKind::TimedOut,
+                format!("the download said nothing for {}s", CHILD_SILENT.as_secs()),
+            ),
+            _ => Error::new(ErrorKind::Unavailable, format!("the fetch: {e}")),
+        })?;
         serde_json::from_slice(out.trim().as_bytes()).map_err(|e| {
             Error::new(
                 ErrorKind::Internal,

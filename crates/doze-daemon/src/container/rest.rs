@@ -7,6 +7,8 @@
 //! changed (`truth_run.rs` follows its events, and may have missed some while it was not connected: that counts as one).
 //! Its idle time then starts again, and it is asked again when that is up.
 //!
+//! A first start that is not finished is a use as well, however long it takes: the sleep would cut it (`first_port.rs`).
+//!
 //! An engine up to 0.1.10 passes over `if_unused` and puts it to sleep, as it always did.
 
 use super::{ContainerPlanner, engine};
@@ -15,14 +17,29 @@ use doze_containers_proto::control::Op;
 use doze_engine::rest::{InUse, Rest};
 use doze_engine::stack::BoxFuture;
 use std::path::Path;
+use std::time::Duration;
+
+/// When one that is not put to sleep for its first start may be asked about again.
+const LOOKS_AGAIN: Duration = Duration::from_secs(30);
 
 impl Rest for ContainerPlanner {
     fn rest(&self) -> BoxFuture<'_, Option<InUse>> {
         // From before the engine is asked: a use that ends while it answers is not missed.
         let mut ended = self.uses_ended.subscribe();
         let (socket, name) = (self.socket.clone(), self.want.container.clone());
+        let me = self.clone();
         Box::pin(async move {
-            let asked = doze_os::task::blocking(move || sleep_if_unused(&socket, &name));
+            // No engine: nothing of it runs that could be cut.
+            let runs = doze_containers_client::daemon_runs(&socket);
+            let first = move || runs.then(|| me.first_start_runs()).flatten();
+            if let Ok(Some(by)) = doze_os::task::apart("look", first).await {
+                let over = Box::pin(async move {
+                    // The engine says nothing when a port opens, and looks at them twice a minute.
+                    let _ = tokio::time::timeout(LOOKS_AGAIN, ended.changed()).await;
+                });
+                return Some(InUse { by, over });
+            }
+            let asked = doze_os::task::apart("sleep", move || sleep_if_unused(&socket, &name));
             let by = asked.await.ok().flatten()?;
             let over = Box::pin(async move {
                 let _ = ended.changed().await;

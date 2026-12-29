@@ -20,6 +20,8 @@ use crate::stack::lock;
 
 /// How long, after the shell's output ends, the engine's word of its exit code is waited for.
 const EXIT_WAIT: Duration = Duration::from_secs(3);
+/// How long a shell's first words are waited for before it is shown without.
+const PROMPT_WAIT: Duration = Duration::from_secs(3);
 /// The most read at once.
 const CHUNK: usize = 64 * 1024;
 
@@ -96,8 +98,8 @@ fn try_one(
     (name, program): (&str, &'static str),
     out: &Sender<ShellOut>,
 ) -> Result<Tried, String> {
-    let mut client =
-        Client::connect_as(socket, "app", env!("CARGO_PKG_VERSION")).map_err(|e| e.to_string())?;
+    // It may wake the container first, which takes as long as it takes.
+    let mut client = super::super::dial::act(socket)?;
     let ticket = match client.call(exec(name, program)) {
         Ok(Answer::Stream(t)) => t,
         Ok(_) => return Err("container.exec answered something else".to_owned()),
@@ -113,7 +115,10 @@ fn try_one(
     };
     let told = register(weak, &ticket, out.clone());
     let mut first = vec![0; CHUNK];
+    // A shell that says nothing (no prompt) is open all the same.
+    let _ = stream.set_read_timeout(Some(PROMPT_WAIT));
     let n = (&stream).read(&mut first).unwrap_or(0);
+    let _ = stream.set_read_timeout(None);
     first.truncate(n);
     let text = String::from_utf8_lossy(&first);
     // The engine writes why a program could not start where its output would be, and ends the stream.

@@ -6,17 +6,21 @@
 //! A fixture source answers from its fixture instead (`status.json` beside a stopped stack's doze.hcl, and a machine
 //! set up as the docs describe), so a screenshot is the same on every machine.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use crate::aside::Aside as _;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Mutex, PoisonError};
-use std::time::SystemTime;
+use std::time::Duration;
 
 use doze_desk::StackView;
+use doze_desk::act::Halt;
 use doze_desk::library::{Check, Doctor, parse_doctor};
+use doze_desk::on_disk::Stamp;
 use doze_desk::overview::Shape;
 use gpui::{AsyncApp, Context, WeakEntity};
 
+#[cfg(all(test, feature = "capture", unix))]
+mod doctor_tests;
 mod left;
 mod names;
 mod skew;
@@ -57,14 +61,14 @@ pub(crate) struct Facts {
     /// The window showed a page at the last look, so its coming back is seen.
     was_shown: bool,
     doctor_asked: bool,
+    /// The hand on the doctor that was asked last: a second one is not begun beside one that hangs.
+    doctor_runs_on: Halt,
     /// How many answers doctor has given: a repair waits for the next.
     doctor_seen: u64,
     /// Doctor runs started so far, and how many had started when its answer was last forgotten: an answer from a run
     /// started before that is kept old, so the next look asks again (a repair's verdict waits for a fresh one).
     doctor_runs: u64,
     fresh_after: u64,
-    /// The two-second look at the configs is running.
-    looking_configs: bool,
     shapes: HashMap<PathBuf, Known>,
     asking: HashSet<PathBuf>,
     /// What stacks left behind, as last found (`left`), whether a look is under way, and whether one was asked for.
@@ -87,131 +91,37 @@ pub(crate) fn find_doze() -> Option<PathBuf> {
 }
 
 /// The folder doctor runs in: it reads the names setting from a stack's config, so the first stack running, else the
-/// first with a doze.hcl.
+/// first with a doze.hcl. Not one whose folder does not answer: doctor would wait for it.
 pub(crate) fn doctor_dir(stacks: &[StackView]) -> Option<PathBuf> {
-    stacks
-        .iter()
-        .find(|s| s.running && Path::new(&s.dir).is_absolute())
-        .or_else(|| {
-            stacks
-                .iter()
-                .find(|s| Path::new(&s.dir).join("doze.hcl").is_file())
-        })
+    let answers = || {
+        let all = stacks.iter().filter(|s| s.folder.silent.is_none());
+        all.filter(|s| Path::new(&s.dir).is_absolute())
+    };
+    answers()
+        .find(|s| s.running)
+        .or_else(|| answers().find(|s| s.folder.stamp.is_some()))
         .map(|s| PathBuf::from(&s.dir))
 }
 
-/// A stack's config as last seen: the newest change among its files, and their sizes together.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Stamp {
-    pub(crate) saved: SystemTime,
-    size: u64,
-    /// What was saved last, for the words: `.env`, or `doze.hcl` for it and the files beside it.
-    pub(crate) what: &'static str,
-}
-
-/// The stamp of the stack's config in `dir` (Go `configStamp`): `doze.hcl`, every `*.doze.hcl` and every
-/// `*.auto.doze.vars` beside it, and `.env` when one of them reads it (`env()`). The newest change and the sizes
-/// summed, so an edit to any of them is seen.
-pub(crate) fn stamp(dir: &Path) -> Option<Stamp> {
-    let main = dir.join("doze.hcl");
-    let m = std::fs::metadata(&main).ok()?;
-    let mut out = Stamp {
-        saved: m.modified().ok()?,
-        size: m.len(),
-        what: "doze.hcl",
-    };
-    let mut files = beside(dir)?;
-    for file in &files {
-        if let Ok(m) = std::fs::symlink_metadata(file)
-            && let Ok(t) = m.modified()
-        {
-            out.saved = out.saved.max(t);
-            out.size += m.len();
-        }
-    }
-    // A link to it, as a git worktree has, is as old as the file it names.
-    if let Ok(m) = std::fs::metadata(dir.join(doze_desk::setup::DOTENV))
-        && m.is_file()
-        && let Ok(t) = m.modified()
-    {
-        files.push(main);
-        if reads_dotenv(dir, out, &files) {
-            out.size += m.len();
-            if t > out.saved {
-                (out.saved, out.what) = (t, doze_desk::setup::DOTENV);
-            }
-        }
-    }
-    Some(out)
-}
-
-/// Whether the config of the stack in `dir` reads `.env`, by folder, with the config's own stamp when it was read.
-static READS_DOTENV: Mutex<BTreeMap<PathBuf, (Stamp, bool)>> = Mutex::new(BTreeMap::new());
-
-/// Whether one of `files`, the config in `dir`, reads `.env`. They are read again only when `config`, their stamp, has
-/// changed.
-fn reads_dotenv(dir: &Path, config: Stamp, files: &[PathBuf]) -> bool {
-    let mut kept = READS_DOTENV.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((at, reads)) = kept.get(dir)
-        && *at == config
-    {
-        return *reads;
-    }
-    let reads = doze_desk::setup::reads_dotenv(files);
-    kept.insert(dir.to_path_buf(), (config, reads));
-    reads
-}
-
-/// The config files beside `doze.hcl`, by folder, each with the folder's own change time when it was listed.
-static BESIDE: Mutex<BTreeMap<PathBuf, (SystemTime, Vec<PathBuf>)>> = Mutex::new(BTreeMap::new());
-
-/// How old a folder's change must be before its listing is kept: a file system with coarse times could otherwise
-/// add a second file under the same time.
-const SETTLED: std::time::Duration = std::time::Duration::from_secs(1);
-
-/// The `*.doze.hcl` and `*.auto.doze.vars` in `dir`. Listing a project's folder costs as much as it is large and
-/// the stamp is looked at every couple of seconds, so it is listed again only once the folder itself has changed (a
-/// file added, removed or renamed).
-fn beside(dir: &Path) -> Option<Vec<PathBuf>> {
-    let changed = std::fs::metadata(dir).ok()?.modified().ok()?;
-    let mut kept = BESIDE.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((at, files)) = kept.get(dir)
-        && *at == changed
-    {
-        return Some(files.clone());
-    }
-    let files: Vec<PathBuf> = std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .filter(|e| {
-            let name = e.file_name();
-            let name = name.to_string_lossy();
-            name != "doze.hcl" && (name.ends_with(".doze.hcl") || name.ends_with(".auto.doze.vars"))
-        })
-        .map(|e| e.path())
-        .collect();
-    if changed.elapsed().is_ok_and(|age| age > SETTLED) {
-        kept.insert(dir.to_path_buf(), (changed, files.clone()));
-    } else {
-        kept.remove(dir);
-    }
-    Some(files)
-}
-
-/// How often the configs the pages have read are looked at again (Go `configLook`).
-const CONFIG_LOOK: std::time::Duration = std::time::Duration::from_secs(2);
+/// How long doctor may take: it looks at every stack's names, and asks the system about its trust store.
+const DOCTOR_WITHIN: Duration = Duration::from_secs(60);
 
 /// Runs `doze --json <args>` in `dir`, for its envelope. The app's own marker is not passed on.
+#[allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 pub(crate) fn run(doze: &Path, dir: &Path, args: &[&str]) -> Option<String> {
+    doze_desk::drawing::not_here("doze is asked");
+    String::from_utf8(command(doze, dir, args).output().ok()?.stdout).ok()
+}
+
+#[allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
+fn command(doze: &Path, dir: &Path, args: &[&str]) -> Command {
     let mut cmd = Command::new(doze);
-    let out = doze_os::shell_env::give(&mut cmd)
+    doze_os::shell_env::give(&mut cmd)
         .arg("--json")
         .args(args)
         .current_dir(dir)
-        .env_remove("DOZE_APP_CHILD")
-        .output()
-        .ok()?;
-    String::from_utf8(out.stdout).ok()
+        .env_remove("DOZE_APP_CHILD");
+    cmd
 }
 
 impl Facts {
@@ -222,10 +132,10 @@ impl Facts {
             doctor_old: false,
             was_shown: false,
             doctor_asked: false,
+            doctor_runs_on: Halt::default(),
             doctor_seen: 0,
             doctor_runs: 0,
             fresh_after: 0,
-            looking_configs: false,
             shapes: HashMap::new(),
             asking: HashSet::new(),
             left: None,
@@ -237,15 +147,18 @@ impl Facts {
         }
     }
 
-    /// The shape of the stack in `dir` (stopped: its rows; running: the Grid's quotes), as far as it is known; asks the CLI when it is not, or when the file
-    /// changed since.
-    pub(crate) fn shape(&mut self, dir: &str, cx: &mut Context<Self>) -> Option<Shape> {
-        let dir = PathBuf::from(dir);
+    /// The shape of the stack `st` (stopped: its rows; running: the Grid's quotes), as far as it is known; asks the CLI
+    /// when it is not, or when the file changed since. The hub reads the folder again and says when a file in it changed.
+    #[allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
+    pub(crate) fn shape(&mut self, st: &StackView, cx: &mut Context<Self>) -> Option<Shape> {
+        let dir = PathBuf::from(&st.dir);
         if !dir.is_absolute() {
             return None;
         }
-        self.look_configs(cx);
-        let now = stamp(&dir);
+        if !st.folder.looked || st.folder.silent.is_some() {
+            return self.shapes.get(&dir).map(|k| k.shape.clone());
+        }
+        let now = st.folder.stamp;
         if let Some(k) = self.shapes.get(&dir).filter(|k| k.stamp == now) {
             return Some(k.shape.clone());
         }
@@ -279,37 +192,6 @@ impl Facts {
         }
     }
 
-    /// Every two seconds while shapes are known, their configs are stamped again; a change wakes the pages (which
-    /// then read the file again), and nothing else happens: an unchanged look redraws nothing.
-    fn look_configs(&mut self, cx: &mut Context<Self>) {
-        if self.looking_configs || self.shapes.is_empty() {
-            return;
-        }
-        self.looking_configs = true;
-        cx.spawn(async move |this: WeakEntity<Facts>, cx: &mut AsyncApp| {
-            loop {
-                cx.background_executor().timer(CONFIG_LOOK).await;
-                let go_on = this.update(cx, |f, cx| {
-                    let changed = f
-                        .shapes
-                        .iter()
-                        .any(|(dir, k)| k.stamp.is_some() && stamp(dir) != k.stamp);
-                    if changed {
-                        cx.notify();
-                    }
-                    if f.shapes.is_empty() {
-                        f.looking_configs = false;
-                    }
-                    f.looking_configs
-                });
-                if !matches!(go_on, Ok(true)) {
-                    break;
-                }
-            }
-        })
-        .detach();
-    }
-
     fn ask_status(
         &mut self,
         doze: PathBuf,
@@ -317,9 +199,9 @@ impl Facts {
         at: Option<Stamp>,
         cx: &mut Context<Self>,
     ) {
-        let job = cx.background_executor().spawn({
+        let job = cx.background_executor().aside({
             let dir = dir.clone();
-            async move {
+            move || {
                 let json = run(&doze, &dir, &["status"]);
                 Shape::read(json.as_deref())
             }
@@ -385,7 +267,8 @@ impl Facts {
         // Doctor reports on every stack's domains wherever it runs: with no stack to run it in, the temporary folder (no
         // doze.hcl there), so a machine with no stack up still gets its verdict.
         let dir = doctor_dir(stacks).unwrap_or_else(std::env::temp_dir);
-        if let (false, false, Some(doze)) = (fresh, self.doctor_asked, doze) {
+        let busy = self.doctor_asked || self.doctor_runs_on.is_there();
+        if let (false, false, Some(doze)) = (fresh, busy, doze) {
             self.ask_doctor(doze, dir, cx);
         }
         self.doctor.clone()
@@ -396,14 +279,36 @@ impl Facts {
         self.doctor_old = false;
         self.doctor_runs += 1;
         let started = self.doctor_runs;
-        let job = cx
-            .background_executor()
-            // --look: a read in the background never repairs; a person running doctor does.
-            .spawn(async move { run(&doze, &dir, &["doctor", "--look"]) });
+        // --look: a read in the background never repairs; a person running doctor does.
+        let halt = Halt::default();
+        self.doctor_runs_on = halt.clone();
+        let ask = {
+            let halt = halt.clone();
+            move || {
+                let json = halt.output(command(&doze, &dir, &["doctor", "--look"]));
+                json.map(|j| String::from_utf8_lossy(&j).into_owned())
+            }
+        };
+        let job = cx.background_executor().aside(ask);
+        // One that hangs is ended, so that a later one can be asked.
+        let limit = cx.background_executor().timer(DOCTOR_WITHIN);
+        let limit = cx.background_executor().spawn({
+            let halt = halt.clone();
+            async move {
+                limit.await;
+                halt.end();
+            }
+        });
         cx.spawn(async move |this: WeakEntity<Facts>, cx: &mut AsyncApp| {
             let json = job.await;
+            drop(limit);
             let _ = this.update(cx, |f, cx| {
                 f.doctor_asked = false;
+                if json.is_none() && halt.asked() {
+                    // What it said before stands; the next look asks again.
+                    f.doctor_old = true;
+                    return;
+                };
                 let mut d = json.as_deref().and_then(parse_doctor).unwrap_or_default();
                 if doze_desk::library::zone_off() {
                     doze_desk::library::names_off(&mut d);
@@ -480,38 +385,4 @@ pub(crate) fn set_up_machine(stacks: &[StackView]) -> Doctor {
         ));
     }
     Doctor { checks }
-}
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-    use super::stamp;
-    use std::time::{Duration, SystemTime};
-
-    /// `.env` is one of the config's files when the config reads it, and then an edit to it is said by its name.
-    #[test]
-    fn dotenv_counts_when_the_config_reads_it() {
-        let d = std::env::temp_dir().join(format!("doze-app-stamp-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        let at = |secs| SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
-        let save = |name: &str, text: &str, secs| {
-            std::fs::write(d.join(name), text).unwrap();
-            let f = std::fs::File::options().write(true).open(d.join(name));
-            f.unwrap().set_modified(at(secs)).unwrap();
-        };
-        let seen = || stamp(&d).map(|s| (s.what, s.saved)).unwrap();
-        save("doze.hcl", "app \"a\" {}\n", 100);
-        save(".env", "KEY=1\n", 200);
-        assert_eq!(seen(), ("doze.hcl", at(100)));
-        save("doze.hcl", "x = env(\"KEY\")\n", 101);
-        assert_eq!(seen(), (".env", at(200)));
-        let before = stamp(&d);
-        save(".env", "KEY=2\n", 300);
-        assert_eq!(seen(), (".env", at(300)));
-        assert_ne!(stamp(&d), before);
-        save("doze.hcl", "x = env(\"KEY\")\n", 400);
-        assert_eq!(seen(), ("doze.hcl", at(400)));
-        let _ = std::fs::remove_dir_all(&d);
-    }
 }

@@ -8,6 +8,7 @@ use support::*;
 
 fn lines(id_of: &str, text: &[&str]) -> Msg {
     Msg::LogLines {
+        skipped: 0,
         id: id(id_of),
         lines: text.iter().map(|s| (*s).to_owned()).collect(),
     }
@@ -49,7 +50,7 @@ fn board_05_logs() {
  17:20:14 GET /healthz 200 1ms
  ▏
 
- f follow off  / search  w wrap  s save to file  g G top bottom  esc back",
+ f follow off  / search  w wrap  s save to file  g G top bottom  ? keys  esc back",
     );
     // Search narrows to the lines with the text and says how many; esc clears it, esc again goes back.
     run.keys("/orders\n");
@@ -103,6 +104,7 @@ fn board_05_moving_in_a_log() {
     run.keys("l");
     let many: Vec<String> = (1..=30).map(|n| format!("line {n}")).collect();
     run.send(Msg::LogLines {
+        skipped: 0,
         id: id("shop-api-1"),
         lines: many,
     });
@@ -123,7 +125,7 @@ fn board_05_moving_in_a_log() {
         shown(&run),
         ["line 24", "line 25", "line 26", "line 27", "line 28"]
     );
-    assert!(run.text(100, 7).contains("not following · 30 lines kept"));
+    assert!(run.text(100, 7).contains("paused · 30 lines kept"));
     run.send(lines("shop-api-1", &["line 31", "line 32"]));
     assert_eq!(
         shown(&run)[4],
@@ -140,6 +142,7 @@ fn board_05_moving_in_a_log() {
     );
     let long = "x".repeat(50) + "END";
     run.send(Msg::LogLines {
+        skipped: 0,
         id: id("shop-api-1"),
         lines: vec![long],
     });
@@ -152,6 +155,7 @@ fn board_05_moving_in_a_log() {
     // Only the last 2,000 lines are kept.
     let flood: Vec<String> = (0..2500).map(|n| format!("f{n}")).collect();
     run.send(Msg::LogLines {
+        skipped: 0,
         id: id("shop-api-1"),
         lines: flood,
     });
@@ -186,7 +190,7 @@ fn board_05_a_sleeping_containers_log_wakes_nothing() {
  database system is ready to accept connections
  ▏
 
- f follow off  / search  w wrap  s save to file  g G top bottom  esc back",
+ f follow off  / search  w wrap  s save to file  g G top bottom  ? keys  esc back",
     );
     run.after(60_000).after(60_000);
     assert_eq!(run.asked.len(), 1, "waiting asks for nothing");
@@ -330,4 +334,131 @@ fn a_search_steps_from_match_to_match_among_all_the_lines() {
     run.keys("/\x1b");
     run.keys("/nothing like this\nn");
     assert!(run.text(100, 12).contains("nothing matches"));
+}
+
+fn numbered(from: usize, to: usize) -> Msg {
+    let lines = (from..=to).map(|n| format!("line {n}")).collect();
+    let id = id("shop-api-1");
+    Msg::LogLines {
+        skipped: 0,
+        id,
+        lines,
+    }
+}
+
+/// A paused log stays on what is read however much is written meanwhile, says how much that was, holds no more than
+/// twice what it keeps, and says so when lines had to be let go.
+#[test]
+fn a_paused_log_stays_where_it_is_while_its_container_writes_fast() {
+    let mut run = Run::opened(awake(), containers());
+    run.keys("l");
+    run.send(numbered(1, 2000));
+    let body = |run: &Run, h: u16| -> Vec<String> {
+        let text = run.text(80, h);
+        text.lines().skip(1).take(4).map(str::to_owned).collect()
+    };
+    run.keys("kkk");
+    let read = body(&run, 24);
+    run.send(numbered(2001, 2003));
+    for (w, h, said) in [
+        (60, 20, "paused · 3 new"),
+        (80, 24, "● awake · paused · 3 new lines"),
+        (120, 40, "● awake · paused · 3 new lines"),
+    ] {
+        let first = run.text(w, h).lines().next().unwrap().to_owned();
+        assert!(first.contains(said), "{first}");
+    }
+    for n in 0..20 {
+        run.send(numbered(2004 + n * 500, 2503 + n * 500));
+        assert_eq!(body(&run, 24), read, "after {n}");
+    }
+    let logs = run.model.logs.as_ref().unwrap();
+    assert_eq!(logs.lines.len(), 4000, "bounded");
+    let wide = run.text(120, 24);
+    let said = "● awake · paused · 10,003 new lines, the first 2,000 kept below";
+    assert!(wide.contains(said), "{wide}");
+    // Followed again: read again from its kept end, and what was let go is said.
+    let asked = run.asked.len();
+    run.keys("G");
+    assert!(matches!(run.asked[asked..], [Cmd::Logs { .. }]));
+    let id = id("shop-api-1");
+    run.send(Msg::LogBegins { id });
+    run.send(numbered(10_004, 12_003));
+    let end = run.text(120, 24);
+    assert!(end.contains("line 12003\n"), "{end}");
+    let gone = "10,003 lines came meanwhile: the newest 2,000 are kept, older ones were let go";
+    assert!(end.contains(gone), "{end}");
+    assert_eq!(run.model.logs.as_ref().unwrap().lines.len(), 2000);
+}
+
+/// A pause that everything fitted in is over without a second reading.
+#[test]
+fn a_short_pause_ends_with_what_is_here() {
+    let mut run = Run::opened(awake(), containers());
+    run.keys("l");
+    run.send(numbered(1, 100));
+    run.keys("f");
+    run.send(numbered(101, 105));
+    let asked = run.asked.len();
+    run.keys("f");
+    assert_eq!(run.asked.len(), asked);
+    let end = run.text(120, 24);
+    assert!(end.contains("line 105\n") && end.contains("following · 105 lines kept"));
+    // Its container slept and woke while it was paused: what it wrote since is read when it is followed.
+    let id = id("shop-api-1");
+    run.keys("f");
+    run.send(Msg::LogEnded { id: id.clone() });
+    let api = containers().into_iter().find(|c| c.id == id).unwrap();
+    run.send(event(EventKind::Container(Box::new(api))));
+    assert_eq!(run.asked.len(), asked, "{:?}", run.asked);
+    run.keys("f");
+    assert!(matches!(run.asked[asked..], [Cmd::Logs { .. }]));
+}
+
+/// Lines that came faster than they can be drawn are let go before they get here: the log says how many, and one that
+/// is paused keeps nothing after them, for it would stand where they belong.
+#[test]
+fn lines_that_came_too_fast_are_counted() {
+    let mut run = Run::opened(awake(), containers());
+    run.keys("l");
+    let fast = |text: &[&str], skipped| match lines("shop-api-1", text) {
+        Msg::LogLines { id, lines, .. } => Msg::LogLines { id, lines, skipped },
+        other => other,
+    };
+    run.send(fast(&["one", "two"], 0));
+    assert!(!run.text(100, 9).contains("too fast"));
+    run.send(fast(&["three"], 1_204_331));
+    let text = run.text(100, 9);
+    assert!(
+        text.contains("following · 3 lines kept · 1,204,331 too fast to show"),
+        "{text}"
+    );
+    run.keys("f");
+    run.send(fast(&["four"], 0));
+    run.send(fast(&["nine"], 4));
+    let text = run.text(100, 9);
+    assert!(text.contains("paused · 6 new lines"), "{text}");
+    assert!(text.contains("four") && !text.contains("nine"), "{text}");
+    // Following again reads the log anew, and what was let go before is of the reading before.
+    assert!(run.text(60, 9).contains("paused"));
+}
+
+/// A few very long lines are as bad as many: what is kept has a limit in bytes too, followed and paused.
+#[test]
+fn what_is_kept_of_a_log_of_long_lines_has_a_limit() {
+    let mut run = Run::opened(awake(), world());
+    run.keys("gl");
+    let long = "x".repeat(30 << 10);
+    let weight = |run: &Run| {
+        let logs = run.model.logs.as_ref().unwrap();
+        logs.lines.iter().map(String::len).sum::<usize>()
+    };
+    for (key, most) in [("", 8 << 20), ("k", 17 << 20)] {
+        run.keys(key);
+        for _ in 0..20 {
+            run.send(lines("shop-api-1", &[long.as_str(); 100]));
+        }
+        let kept = weight(&run);
+        assert!((7 << 20..=most).contains(&kept), "{key:?}: {kept}");
+    }
 }

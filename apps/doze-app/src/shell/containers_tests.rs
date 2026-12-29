@@ -43,8 +43,8 @@ fn the_tab_lists_the_containers_by_group_and_opens_one(cx: &mut TestAppContext) 
     let (who, lines) = log.unwrap();
     assert_eq!(who, "blog-db-1");
     assert_eq!(
-        lines.unwrap().len(),
-        3,
+        (lines.lines.len(), lines.unread),
+        (3, None),
         "its kept log, read without waking it"
     );
     vcx.simulate_keystrokes("escape");
@@ -268,7 +268,40 @@ fn a_projects_head_acts_on_the_project_and_folds(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert!(blog(vcx).is_none(), "every member leaves while Undo shows");
     let pending = vcx.update(|_, cx| c.read(cx).pending.clone()).unwrap();
-    assert_eq!(pending.1.len(), 3);
-    assert_eq!(pending.2.as_deref(), Some("blog"));
+    assert_eq!(pending.names.len(), 3);
+    assert_eq!(pending.project.as_deref(), Some("blog"));
     vcx.update(|_, cx| c.update(cx, |v, cx| v.undo(cx)));
+}
+
+/// An engine that hangs: its containers are shown as they were, and what is pressed is refused at once, not sent.
+#[gpui::test]
+fn an_engine_that_hangs_is_shown_as_it_was_and_asked_nothing(cx: &mut TestAppContext) {
+    let (_src, root, vcx) = window_with(cx, "market", Some("hangs"));
+    vcx.update(|window, cx| root.update(cx, |r, cx| r.go(Screen::Containers, window, cx)));
+    vcx.run_until_parked();
+    let c = tab(&root, vcx);
+    let words: Vec<&str> = vcx.update(|_, cx| match &c.read(cx).shown {
+        Shown::List(p) => (p.groups.iter())
+            .flat_map(|g| g.rows.iter().map(|r| r.look.word))
+            .collect(),
+        other => panic!("not the list: {other:?}"),
+    });
+    assert!(
+        words.contains(&"was awake") && !words.contains(&"awake"),
+        "{words:?}"
+    );
+    vcx.update(|_, cx| {
+        c.update(cx, |v, cx| {
+            v.ask(doze_desk::containers::Ask::Stop, "blog-web-1", false, cx)
+        })
+    });
+    assert_eq!(
+        said(&root, vcx),
+        [doze_desk::containers::last_word::NOT_SENT]
+    );
+    let busy = vcx.update(|_, cx| c.read(cx).acts.busy("blog-web-1"));
+    assert_eq!(busy, None);
+    // The page says it in its banner: no alert over it.
+    let alerts = vcx.update(|_, cx| root.read(cx).attn.alerts.len());
+    assert_eq!(alerts, 0);
 }

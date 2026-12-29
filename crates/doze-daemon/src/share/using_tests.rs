@@ -480,13 +480,15 @@ async fn what_was_stopped_for_want_of_it_is_woken_when_it_is_there_again() {
 /// Its names are told once, and a project that shares nothing any more says so once, to a daemon that runs.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_names_it_uses_are_told_and_the_last_one_let_go() {
-    let w = world(10, |_| {});
+    let mut w = world(10, |_| {});
     w.until("it was told", || !w.hidden().now().kept.is_empty())
         .await;
     assert_eq!(w.hidden().now().kept, [vec![NAME.to_owned()]]);
     let run = crate::ctl::RunDir::of(&w.dir.join("state"));
     let file = run.path().join("shares-told.json");
     w.until("it is written down", || file.exists()).await;
+    // A project has one daemon at a time: the first writes no more once the next lets go.
+    w.watch.shutdown().await;
     let path = w.dir.join("doze.hcl").to_string_lossy().into_owned();
     let without = crate::entry::with_options("0.0.0", &doze_config::NoModules, env(&w.dir), |o| {
         doze_config::parse(&hcl(false), &path, o, true)

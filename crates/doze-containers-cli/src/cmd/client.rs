@@ -2,7 +2,7 @@
 //! command of its own each, since the one that gets the person's input must be the one that reads it.
 
 use super::Run;
-use super::stream::{begin, carry_to_end, terminal_of};
+use super::stream::{answers, begin, carry_to_end, terminal_of};
 use crate::client::{ClientInside, ClientRan};
 use crate::place::{self, Place};
 use doze_containers_client::control::Exec;
@@ -40,8 +40,14 @@ pub(crate) fn client_inside(
         working_dir: None,
         tty,
     })?;
-    let how = super::carry::How { tty, stdin: true };
-    let code = carry_to_end(x, &place, opened, how)?;
+    let how = super::carry::How {
+        tty,
+        stdin: true,
+        reads: false,
+        answers: Some(answers(x, &place, opened.1.clone())),
+        since: None,
+    };
+    let code = carry_to_end(x, &place, (opened, what.container), how)?;
     Ok(ClientRan::Exited(code))
 }
 
@@ -65,7 +71,9 @@ fn has(
     let mut stream = conn.0.open(&ticket).map_err(failed)?;
     let _ = stream.shutdown(std::net::Shutdown::Write);
     let mut said = Vec::new();
-    stream.read_to_end(&mut said).map_err(failed)?;
+    // A program that takes this for no question may print for ever: its first words are enough.
+    let mut first = (&mut stream).take(64 << 10);
+    first.read_to_end(&mut said).map_err(failed)?;
     // Said by the engine itself, or by the container's small init as the command's own output.
     let text = String::from_utf8_lossy(&said);
     if shell::is_missing(&text) {

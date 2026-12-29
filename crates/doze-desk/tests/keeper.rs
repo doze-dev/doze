@@ -1,4 +1,5 @@
 //! The shared containers while no daemon runs them: seen from the record, starting nothing; an act asks for the daemon.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;

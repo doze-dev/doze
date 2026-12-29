@@ -114,7 +114,7 @@ fn follow(x: &mut Run<'_, '_>, log: &Path) {
     });
     let mut partial = String::new();
     loop {
-        if interrupted() {
+        if interrupted() || x.io.host.reader_gone() {
             return;
         }
         if let Some((_, reader)) = open.as_mut()

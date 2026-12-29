@@ -40,7 +40,7 @@ or `home` points to.
 | 1 | the app is asked to quit | it would start projects again |
 | 2 | projects down, the shared containers last | they use the engine and the names |
 | 3 | one password: the engine's package on Linux, Docker's default, the names, helpers and certificate, the link in `/usr/local/bin` | undoing them needs records in `~/.doze` |
-| 4 | the Docker context, the engine on a Mac, the login item | the person's own, no password |
+| 4 | the Docker context, the engine on a Mac, the login items: the app's, and the one that brings projects back after a restart | the person's own, no password |
 | 5 | `~/.doze`, but not the data | nothing uses it now |
 | 6 | the data, if asked for | as late as possible |
 | 7 | the app, and doze itself | until here a second run needs them |

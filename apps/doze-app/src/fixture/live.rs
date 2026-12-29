@@ -1,6 +1,7 @@
 //! A live daemon's beat from the fixture: its meters every second (as Go's fixture server sent them), and for the
 //! tests of a window left alone on a live stack (`shell::live_tests`), meters that move every second and the instances
 //! sent again with nothing changed, as a real daemon does.
+#![allow(clippy::disallowed_methods, reason = "the fixture's own thread")]
 
 use doze_control::Frame;
 use doze_control::fixture::{Script, Step};

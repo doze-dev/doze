@@ -9,7 +9,7 @@
 # The screens are kept in <target>/mac-check/shots, to look at (CI kept them as the run's artifacts). The bundle is made
 # in a temporary folder and deleted. It differs from CI's in its identity (its own id and no doze:// scheme, so that
 # Launch Services never takes it for the installed app) and is always signed ad hoc: signing with a Developer ID and
-# notarising are release.yml's. The idle check opens a window three times, about 16 seconds each;
+# notarising are tools/release-mac's. The idle check opens a window three times, about 16 seconds each;
 # it never takes the focus.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -36,21 +36,21 @@ cargo clippy -p doze-os --features ui --all-targets -- -D warnings
 cargo test -p doze-app --features capture
 if [ "${1:-}" = lint ]; then exit 0; fi
 
-# The binary at most 22,500,000 B, and at most 760 packages with the CLI, its live view and the core inside. It may grow to
-# 30 MB, for features (docs/size.md); raise the line here and say why. It is 22,404,512 B with what a first hour with doze asked
-# for: a moved folder's data, ports another program has, what a killed daemon left, an image's progress. No new library.
+# The binary at most 23,000,000 B, and at most 760 packages with the CLI, its live view and the core inside. It may grow to
+# 30 MB, for features (docs/size.md); raise the line here and say why. It is 22,919,888 B with projects that come
+# back after a restart, what a saved .env changes, and nothing in the app waiting for what hangs. No new library.
 # The release-app build has no capture.
 step "the app's weight line"
 cargo build --profile release-app -p doze-app
 size=$(stat -f %z "$target/release-app/doze-app")
 crates=$(cargo tree -p doze-app --prefix none --edges normal --target aarch64-apple-darwin | sort -u | wc -l | tr -d ' ')
 echo "doze-app: $size bytes, $crates packages"
-[ "$size" -le 22500000 ] || { echo "doze-app over its line, 22,500,000 B (docs/size.md; ceiling 30 MB)"; exit 1; }
+[ "$size" -le 23000000 ] || { echo "doze-app over its line, 23,000,000 B (docs/size.md; ceiling 30 MB)"; exit 1; }
 [ "$crates" -le 760 ] || { echo "doze-app over 760 packages (docs/size.md)"; exit 1; }
 
 step "Doze.app, and the containers engine inside it"
-# Never a maintainer's identity or notary key: this bundle is thrown away.
-unset DOZE_SIGN_ID NOTARY_KEY_PATH NOTARY_KEY_ID NOTARY_ISSUER_ID
+# Never a maintainer's identity: this bundle is thrown away.
+unset DOZE_SIGN_ID
 cargo xtask app-bundle --no-build --id dev.doze.app.maccheck --no-scheme --version 0.0.1 --engine-pin --out "$tmp"
 plutil -p "$tmp/Doze.app/Contents/Info.plist"
 codesign -dv "$tmp/Doze.app"
@@ -94,7 +94,8 @@ done
 "$app" shot --synth 2000 --screen grid --out "$shots"/grid-2k.png
 # M2: the dialogs, the sheets, a failed start, the empty folder (each done through the same calls a key makes)
 for act in sleep restart reset-typed; do "$app" shot --fixture shop --screen list --select db --act $act --out "$shots"/act-$act.png; done
-for act in start preflight failed recent; do "$app" shot --fixture shop --stack acme --screen tiles --act $act --out "$shots"/act-$act.png; done
+for act in stops-long stop-now; do "$app" shot --fixture shop --screen list --act $act --out "$shots"/act-$act.png; done
+for act in busy start preflight failed recent; do "$app" shot --fixture shop --stack acme --screen tiles --act $act --out "$shots"/act-$act.png; done
 for mode in dark light; do "$app" shot --fixture shop --screen tiles --act restart-refused --mode $mode --out "$shots"/act-restart-refused-$mode.png; done
 for act in remove empty-found empty; do "$app" shot --fixture shop --screen library --act $act --out "$shots"/act-$act.png; done
 "$app" shot --fixture modules --screen instance --select events --tab console:_ --act action-typed --out "$shots"/act-action.png

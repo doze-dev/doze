@@ -1,22 +1,31 @@
 //! Finding stacks: running ones by their control sockets, stopped ones by their project records (Go `Refresh`).
+#![allow(clippy::disallowed_methods, reason = "the hub's discovery thread")]
 
-use super::{Hub, Inner};
+use super::folders::{Folders, Reader};
+use super::shares::users_of;
+use super::{Hub, Inner, Shared};
 use crate::changed::{Changed, Parts};
 use crate::stack::{Stack, Wanted, lock};
+use crate::still_runs::StillRuns;
 use doze_control::Topic;
 use doze_projects::{Project, StackKey};
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 impl Hub {
     /// Looks once for stacks that appeared or went away. [`Hub::start`] calls it on its interval; a verb's caller
     /// calls it after, so the list is right at once.
     pub fn refresh(&self) {
+        crate::drawing::not_here("doze's home is read");
         let home = self.shared.o.home.clone();
+        let left = lock(&self.shared.inner).still_runs.clone();
         // A socket that outlived its daemon (it was killed, or the machine restarted) is left out: the stack is
         // stopped, not "not answering".
         let running = doze_projects::running(&home);
-        let records = doze_projects::list(&home);
+        let mut records = doze_projects::list(&home);
+        super::missed::look(&home, &mut records);
         let seen: BTreeSet<StackKey> = running.iter().map(|r| r.key.clone()).collect();
         let mut changes = Vec::new();
         let mut list = self.read_record(seen.contains(&doze_projects::shared::key(&home)));
@@ -24,6 +33,7 @@ impl Hub {
         inner.owner_key = Some(doze_projects::shared::key(&home));
         inner.forget_gone();
         for r in running {
+            inner.runs_again(&r.key, &left);
             // Another pid on the socket is a new daemon (a restart quicker than a look): it is followed afresh, so
             // its connection starts at Connecting, not at the last one's Down. Not when its follower has found the new one
             // by itself: that would throw away what it says, and every row would read "restarting" once more.
@@ -50,14 +60,7 @@ impl Hub {
         }
         // A loss is counted once it lasts (crate::LOST_AFTER): say so when it turns, so the pages and Needs you
         // hear of it then, not at the follower's next retry.
-        let now = self.shared.o.clock.now();
-        for (k, s) in &mut inner.stacks {
-            let lost = s.with_state(|st| st.view.link.lost(now));
-            if lost != s.lost_seen {
-                s.lost_seen = lost;
-                changes.push(Changed::stack(k, Parts::CONN));
-            }
-        }
+        changes.extend(inner.losses(self.shared.o.clock.now()));
         // The socket is gone: the daemon exited and cleaned up. What it last showed is dropped with it (its
         // thread stops); the record shows it as stopped.
         let before = inner.stacks.len();
@@ -73,7 +76,7 @@ impl Hub {
                 }
             }
         }
-        list |= !inner.refreshed || !same_keys(&stopped, &inner.stopped);
+        list |= !inner.refreshed || !same(&stopped, &inner.stopped);
         inner.stopped = stopped;
         inner.refreshed = true;
         drop(inner);
@@ -82,6 +85,33 @@ impl Hub {
         for c in changes {
             self.changed(c);
         }
+        self.ask_the_quiet();
+        #[cfg(unix)]
+        super::quiet::ask_the_engine(&self.shared);
+        self.look_folders();
+        crate::palette::clients::look();
+    }
+
+    /// Has the projects' folders read again when that is due: each look while the window shows, as an edit to a
+    /// doze.hcl is said on its page, and now and then while it does not.
+    pub(super) fn look_folders(&self) {
+        let mut inner = lock(&self.shared.inner);
+        let since = inner.folders_at.map(|at| at.elapsed());
+        if inner.hidden && since.is_some_and(|t| t < HIDDEN_LOOK) {
+            return;
+        }
+        inner.folders_at = Some(std::time::Instant::now());
+        let owner = inner.owner();
+        let running = inner.stacks.values().map(|s| s.view().dir);
+        let dirs: HashSet<PathBuf> = running
+            .chain(inner.stopped.values().map(dir_of))
+            .chain(owner.iter().flat_map(users_of))
+            .map(PathBuf::from)
+            .filter(|d| d.is_absolute())
+            .collect();
+        drop(inner);
+        self.shared.folders.keep(&dirs);
+        self.shared.folders.look(dirs);
     }
 
     /// Starts following a stack that appeared, streaming what pages already watch.
@@ -94,6 +124,67 @@ impl Hub {
         let client = (self.shared.o.dial)(key, socket);
         Stack::start(key.clone(), client, wanted(inner, key), &shown, self.ctx())
     }
+}
+
+impl Inner {
+    /// The stack `key` runs: what its last stop left is no matter any more. Not when that stop ended after the look began
+    /// (`left` is from before it): the look may have seen the daemon that it stopped.
+    fn runs_again(&mut self, key: &StackKey, left: &BTreeMap<StackKey, Arc<StillRuns>>) {
+        let same = |now: &Arc<StillRuns>| left.get(key).is_some_and(|l| Arc::ptr_eq(l, now));
+        if self.still_runs.get(key).is_some_and(same) {
+            self.still_runs.remove(key);
+        }
+    }
+
+    /// The stacks whose loss turned since the last look: it counts by now, or it is time to offer to end the daemon.
+    fn losses(&mut self, now: std::time::SystemTime) -> Vec<Changed> {
+        let mut turned = Vec::new();
+        for (k, s) in &mut self.stacks {
+            let lost = s.with_state(|st| {
+                let link = &st.view.link;
+                (link.lost(now), link.lost_for(now, crate::OFFER_AFTER))
+            });
+            if lost != s.lost_seen {
+                s.lost_seen = lost;
+                turned.push(Changed::stack(k, Parts::CONN));
+            }
+        }
+        turned
+    }
+}
+
+/// How often the projects' folders are read again while no window shows: for the menu bar's word of one that is gone.
+const HIDDEN_LOOK: Duration = Duration::from_secs(30);
+
+/// The project's folder.
+pub(super) fn dir_of(p: &Project) -> String {
+    let dir = Path::new(&p.config).parent();
+    dir.map(|d| d.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// The projects' folders of the hub `of`: one that reads otherwise than before changes the stacks in it.
+pub(super) fn folders(by: Reader, of: Weak<Shared>) -> Arc<Folders> {
+    Folders::new(by, move |dir| {
+        let Some(shared) = of.upgrade() else { return };
+        let hub = Hub { shared };
+        let here: Vec<StackKey> = {
+            let inner = lock(&hub.shared.inner);
+            let running = inner.stacks.iter().map(|(k, s)| (k, s.view().dir));
+            let stopped = inner.stopped.iter().map(|(k, p)| (k, dir_of(p)));
+            let all = running.chain(stopped);
+            all.filter(|(_, d)| Path::new(d) == dir)
+                .map(|(k, _)| k.clone())
+                .collect()
+        };
+        // A project the app has no stack of uses a shared container.
+        if here.is_empty() {
+            hub.changed(Changed::list());
+        }
+        for key in here {
+            hub.changed(Changed::stack(&key, Parts::META));
+        }
+    })
 }
 
 /// What pages watch of `key` now.
@@ -118,8 +209,15 @@ pub(super) fn wanted(inner: &Inner, key: &StackKey) -> Wanted {
     }
 }
 
-fn same_keys(a: &BTreeMap<StackKey, Project>, b: &BTreeMap<StackKey, Project>) -> bool {
-    a.len() == b.len() && a.keys().zip(b.keys()).all(|(x, y)| x == y)
+/// The same projects, down for the same reasons.
+fn same(a: &BTreeMap<StackKey, Project>, b: &BTreeMap<StackKey, Project>) -> bool {
+    let shown = |m: &BTreeMap<StackKey, Project>| -> Vec<_> {
+        let all = m
+            .iter()
+            .map(|(k, p)| (k.clone(), p.not_back().map(str::to_owned)));
+        all.collect()
+    };
+    a.len() == b.len() && shown(a) == shown(b)
 }
 
 #[cfg(test)]

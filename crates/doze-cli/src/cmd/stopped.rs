@@ -9,7 +9,7 @@
 //! | a `doze down` or its daemon still waits for it      | `stopping`  | what is left of it, when that is known              |
 //! | a process that cannot be proven to be its           | `unknown`   | the pid, and how to look at it                      |
 //! | its container is up and may be another project's    | `unknown`   | which one, and how to stop it                       |
-//! | the containers engine does not say                  | `unknown`   | why                                                 |
+//! | the containers engine does not say                  | `unknown`   | that; why is said once, above the table             |
 //! | nothing of it runs, and another program is at its address | `stopped` | who, in place of the address                    |
 //! | a task, one that is switched off, a shared container whose state is known | its own | |
 
@@ -70,14 +70,14 @@ impl Report {
         let unknown = self.not_known(left);
         for v in &mut self.views {
             let own = v.kind == "container" && v.shared.is_empty() && !v.paused;
-            let silent = left.unknown.as_ref().filter(|_| own);
-            if let Some(why) = silent {
-                also(self.left.entry(v.name.clone()).or_default(), why);
+            let silent = left.unknown.is_some() && own;
+            if silent {
+                also(self.left.entry(v.name.clone()).or_default(), NOT_SAID);
             }
             let waited = |names: &Vec<String>| names.contains(&v.name);
             let look = if left.stopping.as_ref().is_some_and(waited) {
                 Look::Stopping
-            } else if silent.is_some() {
+            } else if silent {
                 // What runs of it is only doze's own process beside it.
                 Look::Unknown
             } else if runs.contains(v.name.as_str()) {
@@ -141,7 +141,11 @@ impl Report {
                 "doze is not running, but left something running · doze down ends it · doze up starts doze again",
             ),
         };
-        format!("{said}\n\n")
+        let why = self.not_back.as_ref().map(|why| {
+            let line = format!("it did not come back after the restart: {why}");
+            format!("{}\n", p.warn(&line))
+        });
+        format!("{said}\n{}\n", why.unwrap_or_default())
     }
 
     /// What was left of blocks that doze.hcl does not have any more.
@@ -154,6 +158,9 @@ impl Report {
             .collect()
     }
 }
+
+/// The note of each container while its engine does not say what is up.
+const NOT_SAID: &str = "the containers engine does not say";
 
 /// Says `why` too, after what is `said` already.
 fn also(said: &mut String, why: &str) {
@@ -271,7 +278,7 @@ mod tests {
             ..web_app()
         };
         let silent = || Left {
-            unknown: Some("the engine does not say".into()),
+            unknown: Some("it said nothing for 5s".into()),
             ..Left::default()
         };
         let waits = |names: &[&str]| Left {
@@ -288,7 +295,7 @@ mod tests {
         };
         let not_proven = "pid 9 may be left of it, but that is not proven (ps -p 9)";
         let cases = [
-            (db.clone(), silent(), "unknown", "the engine does not say"),
+            (db.clone(), silent(), "unknown", NOT_SAID),
             (web_app(), silent(), "stopped", ""),
             (
                 db.clone(),
@@ -297,7 +304,7 @@ mod tests {
                     ..silent()
                 },
                 "unknown",
-                "left running (pid 7); the engine does not say",
+                "left running (pid 7); the containers engine does not say",
             ),
             (web_app(), unproven, "unknown", not_proven),
             (db, unsure, "unknown", "it may be another's"),
@@ -305,6 +312,33 @@ mod tests {
             (web_app(), waits(&["db"]), "stopped", ""),
         ];
         said(cases);
+    }
+
+    /// A database that somebody started without doze on what a cut first start left: that it runs is not hidden.
+    #[test]
+    fn what_runs_is_said_before_a_first_start_that_was_not_finished() {
+        let db = InstanceView {
+            kind: "container".into(),
+            ..web_app()
+        };
+        let why = "the first start of web was not finished: it was stopped";
+        for (up, note) in [
+            (
+                true,
+                format!("its container shop-web is left running · {why}"),
+            ),
+            (false, why.to_owned()),
+        ] {
+            let mut r = Report::declared(vec![db.clone()], std::time::SystemTime::UNIX_EPOCH);
+            let containers = up.then(|| container("web", false)).into_iter().collect();
+            r.nobody_runs(&Left {
+                containers,
+                ..Left::default()
+            });
+            r.unfinished.insert("web".into(), why.into());
+            let drawn = r.human(Paint::new(false));
+            assert!(drawn.contains(&format!("  {note}")), "{drawn}");
+        }
     }
 
     #[test]

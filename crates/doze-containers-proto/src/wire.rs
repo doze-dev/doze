@@ -5,8 +5,13 @@ use serde::de::DeserializeOwned;
 
 use crate::common::{ErrorCode, Fault};
 
-/// The longest line a peer may send. A frame is small by design: bytes travel on stream connections.
+/// The longest line that the agent in the virtual machine reads, and that [`encode`] and [`Decoder`] take. A frame is small by
+/// design: bytes travel on stream connections. An engine's answer may be longer: [`MAX_ANSWER`].
 pub const MAX_LINE: usize = 1 << 20;
+
+/// The longest line that a client reads from an engine: a list has all the containers there are, with all their variables. It
+/// is what a doze daemon may send too.
+pub const MAX_ANSWER: usize = 64 << 20;
 
 /// One value as a line, newline included.
 ///

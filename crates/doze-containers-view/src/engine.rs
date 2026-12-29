@@ -265,6 +265,12 @@ pub fn waking_notice(usually_ms: Option<u64>, os: Os) -> String {
     }
 }
 
+/// What is said on stderr while something that is quick takes long; `to`: `to start web`.
+#[must_use]
+pub fn late_notice(to: &str) -> String {
+    format!("◌ Waiting for the containers engine {to}…")
+}
+
 /// `word` with its first letter a capital.
 fn capital(word: &str) -> String {
     let mut chars = word.chars();

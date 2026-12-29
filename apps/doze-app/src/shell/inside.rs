@@ -32,14 +32,10 @@ impl Root {
         let Some(Inside::Instance(v)) = &self.inside else {
             return;
         };
-        let dir = self
-            .hub
-            .stack(&v.read(cx).key)
-            .map(|st| st.dir.clone())
-            .unwrap_or_default();
-        let said = broken.get(&dir).map(|err| {
-            let file = std::path::Path::new(&dir).join("doze.hcl");
-            doze_desk::overview::config_error(&file, err, None, now).broken()
+        let st = self.hub.stack(&v.read(cx).key);
+        let said = st.and_then(|st| {
+            let err = broken.get(&st.dir)?;
+            Some(doze_desk::overview::config_error(&st, err, None, now).broken())
         });
         v.update(cx, |v, cx| {
             if v.broken != said {
@@ -215,13 +211,17 @@ impl Root {
     fn sides(&self) -> Vec<Side> {
         self.key()
             .and_then(|k| self.hub.stack(k))
-            .map(|s| side::side(&s.words()))
+            .map(|s| side::side(&s.words_at(self.hub.now())))
             .unwrap_or_default()
     }
 
     /// The page inside, beside the sidebar; `None` when no page inside shows.
     pub(crate) fn inside_el(&mut self, t: &Tokens, cx: &mut Context<Self>) -> Option<AnyElement> {
         let sides = self.sides();
+        let lost = sides
+            .iter()
+            .any(|s| matches!(s.look, doze_display::Look::Was(_)));
+        let t = &if lost { t.muted() } else { *t };
         let foot = super::nav::foot(&self.hub);
         let (side, page): (AnyElement, AnyElement) = match &self.inside {
             None => return None,

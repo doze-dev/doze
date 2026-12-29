@@ -19,7 +19,15 @@ pub const GROUPS: &[(&str, &[&str])] = &[
     ("Data", &["backup", "restore"]),
     (
         "Set up and edit",
-        &["init", "lint", "fmt", "doctor", "dns-setup", "trust"],
+        &[
+            "init",
+            "lint",
+            "fmt",
+            "doctor",
+            "dns-setup",
+            "trust",
+            "settings",
+        ],
     ),
     ("Containers", &["containers"]),
     ("The app", &["open"]),

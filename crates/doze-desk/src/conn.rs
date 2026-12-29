@@ -14,6 +14,9 @@ use std::time::{Duration, SystemTime};
 /// exits or starts is through it, a crashed or hung one is flagged at once after it.
 pub const LOST_AFTER: Duration = Duration::from_secs(2);
 
+/// How long it must stay so before ending the daemon is offered: a pause is no reason to lose what is not saved.
+pub const OFFER_AFTER: Duration = Duration::from_secs(10);
+
 /// What the hub knows about one daemon's connection (Go `hub.Conn`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Conn {
@@ -36,6 +39,8 @@ pub struct Link {
     pub last_frame: Option<SystemTime>,
     /// While down: why, in the client's words.
     pub error: String,
+    /// While down: it runs and says nothing, so it is not on its way, and nothing brings it back.
+    pub silent: bool,
     /// While down: since when (the first failure since it was last live, or since an action of this app ended).
     pub down_since: Option<SystemTime>,
 }
@@ -57,16 +62,22 @@ impl Link {
                 self.conn = Conn::Live;
                 self.retry_at = None;
                 self.error.clear();
+                self.silent = false;
                 self.last_frame = Some(now);
                 self.down_since = None;
             }
-            FollowEvent::Down { error, retry_in } => {
+            FollowEvent::Down {
+                error,
+                silent,
+                retry_in,
+            } => {
                 if self.conn != Conn::Down || self.down_since.is_none() {
                     self.down_since = Some(now);
                 }
                 self.conn = Conn::Down;
                 self.retry_at = now.checked_add(*retry_in);
                 error.clone_into(&mut self.error);
+                self.silent = *silent;
             }
             FollowEvent::Frame(_) => self.frame(now),
         }
@@ -77,8 +88,20 @@ impl Link {
     pub fn frame(&mut self, now: SystemTime) {
         self.conn = Conn::Live;
         self.retry_at = None;
+        self.silent = false;
         self.last_frame = Some(now);
         self.down_since = None;
+    }
+
+    /// Its connection is open and it answers nothing: down since its last word, and asked again after `wait`.
+    pub(crate) fn hangs(&mut self, now: SystemTime, wait: Duration) {
+        if self.conn != Conn::Down {
+            self.down_since = self.last_frame.or(Some(now));
+        }
+        self.conn = Conn::Down;
+        self.retry_at = now.checked_add(wait);
+        "it does not answer".clone_into(&mut self.error);
+        self.silent = true;
     }
 
     /// Whether a verb can be sent now.
@@ -88,10 +111,15 @@ impl Link {
 
     /// The connection has been down for [`LOST_AFTER`] or longer: the daemon is not answering.
     pub fn lost(&self, now: SystemTime) -> bool {
+        self.lost_for(now, LOST_AFTER)
+    }
+
+    /// The connection has been down for `long`.
+    pub(crate) fn lost_for(&self, now: SystemTime, long: Duration) -> bool {
         self.conn == Conn::Down
             && self
                 .down_since
-                .is_some_and(|t| now.duration_since(t).unwrap_or_default() >= LOST_AFTER)
+                .is_some_and(|t| now.duration_since(t).unwrap_or_default() >= long)
     }
 
     /// The connection as a page says it: a drop not yet [`Link::lost`] is still connecting.
@@ -121,6 +149,7 @@ mod tests {
     fn down() -> FollowEvent {
         FollowEvent::Down {
             error: "connection refused".into(),
+            silent: false,
             retry_in: Duration::from_millis(500),
         }
     }

@@ -6,10 +6,12 @@
 
 use doze_containers_view::why::Why;
 use doze_desk::containers::EngineState;
+use doze_desk::containers::logs::LogRead;
 use doze_desk::containers::why as words;
 use gpui::{Context, SharedString, div, prelude::*, px};
 
 use super::{ContainersView, PageTab};
+use crate::aside::Aside as _;
 use crate::instance::ui::copy_link;
 use crate::kit::{flip_copied, mono, s, says_copied};
 use crate::theme::{Tokens, mix, ty};
@@ -22,19 +24,22 @@ pub(super) fn watch(v: &mut ContainersView, state: &EngineState, cx: &mut Contex
         v.tails
             .entry(name.clone())
             .and_modify(|(k, _)| k.clone_from(&key))
-            .or_insert_with(|| (key.clone(), Vec::new()));
+            .or_insert_with(|| (key.clone(), None));
         let hub = v.hub.clone();
         cx.spawn(async move |this, cx| {
             let who = name.clone();
             let lines = cx
                 .background_executor()
-                .spawn(async move { hub.container_log(&who, words::TAIL) })
+                .aside(move || hub.container_log(&who, words::TAIL))
                 .await;
             let _ = this.update(cx, |v, cx| {
-                if let (Ok(lines), Some((k, kept))) = (lines, v.tails.get_mut(&name))
+                if let Some((k, kept)) = v.tails.get_mut(&name)
                     && *k == key
                 {
-                    *kept = lines;
+                    // The lines of the stop before stay when these could not be read.
+                    if lines.is_ok() || kept.is_none() {
+                        *kept = Some(LogRead::of(lines));
+                    }
                     v.refresh(cx);
                 }
             });
@@ -51,7 +56,7 @@ pub(super) fn panel(
     cx: &mut Context<ContainersView>,
 ) -> Option<gpui::Div> {
     let page_log = match &v.log {
-        Some((who, Ok(lines))) if who == name => Some(lines.as_slice()),
+        Some((who, read)) if who == name => Some(read),
         _ => None,
     };
     let w = words::page(&v.state, name, &v.tails, page_log)?;

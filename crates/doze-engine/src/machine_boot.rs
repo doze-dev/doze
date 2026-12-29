@@ -41,6 +41,12 @@ impl Machine {
         fx
     }
 
+    /// Whether the start of `name` that is in flight was cancelled: it hears so in a moment.
+    pub fn start_given_up(&self, name: &str) -> bool {
+        let c = self.ctl.get(name);
+        c.is_some_and(|c| c.boot.is_some() && c.cancel_boot)
+    }
+
     /// Whether `name` has a start in flight or a restart pending (what a `crashing` state promises).
     pub fn pending(&self, name: &str) -> bool {
         self.ctl

@@ -1,0 +1,48 @@
+# The workspace's, as the nearest file is the only one clippy reads (a test in doze-desk's `drawing`
+# holds them together), and what the thread that draws may not do.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-panic-in-tests = true
+allow-dbg-in-tests = true
+
+too-many-lines-threshold = 70
+cognitive-complexity-threshold = 20
+too-many-arguments-threshold = 6
+
+# The thread that draws waits for no disk, no socket and no program (docs/architecture.md, "The app"). A place that is on
+# another thread allows the lint and says which thread that is; what the drawing thread needs is kept for it (the
+# hub's `StackView::folder`) or done with `aside`.
+disallowed-methods = [
+  { path = "std::fs::read", reason = "may wait for a disk: not on the thread that draws" },
+  { path = "std::fs::read_to_string", reason = "may wait for a disk: not on the thread that draws" },
+  { path = "std::fs::write", reason = "may wait for a disk: not on the thread that draws" },
+  { path = "std::fs::rename", reason = "may wait for a disk: not on the thread that draws" },
+  { path = "std::fs::metadata", reason = "may wait for a disk: not on the thread that draws" },
+  { path = "std::fs::symlink_metadata", reason = "may wait for a disk: not on the thread that draws" },
+  { path = "std::fs::canonicalize", reason = "may wait for a disk: not on the thread that draws" },
+  { path = "std::fs::read_dir", reason = "may wait for a disk: not on the thread that draws" },
+  { path = "std::fs::create_dir_all", reason = "may wait for a disk: not on the thread that draws" },
+  { path = "std::fs::remove_file", reason = "may wait for a disk: not on the thread that draws" },
+  { path = "std::fs::remove_dir_all", reason = "may wait for a disk: not on the thread that draws" },
+  { path = "std::fs::File::open", reason = "may wait for a disk: not on the thread that draws" },
+  { path = "std::fs::File::create", reason = "may wait for a disk: not on the thread that draws" },
+  { path = "std::fs::OpenOptions::open", reason = "may wait for a disk: not on the thread that draws" },
+  { path = "std::path::Path::exists", reason = "may wait for a disk: not on the thread that draws" },
+  { path = "std::path::Path::try_exists", reason = "may wait for a disk: not on the thread that draws" },
+  { path = "std::path::Path::is_file", reason = "may wait for a disk: not on the thread that draws" },
+  { path = "std::path::Path::is_dir", reason = "may wait for a disk: not on the thread that draws" },
+  { path = "std::path::Path::metadata", reason = "may wait for a disk: not on the thread that draws" },
+  { path = "std::path::Path::canonicalize", reason = "may wait for a disk: not on the thread that draws" },
+  { path = "std::path::Path::read_dir", reason = "may wait for a disk: not on the thread that draws" },
+  { path = "std::process::Command::new", reason = "starts a program: not on the thread that draws" },
+  { path = "std::net::TcpStream::connect", reason = "waits for a socket: not on the thread that draws" },
+  { path = "std::sync::Mutex::lock", reason = "another thread may have it across slow work: use `apart::lock`, or say who has it and for how long" },
+  { path = "std::thread::sleep", reason = "waits: not on the thread that draws" },
+  { path = "doze_projects::list", reason = "reads doze's home: not on the thread that draws" },
+  { path = "doze_projects::running", reason = "reads doze's home: not on the thread that draws" },
+  { path = "doze_projects::load", reason = "reads doze's home: not on the thread that draws" },
+  { path = "doze_projects::settings::after_restart", reason = "reads doze's home: not on the thread that draws" },
+  { path = "doze_names::peek", reason = "reads doze's home: not on the thread that draws" },
+  { path = "doze_control::Client::dial", reason = "waits for a daemon: not on the thread that draws" },
+]

@@ -3,14 +3,16 @@
 //! system's prompt for root, its downloads).
 //!
 //! What it does and does not do: the environment, this program's path, another program's output, a question read
-//! from the terminal, Ctrl-C and SIGTERM taken over for a follow (`status -w`, `logs -f`: a second one ends the
-//! process, 130), a step as root through `sudo` in the terminal it was typed in, and a download, which the system's
+//! from the terminal, Ctrl-C and SIGTERM taken over for a follow (`status -w`, `logs -f`; one that the command
+//! does not look at ends the process at the next, 130), a step as root through `sudo` in the terminal it was typed in, and a download, which the system's
 //! `curl` does ([`download`]): `install` on Linux fetches its own release's engine.
 
+#[cfg(unix)]
+use crate::Signal;
 use crate::{Host, Invocation, Io, Problem, Terminals};
 use doze_containers_view::root;
 use std::ffi::OsString;
-use std::io::{self, IsTerminal};
+use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -75,7 +77,16 @@ impl Host for System {
 
     fn interrupt(&self) -> Box<dyn Fn() -> bool> {
         let flag = interrupt_flag();
-        Box::new(move || flag.load(std::sync::atomic::Ordering::SeqCst))
+        Box::new(move || flag.swap(false, std::sync::atomic::Ordering::SeqCst))
+    }
+
+    #[cfg(unix)]
+    fn signals(&self) -> Box<dyn Fn() -> Option<Signal>> {
+        signals()
+    }
+
+    fn reader_gone(&self) -> bool {
+        doze_os::reader::gone()
     }
 
     fn stdin(&self) -> Option<Box<dyn io::Read + Send>> {
@@ -92,7 +103,7 @@ impl Host for System {
 
     #[cfg(unix)]
     fn terminal_size(&self) -> Option<(u16, u16)> {
-        crate::terminal::size()
+        doze_os::terminal::size()
     }
 
     #[cfg(target_os = "macos")]
@@ -127,7 +138,7 @@ impl Host for System {
         run_parts(
             plan,
             |part, script| {
-                eprintln!("  {}", part.asking());
+                crate::to_stderr(&format!("  {}\n", part.asking()));
                 run_as_user(script, part)
             },
             |plan| {
@@ -168,19 +179,44 @@ impl System {
     }
 }
 
-/// Ctrl-C and SIGTERM, from now on: the first raises the flag (the follow ends itself, its last line written), a
-/// second ends the process with 130, as Ctrl-C twice ends anything.
+/// Ctrl-C and SIGTERM, from now on: one raises the flag, which the command takes down when it looks (a follow then ends
+/// itself, its last line written). A second that finds the flag still up ends the process with 130: the command is stuck.
 #[cfg(unix)]
 fn interrupt_flag() -> std::sync::Arc<std::sync::atomic::AtomicBool> {
     use signal_hook::consts::{SIGINT, SIGTERM};
     use signal_hook::flag;
     let raised = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    for signal in [SIGINT, SIGTERM] {
+    let heard = |signal: &i32| !doze_os::signal::ignored(*signal);
+    for signal in [SIGINT, SIGTERM].into_iter().filter(heard) {
         // In this order: the shutdown is armed only once the flag is already up, so the first signal only raises it.
         let _ = flag::register_conditional_shutdown(signal, 130, std::sync::Arc::clone(&raised));
         let _ = flag::register(signal, std::sync::Arc::clone(&raised));
     }
     raised
+}
+
+/// What asks this process to end, taken over from now on: a session puts its terminal right first, and `run` passes it on to
+/// its program. As with Ctrl-C elsewhere, a second of a kind before the first was looked at ends the process. One that is
+/// ignored already (`nohup`, a script's `&`) stays so.
+#[cfg(unix)]
+pub fn signals() -> Box<dyn Fn() -> Option<Signal>> {
+    use signal_hook::flag;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let flags = Signal::ALL.map(|signal| {
+        let raised = Arc::new(AtomicBool::new(false));
+        let (number, code) = (signal.number(), i32::from(signal.exit()));
+        if !doze_os::signal::ignored(number) {
+            let _ = flag::register_conditional_shutdown(number, code, Arc::clone(&raised));
+            let _ = flag::register(number, Arc::clone(&raised));
+        }
+        (signal, raised)
+    });
+    Box::new(move || {
+        let mut all = flags.iter();
+        let came = all.find(|(_, raised)| raised.swap(false, Ordering::SeqCst))?;
+        Some(came.0)
+    })
 }
 
 #[cfg(not(unix))]
@@ -238,7 +274,8 @@ pub fn process(inv: &Invocation, version: &str) -> u8 {
     #[cfg(not(target_os = "macos"))]
     let refused: Option<io::Error> = None;
     let argv: Vec<OsString> = std::env::args_os().collect();
-    let (mut out, mut err) = (io::stdout().lock(), io::stderr());
+    let mut out = io::LineWriter::new(crate::stdout());
+    let mut err = io::stderr();
     let home = home(&system);
     let mut io = Io {
         host: &system,
@@ -253,8 +290,8 @@ pub fn process(inv: &Invocation, version: &str) -> u8 {
         (Some(_), None) => crate::main(argv, inv, &mut io),
         (None, None) => crate::standalone::refuse(&mut io, root::no_home()),
     };
-    let _ = io.out.flush();
-    code
+    let _ = out.flush();
+    out.get_ref().exit(code)
 }
 
 #[cfg(test)]

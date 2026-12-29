@@ -278,7 +278,7 @@ fn row(
                 &format!("containers/{}", r.name),
                 r.on,
                 false,
-                false,
+                r.frozen,
             ))
         });
     let created = div()

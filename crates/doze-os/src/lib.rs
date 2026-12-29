@@ -5,6 +5,7 @@
 //! libproc and sysctl reads of processes ([`meters`]), and this process's own footprint (`proc_pid_rusage`, [`usage`]).
 //! Each `unsafe` block does one thing and says why it is sound, and each is wrapped in a safe function.
 //!
+//! - [`after_restart`]: bring projects back at the next login (a LaunchAgent, a systemd user unit, an XDG entry), likewise.
 //! - [`answer`]: run a program for what it prints, with a limit on how long it may take.
 //! - [`autostart`]: open the desktop app at login (a LaunchAgent, an XDG entry), in a folder the caller names.
 //! - [`channel`]: the control channel to a module process, including handing it a client connection.
@@ -27,10 +28,13 @@
 //! - `ui` (feature `ui`): the desktop app's menu-bar item and Dock badge.
 //! - [`browse`]: open a web page in the person's browser.
 //! - [`pty`]: a pseudo-terminal, for tests that must see what a person sees.
+//! - [`reader`]: whether anyone still reads this process's standard output.
+//! - [`terminal`]: the size of this process's terminal, asked of the system alone.
 //! - [`interrupt`]: Ctrl-C and SIGTERM as a flag a blocking command checks, so a follow ends cleanly.
 //! - [`meters`]: what a process and the ones under it cost (resident memory, CPU).
 //! - [`usage`]: what this process costs (its memory footprint, its CPU time), for the app's status line.
 
+pub mod after_restart;
 pub mod answer;
 pub mod autostart;
 pub mod browse;
@@ -54,9 +58,11 @@ pub mod notice;
 pub mod privilege;
 pub mod process;
 pub mod pty;
+pub mod reader;
 pub mod shell_env;
 pub mod signal;
 pub mod task;
+pub mod terminal;
 pub mod tree;
 #[cfg(feature = "ui")]
 pub mod ui;

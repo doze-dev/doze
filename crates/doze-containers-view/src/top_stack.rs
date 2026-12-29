@@ -216,11 +216,7 @@ pub fn quiet(services: &[String]) -> Option<String> {
 pub fn log_state(following: bool, kept: usize, found: Option<usize>) -> String {
     let lines =
         count(kept, "line", "lines").replacen(&kept.to_string(), &crate::logs::thousands(kept), 1);
-    let follow = if following {
-        "following"
-    } else {
-        "not following"
-    };
+    let follow = if following { "following" } else { "paused" };
     match found {
         Some(n) => format!("{follow} · {} of {lines}", crate::logs::thousands(n)),
         None => format!("{follow} · {lines} kept"),

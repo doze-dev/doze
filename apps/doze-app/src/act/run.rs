@@ -5,11 +5,13 @@ use std::path::{Path, PathBuf};
 
 use doze_control::Verb;
 use doze_desk::StackKey;
-use doze_desk::act::{Button, StackAction, dialog_of};
+use doze_desk::act::{Button, Failure, StackAction, dialog_of};
+use doze_desk::still_runs::StillRuns;
 use doze_display as words;
 use gpui::Context;
 
 use super::{Acts, ActsEvent, Ask};
+use crate::aside::Aside as _;
 
 /// What the app says when it has no doze to run.
 const NO_DOZE: &str = "doze is not on this Mac's PATH, so the app cannot start or stop stacks. Install doze, then try again; from a terminal: doze up";
@@ -25,7 +27,7 @@ impl Acts {
             // Go's refusal: dialling would hang and then say something worse.
             self.say(
                 format!(
-                    "{} {name}: the stack's daemon is not answering, so nothing was sent",
+                    "{} {name}: doze does not answer for this stack, so nothing was sent",
                     verb.as_str()
                 ),
                 true,
@@ -69,7 +71,7 @@ impl Acts {
             let (hub, at, on) = (hub.clone(), k.clone(), n.clone());
             let plan = cx
                 .background_executor()
-                .spawn(async move { hub.reset_plan(&at, &on) })
+                .aside(move || hub.reset_plan(&at, &on))
                 .await;
             let _ = this.update(cx, |a, cx| match plan {
                 Ok(plan) => {
@@ -110,17 +112,19 @@ impl Acts {
         if verb == Verb::Task
             && let Some(t) = targets.first()
         {
-            self.say(words::task_started(t), false, cx);
+            self.say_going(words::task_started(t), cx);
         }
         cx.notify();
         let (hub, k) = (self.hub.clone(), key.clone());
         cx.spawn(async move |this, cx| {
             let done = cx
                 .background_executor()
-                .spawn(async move {
+                .aside(move || {
+                    // However it ends, the list of stacks is right when that is said.
+                    let _after = Looks(hub.clone());
                     // What a reset deleted and left, to say when it is done.
                     let mut did = None;
-                    for t in &targets {
+                    for (i, t) in targets.iter().enumerate() {
                         let mut verbs = vec![verb];
                         if verb == Verb::On {
                             verbs.push(Verb::Wake);
@@ -135,11 +139,19 @@ impl Acts {
                             if let Err(e) = ran {
                                 // A sleep the engine did not follow says what is wrong and what to do on its own,
                                 // whole: no "sleep mail failed:" before it to push the fix out of the toast.
-                                if let doze_desk::Error::NotDone(said) = &e {
-                                    return Err(said.clone());
+                                match &e {
+                                    doze_desk::Error::NotDone(said) => {
+                                        return Err((said.clone(), true));
+                                    }
+                                    doze_desk::Error::StillRunning(said) => {
+                                        let rest = targets.get(i + 1..).unwrap_or_default();
+                                        return Err((goes_on(said, rest), false));
+                                    }
+                                    _ => {}
                                 }
                                 let what = format!("{} {t}", v.as_str());
-                                return Err(format!("{} failed: {}", what.trim_end(), said(&e, v)));
+                                let said = format!("{} failed: {}", what.trim_end(), said(&e, v));
+                                return Err((said, true));
                             }
                         }
                     }
@@ -150,9 +162,11 @@ impl Acts {
                 for b in &busy {
                     a.doing.remove(b);
                 }
-                a.hub.refresh();
                 match done {
-                    Err(f) => a.say(f, true, cx),
+                    Err((said, true)) => a.say(said, true, cx),
+                    Err((said, false)) => {
+                        a.say_going(said, cx);
+                    }
                     Ok(Some(did)) => a.say(did, false, cx),
                     Ok(None) => cx.notify(),
                 }
@@ -171,7 +185,10 @@ impl Acts {
         let Some(st) = self.hub.stack(key) else {
             return;
         };
-        if self.busy.contains_key(key) {
+        if let Some(b) = self.busy_of(key) {
+            if super::cut::cuts(&action, b) {
+                self.cut(key, action, cx);
+            }
             return;
         }
         let cli = self.cli.clone();
@@ -181,61 +198,120 @@ impl Acts {
         }
         self.busy.insert(key.clone(), action.busy());
         let (named, up) = (action.chosen(), action.busy().heading_up());
+        let stops = action.busy() == doze_desk::act::Busy::Stopping;
         self.begun
             .insert(key.clone(), (std::time::Instant::now(), named));
         // The daemon starts or exits under this action: its connection dropping is the action's own doing.
         self.hub.set_acting(key, true);
         self.failed.remove(key);
         // The busy state shows once the action has lasted a moment: one redraw then, none if it is already over.
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(super::SHOW_BUSY_AFTER).await;
-            let _ = this.update(cx, |_, cx| cx.notify());
-        })
-        .detach();
+        self.show_after(super::SHOW_BUSY_AFTER, cx);
+        if action.busy() == doze_desk::act::Busy::Stopping {
+            self.show_after(super::cut::LONG_STOP, cx);
+        }
+        let halt = doze_desk::act::Halt::default();
+        self.halts.insert(key.clone(), halt.clone());
+        if up {
+            self.listen(key, cx);
+        }
         // "bringing acme up…" says it is under way, and stays its usual time whenever the action ends (Go: the
         // service's say, a toast like any other), unless it was refused before it began.
-        let under_way = self.say_id(action.said(&st.name), false, cx);
+        let under_way = self.say_going(action.said(&st.name), cx);
         let (k, name, dir) = (key.clone(), st.name.clone(), PathBuf::from(&st.dir));
+        let hub = self.hub.clone();
+        let (named_so, asks) = (
+            name.clone(),
+            cli.clone().map(|c| (c, dir.clone(), k.clone())),
+        );
         cx.spawn(async move |this, cx| {
-            let job = cx.background_executor().spawn({
+            let job = cx.background_executor().aside({
                 let k = k.clone();
-                async move {
+                move || {
                     let mut without = Vec::new();
                     let ended = match (&action, cli) {
                         (StackAction::Remove, _) => doze_desk::act::remove(&k, &name),
                         (_, Some(cli)) => cli
-                            .stack(&action, (&name, &dir), &mut without)
+                            .stack_until(&action, (&name, &dir, &k), &mut without, &halt)
                             .map(|()| String::new()),
                         (_, None) => Ok(String::new()),
                     };
+                    hub.refresh();
                     (ended, without)
                 }
             });
             let (done, without) = job.await;
+            let badly = stops && done.as_ref().is_err_and(|f| !f.kept);
+            let left = match (badly, asks) {
+                (true, Some(asks)) => super::left::known(asks, cx).await,
+                _ => StillRuns::default(),
+            };
             let _ = this.update(cx, |a, cx| {
                 a.told_without(&k, up && done.is_ok(), without);
-                a.busy.remove(&k);
-                a.begun.remove(&k);
-                a.hub.set_acting(&k, false);
-                a.hub.refresh();
-                match done {
-                    Ok(said) if !said.is_empty() => a.say(said, false, cx),
-                    Ok(_) => cx.notify(),
-                    Err(f) => {
-                        // The page's banner keeps it and Needs you alerts it, from anywhere (as Go); the line is kept
-                        // for Recent, with no third toast.
-                        a.notices.remember(f.said(), std::time::SystemTime::now());
-                        if f.kept {
-                            a.dismiss(under_way, cx);
-                        }
-                        a.failed.insert(k.clone(), f.clone());
-                        a.ask_change(&k, &f, cx);
-                        cx.notify();
-                    }
+                match badly {
+                    true => a.stopped_badly(&k, (done, &named_so, left), under_way, cx),
+                    false => a.ended(&k, done, under_way, cx),
                 }
             });
         })
         .detach();
+    }
+
+    /// A stop of `k` did not end well. Whose daemon still runs is up, and says itself how each block is; of another `left` is
+    /// what doze knows.
+    fn stopped_badly(
+        &mut self,
+        k: &StackKey,
+        (done, name, left): (Result<String, Failure>, &str, StillRuns),
+        under_way: u64,
+        cx: &mut Context<Self>,
+    ) {
+        if self.hub.stack(k).is_none_or(|s| s.running) {
+            return self.ended(k, done, under_way, cx);
+        }
+        self.hub.set_acting(k, false);
+        self.hub.set_still_runs(k, left);
+        let done = done.map_err(|f| f.not_all_stopped(name));
+        self.ended(k, done, under_way, cx);
+        if !self.busy.contains_key(k) {
+            self.look_soon(k, cx);
+        }
+    }
+
+    /// The action on `k` is over: what was asked instead of it runs now, or how it ended is said.
+    fn ended(
+        &mut self,
+        k: &StackKey,
+        done: Result<String, Failure>,
+        under_way: u64,
+        cx: &mut Context<Self>,
+    ) {
+        self.busy.remove(k);
+        self.begun.remove(k);
+        self.halts.remove(k);
+        self.hub.set_acting(k, false);
+        if let Some(action) = self.instead.remove(k) {
+            self.dismiss(under_way, cx);
+            self.run_stack(k, action, cx);
+            return;
+        }
+        match done {
+            Ok(said) if !said.is_empty() => self.say(said, false, cx),
+            Ok(_) => cx.notify(),
+            Err(mut f) => {
+                let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+                f.at = since.map_or(0, |d| u32::try_from(d.as_secs()).unwrap_or(0));
+                // The page's banner keeps it and Needs you alerts it, from anywhere (as Go); the line is kept
+                // for Recent, with no third toast.
+                self.notices
+                    .remember(f.said(), std::time::SystemTime::now());
+                if f.kept {
+                    self.dismiss(under_way, cx);
+                }
+                self.failed.insert(k.clone(), f.clone());
+                self.ask_change(k, &f, cx);
+                cx.notify();
+            }
+        }
     }
 
     /// Keeps what an action said that `key`'s containers start without. An `up` that worked and said nothing of it takes
@@ -304,15 +380,16 @@ impl Acts {
         cx.spawn(async move |this, cx| {
             let said = cx
                 .background_executor()
-                .spawn(async move {
-                    match hub.admin(&k, &inst, &id, &resource, &input) {
-                        Ok(out) if out.is_empty() => (format!("{label} done"), false),
-                        Ok(out) => (out, false),
-                        Err(e) => (
-                            format!("{label}: {}", words::humanise(&e.to_string())),
-                            true,
-                        ),
+                .aside(move || match hub.admin(&k, &inst, &id, &resource, &input) {
+                    Ok(out) if out.is_empty() => (format!("{label} done"), false),
+                    Ok(out) => (out, false),
+                    Err(doze_desk::Error::StillRunning(said)) => {
+                        (format!("{label}: {said}"), false)
                     }
+                    Err(e) => (
+                        format!("{label}: {}", words::humanise(&e.to_string())),
+                        true,
+                    ),
                 })
                 .await;
             let _ = this.update(cx, |a, cx| a.say(said.0, said.1, cx));
@@ -346,15 +423,19 @@ impl Acts {
         let (dir, way) = (dir.to_path_buf(), way.to_owned());
         self.writing = Some((dir.clone(), way.clone()));
         cx.notify();
+        let hub = self.hub.clone();
         cx.spawn(async move |this, cx| {
             let d = dir.clone();
             let done = cx
                 .background_executor()
-                .spawn(async move { doze_desk::act::setup(&cli, &d, &way) })
+                .aside(move || {
+                    let said = doze_desk::act::setup(&cli, &d, &way);
+                    hub.refresh();
+                    said
+                })
                 .await;
             let _ = this.update(cx, |a, cx| {
                 a.writing = None;
-                a.hub.refresh();
                 match done {
                     Ok(said) => {
                         a.say(said, false, cx);
@@ -366,6 +447,23 @@ impl Acts {
         })
         .detach();
     }
+}
+
+/// Has the hub look for stacks that came or went, when it goes out of scope.
+struct Looks(doze_desk::Hub);
+
+impl Drop for Looks {
+    fn drop(&mut self) {
+        self.0.refresh();
+    }
+}
+
+/// What is said of a verb that goes on, and of the others it was meant for, which wait for it in order and were not asked.
+fn goes_on(said: &str, rest: &[String]) -> String {
+    if rest.is_empty() {
+        return said.to_owned();
+    }
+    format!("{said}. Not asked yet: {}", rest.join(", "))
 }
 
 /// A verb's failure in a sentence: the daemon's refusal as Go words it, an older daemon as Go explains it.

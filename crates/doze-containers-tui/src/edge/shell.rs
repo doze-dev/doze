@@ -2,8 +2,10 @@
 //! `container.exec` with a terminal, and the view comes back when the shell ends. A sleeping container is woken by
 //! the exec; the wait is named while it lasts, and said afterwards as the engine measured it.
 
-use super::engine::Engine;
-use super::now_ms;
+use super::carry::{Left, carry};
+use super::engine::{Engine, Reach};
+use super::inbox::Inbox;
+use super::{keys, now_ms, terminal};
 use crate::model::Model;
 use crate::msg::Msg;
 use crate::update;
@@ -13,18 +15,18 @@ use doze_containers_view::Container;
 use doze_containers_view::logs::crumbs;
 use doze_containers_view::stack::{StackVerb, route};
 use doze_containers_view::{Line, Tone, shell as words, top};
-use ratatui_crossterm::crossterm::terminal;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use std::io::{self, Read as _, Write as _};
-use std::sync::mpsc::Receiver;
+use std::io::{self, Write as _};
+use std::os::unix::net::UnixStream;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::channel;
+use std::time::{Duration, Instant};
 
-/// How long one wait for a key or output lasts before the window's size is looked at again.
-const BOUND: Timespec = Timespec {
-    tv_sec: 0,
-    tv_nsec: 250_000_000,
-};
-/// How much of the first output is kept, to tell an engine's refusal from a shell.
-const FIRST: usize = 512;
+/// A shell that is there by then is opened without a word about the wait.
+const SOON: Duration = Duration::from_millis(400);
+/// After this long it is said that the engine does not answer; a sleeper may take as long to wake.
+const LONG: Duration = Duration::from_secs(10);
 
 fn sgr(tone: Tone) -> Option<&'static str> {
     match tone {
@@ -53,17 +55,23 @@ fn say(color: bool, line: &Line) {
 }
 
 /// Takes in what the engine said while the loop was not looking, so the model is current.
-fn catch_up(model: &mut Model, rx: &Receiver<Msg>) {
-    while let Ok(msg) = rx.try_recv() {
-        let (after, _) = update(model.clone(), msg, now_ms());
+/// What was typed before the shell had the terminal is not for the view behind it.
+fn catch_up(model: &mut Model, rx: &Inbox, engine: &Engine) {
+    for msg in rx.now() {
+        if matches!(msg, Msg::Key(_) | Msg::Pasted(_)) {
+            continue;
+        }
+        let (after, cmds) = update(model.clone(), msg, now_ms());
         *model = after;
+        cmds.into_iter().for_each(|cmd| engine.ask(cmd));
     }
 }
 
 /// The wake the shell caused, as every surface says a wake: the one the view saw go by, else the one the engine
 /// keeps on the container. The engine keeps it there before it answers the exec, while its event comes on the
-/// view's other connection and may not have arrived yet; `before` is the wake the container had until now.
-fn woke(client: &mut Client, model: &Model, c: &Container, before: Option<u64>) -> Option<Line> {
+/// view's other connection and may not have arrived yet; `all` is every container as the engine lists them after it,
+/// and `before` the wake the container had until now.
+fn woke(all: &[Container], model: &Model, c: &Container, before: Option<u64>) -> Option<Line> {
     let engine = model.engine.as_ref()?;
     if let Some(seen) = model
         .woke
@@ -78,79 +86,123 @@ fn woke(client: &mut Client, model: &Model, c: &Container, before: Option<u64>) 
             &model.inv,
         ));
     }
-    let Ok(Answer::Containers(all)) = client.call(Op::ContainerList) else {
-        return None;
-    };
-    let all = Container::all(all);
     let now = all.iter().find(|n| n.id == c.id)?;
     let w = now.last_wake.as_ref().filter(|w| Some(w.at_ms) != before)?;
-    Some(top::woke_line(engine, w, Some(now), &all, &model.inv))
+    Some(top::woke_line(engine, w, Some(now), all, &model.inv))
 }
 
-/// Carries keys to the shell and its output to the terminal until the engine closes the stream. Gives the first
-/// of the output back.
-fn carry(client: &mut Client, ticket: &StreamTicket, stream: &LocalStream) -> Vec<u8> {
-    let (stdin, mut out) = (io::stdin(), io::stdout());
-    let (mut size, mut first, mut buf) = ((0, 0), Vec::new(), vec![0u8; 8192]);
+/// A shell the engine has opened.
+struct Opened {
+    client: Client,
+    ticket: StreamTicket,
+    stream: LocalStream,
+    /// Every container as listed after a wake.
+    all: Vec<Container>,
+}
+
+/// Asks the engine for a shell in `c`, which waits through the wake of a sleeper: the engine answers once the
+/// container runs. `None`: the person went back before it was asked for.
+fn ask(reach: &Reach, c: &Container, left: &AtomicBool) -> Result<Option<Opened>, String> {
+    let asleep = c.phase == ContainerPhase::Asleep;
+    if let Some(ask) = route(c, StackVerb::On).filter(|_| asleep) {
+        reach.turn(&ask)?;
+    }
+    let mut client = reach.connect()?;
+    if left.load(Ordering::SeqCst) {
+        return Ok(None);
+    }
+    let term = std::env::var("TERM").unwrap_or_else(|_| "xterm".into());
+    let exec = Exec {
+        container: c.id.clone(),
+        argv: vec![words::PROGRAM.to_owned()],
+        env: vec![format!("TERM={term}")],
+        user: None,
+        working_dir: None,
+        tty: true,
+    };
+    let ticket = match client.call(Op::ContainerExec(Box::new(exec))) {
+        Ok(Answer::Stream(ticket)) => ticket,
+        Ok(_) => return Err("container.exec answered something else".into()),
+        Err(f) => return Err(f.message),
+    };
+    let stream = client.open(&ticket).map_err(|e| e.to_string())?;
+    let all = match asleep.then(|| client.call(Op::ContainerList)) {
+        Some(Ok(Answer::Containers(all))) => Container::all(all),
+        _ => Vec::new(),
+    };
+    Ok(Some(Opened {
+        client,
+        ticket,
+        stream,
+        all,
+    }))
+}
+
+/// Waits until `done` can be read, for at most `bound`. What is typed meanwhile was typed at a shell that is not there:
+/// it is dropped, and never reaches the one that opens. `Some(true)`: it is done; `Some(false)`: Ctrl-C.
+fn waited(done: &UnixStream, bound: Option<Duration>) -> Option<bool> {
+    let stdin = io::stdin();
+    let until = bound.map(|b| Instant::now() + b);
     loop {
-        // The shell's terminal is kept the size of this one.
-        if let Ok(now) = terminal::size().map(|s| (s.0, s.1)) {
-            let resize = Op::StreamResize {
-                stream: ticket.clone(),
-                cols: now.0,
-                rows: now.1,
-            };
-            if now != size && client.call(resize).is_ok() {
-                size = now;
-            }
+        if terminal::goes_on() {
+            terminal::again();
         }
+        let left = until.map(|u| u.saturating_duration_since(Instant::now()));
+        let left = left.and_then(|l| Timespec::try_from(l).ok());
         let mut fds = [
             PollFd::new(&stdin, PollFlags::IN),
-            PollFd::new(stream, PollFlags::IN),
+            PollFd::new(done, PollFlags::IN),
         ];
-        match poll(&mut fds, Some(&BOUND)) {
-            Ok(0) | Err(rustix::io::Errno::INTR) => continue,
+        match poll(&mut fds, left.as_ref()) {
+            Ok(0) => return None,
             Ok(_) => {}
-            Err(_) => break,
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(_) => return Some(false),
         }
-        let [keys, output] = fds.map(|f| !f.revents().is_empty());
-        if output {
-            let mut from = stream;
-            let n = match from.read(&mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => n,
-            };
-            let bytes = buf.get(..n).unwrap_or_default();
-            if first.len() < FIRST {
-                first.extend_from_slice(bytes);
-            }
-            if out.write_all(bytes).and_then(|()| out.flush()).is_err() {
-                break;
+        let [typed, done] = fds.map(|f| !f.revents().is_empty());
+        if typed {
+            let mut buf = [0u8; 256];
+            match rustix::io::read(&stdin, &mut buf) {
+                Ok(n) if n > 0 && !buf.contains(&keys::INTERRUPT) => {}
+                _ => return Some(false),
             }
         }
-        if keys {
-            // Straight from the terminal: nothing may be held back in a buffer the wait cannot see.
-            let n = match rustix::io::read(&stdin, &mut *buf) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => n,
-            };
-            let mut to = stream;
-            if to.write_all(buf.get(..n).unwrap_or_default()).is_err() {
-                break;
-            }
+        if done {
+            return Some(true);
         }
     }
-    first
+}
+
+/// The shell in `c` that the engine opens, waited for with the way back open. `None`: the person took it.
+fn opened(engine: &Engine, color: bool, c: &Container) -> Result<Option<Opened>, String> {
+    let (tell, done) = UnixStream::pair().map_err(|e| e.to_string())?;
+    let (give, given) = channel();
+    let left = Arc::new(AtomicBool::new(false));
+    let (reach, of, gone) = (engine.reach(), c.clone(), Arc::clone(&left));
+    std::thread::spawn(move || {
+        let _ = give.send(ask(&reach, &of, &gone));
+        drop(tell);
+    });
+    let mut answer = waited(&done, Some(SOON));
+    if answer.is_none() {
+        say(color, &words::opening(c));
+        answer = waited(&done, Some(LONG));
+    }
+    if answer.is_none() {
+        say(color, &words::silent());
+        answer = waited(&done, None);
+    }
+    if answer != Some(true) {
+        // One that is opened after this is closed again with its stream.
+        left.store(true, Ordering::SeqCst);
+        return Ok(None);
+    }
+    given.recv().map_err(|e| e.to_string())?
 }
 
 /// Opens a shell in container `id` on this terminal (already out of the view's screen) and returns when it ends.
 /// What could not be done is given back in words.
-pub(super) fn open(
-    engine: &Engine,
-    model: &mut Model,
-    rx: &Receiver<Msg>,
-    id: &str,
-) -> Result<(), String> {
+pub(super) fn open(engine: &Engine, model: &mut Model, rx: &Inbox, id: &str) -> Result<(), String> {
     let Some(c) = model.containers.iter().find(|c| c.id == id).cloned() else {
         return Ok(());
     };
@@ -160,38 +212,31 @@ pub(super) fn open(
     if asleep {
         say(model.color, &head.clone().then(words::waking(&c)));
     }
-    if let Some(ask) = route(&c, StackVerb::On).filter(|_| asleep) {
-        engine.turn(&ask)?;
-    }
-    let mut client = engine.connect()?;
-    let term = std::env::var("TERM").unwrap_or_else(|_| "xterm".into());
-    let exec = Exec {
-        container: id.to_owned(),
-        argv: vec![words::PROGRAM.to_owned()],
-        env: vec![format!("TERM={term}")],
-        user: None,
-        working_dir: None,
-        tty: true,
+    let Some(shell) = opened(engine, model.color, &c)? else {
+        return Ok(());
     };
-    // This waits through the wake of a sleeper: the engine answers once the container runs.
-    let ticket = match client.call(Op::ContainerExec(Box::new(exec))) {
-        Ok(Answer::Stream(ticket)) => ticket,
-        Ok(_) => return Err("container.exec answered something else".into()),
-        Err(f) => return Err(f.message),
-    };
-    catch_up(model, rx);
+    catch_up(model, rx, engine);
     let said = if asleep {
-        woke(&mut client, model, &c, before)
+        woke(&shell.all, model, &c, before)
     } else {
         None
     };
     say(model.color, &head.then(words::awake(said)));
     say(model.color, &words::leaving(&c));
-    let stream = client.open(&ticket).map_err(|e| e.to_string())?;
-    let first = carry(&mut client, &ticket, &stream);
-    let first = String::from_utf8_lossy(&first);
-    if words::is_missing(&first) {
-        return Err(words::none(&c, &first));
+    let color = model.color;
+    let silent = || say(color, &words::silent());
+    match carry(shell.client, &shell.ticket, &shell.stream, silent) {
+        Left::Silent => Err(words::left_silent(&c)),
+        Left::Ended(first) => {
+            let first = String::from_utf8_lossy(&first);
+            if words::is_missing(&first) {
+                return Err(words::none(&c, &first));
+            }
+            Ok(())
+        }
     }
-    Ok(())
 }
+
+#[cfg(test)]
+#[path = "shell_tests.rs"]
+pub(super) mod tests;

@@ -536,7 +536,9 @@ impl Plan {
                         shown(to)
                     ));
                 }
-                disk.rename(to, &legacy::free_aside(to)).map_err(failed)?;
+                let aside = legacy::free_aside(to);
+                disk.rename(to, &aside)
+                    .map_err(|e| format!("moving {} to {}: {e}", shown(to), shown(&aside)))?;
             }
             match disk.rename(from, to) {
                 // Somebody made it in between.
@@ -565,9 +567,8 @@ impl Plan {
         let unwritten =
             |e: crate::Error| format!("could not write down which data the stack starts with: {e}");
         let here = |name: &str, p: &mut Project| {
-            p.config = self.config.to_string_lossy().into_owned();
+            p.is_at(&self.config);
             name.clone_into(&mut p.name);
-            moved::note_folder(p, &self.config);
         };
         let (dir, taken) = (&self.here, &self.taken);
         match self.kind {

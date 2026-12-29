@@ -6,6 +6,7 @@
 //! A run is [`run`] over a [`Ctx`]: everything it touches outside itself is passed in, so the tests run it in-process
 //! with buffers, a temporary doze home and a registry on disk, and `main` runs it on the real process.
 
+mod after_restart;
 pub mod cli;
 pub mod clock;
 mod cmd;
@@ -59,6 +60,7 @@ pub fn run(argv: Vec<OsString>, ctx: &mut Ctx<'_>) -> Exit {
         .iter()
         .take_while(|a| *a != "--")
         .any(|a| a == "--json");
+    let asked_document = doze_containers_cli::asks_json(&argv);
     let root = Cli::command();
     let help = help::root(&root);
     let mut root = root.override_help(help);
@@ -76,7 +78,7 @@ pub fn run(argv: Vec<OsString>, ctx: &mut Ctx<'_>) -> Exit {
             },
         ),
         Ok(p) => p,
-        Err(e) => return clap_error(ctx, &e, &typed, asked_json),
+        Err(e) => return clap_error(ctx, &e, &typed, (asked_json, asked_document)),
     };
     let notices = Notices::default();
     let mode = match Mode::new(&cli.global, cli.command.as_ref(), ctx) {
@@ -162,23 +164,25 @@ fn wrong_word(e: &clap::Error) -> String {
 
 /// What somebody who comes from another tool means by `word` after `typed`: what does it here, and the command. The word
 /// that is spelt most like it does something else (`restore` for `stop`).
-fn meant(typed: &str, word: &str) -> Option<(&'static str, &'static str)> {
-    match (typed, word) {
-        ("doze", "stop") => Some((
+fn meant(typed: &str, word: &str) -> Option<(String, String)> {
+    if let Some(under) = typed.strip_prefix("doze containers") {
+        let inv = doze_containers_cli::Invocation::doze();
+        let e = doze_containers_cli::elsewhere(under.trim(), word, &inv)?;
+        return Some((e.what, e.fix));
+    }
+    let (what, cmd) = match (typed, word) {
+        ("doze", "stop") => (
             "doze down stops this project; doze sleep only puts it to sleep",
             "doze down",
-        )),
-        ("doze", "start") => Some(("doze up starts this project", "doze up")),
-        ("doze", "rm" | "remove" | "delete") => Some((
+        ),
+        ("doze", "start") => ("doze up starts this project", "doze up"),
+        ("doze", "rm" | "remove" | "delete") => (
             "a service goes when its block is taken out of doze.hcl; doze reset deletes the data of one, and asks first",
             "doze reset <name>",
-        )),
-        ("doze containers", "rmi") => Some((
-            "doze containers clean deletes the images that no container uses, and asks first",
-            "doze containers clean",
-        )),
-        _ => None,
-    }
+        ),
+        _ => return None,
+    };
+    Some((what.to_owned(), cmd.to_owned()))
 }
 
 /// The command under `typed` that `word` is a misspelling of.
@@ -195,8 +199,14 @@ fn misspelt(typed: &str, word: &str) -> Option<String> {
 }
 
 /// Help asked for prints it (exit 0); anything else clap refuses is a usage error (exit 2) in doze's own shape: clap's
-/// first paragraph is the message, its tips are notes, and the fix is the help of the command that was typed.
-fn clap_error(ctx: &mut Ctx<'_>, e: &clap::Error, typed: &str, json: bool) -> Exit {
+/// first paragraph is the message, its tips are notes, and the fix is the help of the command that was typed. `document`:
+/// `-o json` was asked for, which `doze containers` has.
+fn clap_error(
+    ctx: &mut Ctx<'_>,
+    e: &clap::Error,
+    typed: &str,
+    (json, document): (bool, bool),
+) -> Exit {
     use clap::error::ErrorKind;
     let text = e.render().to_string();
     if matches!(e.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion) {
@@ -215,8 +225,8 @@ fn clap_error(ctx: &mut Ctx<'_>, e: &clap::Error, typed: &str, json: bool) -> Ex
     let meant = meant(typed, &word);
     // Of a word that is no command the one nearest is named here: clap names several, and the best one last.
     for p in paragraphs.filter(|_| word.is_empty()) {
-        if let Some(tip) = p.strip_prefix("tip: ") {
-            d = d.note(tip.to_string());
+        for tip in doze_display::usage_tips(&p) {
+            d = d.note(tip);
         }
     }
     if let Some(near) = misspelt(typed, &word).filter(|_| meant.is_none()) {
@@ -226,6 +236,10 @@ fn clap_error(ctx: &mut Ctx<'_>, e: &clap::Error, typed: &str, json: bool) -> Ex
         Some((what, cmd)) => d.note(what).fix(cmd),
         None => d.fix(format!("{typed} --help")),
     };
+    if document && typed.starts_with("doze containers") {
+        let _ = writeln!(ctx.err, "{}", cmd::containers::document(&d));
+        return Exit::Usage;
+    }
     output::finish(
         ctx,
         &Mode::fallback(ctx, json),
@@ -238,7 +252,7 @@ fn clap_error(ctx: &mut Ctx<'_>, e: &clap::Error, typed: &str, json: bool) -> Ex
 /// The words [`process::main`] takes before the command line is parsed, which no person types: the network daemon
 /// dns-setup installs, its repair helper (launchd starts both as a copy of the program that ran setup) and the word that
 /// asks it, the stack's daemon (`ctl::start` runs `<this program> __daemon`) and the daemon's download child
-/// (`__fetch`). Every word [`process::main`] takes is here: one left out is an unknown flag to the app. A program that embeds the CLI runs them through [`process::main`] and so hosts its own daemon.
+/// (`__fetch`), and what the login item runs (`__after-restart`). Every word [`process::main`] takes is here: one left out is an unknown flag to the app. A program that embeds the CLI runs them through [`process::main`] and so hosts its own daemon.
 pub const HIDDEN_WORDS: &[&str] = &[
     doze_names::HELPER_ARG,
     doze_names::fixd::ARG,
@@ -246,6 +260,7 @@ pub const HIDDEN_WORDS: &[&str] = &[
     doze_daemon::ctl::ARG,
     doze_daemon::container::ARG,
     fetch_child::ARG,
+    after_restart::ARG,
 ];
 
 /// Whether `word` names a doze command (or one of its aliases, hidden ones included, and [`HIDDEN_WORDS`]): what a

@@ -28,6 +28,8 @@ pub const LINT_ARG: &str = "--lint";
 /// Runs the daemon for `args` (what follows `__daemon`) as `build`, the doze it says it runs; its exit code.
 pub fn main(args: &[String], build: &doze_control::Build) -> ExitCode {
     let version = build.version.as_str();
+    crate::asleep::told(args);
+    crate::came_back::told(args);
     let config = args
         .iter()
         .position(|a| a == "--config")
@@ -35,9 +37,10 @@ pub fn main(args: &[String], build: &doze_control::Build) -> ExitCode {
         .map_or_else(|| PathBuf::from("doze.hcl"), PathBuf::from);
     // Small on purpose: a stack daemon mostly waits, and the default (a worker per core, 512 blocking threads) left it at
     // ~40 threads; the control socket runs on the two workers too. Four blocking threads take the disk and process-table
-    // work: mostly short, but the file lock waits up to 1 s for another doze, and a request's long jobs (lint, a
-    // wipe, `up`'s resolver wait) run for seconds, so those hold two at most (`Daemon::heavy`). A pull and the wait for a
-    // container to be ready have a thread of their own (`container/pulling.rs`). Past four, jobs queue.
+    // work: mostly short, but the file lock waits up to 1 s for another doze, and a request's long jobs (lint,
+    // `up`'s resolver wait) run for seconds, so those hold two at most (`Daemon::heavy`). Whatever waits for the
+    // containers engine, a reset's wipe too, has a thread of its own (`doze_os::task::apart`): one that hangs would take
+    // all four, and then the daemon serves nobody. Past four, jobs queue.
     let rt = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .max_blocking_threads(4)
@@ -329,13 +332,21 @@ fn say_line(line: String) {
     crate::say::say(format_args!("{line}"));
 }
 
-/// Waits until the daemon is asked to stop, or ends by itself (who decided that says why), and says so.
-async fn until_asked(stop: &mut doze_os::signal::Stop, daemon: &Daemon) {
+/// Waits until the daemon is asked to stop, or ends by itself (who decided that says why). From then on it says that it stops.
+async fn until_asked(
+    stop: &mut doze_os::signal::Stop,
+    daemon: &Daemon,
+    run: &RunDir,
+) -> crate::stopping::Stopping {
     let why = tokio::select! {
         asked = stop.next() => asked.map_or_else(|e| format!(" ({e})"), |()| " (asked to)".into()),
         () = daemon.left() => String::new(),
     };
-    crate::say::say(format_args!("stopping{why}"));
+    if let Some(kept) = &daemon.inner.kept {
+        kept.close();
+    }
+    let mut say = || crate::say::say(format_args!("stopping{why}"));
+    crate::stopping::Stopping::begin(daemon.engine(), run, &mut say)
 }
 
 async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
@@ -350,7 +361,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     let mut assembled = assemble(config, &build.version, catalog.clone(), BTreeMap::new()).await?;
     crate::started_pins::add_new(&run, &crate::started_pins::lock_of(config));
     // Before the front opens and anything can start: what a daemon of this stack that was killed left running.
-    running::stop_leftovers(&assembled.engine, &assembled.cfg).await;
+    running::stop_leftovers(&assembled).await;
     let resets = running::finish_resets(&assembled.engine, &assembled.containers.now()).await;
     let front = Arc::new(assembled.open_front());
     let Assembled {
@@ -371,7 +382,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     catalog.attach(&engine);
     // Loading took a while: one started meanwhile still wins.
     refuse_if_running(&run)?;
-    let info = info_of(&cfg, build);
+    let kept = crate::came_back::Kept::start(&run, &engine).await;
     // The idle reaper and the health prober (Go's `RunReaper`, `RunHealthProber`), and the module pool's own.
     let background = engine.background();
     let modules = doze_os::task::spawn(running::reap_modules(catalog.clone()));
@@ -382,11 +393,12 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
         BTreeMap::new(),
         front.clone(),
     );
-    let daemon = Daemon::new(engine.clone(), labels, info)
+    let daemon = Daemon::new(engine.clone(), labels, info_of(&cfg, build))
         .with_modules(instances)
         .with_containers(containers.clone())
         .with_uses(uses)
         .with_live(live)
+        .with_kept(kept)
         .sharing_if(&cfg, crate::entry::this_program());
     crate::resets_owed::hold(&daemon, resets);
     daemon.answer_front_of(&front, tls, cfg.stack(), PathBuf::from(&cfg.dir));
@@ -395,18 +407,17 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     let (stack, socket) = (cfg.stack(), run.socket());
     let serving = serve(&daemon, &run)?;
     crate::say::say(format_args!("serving {stack} on {}", socket.display()));
-    until_asked(&mut stop, &daemon).await;
-    let stopping = crate::stopping::Stopping::begin(&engine, &run);
+    let stopping = until_asked(&mut stop, &daemon, &run).await;
     daemon.closes();
     serving.stop();
-    crate::admin::let_work_end(&daemon, WORK_WAIT, &mut say_line).await;
+    crate::admin::let_work_end(&daemon, WORK_WAIT, stopping.told_now(), &mut say_line).await;
     // Before the front closes, which releases every name: parked, they keep resolving until the stack is back.
     zone.park();
     modules.abort();
     meters.abort();
     drop((background, shared));
-    running::shut_down(&engine, stop, &stopping).await;
-    running::settle_containers(settling, &containers, &daemon, owned).await;
+    running::shut_down(&engine, &containers, stop, &stopping).await;
+    running::settle_containers(settling, &containers, (&daemon, owned), &stopping).await;
     daemon.last_words().await;
     front.close();
     zone.close().await;

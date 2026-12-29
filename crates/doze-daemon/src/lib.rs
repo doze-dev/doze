@@ -14,8 +14,12 @@
 
 pub mod address;
 mod admin;
+pub mod after_stop;
+mod answers;
+pub mod asleep;
 mod blocks;
 mod ca_env;
+pub mod came_back;
 pub mod catalog;
 mod client;
 mod console;
@@ -41,6 +45,7 @@ pub mod moved_ports;
 pub mod names;
 pub mod not_loaded;
 pub mod not_ours;
+mod not_stopped;
 pub mod notices;
 mod outbox;
 mod own_url;
@@ -309,9 +314,12 @@ pub(crate) struct Inner {
     pub(crate) leaves: tokio::sync::watch::Sender<bool>,
     /// Connections open now.
     pub(crate) open: Arc<AtomicUsize>,
-    /// Long blocking jobs a request can start (reading doze.hcl again, lint, deleting a data folder): two at a time, so
+    /// Long blocking jobs a request can start (reading doze.hcl again, lint): two at a time, so
     /// they never hold all of the runtime's blocking threads that log follows and journal reads need.
     pub(crate) heavy: Arc<tokio::sync::Semaphore>,
+    /// A test that has this keeps every reset before its wipe.
+    #[cfg(test)]
+    pub(crate) wipes: Arc<tokio::sync::Mutex<()>>,
     /// Recent meter readings.
     pub(crate) meters: meters::Ring,
     /// What the stack's containers use, as the containers engine last said.
@@ -340,6 +348,8 @@ pub(crate) struct Inner {
     pub(crate) door: door::Door,
     /// Who holds the port each failed start could not have, beside the words it wrote (`held`): views' `held_by`.
     pub(crate) held: Arc<held::Said>,
+    /// What it keeps for the daemon that brings the project back after a restart; `None` in a test's.
+    pub(crate) kept: Option<Arc<came_back::Kept>>,
 }
 
 /// A running server; dropping it does not stop it, [`Serving::stop`] does.
@@ -379,6 +389,8 @@ impl Daemon {
             leaves: tokio::sync::watch::Sender::new(false),
             open: Arc::default(),
             heavy: Arc::new(tokio::sync::Semaphore::new(HEAVY)),
+            #[cfg(test)]
+            wipes: Arc::default(),
             meters: meters::Ring::default(),
             usage: Arc::default(),
             modules: entry::Modules::default(),
@@ -393,6 +405,7 @@ impl Daemon {
             host: None,
             door: door::Door::default(),
             held: Arc::default(),
+            kept: None,
         };
         Daemon {
             inner: Arc::new(inner),
@@ -432,6 +445,15 @@ impl Daemon {
     pub(crate) fn with_uses(mut self, uses: share::Uses) -> Daemon {
         if let Some(inner) = Arc::get_mut(&mut self.inner) {
             inner.uses = uses;
+        }
+        self
+    }
+
+    /// What it keeps for the one after a restart. Before [`Daemon::serve`] and before it is cloned.
+    #[must_use]
+    pub(crate) fn with_kept(mut self, kept: Arc<came_back::Kept>) -> Daemon {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.kept = Some(kept);
         }
         self
     }

@@ -54,7 +54,7 @@ pub(crate) fn spawn(e: &Engine, name: &str, when: When, s: Start) {
         // A cancel drops the start where it is: a step it ran is asked to stop, then a process it started is stopped as a
         // running one is, each with its grace. Then the instance is asleep. A task watches its cancel itself: its
         // command is asked to stop, and its end journalled (Go's "was stopped").
-        let res = if !rerun && let Some(err) = barred(&e, &name, boot) {
+        let res = if !rerun && let Some(err) = barred(&e, &name, boot).await {
             Err(err)
         } else if task {
             crate::tasks::run::run(&e, &name, boot, &cause, force, cancel.clone()).await
@@ -138,8 +138,8 @@ async fn stop_left(e: &Engine, name: &str, boot: u64, left: &launch::Left) {
 }
 
 /// Why start `boot` of `name`, of any kind, may not begin.
-fn barred(e: &Engine, name: &str, boot: u64) -> Option<Error> {
-    launch::blocked(e, &e.service(name).ok()?, boot)
+async fn barred(e: &Engine, name: &str, boot: u64) -> Option<Error> {
+    launch::blocked(e, &e.service(name).ok()?, boot).await
 }
 
 /// What the waiters of a cancelled start of `name` hear.
@@ -357,22 +357,39 @@ pub(super) async fn prepare(
 
 /// A command something fetches: present and checked at each start, run in it unless its block set `dir`.
 async fn fetched<'a>(
+    e: &Engine,
     name: &str,
     spec: &'a ProcessSpec,
 ) -> Result<std::borrow::Cow<'a, ProcessSpec>, Error> {
     let Some(d) = &spec.download else {
         return Ok(std::borrow::Cow::Borrowed(spec));
     };
+    let at = e.at(name, format!("downloading {}", d.url));
     let root = d
         .fetch
         .fetch(&d.url)
         .await
         .map_err(|err| Error::Failed(format!("{name}: {err}")))?;
+    drop(at);
     let mut s = spec.clone();
     if !d.dir_set {
         s.dir = root;
     }
     Ok(std::borrow::Cow::Owned(s))
+}
+
+/// What the program of `name` gets of its `env_file`; `None`: it has none, or that is not there.
+async fn read_env(
+    e: &Engine,
+    name: &str,
+    spec: &ProcessSpec,
+) -> Result<Option<BTreeMap<String, String>>, Error> {
+    let Some(file) = &spec.env_file else {
+        return Ok(None);
+    };
+    let vars = crate::env_at_start::read(e, name, file).await;
+    let vars = vars.map_err(|why| Error::Failed(format!("{name}: {why}")))?;
+    Ok(vars.map(|vars| spec.gets_of(vars)))
 }
 
 /// How often a plan that takes long is looked at.
@@ -389,16 +406,18 @@ async fn process_plan(
     let io = |what: &str, err: std::io::Error| {
         Error::Failed(format!("{what} for \"{}\": {err}", svc.name))
     };
-    let spec = &*fetched(&svc.name, spec).await?;
+    let spec = &*fetched(e, &svc.name, spec).await?;
     let private = if spec.proxied() {
         Some(crate::ports::free_port().map_err(|err| io("a free port", err))?)
     } else {
         None
     };
+    // Before `setup`, which gets it too. A pipe is read this once.
+    let before = read_env(e, &svc.name, spec).await?;
     let at = StepEnv {
         dir: spec.dir.clone(),
         env: {
-            let mut env = spec.env_for(ctx, private);
+            let mut env = spec.env_with(ctx, private, before.clone().unwrap_or_default());
             crate::process::with_extra(&mut env, &e.stack().extra_env);
             env
         },
@@ -406,9 +425,13 @@ async fn process_plan(
         cut: Some(step_of(e, &svc.name)),
     };
     if steps::setup_needed(&ctx.data_dir, &spec.setup) {
-        let ran = steps::run(Moment::Setup, &spec.setup, &at, log, |r| {
-            step_event(e, &svc.name, r)
-        })
+        let ran = steps::run(
+            (e, &svc.name),
+            (Moment::Setup, &spec.setup),
+            &at,
+            log,
+            |r| step_event(e, &svc.name, r),
+        )
         .await;
         if let Err(msg) = ran {
             e.update(|c| c.m.table_mut().set_tainted(&svc.name, true));
@@ -419,7 +442,10 @@ async fn process_plan(
         }
     }
     // Read once, after `setup`, which may write it: what the program gets is what a save is compared with.
-    let from_file = spec.env_file_vars().unwrap_or_default();
+    let from_file = match (before, &spec.env_file) {
+        (Some(vars), Some(file)) if !file.is_file() => vars,
+        _ => read_env(e, &svc.name, spec).await?.unwrap_or_default(),
+    };
     let planned = spec
         .planned_with(ctx, private, from_file.clone())
         .map_err(Error::Failed)?;
@@ -556,7 +582,7 @@ async fn on_ready(
     let Some((steps, at)) = steps.filter(|(s, _)| !s.is_empty()) else {
         return Ok(());
     };
-    let ran = steps::run(Moment::OnReady, &steps, &at, log, |r| {
+    let ran = steps::run((e, name), (Moment::OnReady, &steps), &at, log, |r| {
         step_event(e, name, r)
     })
     .await;

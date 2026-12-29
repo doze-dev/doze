@@ -201,7 +201,7 @@ fn launchctl(x: &Run<'_, '_>, args: &[&str]) -> Result<(), String> {
 /// `Err(n)`: `n` containers run. An engine that does not answer is idle.
 pub(crate) fn quiesce_now(x: &Run<'_, '_>) -> Result<(), usize> {
     let place = place::of(x.io);
-    let Ok(mut conn) = Conn::open(x, &place) else {
+    let Ok(mut conn) = Conn::open_as(x, &place, "cli") else {
         return Ok(());
     };
     match conn.try_call(Op::EngineStop {
@@ -224,7 +224,7 @@ pub(crate) fn quiesce_now(x: &Run<'_, '_>) -> Result<(), usize> {
 /// Stops every container and the engine, which then exits: before its job is removed.
 pub(crate) fn stop_all(x: &Run<'_, '_>) {
     let place = place::of(x.io);
-    if let Ok(mut conn) = Conn::open(x, &place) {
+    if let Ok(mut conn) = Conn::open_as(x, &place, "cli") {
         let _ = conn.try_call(Op::EngineStop {
             force: true,
             exit: true,
@@ -252,16 +252,16 @@ fn hand_started(x: &Run<'_, '_>, m: &Mac, job: &Job) -> Result<(), Problem> {
     Ok(())
 }
 
+/// How long another install of this home is waited for: it copies the engine's files and starts it.
+const INSTALLS_WITHIN: std::time::Duration = std::time::Duration::from_secs(120);
+
 /// Holds the installs of this home off each other (the app at its start and a command typed at the same moment).
-pub(super) fn lock(engines: &Path) -> Result<std::fs::File, Problem> {
+pub(super) fn lock(engines: &Path) -> Result<doze_os::fs::Lock, Problem> {
     doze_os::fs::create_private(engines).map_err(|e| {
         doze_containers_view::context::unwritable(&engines.display().to_string(), &e.to_string())
     })?;
-    let file = std::fs::File::create(engines.join(".install.lock"))
-        .map_err(|e| machine(&format!("{}: {e}", engines.display())))?;
-    file.lock()
-        .map_err(|e| machine(&format!("{}: {e}", engines.display())))?;
-    Ok(file)
+    doze_os::fs::lock_within(&engines.join(".install.lock"), INSTALLS_WITHIN)
+        .map_err(|e| machine(&format!("{}: {e}", engines.display())))
 }
 
 /// The set this program carries (or `--from DIR`).
@@ -288,7 +288,8 @@ fn kept_word(why: Why) -> Kept {
 
 pub(crate) fn install(x: &mut Run<'_, '_>, a: &InstallEngine) -> Outcome {
     let m = Mac::of(x)?;
-    let held = lock(&m.engines)?;
+    // A dry run only looks: it makes no lock file, and waits for no install.
+    let held = (!a.dry_run).then(|| lock(&m.engines)).transpose()?;
     let mut state = State::read(&m.engines);
     let in_use = m.in_use();
     if a.previous {

@@ -8,6 +8,7 @@ use doze_desk::{StackKey, shared};
 use gpui::Context;
 
 use super::Acts;
+use crate::aside::Aside as _;
 
 impl Acts {
     /// A verb on `name`, a container a stack shares: says where it is done.
@@ -23,7 +24,7 @@ impl Acts {
             let ahead = {
                 let (hub, key) = (hub.clone(), key.clone());
                 cx.background_executor()
-                    .spawn(async move { hub.ahead(&key) })
+                    .aside(move || hub.ahead(&key))
                     .await
             };
             let _ = this.update(cx, |a, cx| {

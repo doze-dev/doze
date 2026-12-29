@@ -81,10 +81,12 @@ pub enum Look {
     Refused,
     /// Nobody can say now how it is.
     Unknown,
+    /// How it was when its daemon last said so, which does not answer any more ([`Instance::last_word`]).
+    Was(&'static Look),
 }
 
 impl Look {
-    /// Every look, in the order the help sheet explains them.
+    /// Every look, in the order the help sheet explains them; each may also be one that [`Look::Was`].
     pub const ALL: [Look; 18] = [
         Self::Awake,
         Self::Dozing,
@@ -134,6 +136,35 @@ impl Look {
             Self::Waiting => "waiting",
             Self::Refused => "refused",
             Self::Unknown => "unknown",
+            Self::Was(l) => match l {
+                Self::Running => "was running",
+                Self::Awake => "was awake",
+                Self::Dozing => "was dozing",
+                Self::Waking => "was waking",
+                Self::Crashing => "was crashing",
+                Self::Asleep => "was asleep",
+                Self::Restarting => "was restarting",
+                Self::Stopping => "was stopping",
+                Self::Waiting => "was waiting",
+                // How these are does not change by itself.
+                l => l.word(),
+            },
+        }
+    }
+
+    /// This look as the last one heard of.
+    #[must_use]
+    pub fn was(self) -> Look {
+        static ALL: [Look; 18] = Look::ALL;
+        ALL.iter().find(|l| **l == self).map_or(self, Look::Was)
+    }
+
+    /// The look itself, whether it is now or was.
+    #[must_use]
+    pub const fn itself(self) -> Look {
+        match self {
+            Self::Was(l) => *l,
+            l => l,
         }
     }
 
@@ -152,6 +183,7 @@ impl Look {
             Self::Tainted => "!",
             Self::Asleep => "·",
             Self::Unknown => "?",
+            Self::Was(l) => l.glyph(),
         }
     }
 
@@ -159,7 +191,12 @@ impl Look {
     #[must_use]
     pub fn tone(self) -> Tone {
         match self {
-            Self::Paused | Self::Off | Self::Stopped | Self::NotRun | Self::Asleep => Tone::Dim,
+            Self::Paused
+            | Self::Off
+            | Self::Stopped
+            | Self::NotRun
+            | Self::Asleep
+            | Self::Was(_) => Tone::Dim,
             Self::Running | Self::Waking | Self::Restarting | Self::Waiting | Self::Stopping => {
                 Tone::Cool
             }
@@ -175,6 +212,12 @@ impl Look {
 /// tray, `doze status` (table, tree and `--json`), `doze why` and the dry runs. (Go: `LookOf`.)
 #[must_use]
 pub fn look(v: &Instance) -> Look {
+    let l = look_said(v);
+    if v.last_word { l.was() } else { l }
+}
+
+/// The look, by what its daemon said.
+fn look_said(v: &Instance) -> Look {
     let booting = v.state == State::Booting;
     if v.paused {
         Look::Paused
@@ -220,12 +263,14 @@ pub fn awake_now(v: &Instance) -> bool {
     matches!(v.state, State::Active | State::Idle)
 }
 
-/// Something is wrong with it: it is crashing, has failed, or is a task whose last run failed. (Go: `Troubled`.)
+/// Something is wrong with it: it is crashing, has failed, or is a task whose last run failed. Of one whose daemon does
+/// not answer nobody knows: that is what is wrong. (Go: `Troubled`.)
 #[must_use]
 pub fn troubled(v: &Instance) -> bool {
-    matches!(v.state, State::Crashing | State::Failed | State::Error)
-        || v.last_run_failed()
-        || look(v) == Look::Refused
+    !v.last_word
+        && (matches!(v.state, State::Crashing | State::Failed | State::Error)
+            || v.last_run_failed()
+            || look(v) == Look::Refused)
 }
 
 /// Where its switch stands, the same on every surface: on while it is up or on its way (awake, dozing, waking, and

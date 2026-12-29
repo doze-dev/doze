@@ -46,6 +46,8 @@ pub struct Stack {
     pub row: usize,
     /// The selected service itself, by id, so the selection stays on it when the list's sort moves the rows.
     pub(crate) picked: Option<String>,
+    /// The service that was picked went, and the person has not moved or been told since.
+    pub(crate) gone: Option<crate::selection::Gone>,
     /// The files the group names, and which of them is shown.
     pub files: Vec<String>,
     /// The one shown.
@@ -104,6 +106,7 @@ pub(crate) fn open(m: &mut Model, kind: GroupKind, cmds: &mut Vec<Cmd>) {
         focus: Part::Services,
         row: 0,
         picked: None,
+        gone: None,
         files: Vec::new(),
         file_at: 0,
         file: FileBody::Reading,
@@ -140,7 +143,7 @@ pub(crate) fn file_read(m: &mut Model, path: &str, answer: Result<String, String
 }
 
 /// Lines of the log of container `id`: merged in when it is a member being read. Whether it was.
-pub(crate) fn log_lines(m: &mut Model, id: &str, lines: Vec<String>) -> bool {
+pub(crate) fn log_lines(m: &mut Model, id: &str, lines: Vec<String>, skipped: usize) -> bool {
     let reading = |s: &&Stack| s.reading.iter().any(|r| r == id);
     let Some(kind) = m.stack.as_ref().filter(reading).map(|s| s.kind.clone()) else {
         return false;
@@ -158,6 +161,7 @@ pub(crate) fn log_lines(m: &mut Model, id: &str, lines: Vec<String>) -> bool {
         if !lines.is_empty() && !s.spoke.iter().any(|r| r == id) {
             s.spoke.push(id.to_owned());
         }
+        s.logs.skip(skipped);
         s.logs.merge(&service, width, lines);
     }
     true
@@ -313,7 +317,7 @@ fn all_sleep(m: &mut Model, kind: &GroupKind, cmds: &mut Vec<Cmd>) {
     m.refused = None;
     m.said = Some((said, m.now_ms));
     if !each.is_empty() {
-        cmds.push(Cmd::Each(each));
+        cmds.push(Cmd::Together(each));
     }
 }
 
@@ -333,8 +337,8 @@ pub(crate) fn would_stop(m: &Model, kind: &GroupKind) -> Vec<String> {
     stops.iter().map(|c| c.name.clone()).collect()
 }
 
-/// A yes to the question: every member that is not stopped is, dependants first; a doze stack's are turned off by
-/// their stack.
+/// A yes to the question: every member that is not stopped is, all asked at once, so that leaving the view leaves none
+/// of them running; a doze stack's are turned off by their stack.
 pub(crate) fn stop_all(m: &mut Model, kind: &GroupKind, cmds: &mut Vec<Cmd>) {
     let members = members(m, kind);
     let stops = words::to_stop(&members);
@@ -355,12 +359,15 @@ pub(crate) fn stop_all(m: &mut Model, kind: &GroupKind, cmds: &mut Vec<Cmd>) {
         }
     }
     if !each.is_empty() {
-        cmds.push(Cmd::Each(each));
+        cmds.push(Cmd::Together(each));
     }
 }
 
 /// A key while the services have the keys.
 fn on_services(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) -> bool {
+    if key == Key::Enter && crate::selection::missed_service(m) {
+        return true;
+    }
     let Some(s) = &mut m.stack else { return false };
     let kind = s.kind.clone();
     let ids: Vec<String> = rows(m, &kind).into_iter().map(|r| r.id).collect();
@@ -383,6 +390,9 @@ fn on_services(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) -> bool {
         Key::Down | Key::Up | Key::PageDown | Key::PageUp | Key::Home | Key::End
     ) || matches!(key, Key::Char('j' | 'k' | 'g' | 'G'));
     debug_assert!(moves || s.row == before);
+    if moves {
+        s.gone = None;
+    }
     match key {
         _ if moves => {}
         Key::Char('l') => s.focus = Part::Logs,
@@ -464,6 +474,12 @@ fn on_logs(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) -> bool {
                 file: log_words::file_name(s.kind.label()),
                 lines: s.logs.lines.iter().cloned().collect(),
             });
+            true
+        }
+        // The logs of no member are being read, as far as the screen knows: all are, again (`beside`). What is there
+        // already is not kept twice.
+        Took::Again => {
+            s.reading.clear();
             true
         }
         Took::Nothing => false,

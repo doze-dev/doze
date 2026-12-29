@@ -181,7 +181,7 @@ pub fn path_line(
             });
         }
     }
-    if !v.state.awake() && !words::troubled(v) && v.kind != Kind::Task {
+    if !v.state.awake() && !because.is_empty() && !words::troubled(v) && v.kind != Kind::Task {
         parts.push(because.to_owned());
     }
     parts.join(" · ")
@@ -377,7 +377,7 @@ fn sentence(v: &words::Instance, idle: Duration, pills: Vec<Pill>) -> (Vec<Pill>
 /// The countdown while it dozes. None for one that works: when that is done, and it sleeps, nobody knows.
 pub fn countdown(v: &words::Instance, idle: Duration, now: SystemTime) -> Option<Countdown> {
     let works = v.holders.iter().any(|h| matches!(h, Holder::Work(_)));
-    if v.state != State::Idle || works || idle.is_zero() {
+    if v.last_word || v.state != State::Idle || works || idle.is_zero() {
         return None;
     }
     let gone = now.duration_since(v.idle_since?).unwrap_or_default();

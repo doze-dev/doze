@@ -1,7 +1,9 @@
-// For the tests: a GitHub in memory, release keys made on the spot, and a program's header.
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+// For the tests: a GitHub in memory, Apple's commands without Apple, release keys made on the spot, and a program's header.
+import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import type { Answer, Run as Command } from "./apple";
+import { listing } from "./bundle";
 import type { Asset, Hub, Release, Run } from "./github";
 import { sha256 } from "./manifest";
 
@@ -69,6 +71,138 @@ export class FakeHub implements Hub {
     this.all = this.all.filter((x) => x.id !== r.id);
   };
   runs = async () => this.allRuns;
+}
+
+export const TEAM = "ABCDE12345";
+export const SHA1 = "A1".repeat(20);
+/** The words before a signature and before a ticket. An image has its own: the app's are in it already. */
+const marks = (path: string) => (path.endsWith(".dmg") ? ["\nIMAGE SIGNED", "\nIMAGE TICKET"] : ["\nSIGNED", "\nTICKET"]);
+/** An app's signature and its ticket, where the real ones are kept too. */
+const [SEAL, STAPLED] = ["Contents/_CodeSignature", "Contents/CodeResources"];
+
+/** Zips and disk images are tars here: Linux has neither ditto nor hdiutil. */
+function tar(...args: string[]): string {
+  const r = Bun.spawnSync(["tar", ...args]);
+  if (r.exitCode !== 0) throw new Error(`tar ${args.join(" ")}: ${r.stderr}`);
+  return r.stdout.toString();
+}
+
+/** codesign, security, ditto, hdiutil, notarytool and stapler as a Mac with a certificate has them. A signature is a line at the end of the
+ * file (a file of its own in an app, with what the app held then), so it goes where the bytes go; what is printed is worded as the real ones word it. */
+export class FakeApple {
+  log: string[][] = [];
+  /** What `security find-identity` lists. */
+  certificates = [{ sha1: SHA1, title: `Developer ID Application: A Person (${TEAM})` }];
+  profiles = ["notary"];
+  /** What becomes of a submission, and whether Apple has got that far. */
+  verdict = "Accepted";
+  answered = true;
+  /** Changes a signature as it is made: a flag codesign was not given, a clock that was not Apple's. */
+  spoil: (s: Record<string, unknown>) => void = () => {};
+  /** What the next signatures fail with, one each. */
+  stumbles: string[] = [];
+  /** How often Apple does not know a program yet, when asked whether it is notarised. */
+  unknown = 0;
+  /** How often a ticket is not there yet. */
+  late = 0;
+  /** How often an image is in use when it is to be unmounted. */
+  busy = 0;
+  /** The programs of each submission; an image is its own. */
+  sent: string[][] = [];
+
+  /** The commands of one tool, without its name. */
+  asked = (tool: string) => this.log.filter((c) => c.includes(tool)).map((c) => c.slice(c.indexOf(tool) + 1));
+
+  run: Command = (cmd, _show, to) => {
+    const r = this.answer(cmd);
+    if (to) writeFileSync(to, r.out);
+    return r;
+  };
+
+  private answer(cmd: string[]): Answer {
+    this.log.push(cmd);
+    const [tool, ...a] = cmd[0] === "xcrun" ? cmd.slice(1) : cmd;
+    const after = (flag: string) => (a.includes(flag) ? a[a.indexOf(flag) + 1] : undefined);
+    const ok = (out = "", err = ""): Answer => ({ code: 0, out, err });
+    const no = (err: string): Answer => ({ code: 1, out: "", err });
+    if (tool === "security") return ok(`${this.certificates.map((c, i) => `  ${i + 1}) ${c.sha1} "${c.title}"\n`).join("")}     ${this.certificates.length} valid identities found\n`);
+    if (tool === "ditto") {
+      const [from, to] = a.slice(-2);
+      if (a[0] === "-x") tar("-C", to, "-xf", from);
+      else if (a[0] !== "-c") cpSync(from, to, { recursive: true, verbatimSymlinks: true });
+      else if (a.includes("--keepParent")) tar("-C", dirname(from), "-cf", to, basename(from));
+      else tar("-C", from, "-cf", to, ".");
+      return ok();
+    }
+    if (tool === "hdiutil") {
+      if (a[0] === "create") tar("-C", after("-srcfolder") as string, "-cf", a.at(-1) as string, ".");
+      if (a[0] === "detach" && this.busy-- > 0) return no("hdiutil: couldn't unmount \"disk9\" - Resource busy");
+      if (a[0] === "attach") tar("-C", after("-mountpoint") as string, "-xf", a.at(-1) as string);
+      return ok();
+    }
+    if (tool === "stapler") return this.stapler(a[0], a[1], ok, no);
+    if (tool === "codesign") return this.codesign(a, after, ok, no);
+    if (tool !== "notarytool") throw new Error(`the tests have no ${tool}`);
+    if (!this.profiles.includes(after("--keychain-profile") ?? "")) return no(`Error: No Keychain password item found for profile: ${after("--keychain-profile")}`);
+    const id = "00000000-0000-4000-8000-00000000000";
+    if (a[0] === "history") return ok('{"history": []}');
+    if (a[0] === "submit") return ok(JSON.stringify({ id: `${id}${this.sent.push(this.names(a[1]))}`, message: "Successfully uploaded file" }));
+    if (!a[1]?.startsWith(id)) return no("Submission does not exist or does not belong to your team.");
+    if (a[0] === "log") return ok('{"status": "Invalid", "issues": [{"message": "The signature does not include a secure timestamp."}]}');
+    return ok(a[0] === "info" ? JSON.stringify({ id: a[1], status: this.answered ? this.verdict : "In Progress" }) : "");
+  }
+
+  /** What a file for the notary holds, by the names at its top. */
+  private names(path: string): string[] {
+    if (path.endsWith(".dmg")) return [basename(path)];
+    return [...new Set(tar("-tf", path).split("\n").map((l) => l.replace(/^\.\//, "").split("/")[0]).filter(Boolean))].sort();
+  }
+
+  /** A ticket is only there for what Apple was sent. */
+  private stapler(what: string, path: string, ok: () => Answer, no: (err: string) => Answer): Answer {
+    const TICKET = marks(path)[1];
+    const at = statSync(path).isDirectory() ? join(path, STAPLED) : path;
+    if (what === "validate") return existsSync(at) && readFileSync(at, "latin1").includes(TICKET) ? ok() : no(`${path} does not have a ticket stapled to it.`);
+    if (!this.sent.flat().includes(basename(path)) || this.late-- > 0) return no("CloudKit query for the ticket failed: Record not found. The staple and validate action failed! Error 65.");
+    appendFileSync(at, TICKET);
+    return ok();
+  }
+
+  private codesign(a: string[], after: (flag: string) => string | undefined, ok: (out?: string, err?: string) => Answer, no: (err: string) => Answer): Answer {
+    const given = a.at(-1) as string;
+    const app = given.endsWith(".app");
+    const holds = () => sha256(listing(given).filter((l) => !l.startsWith(SEAL) && !l.startsWith(STAPLED)).join("\n"));
+    const path = app ? join(given, SEAL) : given;
+    if (app && !existsSync(path)) writeFileSync(path, "");
+    const [SIGNED, TICKET] = marks(path);
+    const text = readFileSync(path, "latin1");
+    if (a.includes("--sign")) {
+      const who = after("--sign");
+      const cert = this.certificates.find((c) => c.sha1 === who);
+      const stumble = this.stumbles.shift();
+      if (stumble) return no(stumble);
+      if (who !== "-" && !cert) return no(`${who}: no identity found`);
+      const s = { holds: app ? holds() : undefined, title: cert?.title, runtime: after("--options") === "runtime", identifier: after("--identifier"), entitlements: a.includes("--entitlements") ? readFileSync(after("--entitlements") as string, "utf8") : "", timestamp: a.includes("--timestamp") };
+      this.spoil(s);
+      writeFileSync(path, text.split(SIGNED)[0], "latin1");
+      appendFileSync(path, `${SIGNED}${JSON.stringify(s)}`);
+      return ok("", `${path}: replacing existing signature`);
+    }
+    if (!text.includes(SIGNED)) return no(`${path}: code object is not signed at all`);
+    const s = JSON.parse(text.split(SIGNED)[1].split(TICKET)[0]);
+    if (app && s.holds !== holds()) return no(`${given}: a sealed resource is missing or invalid`);
+    if (a.includes("--check-notarization") && (!s.title || this.unknown-- > 0)) return no("test-requirement: code failed to satisfy specified code requirement(s)");
+    if (a.includes("--verify")) return ok();
+    if (a.includes("--entitlements")) return ok(s.entitlements);
+    const flags = [...(s.title ? [] : ["adhoc"]), ...(s.runtime ? ["runtime"] : [])];
+    return ok("", [
+      `Executable=${path}`,
+      `Identifier=${s.identifier}`,
+      `CodeDirectory v=20500 size=512 flags=0x10000(${flags.join(",") || "none"}) hashes=5+7 location=embedded`,
+      ...(s.title ? [`Authority=${s.title}`, "Authority=Developer ID Certification Authority", "Authority=Apple Root CA", `${s.timestamp ? "Timestamp" : "Signed Time"}=28 Dec 2026 at 21:00:00`] : ["Signature=adhoc"]),
+      `TeamIdentifier=${/\((\w+)\)$/.exec(s.title ?? "")?.[1] ?? "not set"}`,
+    ].join("\n"));
+  }
 }
 
 /** A key pair with no passphrase, and its line in allowed-signers. */

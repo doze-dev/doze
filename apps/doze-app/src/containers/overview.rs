@@ -16,20 +16,17 @@ const SAID_LINES: usize = 3;
 /// What it said: the last lines of its kept log, or why they could not be read.
 fn log_lines(t: &Tokens, v: &ContainersView, name: &str, last: Option<usize>) -> gpui::Div {
     let body = match &v.log {
-        Some((who, Ok(lines))) if who == name => {
-            let from = last.map_or(0, |n| lines.len().saturating_sub(n));
-            let shown: Vec<&String> = lines.iter().skip(from).collect();
+        Some((who, read)) if who == name => {
+            let from = last.map_or(0, |n| read.lines.len().saturating_sub(n));
+            let shown: Vec<&String> = read.lines.iter().skip(from).collect();
             if shown.is_empty() {
-                return div().text_color(t.dim).child("Nothing written yet.");
+                return div().text_color(t.dim).child(s(read.nothing()));
             }
             let zone = crate::instance::ui::zone().0;
             shown
                 .into_iter()
                 .map(|l| super::logs::stamped_line(t, l, zone, t.dim))
                 .collect::<Vec<_>>()
-        }
-        Some((who, Err(why))) if who == name => {
-            vec![div().text_color(t.dim).child(s(why)).into_any_element()]
         }
         _ => vec![div().text_color(t.dim).child("reading…").into_any_element()],
     };

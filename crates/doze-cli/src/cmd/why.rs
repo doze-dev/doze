@@ -5,6 +5,7 @@
 
 use crate::cli::args::Service;
 use crate::ctx::Ctx;
+use crate::notice::Notices;
 use crate::output::{Done, Mode, Outcome};
 use crate::paint::Paint;
 use crate::stack::{self, Stack};
@@ -14,7 +15,7 @@ use doze_display::{Event, EventKind};
 use serde::Serialize;
 use std::time::SystemTime;
 
-pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Service) -> Outcome {
+pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Service, notices: &mut Notices) -> Outcome {
     let stack = Stack::find(ctx, mode)?;
     let live = match stack.read()? {
         Some(c) => {
@@ -23,6 +24,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Service) -> Outcome {
             let Some(v) = stack::declared(&snap).find(|v| v.name == a.name).cloned() else {
                 return Err(stack::not_declared(&snap, &a.name));
             };
+            super::status::engine_silent(ctx, std::slice::from_ref(&v), notices);
             let words_snap = words::snapshot(snap.idle_timeout.to_std(), &snap.instances);
             let mut because = doze_display::because(&words::instance(&v), &words_snap, ctx.now);
             // A row has no room for the reason; here it is the answer.
@@ -48,7 +50,20 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Service) -> Outcome {
     let said = events.iter().map(|(k, e)| Said::of(k, e, &zone)).collect();
     let mut why = Why::of(&a.name, live, said).trimmed();
     why.used_by = users(ctx, why.live.as_ref());
+    why.first_start = first_start(ctx, mode, &stack, &a.name);
     Ok(Done::ok(View::Why(Box::new(why))))
+}
+
+/// What a first start of it that was not finished says, and the ways out: as a start of it is refused. Nothing once it is up.
+fn first_start(ctx: &Ctx<'_>, mode: &Mode, stack: &Stack, name: &str) -> Vec<String> {
+    let cfg = crate::config::shape_of(ctx, mode, &stack.project);
+    let all = cfg.map(|cfg| doze_daemon::container::unfinished_noted(&cfg));
+    let of = all
+        .unwrap_or_default()
+        .into_iter()
+        .find(|u| u.block() == name);
+    of.map(|u| vec![u.happened(), u.there(), u.ways()])
+        .unwrap_or_default()
 }
 
 /// The projects that use the shared container `v` is, as the daemon that runs it has them.
@@ -115,6 +130,9 @@ pub struct Why {
     #[serde(skip_serializing_if = "String::is_empty")]
     because: String,
     restarts: i64,
+    /// What there is to say of a first start that was not finished, a sentence each.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    first_start: Vec<String>,
     /// The projects that use it, when it is a container that projects share.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     used_by: Vec<String>,
@@ -144,6 +162,7 @@ impl Why {
                 .map(|(v, _)| words::look(v).word().to_owned())
                 .unwrap_or_default(),
             because: live.as_ref().map(|(_, b)| b.clone()).unwrap_or_default(),
+            first_start: Vec::new(),
             restarts: live.as_ref().map_or(0, |(v, _)| v.restart_count),
             events,
             used_by: Vec::new(),
@@ -182,6 +201,12 @@ impl Why {
                 p.bold(&self.name),
                 p.dim("· doze is not running; from the journal:")
             ));
+        }
+        // A start that was refused for it has said all of it already.
+        if !doze_daemon::container::unfinished::is_refusal(&self.because) {
+            for said in &self.first_start {
+                out.push_str(&format!("  {said}\n"));
+            }
         }
         let last = |pick: fn(&EventKind) -> bool| {
             self.events

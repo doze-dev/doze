@@ -32,6 +32,8 @@ pub struct Container {
     pub view: ContainerView,
     /// doze's.
     pub told: Told,
+    /// How often it failed lately and was started again, as the engine's notice says ([`crate::restarting::tell`]).
+    pub failures: u32,
 }
 
 impl Container {
@@ -47,6 +49,7 @@ impl From<ContainerView> for Container {
         Container {
             view,
             told: Told::default(),
+            failures: 0,
         }
     }
 }

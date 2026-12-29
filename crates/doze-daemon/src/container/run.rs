@@ -124,6 +124,7 @@ fn run(a: Args) -> Result<u8, String> {
 
 /// Output of the container as this process's own: stderr's (2) to stderr, the rest to stdout.
 fn say(stream: u8, text: &[u8]) {
+    let text = &*super::ready_words::line_without_command(text);
     fn all(mut to: impl Write, text: &[u8]) {
         let _ = to.write_all(text).and_then(|()| to.flush());
     }

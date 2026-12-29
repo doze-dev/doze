@@ -11,9 +11,9 @@ use doze_control::{
     ShareProject, Subscription, Topic, codec, fault,
 };
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::sync::Notify;
@@ -26,6 +26,11 @@ const SAY_EVERY: Duration = Duration::from_secs(3);
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 /// How long a check waits for one that starts or ends: it may be stopping what a killed one left (15 s).
 const CHECK_WAIT: Duration = Duration::from_secs(20);
+/// How often one that says nothing is greeted before that is the answer. A greeting waits five seconds.
+const GREETINGS: u32 = 2;
+/// How long that is the answer for a check that comes next, so a project with several shared containers does not wait for the
+/// same silence for each. Whoever needs one greets it for itself, whatever another waited.
+const SILENT_FOR: Duration = Duration::from_secs(20);
 /// How often a daemon that went away between being found and being asked is looked for again.
 const TRIES: u32 = 3;
 /// How long after an orderly stop another daemon in its place is looked for each second: a newer doze starts its own at
@@ -52,6 +57,8 @@ pub(crate) struct Hidden {
     /// An older one said that it ends for this doze. Nothing here asks a second time: were the program at `exe` the
     /// older doze, each would end the one before it for ever.
     took_over: Arc<AtomicBool>,
+    /// When it last let somebody wait in vain, and what that one was told.
+    silent: Arc<Mutex<Option<(Instant, String)>>>,
 }
 
 /// What there is of it when nobody answers.
@@ -82,12 +89,14 @@ impl Hidden {
             data,
             reached: Arc::default(),
             took_over: Arc::default(),
+            silent: Arc::default(),
         }
     }
 
     /// A connection to it, started first when it is not there. Blocks.
     pub(crate) fn connect(&self) -> Result<Connection, String> {
         let mut last = String::new();
+        let mut greetings = GREETINGS;
         for _ in 0..TRIES {
             match self.up() {
                 Ok(()) => {}
@@ -101,7 +110,19 @@ impl Hidden {
                 Ok(c) if self.replaced(&c) => "it is ending".clone_into(&mut last),
                 Ok(c) => {
                     self.reached.notify_one();
+                    self.said_silent(None);
                     return Ok(c);
+                }
+                Err(Error::NoHello(why)) => {
+                    // Whoever waits for the start of this stack's daemon reads it in the log, and waits on.
+                    say(&format!("{} does not answer yet: {why}", self.who()));
+                    greetings = greetings.saturating_sub(1);
+                    last = self.silent(&why);
+                    if greetings == 0 {
+                        self.said_silent(Some(&last));
+                        return Err(last);
+                    }
+                    continue;
                 }
                 Err(e) if gone(&e) || leaving(&e) => last = e.to_string(),
                 Err(e) => return Err(e.to_string()),
@@ -195,7 +216,11 @@ impl Hidden {
         };
         let until = Instant::now() + CHECK_WAIT;
         loop {
-            let e = match self.there() {
+            let there = match self.was_silent() {
+                Some(why) => Err(why),
+                None => self.there(),
+            };
+            let e = match there {
                 Ok(c) => match c.share_ask(Op::ShareJoin, ask.clone()) {
                     Err(e) if gone(&e) || leaving(&e) => said(&e),
                     answer => return answer.map_err(|e| said(&e)),
@@ -205,6 +230,10 @@ impl Hidden {
             let on_disk = super::judge_on_disk(&self.home, &ask.project, &ask.name, Some(settings));
             if let Some(judged) = on_disk {
                 return judged.map_err(|e| said(&e));
+            }
+            // It has a socket and says nothing: that was waited for.
+            if let Some(why) = self.was_silent() {
+                return Err(why);
             }
             // One is starting or ending: it has the lock and no socket.
             if Instant::now() > until {
@@ -222,7 +251,48 @@ impl Hidden {
             return Err("it is not running".into());
         }
         let c = Client::socket(self.run.socket()).named("stack").dial();
-        c.map_err(|e| e.to_string())
+        c.map_err(|e| match e {
+            Error::NoHello(why) => {
+                let why = self.silent(&why);
+                self.said_silent(Some(&why));
+                why
+            }
+            e => e.to_string(),
+        })
+    }
+
+    /// Of a check. What whoever waited in vain for it a moment ago was told.
+    fn was_silent(&self) -> Option<String> {
+        let last = self.silent.lock().unwrap_or_else(PoisonError::into_inner);
+        let (at, why) = last.as_ref()?;
+        (at.elapsed() < SILENT_FOR).then(|| why.clone())
+    }
+
+    fn said_silent(&self, why: Option<&str>) {
+        *self.silent.lock().unwrap_or_else(PoisonError::into_inner) =
+            why.map(|why| (Instant::now(), why.to_owned()));
+    }
+
+    /// The process that has its lock, where that says who it is.
+    fn pid(&self) -> Option<u32> {
+        match lock_holder(&self.data) {
+            LockHolder::Named { pid, .. } => Some(pid),
+            _ => None,
+        }
+    }
+
+    fn who(&self) -> String {
+        let pid = self.pid().map(|pid| format!(" (pid {pid})"));
+        format!(
+            "doze's daemon for shared containers{}",
+            pid.unwrap_or_default()
+        )
+    }
+
+    /// It took the connection and said nothing: `why`, for a person. `doze down` ends the project's own daemon and never this
+    /// one, so the way out is its pid.
+    fn silent(&self, why: &str) -> String {
+        doze_control::shared::silence(self.pid(), why).replace('\n', ". ")
     }
 
     /// The daemon at `c` is an older doze's and ends to make room, as nobody uses it. In use, or too old to know the
@@ -343,6 +413,8 @@ impl Hidden {
             exe: &self.exe,
             config: &self.config,
             vars: &[],
+            asleep: crate::asleep::is(),
+            in_its_place: false,
         };
         ctl::start_apart(&self.run, &start, &self.home, &mut |line| say(line))
             .map(drop)

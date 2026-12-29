@@ -1,6 +1,7 @@
 //! The Engine page's Docker card, "Run the checks" and "Engine log": the commands' own library
 //! (`doze-containers-cli`), called as `doze containers …` is, so the app says what the CLI says. Each reads the
 //! machine or waits on the engine: call them off the UI thread.
+#![allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 
 use std::ffi::OsString;
 use std::io;
