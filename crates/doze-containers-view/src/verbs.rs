@@ -138,6 +138,14 @@ pub fn sleep_force_named(inv: &Invocation) -> Problem {
 /// `rest` is what else was typed (` --force`, ` -f`).
 #[must_use]
 pub fn engine_verb(verb: &str, rest: &str, inv: &Invocation) -> Problem {
+    if verb == "restart" {
+        // The engine has no such verb: it is stopped, and starts when it is needed.
+        return Problem::new(
+            codes::USAGE,
+            "`restart` stops containers and starts them again: name one",
+        )
+        .fix(format!("{}   (lists them)", inv.cmd("ps -a")));
+    }
     let what = match verb {
         "logs" => "prints a container's output",
         "start" => "starts containers",
@@ -154,6 +162,10 @@ pub fn engine_verb(verb: &str, rest: &str, inv: &Invocation) -> Problem {
 /// A container verb given a flag that was the engine's (`stop --force web`).
 #[must_use]
 pub fn engine_flag(verb: &str, flag: &str, inv: &Invocation) -> Problem {
+    if verb == "restart" {
+        return Problem::new(codes::USAGE, format!("`restart` takes no {flag}"))
+            .fix(inv.cmd("restart <container>"));
+    }
     Problem::new(
         codes::USAGE,
         format!("{flag} is the engine's: `{verb}` with a container takes no {flag}"),
