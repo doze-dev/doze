@@ -26,6 +26,7 @@ says who writes what, and which rules keep it from being lost.
 | `names.json`, `names.ports.json`, `routes.json`, `ca/` | names, their ports, the domains sent to doze, and the certificate authority |
 | `modules/`, `downloads/`, `cache/`, `registry/`, `registry-seen` | what was fetched, and the newest index seen |
 | `settings.json` | what `doze settings` set for every project |
+| `after-restart.json` | what the login item did last: in which start of the computer, which doze it was, and why the login shell did not answer. Never a value of the shell's ([restart.md](restart.md)) |
 | `desk/`, `reports/` | the app's settings; what `doze bug` wrote |
 
 ## One project's state
@@ -45,6 +46,7 @@ for that reason, though on a Mac they are one folder.
 | `run/blocks.json`, `settings.prints`, `modules.pins` | what it started with, as prints and not as values, for `doze up` to compare |
 | `run/places.json` | where each container's data is |
 | `run/ports.given` | which port each block got without names |
+| `run/came-back` | which blocks are off, pinned, or run without an address, for after a restart |
 | `run/journal.jsonl`, `run/doze.log` | what happened and why; what the daemon did |
 
 The path of the socket may have 103 bytes on a Mac, so a very long `DOZE_HOME` is refused with a message (DZ0703).

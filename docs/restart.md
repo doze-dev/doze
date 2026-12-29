@@ -29,12 +29,26 @@ The projects that were running come back at the next login, all asleep. Their ad
 connection wakes a block with what it needs. Until then no block runs, no task runs, no image or module is
 downloaded and the container engine is not started. Nothing is asked and no window opens.
 
-What always runs otherwise does not start by itself either: an app with `sleep = "never"` starts at its first
-connection, and a worker without a port waits for a person, since no connection can wake it. `doze status` and the app
-name those, with the command that wakes them. `doze up --last` wakes what ran before.
+What always runs otherwise does not start by itself either. An app with `sleep = "never"` starts at its first connection.
+A worker without a port, which no connection can wake, starts with the first use of the project if it ran before the
+restart: the first connection to any block, or the first `doze wake`. Without that a web app would queue jobs for a worker
+that nobody sees asleep. To look at the project, with `doze status` or in the app, is no use of it and wakes nothing.
+`doze status` names the workers that wait for that.
 
-What `doze off` turned off and what `doze pin` held last as long as the project runs, as with any `doze up`. After a
-restart a block that was off is asleep like the others, and its address wakes it.
+What `doze off` turned off is off again, and what `doze pin` held is pinned again: it stays awake once something wakes it.
+A `doze up` after a `doze down` starts without either, as ever.
+
+### The environment
+
+The apps get what your login shell sets: the login item starts that shell once, as a terminal does, and takes over its
+whole environment. So a key that `.zshrc` exports is there. The values go to the project's processes and are written
+nowhere. What only one terminal had is not there: what direnv sets in a folder, an `export` typed by hand, a `--var`.
+`doze up` from that terminal gives the project its environment: as long as nothing of a project that came back is awake,
+`doze up` starts its daemon again. When something is awake already it is not stopped for that; `doze down` and `doze up`
+do it then.
+
+A shell that has not answered after 10 seconds is ended. The projects come back all the same, with an ordinary `PATH` and
+nothing else of the shell, and `doze status` and `doze doctor` say so.
 
 | The project | At the next login |
 |---|---|
@@ -51,13 +65,18 @@ doze cannot tell a daemon that crashed shortly before the restart from one that 
 What cannot come back is left down, with the reason in `doze status`, `doze doctor` and the app. It is tried again at
 the next login and not before, and `doze up` starts it at any time. The reasons:
 
-- its folder is gone, or on a disk that is not plugged in;
+- its folder is on a disk that is not plugged in;
+- its folder is gone. If you moved it, `doze up` in the new place. If you deleted it there is nothing to do: it is said until
+  the next login, and then doze does not try it again. Remove in the app takes it off the list;
 - `doze.hcl` does not load, or it, a variable it reads or a version in `doze.lock` is not what it was when the project
   ran. Only a person's `doze up` runs something new. A changed comment does not count;
 - the files of a module are not on this computer;
 - a reset, a restore or a move of its data was cut short;
-- on a Mac without the app, its folder is in Desktop, Documents, Downloads or iCloud Drive, or on another disk. macOS
-  asks before a program may read those, and nobody may be there to answer.
+- on a Mac without the app, its folder is in Desktop, Documents, Downloads or iCloud Drive, or on another disk, also by
+  way of a link. macOS asks before a program may read those, and nobody may be there to answer.
+
+A project whose `home` or `data_dir` in `doze.hcl` is a folder outside `~/.doze` never comes back by itself. That folder may
+be on a disk that is not there yet, and doze does not start on it while nobody is looking. `doze up` says so.
 
 A port that another program has by then fails that one block. The rest comes back.
 
@@ -79,6 +98,15 @@ not `~/.doze`. When the program it runs is gone, because the app was moved or a 
 "Open at login", which opens the app: each works with or without the other. Both may be at work at once, since a
 project's lock lets one of them start it.
 
+The item runs the doze that put it there. `doze up` from another copy changes that only when this copy is installed (among
+the applications, or where Homebrew, a package or you put programs: `/usr/local`, `~/.local/bin`) and the item runs either a
+doze that is not installed, such as a build or a download, or an older one. So trying another doze changes nothing for the
+next login. `doze settings after-restart on` always has the item run the doze it is typed with.
+
+macOS shows a notice, "Background Items Added", when the item is put there. It is listed in System Settings, General, Login
+Items & Extensions, and can be switched off there. doze leaves that switch alone: when the item did not run at the last
+login, `doze status`, `doze doctor`, `doze settings` and the app say so, with where to allow it.
+
 On Linux the daemons it started are ended when the person's last session ends. A machine that nobody logs in to needs
 `loginctl enable-linger`.
 
@@ -87,10 +115,30 @@ On Linux the daemons it started are ended when the person's last session ends. A
 `doze settings after-restart off`, or in the app Settings, "Bring projects back after a restart". It counts for every
 project. Turned on again, it brings back only what runs from then on.
 
+## To check it on a computer in use
+
+1. Back up the data that matters, and write down what `doze status` says in each project.
+2. Install the new doze. Quit the app and open it again: an app that still runs is the old one, and its stop at the
+   shutdown counts as yours, so nothing would come back.
+3. `doze up` once in every project, also in those that run. Only that writes down that the project is to come back.
+4. `doze settings` names the login item, and `plutil -p ~/Library/LaunchAgents/dev.doze.after-restart.plist` shows the
+   program you installed. `doze doctor` has no line "after a restart". System Settings, General, Login Items & Extensions
+   allows doze.
+5. `doze down` in one project that does not matter: it has to stay down.
+6. Restart from the Apple menu, not with `sudo reboot`.
+7. Log in and, before you open a browser, whose tabs would wake projects, look at `doze status` in each project. All
+   but the one are there and asleep.
+8. Open one address and compare its data with the backup. Its workers wake with it. Look at an app that needs a key from
+   your shell.
+9. What is not back says why in `doze doctor`, and `doze up` starts it.
+
+The way back is `doze settings after-restart off`, and then the older doze.
+
 ## The code
 
 The stop is `crates/doze-desk/src/power_off` and `apps/doze-app/src/power_off.rs`. Which project comes back is decided
 in `crates/doze-projects/src/after_restart.rs`, from its record and the system's boot id. What is looked at before one
 starts is in `crates/doze-cli/src/after_restart/judge.rs`, and the login item in `crates/doze-os/src/after_restart.rs`.
 The daemon starts with `--asleep`, for its whole life: what it would have prepared ahead for containers is done at
-their first wake.
+their first wake. What was off, pinned or running before is in `crates/doze-daemon/src/came_back.rs`, and what the login
+item did last in `crates/doze-projects/src/at_login.rs`.
