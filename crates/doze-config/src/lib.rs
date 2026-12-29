@@ -36,6 +36,7 @@ pub mod inputs;
 mod instance;
 pub mod kinds;
 mod lint;
+pub mod lint_globs;
 mod lint_paths;
 mod load;
 pub mod model;

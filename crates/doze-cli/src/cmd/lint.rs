@@ -53,9 +53,13 @@ pub struct Verdict {
 }
 
 /// What the config was loaded with doubts of, and what was changed too late to matter.
-fn warnings(cfg: &doze_config::Config) -> Vec<String> {
+fn warnings(cfg: &doze_config::Config, a: &Lint) -> Vec<String> {
     let mut all = [cfg.warnings.clone(), crate::cmd::first_start::warnings(cfg)].concat();
     all.extend(crate::cmd::no_volume::warning(cfg));
+    // A program that asks whether it starts is not kept waiting for a walk through the folders.
+    if !a.to_start {
+        all.extend(doze_config::lint_globs::warnings(cfg));
+    }
     all
 }
 
@@ -85,7 +89,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Lint) -> Outcome {
         disabled: cfg.instances.iter().filter(|i| !i.enabled).count(),
         unchecked: checked.unchecked,
         why: checked.why,
-        warnings: warnings(&cfg),
+        warnings: warnings(&cfg, a),
         fix: checked.fix,
         reasons: checked.reasons,
         what: checked.what,
