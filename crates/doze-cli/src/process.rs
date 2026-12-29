@@ -247,17 +247,12 @@ fn after_restart(argv: &[OsString]) -> u8 {
     };
     if !argv.iter().any(|a| a == after_restart::GO) {
         let boot = Process.boot_id();
-        let due = after_restart::is_anything(&home, boot.as_deref());
-        after_restart::ran(&home, boot.as_deref(), None);
-        let exe = std::env::current_exe().ok().filter(|_| due);
-        if let Some(mut go) = exe.map(Command::new) {
-            let theirs = doze_os::shell_env::whole(after_restart::SHELL_WITHIN);
-            if theirs.why.is_some() {
-                after_restart::ran(&home, boot.as_deref(), theirs.why);
-            }
-            go.args([after_restart::ARG, after_restart::GO]);
-            let _ = go.envs(theirs.vars).stdin(Stdio::null()).status();
-        }
+        let theirs = || doze_os::shell_env::whole(after_restart::SHELL_WITHIN);
+        after_restart::begin(&home, boot.as_deref(), theirs, &|vars| {
+            let mut go = Command::new(std::env::current_exe()?);
+            go.args([after_restart::ARG, after_restart::GO]).envs(vars);
+            go.stdin(Stdio::null()).status()
+        });
         return 0;
     }
     let mut ctx = Ctx {

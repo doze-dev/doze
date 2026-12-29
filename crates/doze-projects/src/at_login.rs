@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 pub const FILE: &str = "after-restart.json";
 
 /// Every key it may have.
-pub const ALL: [&str; 4] = ["boot", "program", "version", "shell"];
+pub const ALL: [&str; 5] = ["boot", "program", "version", "shell", "failed"];
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AtLogin {
@@ -25,6 +25,8 @@ pub struct AtLogin {
     /// Why the projects did not get the environment of the person's login shell; empty when they did. It never has a value of
     /// that environment.
     pub shell: String,
+    /// Why it could not go through the projects; empty when it did.
+    pub failed: String,
 }
 
 /// What is on record; nothing when that cannot be read.
@@ -42,6 +44,7 @@ pub fn load(home: &Path) -> AtLogin {
         program: text("program"),
         version: text("version"),
         shell: text("shell"),
+        failed: text("failed"),
     }
 }
 
@@ -50,7 +53,13 @@ pub fn load(home: &Path) -> AtLogin {
 /// # Errors
 /// It could not be written.
 pub fn save(home: &Path, now: &AtLogin) -> io::Result<()> {
-    let values = [&now.boot, &now.program, &now.version, &now.shell];
+    let values = [
+        &now.boot,
+        &now.program,
+        &now.version,
+        &now.shell,
+        &now.failed,
+    ];
     let all: Map<String, Value> = ALL
         .iter()
         .zip(values)
@@ -64,7 +73,7 @@ pub fn save(home: &Path, now: &AtLogin) -> io::Result<()> {
 }
 
 /// Why `p`, which ran until a restart, is still down in the start `boot` of the computer: nothing looked at it, for the login
-/// item (`there`) did not run. `None`: it is not to come back, or the item did run.
+/// item (`there`) did not run, or could not go on. `None`: it is not to come back, or was looked at.
 pub fn missed(
     home: &Path,
     p: &Project,
@@ -72,7 +81,16 @@ pub fn missed(
     there: impl FnOnce() -> Vec<Item>,
 ) -> Option<String> {
     let due = p.is_missed(boot, ended) && crate::settings::after_restart(home);
-    (due && boot != Some(load(home).boot.as_str())).then(|| did_not_run(&there()))
+    let last = due.then(|| load(home))?;
+    if boot != Some(last.boot.as_str()) {
+        return Some(did_not_run(&there()));
+    }
+    (!last.failed.is_empty()).then(|| {
+        format!(
+            "doze's login item could not go on: {} · doze up starts it",
+            last.failed
+        )
+    })
 }
 
 fn file(home: &Path) -> PathBuf {
@@ -97,6 +115,12 @@ mod tests {
         };
         save(home.path(), &ran).unwrap();
         assert_eq!(missed("b-2"), None);
+        let failed = AtLogin {
+            failed: "no room".into(),
+            ..ran
+        };
+        save(home.path(), &failed).unwrap();
+        assert!(missed("b-2").unwrap().contains("could not go on: no room"));
         crate::settings::set_after_restart(home.path(), false).unwrap();
         assert_eq!(missed("b-3"), None);
     }
@@ -110,6 +134,7 @@ mod tests {
             program: "/usr/local/bin/doze".into(),
             version: "0.4.0".into(),
             shell: String::new(),
+            failed: "why".into(),
         };
         save(home.path(), &now).unwrap();
         assert_eq!(load(home.path()), now);

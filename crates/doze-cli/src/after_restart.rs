@@ -23,10 +23,14 @@ use doze_daemon::ctl::{RunDir, StackLock};
 use doze_daemon::state_folder;
 use doze_doctor::{Check, State};
 use doze_order::Order;
+use doze_os::shell_env::Whole;
 use doze_projects::after_restart::Ended;
 use doze_projects::at_login::{self, AtLogin};
 use doze_projects::{Project, away, settings};
+use std::collections::BTreeMap;
+use std::io;
 use std::path::{Path, PathBuf};
+use std::process::ExitStatus;
 use std::time::{Duration, Instant};
 use time::OffsetDateTime;
 
@@ -42,9 +46,46 @@ const NAMES_WITHIN: Duration = Duration::from_secs(20);
 /// How long the login shell may take: a cold start of everything a person has in it, when the whole computer starts.
 pub(crate) const SHELL_WITHIN: Duration = Duration::from_secs(10);
 
-/// Writes down that the login item ran in the start `boot` of the computer, and why the login shell did not say its
-/// environment (`shell`).
-pub(crate) fn ran(home: &Path, boot: Option<&str>, shell: Option<String>) {
+/// The first run of the login item: writes down that it ran, and has a second one, in the environment of the person's login
+/// shell, bring back what is due. Whatever keeps that from being is written down too, and said.
+pub(crate) fn begin(
+    home: &Path,
+    boot: Option<&str>,
+    theirs: impl FnOnce() -> Whole,
+    second: &dyn Fn(&BTreeMap<String, String>) -> io::Result<ExitStatus>,
+) {
+    let due = is_anything(home, boot);
+    let mut now = AtLogin::default();
+    ran(home, boot, &now);
+    if !due {
+        return;
+    }
+    let theirs = theirs();
+    now.shell = theirs.why.clone().unwrap_or_default();
+    let mut ended = second(&theirs.vars);
+    if let Err(e) = &ended {
+        // More than the system lets a program have, most likely: the projects are worth more than the variables.
+        now.shell = format!("a program could not be started with it: {e}");
+        let path = theirs.vars.get_key_value("PATH");
+        ended = second(
+            &path
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .into_iter()
+                .collect(),
+        );
+    }
+    now.failed = match ended {
+        Ok(how) if how.success() => String::new(),
+        Ok(how) => format!("it ended early ({how})"),
+        Err(e) => format!("it could not start itself: {e}"),
+    };
+    if now != AtLogin::default() {
+        ran(home, boot, &now);
+    }
+}
+
+/// Writes down that the login item ran in the start `boot` of the computer, and what `went` wrong.
+fn ran(home: &Path, boot: Option<&str>, went: &AtLogin) {
     let Some(boot) = boot.filter(|_| settings::after_restart(home) && home.is_dir()) else {
         return;
     };
@@ -53,7 +94,7 @@ pub(crate) fn ran(home: &Path, boot: Option<&str>, shell: Option<String>) {
         boot: boot.to_owned(),
         program: exe.to_string_lossy().into_owned(),
         version: crate::ctx::VERSION.to_owned(),
-        shell: shell.unwrap_or_default(),
+        ..went.clone()
     };
     if let Err(e) = at_login::save(home, &now) {
         eprintln!("doze: {}: {e}", home.display());
@@ -61,7 +102,7 @@ pub(crate) fn ran(home: &Path, boot: Option<&str>, shell: Option<String>) {
 }
 
 /// Whether anything is to come back in the doze home `home`, in the start `boot` of the computer.
-pub(crate) fn is_anything(home: &Path, boot: Option<&str>) -> bool {
+fn is_anything(home: &Path, boot: Option<&str>) -> bool {
     settings::after_restart(home) && !due(home, boot).is_empty()
 }
 
@@ -125,8 +166,7 @@ fn bring(ctx: &mut Ctx<'_>, dir: &Path, boot: &str) {
     let now = OffsetDateTime::from(ctx.host.now());
     let written = doze_projects::update(dir, |p| match &came {
         Ok(()) => p.came_up(now, Some(boot.to_owned())),
-        // It was said since the last login. Whoever deleted the folder is done with it.
-        Err(why) if is_gone(p) && p.not_back() == Some(why.as_str()) => p.ended_by_person(),
+        // Again at the next login, and at each until a person says otherwise: a folder that is gone may come back.
         Err(why) => p.left_down(boot.to_owned(), why),
     });
     let said = match &came {
@@ -200,7 +240,9 @@ pub(crate) fn not_back(ctx: &Ctx<'_>) -> Vec<Check> {
             item = Some(why);
         } else if let Some(why) = p.not_back() {
             let then = match is_gone(&p) {
-                true => "if you moved it, doze up in its new place; if you deleted it, there is nothing to do: doze says this until the next login, and Remove in the app takes it off the list".to_owned(),
+                true => {
+                    "doze up in its new place, or Remove in the app if you deleted it".to_owned()
+                }
                 false => format!("doze up in {} starts it", folder(&p).display()),
             };
             out.push(check(format!(
@@ -243,5 +285,58 @@ pub(crate) fn from_now_on(home: &Path) {
         if state_folder::ended(p.dir()) != Ended::Runs {
             let _ = doze_projects::update(p.dir(), Project::ended_by_person);
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use std::cell::RefCell;
+    use std::os::unix::process::ExitStatusExt as _;
+
+    /// A doze home with a project that ran before the restart, and how the second run goes with so many variables.
+    fn after(tag: &str, second: &dyn Fn(usize) -> io::Result<ExitStatus>) -> (AtLogin, Vec<usize>) {
+        let home = std::env::temp_dir().join(format!("dz-begin-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        doze_projects::update(&home.join("projects/shop"), |p| {
+            p.came_up(OffsetDateTime::now_utc(), Some("b-1".into()));
+        })
+        .unwrap();
+        let theirs = || Whole {
+            vars: [("PATH", "/bin"), ("KEY", "canary")]
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                .into(),
+            why: None,
+        };
+        let asked = RefCell::new(Vec::new());
+        begin(&home, Some("b-2"), theirs, &|vars| {
+            asked.borrow_mut().push(vars.len());
+            second(vars.len())
+        });
+        let text = std::fs::read_to_string(home.join(at_login::FILE)).unwrap();
+        assert!(!text.contains("canary"), "{text}");
+        let last = at_login::load(&home);
+        std::fs::remove_dir_all(&home).unwrap();
+        (last, asked.into_inner())
+    }
+
+    #[test]
+    fn a_second_run_that_cannot_be_is_written_down() {
+        let full = || io::Error::other("Argument list too long");
+        let (last, asked) = after("fine", &|_| Ok(ExitStatus::from_raw(0)));
+        assert_eq!((last.failed.as_str(), last.shell.as_str()), ("", ""));
+        assert_eq!((last.boot.as_str(), asked), ("b-2", vec![2]));
+        // Without the variables it goes on, and says that they are missing.
+        let (last, asked) = after("much", &|n| match n {
+            1 => Ok(ExitStatus::from_raw(0)),
+            _ => Err(full()),
+        });
+        assert_eq!((last.failed.as_str(), asked), ("", vec![2, 1]));
+        assert!(last.shell.contains("Argument list too long"), "{last:?}");
+        let (last, _) = after("never", &|_| Err(full()));
+        assert!(last.failed.contains("Argument list too long"), "{last:?}");
+        let (last, _) = after("killed", &|_| Ok(ExitStatus::from_raw(9)));
+        assert!(last.failed.contains("ended early"), "{last:?}");
     }
 }

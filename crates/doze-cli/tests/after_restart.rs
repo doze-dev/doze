@@ -11,6 +11,7 @@ use std::cell::RefCell;
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 /// A person's computer.
@@ -24,6 +25,25 @@ struct Computer {
 struct Ran {
     ok: bool,
     said: String,
+}
+
+/// A doze that runs.
+struct Going {
+    child: std::process::Child,
+    said: PathBuf,
+}
+
+impl Going {
+    fn said(&self) -> String {
+        String::from_utf8_lossy(&std::fs::read(&self.said).unwrap()).into_owned()
+    }
+
+    fn end(mut self) -> Ran {
+        let ok = self.child.wait().unwrap().success();
+        let said = self.said();
+        std::fs::remove_file(&self.said).unwrap();
+        Ran { ok, said }
+    }
 }
 
 impl Computer {
@@ -46,8 +66,21 @@ impl Computer {
     }
 
     fn doze_in(&self, dir: &Path, args: &[&str]) -> Ran {
+        self.start(dir, args, &[]).end()
+    }
+
+    /// What it says goes to a file: another test's daemon that starts at the same moment may inherit a pipe, and would keep
+    /// it open.
+    fn start(&self, dir: &Path, args: &[&str], more: &[(&str, &str)]) -> Going {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let name = format!("said-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+        let said = self.root.join(name);
+        let out = std::fs::File::create(&said).unwrap();
         let mut cmd = program::doze(&self.home());
-        let out = cmd
+        let child = cmd
+            .stdin(std::process::Stdio::null())
+            .stdout(out.try_clone().unwrap())
+            .stderr(out)
             .env("HOME", &self.root)
             .env("DOZE_TEST_LOGIN", &self.root)
             .env("DOZE_TEST_BOOT", self.boot.borrow().as_str())
@@ -56,15 +89,12 @@ impl Computer {
             .env_remove("CI")
             .env_remove("DOZE_REAL_MACHINE")
             .envs(self.env.borrow().iter().copied())
+            .envs(more.iter().copied())
             .current_dir(dir)
             .args(args)
-            .output()
+            .spawn()
             .unwrap();
-        let said = [out.stdout, out.stderr].concat();
-        Ran {
-            ok: out.status.success(),
-            said: String::from_utf8_lossy(&said).into_owned(),
-        }
+        Going { child, said }
     }
 
     /// What the login item runs.
@@ -265,6 +295,19 @@ fn what_was_off_or_pinned_is_so_again() {
     p.is_back_asleep();
     assert!(p.doze(&["status"]).said.contains("pinned"));
     assert!(p.is("jobs", "off") && !p.ran("jobs"));
+
+    // Nor does the up that brings a terminal's environment change that.
+    p.power_loss();
+    c.restarts();
+    let back = p.pid();
+    let said = p.doze(&["up", "web"]).said;
+    assert!(
+        p.pid() != back && !said.contains("not carried over"),
+        "{said}"
+    );
+    assert!(p.is("jobs", "off") && !p.ran("jobs"));
+    assert!(p.doze(&["status"]).said.contains("pinned"));
+
     // A person's own start begins anew, as ever.
     assert!(p.doze(&["down"]).ok);
     p.up();
@@ -304,6 +347,25 @@ fn with_key<'a>(c: &'a Computer) -> On<'a> {
     );
     std::fs::write(p.dir.join("doze.hcl"), hcl).unwrap();
     p
+}
+
+/// What this doze was started with says how it works; the shell adds to it.
+#[test]
+fn a_variable_of_doze_in_the_shell_counts_only_when_there_was_none() {
+    let c = Computer::new("ours");
+    shell(&c, "export DOZE_SAID=shell DOZE_ALONE=shell");
+    let p = with_key(&c);
+    let hcl = std::fs::read_to_string(p.dir.join("doze.hcl")).unwrap();
+    let hcl = hcl.replace("$MYKEY.$TERMKEY", "$DOZE_SAID.$DOZE_ALONE");
+    std::fs::write(p.dir.join("doze.hcl"), hcl).unwrap();
+    p.up();
+    p.power_loss();
+    c.env.replace(vec![("DOZE_SAID", "caller")]);
+    c.restarts();
+    drop(TcpStream::connect(("127.0.0.1", p.port)).unwrap());
+    until("web ran", || p.ran("web"));
+    let key = std::fs::read_to_string(p.dir.join("key")).unwrap();
+    assert_eq!(key.trim(), "caller.shell");
 }
 
 #[test]
@@ -436,23 +498,154 @@ fn settings_that_cannot_be_read_and_an_item_that_leads_nowhere_are_said() {
     assert!(said.contains("settings.json cannot be read"), "{said}");
 }
 
+/// It may be on something that is mounted late, or renamed for a while: doze does not know, and never gives it up.
 #[test]
-fn a_deleted_project_is_said_once_and_then_forgotten() {
-    let c = Computer::new("deleted");
+fn a_project_whose_folder_is_gone_is_tried_at_every_login() {
+    let c = Computer::new("folder");
     let p = c.project("shop");
     p.up();
     p.power_loss();
-    std::fs::remove_dir_all(&p.dir).unwrap();
+    let away = c.root.join("away");
+    std::fs::rename(&p.dir, &away).unwrap();
+    for _ in 0..3 {
+        c.restarts();
+        c.login();
+        let said = c.doze_in(&c.root, &["doctor", "--look"]).said;
+        let lines = said.lines().filter(|l| l.contains("after the restart"));
+        assert_eq!(lines.count(), 1, "{said}");
+        assert!(said.contains("in its new place"), "{said}");
+    }
+    std::fs::rename(&away, &p.dir).unwrap();
     c.restarts();
-    let doctor = || c.doze_in(&c.root, &["doctor", "--look"]).said;
-    let said = doctor();
-    assert!(said.contains("if you deleted it"), "{said}");
-    assert!(!said.contains("starts it"), "{said}");
+    p.is_back_asleep();
+}
+
+/// How often web was started, in a project whose blocks write that down.
+fn starts(p: &On<'_>) -> usize {
+    let all = std::fs::read_to_string(p.dir.join("starts")).unwrap_or_default();
+    all.lines().count()
+}
+
+/// A project whose web takes a second, back after a restart.
+fn slow_and_back(c: &Computer) -> On<'_> {
+    let p = c.project("shop");
+    let hcl = format!(
+        "app \"web\" {{\n  run = \"echo x >> starts; sleep 1; echo up | tee web.ran; exec sleep 600\"\n  port = {}\n  ready = log(\"up\")\n}}\n",
+        p.port
+    );
+    std::fs::write(p.dir.join("doze.hcl"), hcl).unwrap();
+    p.up();
+    p.power_loss();
+    std::fs::remove_file(p.dir.join("starts")).unwrap();
     c.restarts();
-    assert!(!doctor().contains("after the restart"));
-    // It stays forgotten.
+    p
+}
+
+/// Two at the same moment, each from a terminal of its own.
+fn two_ups(p: &On<'_>) {
+    let one = |key| p.on.start(&p.dir, &["up"], &[("TERMKEY", key)]);
+    for up in [one("a"), one("b")] {
+        let ran = up.end();
+        assert!(ran.ok, "{}", ran.said);
+    }
+}
+
+#[test]
+fn two_ups_at_the_same_moment_both_end_well() {
+    let c = Computer::new("two");
+    let p = slow_and_back(&c);
+    two_ups(&p);
+    assert_eq!(starts(&p), 1);
+    // The same for a doze.hcl that was edited.
+    let mut hcl = std::fs::read_to_string(p.dir.join("doze.hcl")).unwrap();
+    hcl.push_str("\napp \"more\" {\n  run = \"exec sleep 600\"\n}\n");
+    std::fs::write(p.dir.join("doze.hcl"), hcl).unwrap();
+    two_ups(&p);
+    assert_eq!(starts(&p), 2);
+}
+
+/// Somebody uses the project while `doze up` waits, for an answer or for another one.
+#[test]
+fn an_up_stops_nothing_that_woke_meanwhile() {
+    let c = Computer::new("meanwhile");
+    let p = slow_and_back(&c);
+    let back = p.pid();
+    let run = doze_daemon::ctl::RunDir::of(p.record().dir());
+    let lock = doze_daemon::ctl::StackLock::try_take(&run).unwrap();
+    assert!(lock.is_some());
+    let up = c.start(&p.dir, &["up"], &[]);
+    // It says that it waits, and has looked by then.
+    until("it waits", || up.said().contains("waiting for another"));
+    drop(TcpStream::connect(("127.0.0.1", p.port)).unwrap());
+    until("web starts", || starts(&p) == 1);
+    // The daemon itself says no: whoever asks looked a moment ago.
+    let client = doze_control::Client::socket(StackKey::new(p.record().dir()).socket());
+    assert!(client.dial().unwrap().give_way().is_err());
+    drop(lock);
+    let ran = up.end();
+    assert!(ran.ok, "{}", ran.said);
+    assert_eq!((p.pid(), starts(&p)), (back, 1));
+}
+
+/// Three workers that take a moment each, beside web.
+fn workers(c: &Computer) -> On<'_> {
+    let p = c.project("shop");
+    let worker = |name: &str| {
+        format!(
+            "app \"{name}\" {{\n  run = \"test -f broken && exit 3; echo x >> {name}.did; sleep 1; echo up; exec sleep 600\"\n  ready = log(\"up\")\n}}\n"
+        )
+    };
+    p.write(&["aa", "bb", "cc"].map(worker).concat());
+    p.up();
+    until("all ran", || did(&p) == 3);
+    p.power_loss();
+    forget(&p);
     c.restarts();
-    assert!(!doctor().contains("after the restart"));
+    p
+}
+
+fn did(p: &On<'_>) -> usize {
+    let all = ["aa", "bb", "cc"].map(|w| p.dir.join(format!("{w}.did")));
+    all.iter().filter(|f| f.exists()).count()
+}
+
+fn forget(p: &On<'_>) {
+    for w in ["aa", "bb", "cc"] {
+        let _ = std::fs::remove_file(p.dir.join(format!("{w}.did")));
+    }
+}
+
+#[test]
+fn a_sleep_while_the_workers_wake_holds() {
+    let c = Computer::new("sleep");
+    let p = workers(&c);
+    drop(TcpStream::connect(("127.0.0.1", p.port)).unwrap());
+    until("the first wakes", || did(&p) == 1);
+    let ran = p.doze(&["sleep"]);
+    assert!(ran.ok, "{}", ran.said);
+    std::thread::sleep(Duration::from_secs(3));
+    let status = p.doze(&["status"]).said;
+    assert!(status.contains("0 awake"), "{status}");
+    assert!(did(&p) <= 1);
+}
+
+#[test]
+fn a_worker_that_did_not_start_is_tried_again_after_the_next_restart() {
+    let c = Computer::new("fails");
+    let p = workers(&c);
+    std::fs::write(p.dir.join("broken"), "").unwrap();
+    drop(TcpStream::connect(("127.0.0.1", p.port)).unwrap());
+    let waits = "with the first use";
+    until("all were tried", || {
+        !p.doze(&["status"]).said.contains(waits)
+    });
+    // What it writes down of them, it does a moment after.
+    std::thread::sleep(Duration::from_secs(4));
+    std::fs::remove_file(p.dir.join("broken")).unwrap();
+    p.power_loss();
+    c.restarts();
+    drop(TcpStream::connect(("127.0.0.1", p.port)).unwrap());
+    until("all ran", || did(&p) == 3);
 }
 
 #[test]

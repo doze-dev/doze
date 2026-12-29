@@ -26,7 +26,7 @@ says who writes what, and which rules keep it from being lost.
 | `names.json`, `names.ports.json`, `routes.json`, `ca/` | names, their ports, the domains sent to doze, and the certificate authority |
 | `modules/`, `downloads/`, `cache/`, `registry/`, `registry-seen` | what was fetched, and the newest index seen |
 | `settings.json` | what `doze settings` set for every project |
-| `after-restart.json` | what the login item did last: in which start of the computer, which doze it was, and why the login shell did not answer. Never a value of the shell's ([restart.md](restart.md)) |
+| `after-restart.json` | what the login item did last: in which start of the computer, which doze it was, why the login shell did not answer, and why it could not go on. Never a value of the shell's ([restart.md](restart.md)) |
 | `desk/`, `reports/` | the app's settings; what `doze bug` wrote |
 
 ## One project's state

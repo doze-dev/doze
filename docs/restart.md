@@ -36,19 +36,26 @@ that nobody sees asleep. To look at the project, with `doze status` or in the ap
 `doze status` names the workers that wait for that.
 
 What `doze off` turned off is off again, and what `doze pin` held is pinned again: it stays awake once something wakes it.
-A `doze up` after a `doze down` starts without either, as ever.
+A `doze up` that gives the project the environment of your terminal, as below, leaves both as they are. A `doze up` after a
+`doze down` starts without either, as ever.
+
+`doze sleep` while the workers wake holds: what had woken goes to sleep, and the rest stays asleep. A worker that does not
+start at the first use is tried again after the next restart.
 
 ### The environment
 
 The apps get what your login shell sets: the login item starts that shell once, as a terminal does, and takes over its
 whole environment. So a key that `.zshrc` exports is there. The values go to the project's processes and are written
-nowhere. What only one terminal had is not there: what direnv sets in a folder, an `export` typed by hand, a `--var`.
+nowhere. A `DOZE_…` variable of the shell counts only when the login item was started without it, and what marks a test, or
+says where the doze home is, never does. What only one terminal had is not there: what direnv sets in a folder, an `export` typed by hand, a `--var`.
 `doze up` from that terminal gives the project its environment: as long as nothing of a project that came back is awake,
-`doze up` starts its daemon again. When something is awake already it is not stopped for that; `doze down` and `doze up`
-do it then.
+`doze up` starts its daemon again. The daemon itself decides that at the last moment, so nothing that wakes meanwhile is
+stopped. When something is awake already, `doze down` and `doze up` do it. For a changed `doze.hcl` `doze up` does restart
+what is awake, as ever, and wakes it again.
 
 A shell that has not answered after 10 seconds is ended. The projects come back all the same, with an ordinary `PATH` and
-nothing else of the shell, and `doze status` and `doze doctor` say so.
+nothing else of the shell, and `doze status` and `doze doctor` say so. The same when no program can be started with that
+environment, for it is too large. When the login item could not go on at all, those two and the app say why.
 
 | The project | At the next login |
 |---|---|
@@ -66,8 +73,9 @@ What cannot come back is left down, with the reason in `doze status`, `doze doct
 the next login and not before, and `doze up` starts it at any time. The reasons:
 
 - its folder is on a disk that is not plugged in;
-- its folder is gone. If you moved it, `doze up` in the new place. If you deleted it there is nothing to do: it is said until
-  the next login, and then doze does not try it again. Remove in the app takes it off the list;
+- its folder is gone. If you moved it, `doze up` in the new place. If it comes back, so does the project at the next login.
+  doze never gives it up by itself, for it cannot tell a deleted folder from one that is away. If you deleted it, Remove in
+  the app takes it off the list;
 - `doze.hcl` does not load, or it, a variable it reads or a version in `doze.lock` is not what it was when the project
   ran. Only a person's `doze up` runs something new. A changed comment does not count;
 - the files of a module are not on this computer;
