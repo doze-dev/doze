@@ -11,7 +11,7 @@ use serde_json::json;
 
 use super::super::Root;
 use super::{Engine, line, open, until, window, with_stacks};
-use crate::containers::ContainersView;
+use crate::containers::{ContainersView, PageTab};
 use crate::source::Source;
 
 /// Well past the Undo bar's time.
@@ -150,13 +150,26 @@ fn a_row_of_the_palette_from_before_is_not_done(cx: &mut TestAppContext) {
 fn a_press_before_the_reading_names_the_container_on_the_page(cx: &mut TestAppContext) {
     let (engine, src, _root, c, vcx) = window(cx, "press");
     let was = id(&src, "happy_kare");
+    vcx.update(|_, cx| c.update(cx, |v, cx| v.open("happy_kare", PageTab::Files, cx)));
+    vcx.run_until_parked();
     engine.fake.answer(&others()).unwrap();
     engine.fake.hang_up();
     until("another engine is read", || id(&src, "happy_kare") != was);
     // The page has not looked yet.
-    vcx.update(|_, cx| c.update(cx, |v, cx| v.ask(Ask::Stop, "happy_kare", false, cx)));
+    vcx.update(|_, cx| {
+        c.update(cx, |v, cx| {
+            v.files_go("/etc", false, cx);
+            v.ask(Ask::Stop, "happy_kare", false, cx);
+        });
+    });
     vcx.run_until_parked();
     until("the stop", || !asked(&engine, "container.stop").is_empty());
     let sent = asked(&engine, "container.stop").join("\n");
     assert!(sent.contains(&was), "{sent}");
+    let etc = || {
+        let all = engine.fake.seen().into_iter();
+        all.filter(|l| l.contains(r#""/etc""#)).collect::<Vec<_>>()
+    };
+    until("the files", || !etc().is_empty());
+    assert!(etc().join("\n").contains(&was), "{:?}", etc());
 }

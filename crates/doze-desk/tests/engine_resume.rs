@@ -1,7 +1,6 @@
 //! Following the engine without a gap ("one fact, one owner"), against the scripted engine on a real socket: the lists
 //! are read once and the events follow from the read's number, so a change made between the two is seen. The app's hub
-//! reads the engine whole on every new connection, as another engine may answer there. `Client::follow` can also resume
-//! from the event a client expects next, and then reads the engine whole only when it no longer holds that far back.
+//! reads the engine whole on every new connection, as another engine may answer there.
 #![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
@@ -9,7 +8,6 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use doze_containers_client::Client;
 use doze_containers_client::control::{ContainerPhase, ContainerView, Event, EventKind};
 use doze_containers_client::fake::FakeEngine;
 use doze_desk::containers::Reach;
@@ -100,60 +98,6 @@ fn asked_since(engine: &FakeEngine) -> Vec<u64> {
         .filter(|v| v["op"] == "events")
         .map(|v| v["since"].as_u64().unwrap())
         .collect()
-}
-
-/// `Client::follow` once: what it read whole (the `since` each read said), and the events it handed on.
-fn follow(engine: &FakeEngine, next: Option<u64>, want: usize) -> (Vec<Option<u64>>, Vec<u64>) {
-    let mut c = Client::connect_as(engine.socket(), "test", "0").unwrap();
-    let (mut reads, mut seqs) = (Vec::new(), Vec::new());
-    c.follow(
-        next,
-        |c| {
-            let s = doze_containers_view::fold::Snapshot::read(|op| c.call(op))?;
-            reads.push(s.engine.seq);
-            Ok(s.engine.seq)
-        },
-        |e| {
-            seqs.push(e.seq);
-            seqs.len() < want
-        },
-    )
-    .unwrap();
-    (reads, seqs)
-}
-
-/// The three ways a follow begins: from a read (the events from its number, the one made in between among them),
-/// resumed (the last one seen is skipped, nothing is read), and resumed too late (read whole, then from there).
-#[test]
-fn follow_reads_once_resumes_and_reads_again_only_when_too_old() {
-    let run = run_dir("follow");
-    let x = container("x", ContainerPhase::Running);
-    let streams = vec![
-        // From the read at 7: the event made between the read and the subscription comes first.
-        (7, vec![told(7, &x), told(8, &x)], false),
-        // Resumed for 9: the engine replays 8 (seen) then 9.
-        (8, vec![told(8, &x), told(9, &x)], false),
-        // Resumed for 40: the engine holds nothing before 60.
-        (39, vec![told(60, &x)], false),
-        // The read again, at 61.
-        (61, vec![told(61, &x)], false),
-    ];
-    let engine = FakeEngine::start(&run, &script(&[7, 61], &streams)).unwrap();
-    assert_eq!(follow(&engine, None, 2), (vec![Some(7)], vec![7, 8]));
-    assert_eq!(
-        follow(&engine, Some(9), 1),
-        (vec![], vec![9]),
-        "resumed: read nothing, 8 skipped"
-    );
-    assert_eq!(count(&engine, "container.list"), 1);
-    assert_eq!(
-        follow(&engine, Some(40), 1),
-        (vec![Some(61)], vec![61]),
-        "too old: read whole again"
-    );
-    assert_eq!(asked_since(&engine), [7, 8, 39, 61]);
-    drop(engine);
-    let _ = std::fs::remove_dir_all(&run);
 }
 
 fn hub(engine: &FakeEngine, run: &std::path::Path) -> Hub {

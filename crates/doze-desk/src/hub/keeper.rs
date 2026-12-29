@@ -6,7 +6,7 @@ use crate::events::Journal;
 use crate::stack::lock;
 use crate::view::StackView;
 use doze_control::shared::{Stands, silence};
-use doze_control::{Connection, Error, InstanceView};
+use doze_control::{Connection, InstanceView};
 use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
@@ -55,7 +55,7 @@ impl Inner {
         let owner = self.owner();
         let stands = match (&self.recorded, &owner) {
             (_, Some(o)) if o.link.is_live() => Stands::Answers,
-            (_, Some(o)) if followed.is_some() && Error::says_silence(&o.link.error) => {
+            (_, Some(o)) if followed.is_some() && o.link.silent => {
                 let pid = self.owner_key.as_ref().and_then(doze_projects::daemon_pid);
                 let pid = pid.filter(|p| p.alive).map(|p| p.pid);
                 Stands::Silent(silence(pid, "it said nothing for some seconds"))

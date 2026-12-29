@@ -200,13 +200,9 @@ fn restarting_is_said_only_while_something_brings_it_back() {
     }
 }
 
-/// The desktop app has the words of an error and not the error.
+/// The way out is its pid: `doze down` does not end it.
 #[test]
-fn the_words_of_a_silent_daemon_are_known_again() {
-    let silent = crate::Error::NoHello("it said nothing for 5s".into()).to_string();
-    assert!(crate::Error::says_silence(&silent));
-    let gone = crate::Error::Connect(std::io::ErrorKind::ConnectionRefused.into()).to_string();
-    assert!(!crate::Error::says_silence(&gone));
+fn a_silent_daemon_is_said_with_what_ends_it() {
     let said = super::silence(Some(std::process::id()), "it said nothing for 5s");
     assert!(
         said.contains("does not answer: it said") && said.contains("kill -9"),

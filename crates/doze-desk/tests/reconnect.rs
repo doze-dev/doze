@@ -22,6 +22,7 @@ fn the_rule() {
 
     let down = FollowEvent::Down {
         error: "connection refused".into(),
+        silent: false,
         retry_in: Duration::from_secs(3),
     };
     assert!(l.on(&down, now));

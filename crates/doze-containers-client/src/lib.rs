@@ -18,7 +18,8 @@
 pub mod dirs;
 mod error;
 pub mod files;
-pub mod follow;
+#[cfg(unix)]
+mod follow;
 pub mod launchd;
 // The requests that it limits are Unix's.
 #[cfg_attr(not(unix), allow(dead_code))]

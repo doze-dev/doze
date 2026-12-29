@@ -11,6 +11,7 @@ use doze_desk::containers::files::{Listed, Preview, VmPhase, base, child};
 use gpui::{Context, SharedString, UniformListScrollHandle};
 
 use super::ContainersView;
+use super::fetch::named;
 use crate::aside::Aside as _;
 
 #[path = "files_draw.rs"]
@@ -94,12 +95,17 @@ impl ContainersView {
         self.files.picked = None;
         self.files.rows = UniformListScrollHandle::new();
         let (hub, at) = (self.hub.clone(), (name.clone(), path.to_owned()));
-        let asked = at.clone();
+        let asked = (self.held_id(&at.0), at.1.clone());
+        let id = asked.0.clone();
         cx.spawn(async move |this, cx| {
             let listed = cx
                 .background_executor()
                 .aside(move || hub.container_files(&asked.0, &asked.1, wake))
                 .await;
+            let listed = match listed {
+                Listed::Failed(why) => Listed::Failed(named(&why, &id, &at.0)),
+                other => other,
+            };
             let _ = this.update(cx, |v, cx| {
                 // An answer for a folder no longer shown is dropped.
                 if v.files.at == at {
@@ -125,6 +131,7 @@ impl ContainersView {
     /// Previews the file `path`.
     pub(crate) fn files_pick(&mut self, path: &str, cx: &mut Context<Self>) {
         let name = self.files.at.0.clone();
+        let (who, id) = (self.held_id(&name), self.held_id(&name));
         self.files.picked = Some((path.to_owned(), None));
         self.files.text = UniformListScrollHandle::new();
         let (hub, path) = (self.hub.clone(), path.to_owned());
@@ -132,8 +139,12 @@ impl ContainersView {
             let asked = path.clone();
             let preview = cx
                 .background_executor()
-                .aside(move || hub.container_preview(&name, &asked, false))
+                .aside(move || hub.container_preview(&who, &asked, false))
                 .await;
+            let preview = match preview {
+                Preview::Failed(why) => Preview::Failed(named(&why, &id, &name)),
+                other => other,
+            };
             let _ = this.update(cx, |v, cx| {
                 if v.files.picked.as_ref().is_some_and(|(p, _)| *p == path) {
                     let (lines, widest) = match &preview {
@@ -195,16 +206,17 @@ impl ContainersView {
         }
         self.files.saving = true;
         let (hub, name) = (self.hub.clone(), self.files.at.0.clone());
+        let (who, id) = (self.held_id(&name), self.held_id(&name));
         cx.spawn(async move |this, cx| {
             let done = cx
                 .background_executor()
-                .aside(move || hub.container_save(&name, &path, &into))
+                .aside(move || hub.container_save(&who, &path, &into))
                 .await;
             let _ = this.update(cx, |v, cx| {
                 v.files.saving = false;
                 match done {
                     Ok((shown, size)) => v.say(saved(&shown, size), cx),
-                    Err(why) => v.say(why, cx),
+                    Err(why) => v.say(named(&why, &id, &name), cx),
                 }
                 cx.notify();
             });

@@ -39,6 +39,8 @@ pub struct Link {
     pub last_frame: Option<SystemTime>,
     /// While down: why, in the client's words.
     pub error: String,
+    /// While down: it runs and says nothing, so it is not on its way, and nothing brings it back.
+    pub silent: bool,
     /// While down: since when (the first failure since it was last live, or since an action of this app ended).
     pub down_since: Option<SystemTime>,
 }
@@ -60,16 +62,22 @@ impl Link {
                 self.conn = Conn::Live;
                 self.retry_at = None;
                 self.error.clear();
+                self.silent = false;
                 self.last_frame = Some(now);
                 self.down_since = None;
             }
-            FollowEvent::Down { error, retry_in } => {
+            FollowEvent::Down {
+                error,
+                silent,
+                retry_in,
+            } => {
                 if self.conn != Conn::Down || self.down_since.is_none() {
                     self.down_since = Some(now);
                 }
                 self.conn = Conn::Down;
                 self.retry_at = now.checked_add(*retry_in);
                 error.clone_into(&mut self.error);
+                self.silent = *silent;
             }
             FollowEvent::Frame(_) => self.frame(now),
         }
@@ -80,6 +88,7 @@ impl Link {
     pub fn frame(&mut self, now: SystemTime) {
         self.conn = Conn::Live;
         self.retry_at = None;
+        self.silent = false;
         self.last_frame = Some(now);
         self.down_since = None;
     }
@@ -92,6 +101,7 @@ impl Link {
         self.conn = Conn::Down;
         self.retry_at = now.checked_add(wait);
         "it does not answer".clone_into(&mut self.error);
+        self.silent = true;
     }
 
     /// Whether a verb can be sent now.
@@ -139,6 +149,7 @@ mod tests {
     fn down() -> FollowEvent {
         FollowEvent::Down {
             error: "connection refused".into(),
+            silent: false,
             retry_in: Duration::from_millis(500),
         }
     }

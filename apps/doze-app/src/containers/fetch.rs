@@ -45,12 +45,15 @@ impl ContainersView {
         if self.log.as_ref().is_some_and(|(n, _)| *n == name) {
             return;
         }
-        let (hub, who) = (self.hub.clone(), self.log_name(&name));
+        let (hub, called) = (self.hub.clone(), self.log_name(&name));
+        let who = self.held_id(&called);
+        let id = who.clone();
         cx.spawn(async move |this, cx| {
             let lines = cx
                 .background_executor()
                 .aside(move || hub.container_log(&who, 200))
                 .await;
+            let lines = lines.map_err(|why| named(&why, &id, &called));
             let _ = this.update(cx, |v, cx| {
                 v.log = Some((name, LogRead::of(lines)));
                 cx.notify();
@@ -71,13 +74,18 @@ impl ContainersView {
     /// What the engine is asked for: the id of the container `target` that the page shows. A name stands for itself where
     /// the page knows no such container, and for what has no id (a volume).
     pub(super) fn id_of(&self, ask: Ask, target: &str) -> String {
-        let held = match ask {
-            Ask::Start | Ask::Sleep | Ask::Stop | Ask::Remove => {
-                self.state.containers.iter().find(|c| c.name == target)
+        match ask {
+            Ask::Start | Ask::Sleep | Ask::Stop | Ask::Remove => self.held_id(target),
+            Ask::WakeEngine | Ask::SleepEngine | Ask::Clean | Ask::RemoveVolume => {
+                target.to_owned()
             }
-            Ask::WakeEngine | Ask::SleepEngine | Ask::Clean | Ask::RemoveVolume => None,
-        };
-        held.map_or_else(|| target.to_owned(), |c| c.id.clone())
+        }
+    }
+
+    /// The id of the container that the page shows as `name`, or the name where it knows none.
+    pub(super) fn held_id(&self, name: &str) -> String {
+        let held = self.state.containers.iter().find(|c| c.name == name);
+        held.map_or_else(|| name.to_owned(), |c| c.id.clone())
     }
 
     /// [`Self::ask`] of the container `id`, which the page calls `target`.

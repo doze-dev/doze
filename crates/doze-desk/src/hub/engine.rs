@@ -351,15 +351,22 @@ impl Hub {
             .map(|s| s.key)
     }
 
-    /// The last `tail` lines the container `name` wrote, from the log the engine keeps (it wakes nothing): call it
+    /// The name of the container `who`, given by its id or its name: what a fixed state knows it by.
+    fn called(&self, who: &str) -> String {
+        let e = lock(&self.shared.engine);
+        let c = e.containers.iter().find(|c| c.id == who);
+        c.map_or_else(|| who.to_owned(), |c| c.name.clone())
+    }
+
+    /// The last `tail` lines the container `who` (its id or its name) wrote, from the log the engine keeps (it wakes nothing): call it
     /// off the UI thread. A fixed state answers with the boards' lines.
     ///
     /// # Errors
     /// No engine, or its refusal in its own words.
-    pub fn container_log(&self, name: &str, tail: u64) -> Result<LogRead, String> {
+    pub fn container_log(&self, who: &str, tail: u64) -> Result<LogRead, String> {
         match &self.shared.o.engine {
             EngineSource::Fixed(_) => Ok(LogRead {
-                lines: crate::containers::fixtures::log(name),
+                lines: crate::containers::fixtures::log(&self.called(who)),
                 unread: None,
             }),
             EngineSource::Off => Err("no containers engine is connected".to_owned()),
@@ -368,9 +375,9 @@ impl Hub {
                 let framed = !lock(&self.shared.engine)
                     .containers
                     .iter()
-                    .find(|c| c.name == name)
+                    .find(|c| c.name == who || c.id == who)
                     .is_some_and(|c| c.request.tty);
-                socket::log(s, name, tail, framed)
+                socket::log(s, who, tail, framed)
             }
             #[cfg(not(unix))]
             EngineSource::Socket(_) => {

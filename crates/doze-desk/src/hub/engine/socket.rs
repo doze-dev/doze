@@ -50,7 +50,7 @@ fn follow(weak: &Weak<Shared>, socket: &Path) -> bool {
         tell(&shared);
         Ok(seq)
     };
-    let _ = c.follow(None, read, |event| {
+    let _ = c.follow(read, |event| {
         let Some(shared) = weak.upgrade() else {
             return false;
         };

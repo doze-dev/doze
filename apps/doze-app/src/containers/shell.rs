@@ -13,6 +13,7 @@ use doze_desk::containers::shell::{Do, Ev, Press, Room, Session, ShellIn, ShellO
 use doze_term::{Pick, SCROLLBACK, Screen, Size};
 use gpui::{Bounds, Context, FocusHandle, Pixels, Point, Task};
 
+use super::fetch::named;
 use super::{ContainersView, PageTab};
 
 #[path = "shell_draw.rs"]
@@ -145,9 +146,8 @@ impl ContainersView {
         if self.shell.focus.is_none() {
             self.shell.focus = Some(cx.focus_handle());
         }
-        let link = self
-            .hub
-            .container_shell(&self.shell.who, (size.cols, size.rows));
+        let (who, name) = (self.held_id(&self.shell.who), self.shell.who.clone());
+        let link = self.hub.container_shell(&who, (size.cols, size.rows));
         self.shell.to = Some(link.to);
         if let Some(pump) = link.pump {
             cx.background_executor().spawn(pump).detach();
@@ -155,6 +155,10 @@ impl ContainersView {
         let (from, round) = (link.from, self.shell.round);
         self.shell.reading = Some(cx.spawn(async move |this, cx| {
             while let Ok(said) = from.recv().await {
+                let said = match said {
+                    ShellOut::Failed(why) => ShellOut::Failed(named(&why, &who, &name)),
+                    other => other,
+                };
                 if this
                     .update(cx, |v, cx| v.shell_heard(round, said, cx))
                     .is_err()

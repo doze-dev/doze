@@ -100,7 +100,7 @@ impl Reach {
                 let _ = self.tx.send(Msg::Snapshot(Box::new(s)));
                 Ok(since)
             };
-            c.follow(None, read, |e| {
+            c.follow(read, |e| {
                 self.current(round) && self.tx.send(Msg::Event(e)).is_ok()
             })
             .map_err(|f| f.message)
