@@ -22,9 +22,11 @@ use doze_containers_view::card;
 use doze_containers_view::container;
 use doze_containers_view::format::took;
 use doze_containers_view::problem;
-use doze_containers_view::problem::{Problem, codes};
+use doze_containers_view::problem::{Code, Problem, codes};
+use doze_containers_view::shared_folders;
 use doze_containers_view::verbs::{self, Did};
 use doze_containers_view::{Invocation, Line};
+use doze_runspec::{ContainerRequest, Mount};
 use serde_json::Value;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -91,6 +93,38 @@ impl Render for Ran {
     }
 }
 
+/// The folders of this machine that `-v` names and that are not there: the engine makes them, as Docker does.
+fn missing_folders(request: &ContainerRequest) -> Vec<String> {
+    let bound = request.mounts.iter().filter_map(|m| match m {
+        Mount::Bind { source, .. } => Some(source),
+        _ => None,
+    });
+    bound
+        .filter(|s| !std::path::Path::new(s).exists())
+        .cloned()
+        .collect()
+}
+
+fn say_made(x: &mut Run<'_, '_>, folders: &[String]) {
+    if x.mode.quiet || x.mode.v2 || folders.is_empty() {
+        return;
+    }
+    let lines: Vec<Line> = folders.iter().map(|f| shared_folders::made(f)).collect();
+    let _ = write!(x.io.err, "{}", x.mode.err().block(&lines));
+}
+
+/// A refusal before the program ran exits as Docker's `run` does (125), so a script can tell it from the program's own code;
+/// what is the machine's trouble keeps its own.
+fn before_it_ran(p: Problem) -> Problem {
+    match p.code.exit {
+        1 | 4 => Problem {
+            code: Code::of(p.code.id, 125, p.code.kind),
+            ..p
+        },
+        _ => p,
+    }
+}
+
 /// The container made, and whether its image had to be pulled first.
 fn create(
     x: &mut Run<'_, '_>,
@@ -116,6 +150,7 @@ fn create(
         wakes: false,
         usually: None,
     };
+    let made_too = missing_folders(&request);
     let mut pulled = false;
     let made = match wait::said(x, quick, || conn.try_call(make()))?.0 {
         Err(f) if f.code == ErrorCode::NotFound => {
@@ -129,8 +164,18 @@ fn create(
         }
         other => other,
     };
-    match made.map_err(|f| problem::fault(&f))? {
-        Answer::Container(c) => Ok(((*c).into(), pulled)),
+    let made = made.map_err(|f| {
+        let taken = (f.code == ErrorCode::Conflict)
+            .then(|| find(conn, a.name.as_deref()?, x.inv).ok())
+            .flatten();
+        let p = taken.map_or_else(|| problem::fault(&f), |c| verbs::name_taken(&c, x.inv));
+        before_it_ran(p)
+    });
+    match made? {
+        Answer::Container(c) => {
+            say_made(x, &made_too);
+            Ok(((*c).into(), pulled))
+        }
         _ => Err(problem::unexpected("container.create")),
     }
 }

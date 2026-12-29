@@ -72,6 +72,7 @@ pub mod settings;
 pub mod settings_form;
 pub mod settings_scale;
 pub mod shared;
+pub mod shared_folders;
 pub mod shelf;
 pub mod shell;
 pub mod stack;

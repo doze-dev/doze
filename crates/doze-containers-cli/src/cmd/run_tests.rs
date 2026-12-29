@@ -54,3 +54,48 @@ fn a_taken_port_is_read_from_either_wording() {
     assert_eq!(taken_port(other), Some("0.0.0.0:80"));
     assert_eq!(taken_port("no such image"), None);
 }
+
+use crate::cmd::scripted::{Scripted, container as scripted, known, refuses};
+
+#[test]
+fn a_name_that_is_taken_says_by_what_and_how_to_free_it() {
+    for (phase, says, frees) in [
+        ("running", "awake", "dzc rm -f web"),
+        ("exited", "stopped", "dzc rm web"),
+    ] {
+        let mut script = known(&scripted("web", phase, json!({}))).to_vec();
+        script.push(refuses(
+            "container.create",
+            "conflict",
+            "Conflict. The name \"/web\" is in use",
+        ));
+        let s = Scripted::new(&format!("name-{phase}"), &script);
+        let (code, _, err) = s.dzc(&["run", "-d", "--name", "web", "alpine"]);
+        assert_eq!(code, 125, "nothing ran");
+        let first = format!("there is a container named web already, {says}\n");
+        assert!(err.contains(&first), "{err}");
+        assert!(err.contains(&format!("fix: {frees}   (or give")), "{err}");
+    }
+}
+
+#[test]
+fn a_folder_that_v_makes_is_said() {
+    let web = scripted("web", "created", json!({}));
+    let mut script = known(&web).to_vec();
+    for op in ["container.create", "container.start"] {
+        script.push(crate::cmd::scripted::always(op, json!({"container": web})));
+    }
+    let s = Scripted::new("typo", &script);
+    let here = std::env::temp_dir().display().to_string();
+    let here = here.trim_end_matches('/');
+    let (there, typo) = (format!("{here}:/a"), format!("{here}/dz-no-such:/b"));
+    let (code, _, err) = s.dzc(&[
+        "run", "-d", "-v", &there, "-v", &typo, "-v", "data:/c", "alpine",
+    ]);
+    assert_eq!(code, 0, "{err}");
+    let said = format!("{here}/dz-no-such was not there, so it was made, empty\n");
+    assert!(
+        err.contains(&said) && err.matches("was made").count() == 1,
+        "{err}"
+    );
+}

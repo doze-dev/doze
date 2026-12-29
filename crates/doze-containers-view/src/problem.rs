@@ -357,6 +357,9 @@ pub fn unexpected(op: &str) -> Problem {
 /// An engine's refusal, in the CLI's classes: what was not found exits 4, the machine's problems 10, the rest 1.
 #[must_use]
 pub fn fault(f: &Fault) -> Problem {
+    if let Some(p) = crate::shared_folders::refused(&f.message) {
+        return p;
+    }
     let code = match f.code {
         ErrorCode::NotFound => codes::ENGINE_NO_SUCH,
         ErrorCode::WakeFailed | ErrorCode::Host | ErrorCode::Registry | ErrorCode::Protocol => {

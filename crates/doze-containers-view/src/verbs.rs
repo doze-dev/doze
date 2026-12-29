@@ -252,6 +252,24 @@ pub fn stream_failed(why: &str) -> Problem {
     )
 }
 
+/// `run --name` with a name that `c` has.
+#[must_use]
+pub fn name_taken(c: &Container, inv: &Invocation) -> Problem {
+    let name = &c.name;
+    let (is, force) = match crate::container::is_awake(c) || c.phase == ContainerPhase::Asleep {
+        true => (crate::container::state(c), "-f "),
+        false => ("stopped", ""),
+    };
+    Problem::new(
+        codes::ENGINE_REFUSED,
+        format!("there is a container named {name} already, {is}"),
+    )
+    .fix(format!(
+        "{}   (or give this one another --name)",
+        inv.cmd(&format!("rm {force}{name}"))
+    ))
+}
+
 /// After `run -d`: what to type next, as a `Next:` line.
 #[must_use]
 pub fn ran_detached(c: &Container, inv: &Invocation) -> Line {
