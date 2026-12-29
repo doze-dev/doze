@@ -13,8 +13,8 @@ use doze_engine::ready::Readiness;
 use serde_json::json;
 use std::time::Duration;
 
-/// "In under a second", as another project would have it.
-const SOON: Duration = Duration::from_secs(1);
+/// At once, on a computer with much else to do: what is in the way in these tests stays there for good.
+const SOON: Duration = Duration::from_secs(5);
 
 /// `slow` blocks whose image no registry answers for, and `here`, whose image the engine has.
 struct Scene {
