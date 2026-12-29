@@ -15,7 +15,7 @@
 //! writes it, and a way back takes it out again. It is seen in the file whether that is done ([`Disk::line`]).
 //!
 //! Between two renames the project's state folder is not there, and whoever wants its lock makes it anew: that one is set aside,
-//! and the rename tried again ([`Plan::go`]). Who has such a lock looks whether a move is under way ([`is_moving`]).
+//! and the rename tried again (`Plan::go`). Who has such a lock looks whether a move is under way ([`is_moving`]).
 //!
 //! A step that fails is undone with those before it; where that fails too the plan stays, and says where everything is.
 
