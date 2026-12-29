@@ -72,10 +72,10 @@ fn newer_syntax(files: &Files, ds: Diagnostics, current: &str) -> Error {
             && version::needs_newer(current, &need)
         {
             return Error::msg(format!(
-                "{name}: this stack needs doze {need} or newer; this doze is {}, and cannot read the file. Update doze (brew upgrade doze, or in the app: Settings › About)",
+                "{name}: this stack needs doze {need} or newer; this doze is {}, and cannot read the file. Update doze (doze update, or in the app: Settings › About)",
                 current.trim_start_matches('v')
             ))
-            .with_fix("update doze (brew upgrade doze, or in the app: Settings › About)");
+            .with_fix("update doze (doze update, or in the app: Settings › About)");
         }
     }
     diag_error(files, ds)
@@ -88,14 +88,8 @@ fn doze_line(text: &str) -> Option<String> {
         let rest = rest.strip_prefix('=')?.trim_start().strip_prefix('"')?;
         let rest = rest.trim_start();
         let rest = rest.strip_prefix(">=").unwrap_or(rest).trim_start();
-        let n = rest
-            .bytes()
-            .take_while(|b| b.is_ascii_digit() || *b == b'.')
-            .count();
-        let (v, after) = rest.split_at(n);
-        (v.as_bytes().first().is_some_and(u8::is_ascii_digit)
-            && after.trim_start().starts_with('"'))
-        .then(|| v.to_owned())
+        let v = rest.split_once('"')?.0.trim_end();
+        version::released(v).then(|| v.to_owned())
     })
 }
 
@@ -195,4 +189,26 @@ pub fn read_auto(host: &dyn Host, name: &str) -> Result<Files> {
             .with_fix("check the config's files can be read, then: doze lint")
     })?;
     read_all(host, &[name.to_owned()], "")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::doze_line;
+
+    #[test]
+    fn the_doze_a_file_needs_is_read_also_where_the_rest_cannot_be() {
+        for (line, need) in [
+            ("doze = \">= 0.4\"", Some("0.4")),
+            ("  doze=\"0.4.1\"", Some("0.4.1")),
+            ("doze = \">= 0.4.0-beta.2\"", Some("0.4.0-beta.2")),
+            ("doze = \">= soon\"", None),
+            ("doze = \">= 0.4", None),
+        ] {
+            assert_eq!(
+                doze_line(&format!("x {{\n{line}\n")).as_deref(),
+                need,
+                "{line}"
+            );
+        }
+    }
 }

@@ -1,7 +1,7 @@
 # The `doze-app` package (deb and rpm): the desktop app, which carries the whole CLI too, with
 # its launcher entry and icon. It depends on `doze`, so `doze` on the PATH is always the CLI-only binary and the app
 # is `doze-app` beside it (`doze open` finds it there). ${VERSION} and ${ARCH} are filled in by the workflow, as in
-# nfpm-doze.yaml.
+# nfpm-doze.yaml; ${PACKAGE_VERSION} is the version as a package has it (0.4.0~beta.1).
 #
 # GATED: built only when the release workflow's `linux_app` input (or the repository variable DOZE_LINUX_APP) is true,
 # because the app is not ready for a release on Linux (docs/linux-app.md says what is left). The runtime
@@ -13,6 +13,7 @@
 # sandboxed web process.
 name: doze-app
 version: ${VERSION}
+version_schema: semver
 arch: ${ARCH}
 platform: linux
 maintainer: doze <hello@doze-dev.com>
@@ -22,7 +23,7 @@ license: Apache-2.0
 description: The doze desktop app, a window and tray over doze's stacks.
 section: devel
 depends:
-  - doze (= ${VERSION})
+  - doze (= ${PACKAGE_VERSION})
   - libxkbcommon0
   - libxkbcommon-x11-0
   - libwayland-client0
@@ -34,7 +35,7 @@ depends:
 overrides:
   rpm:
     depends:
-      - doze = ${VERSION}
+      - doze = ${PACKAGE_VERSION}
       - libxkbcommon
       - libxkbcommon-x11
       - libwayland-client

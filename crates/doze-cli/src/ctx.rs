@@ -298,6 +298,16 @@ pub fn shown_version() -> String {
     }
 }
 
+/// What `doze version` and the app's About say under the version of a beta; nothing for any other doze.
+pub fn beta_note() -> Option<&'static str> {
+    note_of(VERSION)
+}
+
+fn note_of(version: &str) -> Option<&'static str> {
+    doze_module_proto::version::beta(version)
+        .then_some("This is a beta. doze update finds the next one, and then the final release.")
+}
+
 /// What About and `doze update` say of a build that is not a release, in place of any newer release: `development build
 /// · <commit>`, the commit as [`shown_version`] cuts it.
 pub fn development_build() -> String {
@@ -322,3 +332,13 @@ pub const COMMIT: Option<&str> = match option_env!("DOZE_COMMIT") {
     Some(c) if !c.is_empty() => Some(c),
     _ => None,
 };
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_a_beta_says_that_it_is_one() {
+        assert!(super::note_of("0.4.0-beta.1").is_some_and(|n| n.contains("beta")));
+        assert_eq!(super::note_of("0.4.0"), None);
+        assert_eq!(super::note_of("dev"), None);
+    }
+}

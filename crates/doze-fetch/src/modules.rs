@@ -125,10 +125,7 @@ impl Modules {
     fn pinned(&self, src: &Source, majors: &[String], pin: &Pin) -> Result<Resolved, String> {
         let key = src.to_string();
         let doze = self.doze.trim_start_matches('v');
-        if version::released(&self.doze)
-            && !pin.doze.is_empty()
-            && version::compare(&pin.doze, doze).is_gt()
-        {
+        if version::too_old(doze, &pin.doze) {
             return Err(format!(
                 "module {key} {} (pinned in doze.lock) needs doze {} or newer; this doze is {doze}. Update doze (in the app: Settings › About); the lock was written by a newer doze",
                 pin.version, pin.doze

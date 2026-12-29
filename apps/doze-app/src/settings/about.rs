@@ -35,6 +35,9 @@ pub(super) fn page(
                         .text_color(t.bright)
                         .child(crate::version()),
                 )
+                .when_some(doze_cli::ctx::beta_note(), |d, note| {
+                    d.child(div().text_color(t.dim).child(note))
+                })
                 .child(update_line(t, v, cx))
                 .child(div().flex().child(btn(
                     t,
@@ -118,7 +121,7 @@ fn newer(t: &Tokens, u: &Update, col: gpui::Div, cx: &mut Context<SettingsView>)
         ..Default::default()
     };
     let copy = cx.listener(|_, _, _, cx| {
-        cx.write_to_clipboard(gpui::ClipboardItem::new_string("brew upgrade doze".into()));
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(command().into()));
         cx.emit(SettingsEvent::Say(
             "copied the command to the clipboard".into(),
             false,
@@ -131,9 +134,13 @@ fn newer(t: &Tokens, u: &Update, col: gpui::Div, cx: &mut Context<SettingsView>)
             .child(text(&format!("doze {} is out{when}", u.latest))),
     )
     .child(
-        div()
-            .text_color(t.dim)
-            .child(gpui::StyledText::new(UPGRADE).with_highlights([(11..28, bright)])),
+        div().text_color(t.dim).child(
+            gpui::StyledText::new(format!(
+                "{TO_UPDATE}{}, or download it from the release page. Running stacks keep running.",
+                command()
+            ))
+            .with_highlights([(TO_UPDATE.len()..TO_UPDATE.len() + command().len(), bright)]),
+        ),
     )
     .child(
         div()
@@ -158,5 +165,15 @@ fn newer(t: &Tokens, u: &Update, col: gpui::Div, cx: &mut Context<SettingsView>)
     )
 }
 
-/// What updating takes; the command (11..28) is drawn bright.
-const UPGRADE: &str = "To update: brew upgrade doze, or download it from the release page. Running stacks keep running.";
+/// What updating takes starts so; the command after it is drawn bright.
+const TO_UPDATE: &str = "To update: ";
+
+/// The command that updates this app: `brew upgrade` of the cask it came from.
+fn command() -> &'static str {
+    static COMMAND: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    COMMAND.get_or_init(|| {
+        let homebrew = ["/opt/homebrew", "/usr/local"].map(std::path::Path::new);
+        let package = doze_cli::install::app_package(doze_cli::ctx::VERSION, &homebrew);
+        format!("brew upgrade {package}")
+    })
+}

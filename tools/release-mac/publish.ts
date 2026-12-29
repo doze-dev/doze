@@ -5,7 +5,8 @@
 //
 // `release` turns the tag's draft into the release: it takes out whatever DIR does not have, uploads DIR, reads the
 // draft back, and publishes only if its files are DIR's, by name, size and sha256. Until that last step the release is a
-// draft nobody else sees, so one that stops half way never looks finished.
+// draft nobody else sees, so one that stops half way never looks finished. A version with a `-` (a beta) is marked as a
+// prerelease, and never as the latest release.
 //
 // `rolling` adds a module's version to the module's one release (tag = its name), which doze-registry signs from. The
 // archives go first and index.yaml last: the registry reads the index, so it never finds a version whose files are not
@@ -31,7 +32,10 @@ export function assetDifferences(assets: Asset[], want: Entry[]): string[] {
   return out;
 }
 
-export type How = { tag: string; commit: string; title: string; notes: string; latest: boolean };
+export type How = { tag: string; commit: string; title: string; notes: string; latest: boolean; prerelease?: boolean };
+
+/** Whether a version comes before the release of its number, and what that makes of `latest`. */
+export const standing = (version: string | undefined, latest: boolean) => ({ prerelease: version?.includes("-") === true, latest: latest && version?.includes("-") !== true });
 
 export async function release(hub: Hub, dir: string, how: How): Promise<string> {
   const want = files(dir);
@@ -108,7 +112,7 @@ if (import.meta.main) {
     const optional = (name: string, otherwise: string) => (process.argv.includes(`--${name}`) ? flag(name) : otherwise);
     const said =
       process.argv[2] === "release"
-        ? await release(hub, flag("dir"), { tag: flag("tag"), commit, title: flag("title"), notes: readFileSync(flag("notes"), "utf8"), latest: optional("latest", "true") === "true" })
+        ? await release(hub, flag("dir"), { tag: flag("tag"), commit, title: flag("title"), notes: readFileSync(flag("notes"), "utf8"), ...standing(recipe.version(flag("tag")), optional("latest", "true") === "true") })
         : process.argv[2] === "rolling"
           ? await rolling(
               hub,

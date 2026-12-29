@@ -174,6 +174,111 @@ fn an_older_release_file_does_not_hide_a_newer_doze() {
     assert_eq!(told("9.9.8"), "9.9.9");
 }
 
+/// Who is told of what: this doze, what the registry's two release files name, what an earlier check left in the state file
+/// (long ago, so it is asked again), and what `doze update --dry-run` then would install. `None`: it is the newest.
+#[test]
+fn a_beta_is_offered_the_next_beta_and_the_final_release_and_a_final_release_no_beta() {
+    let rows = [
+        // While only betas are out.
+        (
+            "0.4.0-beta.1",
+            None,
+            Some("0.4.0-beta.2"),
+            None,
+            Some("0.4.0-beta.2"),
+        ),
+        ("0.4.0-beta.2", None, Some("0.4.0-beta.2"), None, None),
+        // The final release is out, and the betas' file still names the last beta.
+        (
+            "0.4.0-beta.1",
+            Some("0.4.0"),
+            Some("0.4.0-beta.2"),
+            None,
+            Some("0.4.0"),
+        ),
+        ("0.4.0-beta.2", Some("0.4.0"), None, None, Some("0.4.0")),
+        // Betas of the next version.
+        (
+            "0.4.0-beta.2",
+            Some("0.4.0"),
+            Some("0.5.0-beta.1"),
+            None,
+            Some("0.5.0-beta.1"),
+        ),
+        ("0.4.0", Some("0.4.0"), Some("0.5.0-beta.1"), None, None),
+        (
+            "0.4.0",
+            Some("0.4.1"),
+            Some("0.5.0-beta.1"),
+            None,
+            Some("0.4.1"),
+        ),
+        // What it was told as a beta does not follow it to the final release, nor hide the next one.
+        (
+            "0.4.0",
+            Some("0.4.1"),
+            Some("0.5.0-beta.1"),
+            Some("0.5.0-beta.1"),
+            Some("0.4.1"),
+        ),
+        (
+            "0.4.0-beta.1",
+            None,
+            Some("0.4.0-beta.2"),
+            Some("0.4.0-beta.3"),
+            Some("0.4.0-beta.3"),
+        ),
+    ];
+    for (i, (this, last, beta, told, offered)) in rows.into_iter().enumerate() {
+        let sb = fixture::Sandbox::new(&format!("beta{i}"));
+        fixture::write_registry(&sb.registry());
+        std::fs::remove_file(sb.registry().join(latest::PATH)).unwrap();
+        for (path, version) in [(latest::PATH, last), (latest::BETA_PATH, beta)] {
+            if let Some(v) = version {
+                fixture::write_latest(&sb.registry(), path, v);
+            }
+        }
+        if let Some(v) = told {
+            let latest = json!({"version": v, "news": [], "security": false});
+            let state = json!({"latest": latest}).to_string();
+            std::fs::write(sb.home().join("update.json"), state).unwrap();
+        }
+        let host = fixture::FakeHost {
+            version: Some(this.into()),
+            ..fixture::FakeHost::default()
+        };
+        let args = ["update", "--dry-run"];
+        let ran = fixture::run(&sb, &host, doze_cli::Terminals::default(), true, &args);
+        let want = offered.map_or_else(
+            || format!("doze {this} is the newest"),
+            |v| format!("doze {this} → {v}"),
+        );
+        assert_eq!(ran.code, 0, "{i}: {}", ran.stderr);
+        assert!(ran.stdout.contains(&want), "{i}, {want}: {}", ran.stdout);
+    }
+}
+
+/// A fresh answer that names a beta, left by the beta this doze replaced, is not this doze's answer.
+#[test]
+fn what_a_beta_was_just_told_is_not_said_to_the_final_release() {
+    let sb = fixture::Sandbox::new("betafresh");
+    fixture::write_registry(&sb.registry());
+    let now = std::time::SystemTime::now();
+    let now = now.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let latest = json!({"version": "10.0.0-beta.1", "news": [], "security": false});
+    let state = json!({"latest": latest, "checked_at": now}).to_string();
+    std::fs::write(sb.home().join("update.json"), state).unwrap();
+    let host = fixture::FakeHost::default();
+    let args = ["update", "--dry-run"];
+    let ran = fixture::run(&sb, &host, doze_cli::Terminals::default(), true, &args);
+    assert!(
+        ran.stdout.contains("→ 9.9.9"),
+        "{}{}",
+        ran.stdout,
+        ran.stderr
+    );
+}
+
 /// The release file verifies as published and refuses an edit; more than two lines of news are kept to two.
 #[test]
 fn the_release_file_is_signed_like_an_index() {

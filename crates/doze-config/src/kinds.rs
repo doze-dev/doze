@@ -310,7 +310,7 @@ pub fn check_doze_version(files: &Files, current: &str) -> Result<()> {
                     "this stack needs doze {want} or newer; this doze is {}",
                     current.trim_start_matches('v')
                 ),
-                "update doze (brew upgrade doze, or in the app: Settings › About), then run the command again",
+                "update doze (doze update, or in the app: Settings › About), then run the command again",
             ));
         }
     }

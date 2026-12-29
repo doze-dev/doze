@@ -1,10 +1,18 @@
 // What a repository's recipe.ts says: which files its release takes from the Mac, how the Mac makes them, and what must
 // have passed. check.ts reads the rules on a Linux runner; release-mac.ts runs `build` on the Mac.
 import { mkdirSync } from "node:fs";
+import { asOwner, type Signer } from "./apple";
+import { image, pack } from "./bundle";
 import type { Check } from "./manifest";
 
-/** A program that is one of the files or inside one, and the newest macOS it may ask for. */
-export type Program = { name: string; bytes: Uint8Array; newestMacos: string };
+/** A program that is one of the files or inside one, the newest macOS it may ask for, and what its signature must say: a
+ * fixed identifier, and the entitlements it has (none, if they are not named). `inApp`: it is the app's own program, whose
+ * signature is the app's and is looked at there. */
+export type Program = { name: string; bytes: Uint8Array; newestMacos: string; identifier: string; entitlements?: string[]; inApp?: true };
+
+/** An app, in a zip and in a disk image of the same release. `volume`: what the opened image is called. `identifier` and
+ * `imageIdentifier`: what the two are signed as. */
+export type App = { name: string; zip: string; image: string; volume: string; identifier: string; imageIdentifier: string; entitlements?: string[] };
 
 export type Rules = {
   repository: string;
@@ -20,6 +28,11 @@ export type Rules = {
   /** The checks mac-build.json must list as passed. release-mac.ts fails if its build did not run one. */
   checks: string[];
   programs(dir: string, version: string): Program[];
+  /** The app the release has, if it has one. */
+  app?(version: string): App;
+  /** The owner's Apple team. Once a recipe names it, an upload is signed with its Developer ID and notarised, and the
+   * release workflow refuses anything else. Until then a release is signed ad hoc. */
+  team?: string;
   /** The module whose rolling release this goes to: a version already in its index is refused before anything is built. */
   module?: string;
 };
@@ -45,6 +58,7 @@ export class Build {
     readonly commit: string,
     readonly tag: string,
     readonly env: Record<string, string>,
+    private readonly signer: Signer,
   ) {}
 
   async run(cmd: string[], extra: Record<string, string> = {}): Promise<void> {
@@ -54,11 +68,31 @@ export class Build {
     if (code !== 0) throw new Error(`\`${cmd.join(" ")}\` ended with ${code}`);
   }
 
+  /** Signs a program the build made, before anything is packed or checked; `entitlements` is a file of the source's. Not in
+   * the build's environment, which is told no identity: apple.ts says how. */
+  sign(program: string, identifier: string, entitlements?: string): void {
+    this.signer.sign(program, identifier, entitlements && `${this.src}/${entitlements}`);
+    console.log(`signed ${identifier} ${this.signer.team ? `by team ${this.signer.team}` : "ad hoc"}`);
+  }
+
   /** What a command printed. */
   read(cmd: string[]): string {
     const r = Bun.spawnSync(cmd, { cwd: this.src, env: this.env, stdout: "pipe", stderr: "pipe" });
     if (r.exitCode !== 0) throw new Error(`\`${cmd.join(" ")}\` ended with ${r.exitCode}: ${r.stderr.toString().trim()}`);
     return r.stdout.toString().trim();
+  }
+
+  /** Whose Developer ID signs this build; nobody's when it is ad hoc. */
+  get team(): string | undefined {
+    return this.signer.team;
+  }
+
+  /** The zip and the disk image of the app at `path`, which is signed already. */
+  pack(path: string, app: App): void {
+    pack(asOwner, path, `${this.out}/${app.zip}`);
+    image(asOwner, path, app, `${this.out}/${app.image}`);
+    this.signer.signImage(`${this.out}/${app.image}`, app.imageIdentifier);
+    console.log(`made ${app.zip} and ${app.image}`);
   }
 
   /** A check the manifest lists, once it passed. */
@@ -75,6 +109,13 @@ export class Build {
     mkdirSync(path, { recursive: true });
     return path;
   }
+}
+
+/** One file out of a zip, by its path in it. */
+export function fromZip(zip: string, path: string): Uint8Array {
+  const r = Bun.spawnSync(["unzip", "-p", zip, path], { stdout: "pipe", stderr: "pipe", maxBuffer: 1 << 30 });
+  if (r.exitCode !== 0 || !r.stdout.length) throw new Error(`${zip} has no ${path}`);
+  return r.stdout;
 }
 
 /** One file out of a .tar.gz, by its path in it. */

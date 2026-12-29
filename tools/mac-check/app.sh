@@ -9,7 +9,7 @@
 # The screens are kept in <target>/mac-check/shots, to look at (CI kept them as the run's artifacts). The bundle is made
 # in a temporary folder and deleted. It differs from CI's in its identity (its own id and no doze:// scheme, so that
 # Launch Services never takes it for the installed app) and is always signed ad hoc: signing with a Developer ID and
-# notarising are release.yml's. The idle check opens a window three times, about 16 seconds each;
+# notarising are tools/release-mac's. The idle check opens a window three times, about 16 seconds each;
 # it never takes the focus.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -49,8 +49,8 @@ echo "doze-app: $size bytes, $crates packages"
 [ "$crates" -le 760 ] || { echo "doze-app over 760 packages (docs/size.md)"; exit 1; }
 
 step "Doze.app, and the containers engine inside it"
-# Never a maintainer's identity or notary key: this bundle is thrown away.
-unset DOZE_SIGN_ID NOTARY_KEY_PATH NOTARY_KEY_ID NOTARY_ISSUER_ID
+# Never a maintainer's identity: this bundle is thrown away.
+unset DOZE_SIGN_ID
 cargo xtask app-bundle --no-build --id dev.doze.app.maccheck --no-scheme --version 0.0.1 --engine-pin --out "$tmp"
 plutil -p "$tmp/Doze.app/Contents/Info.plist"
 codesign -dv "$tmp/Doze.app"

@@ -113,7 +113,7 @@ pub(crate) const UPGRADE: &str = "Examples:
 
 pub(crate) const UPDATE: &str = "Examples:
   doze update --dry-run      the newest doze, and how this install would take it
-  doze update                take it (Homebrew runs brew upgrade doze)";
+  doze update                take it (with Homebrew it runs brew upgrade)";
 
 pub(crate) const UNINSTALL: &str = "Examples:
   doze uninstall --dry-run      what goes and what stays, changing nothing

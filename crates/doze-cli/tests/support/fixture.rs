@@ -208,16 +208,21 @@ pub(crate) fn write_registry(dir: &Path) {
         &dir.join("index.json"),
         r#"{"namespaces":{"doze":{"modules":{"viewdb":{},"recorddb":{}}}}}"#,
     );
+    write_latest(dir, latest::PATH, "9.9.9");
+}
+
+/// A signed release file at `path` in the registry, naming `version`.
+pub(crate) fn write_latest(dir: &Path, path: &str, version: &str) {
     let l = Latest {
-        version: "9.9.9".into(),
+        version: version.into(),
         news: vec!["viewdb sleeps with a snapshot".into()],
         security: false,
     };
-    let sig = sign_hex(&key, &latest::message(&l));
+    let sig = sign_hex(&test_key(), &latest::message(&l));
     write(
-        &dir.join(latest::PATH),
+        &dir.join(path),
         &format!(
-            "schema: 1\nversion: 9.9.9\nnews:\n  - viewdb sleeps with a snapshot\nsecurity: false\nsignature: {sig}\n"
+            "schema: 1\nversion: {version}\nnews:\n  - viewdb sleeps with a snapshot\nsecurity: false\nsignature: {sig}\n"
         ),
     );
 }

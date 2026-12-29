@@ -2,15 +2,26 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { recipe } from "./recipe";
+import { engineRefusal, recipe } from "./recipe";
 
 const root = resolve(import.meta.dir, "../..");
 
-test("the tags it releases, and the files each has", () => {
+test("the tags it releases, betas too, and the files each has", () => {
   expect(recipe.version("v0.3.0")).toBe("0.3.0");
-  for (const t of ["module/aws/v0.3.0", "sdk-v0.2.0", "v0.3", "v0.3.0-rc1", "xv0.3.0"]) expect(recipe.version(t)).toBeUndefined();
-  expect(recipe.files("0.3.0")).toEqual(["doze_0.3.0_darwin_arm64.tar.gz", "doze-darwin_arm64"]);
-  expect(recipe.version(recipe.tag("0.3.0"))).toBe("0.3.0");
+  expect(recipe.version("v0.4.0-beta.1")).toBe("0.4.0-beta.1");
+  for (const t of ["module/aws/v0.3.0", "sdk-v0.2.0", "v0.3", "v0.3.0-rc1", "v0.4.0-beta", "xv0.3.0", "0.3.0"]) expect(recipe.version(t)).toBeUndefined();
+  expect(recipe.files("0.4.0-beta.1")).toEqual(["doze_0.4.0-beta.1_darwin_arm64.tar.gz", "Doze.app.zip", "Doze-0.4.0-beta.1.dmg"]);
+  for (const v of ["0.3.0", "0.4.0-beta.1"]) expect(recipe.version(recipe.tag(v))).toBe(v);
+  // GitHub changes any other character in the name of an uploaded file, and publish.ts would not find it again.
+  for (const f of recipe.files("0.4.0-beta.1")) expect(f).toMatch(/^[\w.-]+$/);
+});
+
+test("a signed app takes only an engine of its own team; an ad hoc one takes any, of one signer", () => {
+  const [A, B] = ["AAAAAAAAAA", "BBBBBBBBBB"];
+  for (const [teams, team] of [[[A, A], A], [[A, A], undefined], [[undefined, undefined], undefined]] as const) expect(engineRefusal([...teams], team, "1.2.3")).toBeUndefined();
+  expect(engineRefusal([undefined, undefined], A, "1.2.3")).toContain("is signed ad hoc, and this release by team AAAAAAAAAA");
+  expect(engineRefusal([B, B], A, "1.2.3")).toContain("Move the pin");
+  expect(engineRefusal([A, undefined], undefined, "1.2.3")).toContain("not signed by one signer");
 });
 
 describe("release.yml", () => {
@@ -21,22 +32,23 @@ describe("release.yml", () => {
   const before = (j: string): Set<string> => new Set(needs(j).flatMap((n) => [n, ...before(n)]));
   const runs = (j: string) => jobs[j].steps.map((s) => s.run ?? "").join("\n");
 
-  test("asks for a Mac runner for Doze.app only, and for the CLI in a dry run", () => {
-    const macs = Object.keys(jobs).filter((j) => /macos/.test([jobs[j]["runs-on"], ...(jobs[j].strategy?.matrix.include.map((i) => i.os) ?? [])].join(" ")));
-    expect(macs.sort()).toEqual(["app-macos", "cli-macos"]);
-    expect(jobs["cli-macos"]["runs-on"]).toBe("${{ needs.plan.outputs.dry_run == 'true' && 'macos-latest' || 'ubuntu-24.04' }}");
+  test("asks for no Mac runner, and knows no secret but the tap's", () => {
+    const machines = Object.values(jobs).flatMap((j) => [j["runs-on"], ...(j.strategy?.matrix.include.map((i) => i.os) ?? [])]);
+    expect(machines.filter((m) => /macos/.test(m))).toEqual([]);
+    const text = readFileSync(join(root, ".github/workflows", recipe.workflow), "utf8");
+    expect(new Set([...text.matchAll(/secrets\.(\w+)/g)].map((m) => m[1]))).toEqual(new Set(["HOMEBREW_TAP_TOKEN"]));
   });
-  test("a real run checks the Mac's files and builds none; a dry run builds and checks none", () => {
-    const steps = jobs["cli-macos"].steps;
-    expect(steps.find((s) => s.run?.includes("tools/release-mac/check.ts"))?.if).toBe("env.DRY_RUN != 'true'");
-    expect(steps.filter((s) => s.run?.includes("cargo")).map((s) => s.if)).toEqual(["env.DRY_RUN == 'true'"]);
-  });
-  test("the app, the checksums and everything public come after them", () => {
-    for (const j of ["app-macos", "assemble", "publish", "tap"]) expect([...before(j)]).toContain("cli-macos");
+  test("checks the Mac's files in a real run, and everything public comes after", () => {
+    expect(runs("mac-files")).toContain("tools/release-mac/check.ts");
+    expect(jobs["mac-files"].if).toBe("needs.plan.outputs.dry_run != 'true'");
+    for (const j of ["assemble", "publish", "tap"]) expect([...before(j)]).toContain("mac-files");
     for (const j of ["publish", "tap"]) expect(jobs[j].if).toBe("needs.plan.outputs.dry_run != 'true'");
   });
+  test("goes on without them only in a dry run", () => {
+    expect(jobs.assemble.if).toContain("needs.mac-files.result == 'success' || (needs.plan.outputs.dry_run == 'true' && needs.mac-files.result == 'skipped')");
+  });
   test("only the check and the publishing may write, and only publish.ts publishes", () => {
-    expect(Object.keys(jobs).filter((j) => jobs[j].permissions?.contents === "write").sort()).toEqual(["cli-macos", "publish"]);
+    expect(Object.keys(jobs).filter((j) => jobs[j].permissions?.contents === "write").sort()).toEqual(["mac-files", "publish"]);
     expect(runs("publish")).toContain("tools/release-mac/publish.ts release");
     for (const j of Object.keys(jobs)) expect(runs(j)).not.toMatch(/gh release (create|upload|edit)/);
   });

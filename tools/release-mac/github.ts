@@ -15,7 +15,7 @@ export interface Hub {
   createDraft(tag: string, title: string, notes: string): Promise<Release>;
   upload(release: Release, path: string): Promise<void>;
   deleteAsset(asset: Asset): Promise<void>;
-  publish(release: Release, how: { title: string; notes: string; latest: boolean }): Promise<void>;
+  publish(release: Release, how: { title: string; notes: string; latest: boolean; prerelease?: boolean }): Promise<void>;
   deleteDraft(release: Release): Promise<void>;
   runs(workflow: string, tag: string): Promise<Run[]>;
 }
@@ -53,8 +53,8 @@ export function github(repository: string): Hub {
     async deleteAsset(asset) {
       await gh(["api", "--method", "DELETE", `${api}/releases/assets/${asset.id}`]);
     },
-    async publish(release, { title, notes, latest }) {
-      await json(["--method", "PATCH", `${api}/releases/${release.id}`], { name: title, body: notes, draft: false, make_latest: latest ? "true" : "false" });
+    async publish(release, { title, notes, latest, prerelease = false }) {
+      await json(["--method", "PATCH", `${api}/releases/${release.id}`], { name: title, body: notes, draft: false, prerelease, make_latest: latest && !prerelease ? "true" : "false" });
     },
     async deleteDraft(release) {
       await gh(["api", "--method", "DELETE", `${api}/releases/${release.id}`]);

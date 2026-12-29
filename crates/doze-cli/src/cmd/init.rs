@@ -385,9 +385,9 @@ fn named(stack: &str) -> String {
 
 /// The line a new doze.hcl starts with: the oldest doze the stack needs (this one's major and minor); none for a
 /// development build (Go's `dozeversion.Marker`).
-fn marker() -> String {
-    let v = VERSION.trim_start_matches('v');
-    if !doze_module_proto::version::released(VERSION) {
+fn marker(version: &str) -> String {
+    let v = version.trim_start_matches('v');
+    if !doze_module_proto::version::released(version) {
         return String::new();
     }
     let mm: Vec<&str> = v.split('.').take(2).collect();
@@ -399,7 +399,7 @@ fn marker() -> String {
 
 /// The wizard's file (Go's `scaffoldFor`): each pick's block, and the app wired to what it picked.
 fn scaffold(stack: &str, picks: &[Offer<'_>], app: &str) -> String {
-    let mut b = format!("{HEADER}{}{}{DEFAULTS}", marker(), named(stack));
+    let mut b = format!("{HEADER}{}{}{DEFAULTS}", marker(VERSION), named(stack));
     // Two picks may go by one name (valkey and redis are both a cache); the app is given the first.
     let mut names: Vec<String> = if app.is_empty() {
         vec![]
@@ -459,7 +459,7 @@ fn starter(found: &Found) -> String {
          # Blocks to copy for other tools: {PAGES}\n\
          # Any image is a container, your own programs are app blocks: app \"api\" {{ run = \"...\" }}, and doze's own\n\
          # programs are modules: module kafka \"events\" {{ ... }}, which `doze modules docs kafka` shows whole.\n{}",
-        marker(),
+        marker(VERSION),
         named(&found.stack),
         commented(&example.unwrap_or_default()),
         left_out
@@ -540,6 +540,23 @@ impl Inited {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    /// A beta asks for its release's major and minor, which `too_old` says it has.
+    #[test]
+    fn a_new_file_asks_for_a_doze_that_the_one_writing_it_is() {
+        for (v, line) in [
+            ("0.4.0", ">= 0.4"),
+            ("v0.4.0-beta.1", ">= 0.4"),
+            ("dev", ""),
+        ] {
+            assert_eq!(marker(v).contains(line), true, "{v}: {}", marker(v));
+            let need = marker(v).split('"').nth(1).map(|n| n.replace(">= ", ""));
+            assert!(
+                !need.is_some_and(|n| doze_module_proto::version::too_old(v, &n)),
+                "{v}"
+            );
+        }
+    }
 
     #[test]
     fn a_word_that_names_nothing_is_said_and_never_dropped() {

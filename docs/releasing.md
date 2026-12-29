@@ -1,84 +1,113 @@
 # Releasing
 
-A release is a tag, `vX.Y.Z`, on a commit of `main`. The workflow [`release.yml`](../.github/workflows/release.yml)
-builds the Linux command and the Mac app, and publishes everything on this repository's releases page. The Mac's
-`doze` command is built on a maintainer's Mac, because GitHub rarely has a Mac free. A version that is out is never
-changed; a mistake is fixed by a higher one.
+A release is a tag on a commit of `main`: `vX.Y.Z`, or `vX.Y.Z-beta.N` for a [beta](#betas). The workflow
+[`release.yml`](../.github/workflows/release.yml) builds the Linux files and publishes everything on this repository's
+releases page. The macOS files, Doze.app and the `doze` command, are built, signed and notarised on a maintainer's Mac,
+because GitHub rarely has a Mac free. A version that is out is never changed; a mistake is fixed by a higher one.
 
 There has been no release yet.
 
 ## Steps
 
+What a Mac and the repository need once is [below](#what-it-needs-once). In every line, `X.Y.Z` may be `X.Y.Z-beta.N`.
+
 ```sh
 # 1. main is green, and on a Mac everything passes. CI has no macOS job.
 cargo xtask mac-check --all
 
-# 2. Try it: this builds every file and publishes nothing.
-gh workflow run release --ref main -f dry_run=true -f version=X.Y.Z
+# 2. Try the Linux half. This publishes nothing.
+gh workflow run release -R doze-dev/doze --ref main -f dry_run=true -f version=X.Y.Z
 
-# 3. Tag that commit. This starts the real one.
-git tag vX.Y.Z <commit>
-git push origin vX.Y.Z
+# 3. Try the macOS half, Apple's part too. This uploads nothing.
+just release-mac --dry-run --sign
 
-# 4. On the Mac, build the command from the tag, sign it and send it to the draft release.
-git switch --detach vX.Y.Z
-just release-mac vX.Y.Z --upload
-```
+# 4. Tag the commit of step 1. This starts the real one.
+git tag vX.Y.Z <commit> && git push origin vX.Y.Z
 
-If the workflow gets to its job `cli-macos` before the upload, it stops there and nothing has been published. Step 4
-prints the command that continues it, which works for 30 days:
+# 5. On the Mac: build from the tag, sign, notarise, and send the files to the draft release.
+git switch --detach vX.Y.Z && just release-mac vX.Y.Z --upload
 
-```sh
+# 6. The workflow has stopped at its job `mac-files` if it got there first. Step 5 prints this line with the run's number.
 gh run rerun <run> --failed -R doze-dev/doze
+
+# 7. When the release is out, merge the pull request that the workflow opened on the tap.
+gh pr merge doze-X.Y.Z --squash -R doze-dev/homebrew-tap
+
+# 8. Install it once on a Mac and once on Linux, with Homebrew and with scripts/install.sh. Then tell people.
+gh workflow run announce.yml -R doze-dev/doze-registry -f version=X.Y.Z -f news="What is new, in one line"
 ```
 
-Then:
+Nothing is public before step 6 has run to its end. It works for 30 days after step 4.
 
-5. Merge the pull request that the workflow opened on `doze-dev/homebrew-tap`.
-6. Install it once on a Mac and once on Linux, with `scripts/install.sh` and with Homebrew.
-7. Run the workflow `announce` in `doze-dev/doze-registry` with the version and a line of news. It signs the file
-   `latest.yaml`, which is where `doze update` and the line in the terminal learn of a new version. The app asks
-   GitHub's releases page and needs no announcement.
+Step 5 can be stopped and given again at any point. It keeps what it has built, and what it has sent to Apple. Apple is asked
+twice, first about the programs and the app, then about the disk image: the image has to hold the app with Apple's ticket
+already in it, so it is made after the first answer. An answer takes minutes as a rule.
+
+Step 8 signs a small file in the registry. `doze update`, the line in the terminal and the app all learn of a new version
+from it, so nobody is told before that.
 
 A pull request that changes the release itself is tried with the label `release-dry-run`. Put the label `ci` on last,
 since any other label makes the required check red. Never push a `v*` tag to try something.
 
+## Betas
+
+A beta is `X.Y.Z-beta.N`, with N from 1. No other form is taken. It comes before `X.Y.Z`, and `beta.2` before `beta.10`.
+
+| Who has | is offered |
+|---|---|
+| a beta | the next beta, then the final release |
+| a final release | final releases only |
+
+| Where | What a beta is there |
+|---|---|
+| `doze version`, Settings › About, the release's page | the whole version, and that it is a beta |
+| GitHub | a prerelease, and never "latest" |
+| `doze update` and the app | announced in `latest-beta.yaml`, which only a beta reads. Final releases are in `latest.yaml` |
+| Homebrew | `brew install doze-dev/tap/doze-beta`, with `--cask` for the app. A final release is written to `doze` and to `doze-beta`, so `brew upgrade` takes people on to it |
+| `install.sh` | what `--beta` installs, and what everybody gets while there is no final release |
+| deb and rpm | `X.Y.Z~beta.N` inside the package, which sorts before `X.Y.Z`. The file's name keeps the `-` |
+| Doze.app's `Info.plist` | `X.Y.Z` in the two version keys, where macOS takes digits only, and the whole version in `CFBundleGetInfoString`. So Finder shows two betas of one number as the same |
+| `doze = ">= X.Y"` in a doze.hcl | counts as `X.Y.Z` |
+
+GitHub's address `/releases/latest` never leads to a beta. While there is no final release it leads to an old module release,
+so do not link to it.
+
 ## What it needs once
 
-Without these secrets on the repository a real release refuses to start. A dry run needs none and signs ad hoc.
+**On the repository**, the secret `HOMEBREW_TAP_TOKEN`: a token for `doze-dev/homebrew-tap` with contents and pull requests,
+read and write. Without it a real release refuses to start. No secret of Apple's is on GitHub.
 
-| Secret | |
-|---|---|
-| `MACOS_CERT_P12`, `MACOS_CERT_PASSWORD`, `DOZE_SIGN_ID` | the Developer ID Application certificate with its key (base64), its password, and its name |
-| `NOTARY_KEY_P8`, `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID` | an App Store Connect key, for notarising |
-| `HOMEBREW_TAP_TOKEN` | a token for `doze-dev/homebrew-tap` with contents and pull requests, read and write |
+**On the Mac**, the Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`), and what [doze-containers'
+page](https://github.com/doze-dev/doze-containers/blob/main/docs/releasing.md#signing-with-apple) sets up. The tool and
+both keys are the same in all four repositories:
 
-**The release key.** The Mac that builds the command signs the list of files with an SSH key that has a passphrase.
-Its public half is in `tools/release-mac/allowed-signers`. The workflow reads that file from `main`, so taking the
-line out ends the key at once. How to make one, and how the Mac programs of the command line tools are signed with
-Apple, is in [doze-containers'
-page](https://github.com/doze-dev/doze-containers/blob/main/docs/releasing.md#the-signing-key); the key and the tool
-are the same in all four repositories. The tool's `recipe.ts` here names no team yet, so the `doze` in the tarball is
-signed ad hoc. The one inside the app is signed with it.
+- the Developer ID certificate and the notary login, in the keychain. Their names are in `DOZE_RELEASE_IDENTITY` and
+  `DOZE_RELEASE_NOTARY_PROFILE`;
+- the release key, an SSH key with a passphrase, which signs the list of files. Its public half is in
+  `tools/release-mac/allowed-signers`. The workflow reads that file from `main`, so taking the line out ends the key at once.
+
+`team` in `tools/release-mac/recipe.ts` names whose Developer ID it must be. While it is not there, any team's is taken;
+files that are signed ad hoc never are.
 
 ## The files
 
 | File | |
 |---|---|
 | `Doze-<v>.dmg`, `Doze.app.zip` | the app, signed and notarised, with the `doze` command and the container engine inside |
-| `doze_<v>_darwin_arm64.tar.gz` | the command for a Mac, with the engine in `libexec` |
+| `doze_<v>_darwin_arm64.tar.gz` | the same command for a Mac, with the engine in `libexec` |
 | `doze_<v>_linux_amd64.tar.gz`, `…_arm64.tar.gz` | the command for Linux, built on Ubuntu 22.04 so that older systems can run it |
 | `doze_<v>_amd64.deb`, `doze-<v>-1.x86_64.rpm`, and arm64 | the same as packages |
 | `checksums.txt` | what `install.sh` compares with |
-| `mac-build.json`, `mac-build.json.sig` | from which commit the Mac's command was built, which checks passed, and the signature |
+| `mac-build.json`, `mac-build.json.sig` | from which commit the macOS files were built, which checks passed, Apple's answers, and the signature |
 
-The names of these files are fixed: `install.sh`, the Homebrew formula, the app's update check and `doze update` look
-for them. Tests in `doze-desk` and `doze-cli` compare the address they use with the workflow's.
+The names of these files are fixed: `install.sh`, the Homebrew files and `doze update` look for them. Tests in
+`doze-desk` and `doze-cli` compare the address they use with the workflow's.
 
-`release-mac` refuses to start unless the tree is clean and the commit is the tag's and on `main`. It builds in a
-fresh clone in a temporary folder and checks that the program runs, that it needs no newer macOS than 11, and that no
-path of your home folder is inside. GitHub does not see that build. The signature is a maintainer's word for it, and
-the run's summary says so.
+`release-mac` refuses to start unless the tree is clean and the commit is the tag's and on `main`. It builds in a fresh clone
+in a temporary folder. It checks that the programs run and say their version, that they need no newer macOS than 11 (the
+command) and 14 (the app), that no path of your home folder is inside, that the app's engine answers, and that the disk
+image holds the very app of the zip. `--dry-run` does all of it for any clean commit and signs ad hoc; with `--sign` it signs with the Developer ID and asks
+Apple. GitHub does not see that build. The signature is a maintainer's word for it, and the run's summary says so.
 
 ## The container engine inside
 
@@ -90,8 +119,9 @@ request of its own:
 bun tools/engine-pin/engine-pin.ts X.Y.Z
 ```
 
-The app and its engine must be signed by the same team, or the bundle is refused. A local app is signed ad hoc, so
-`mac-check` will refuse the first engine that is signed with a Developer ID until that rule is changed.
+A signed app may only hold an engine that the same team signed, so `release-mac` refuses any other before it builds:
+the pin has to name a release of doze-containers that was signed with the Developer ID. A local app is signed ad hoc, and takes any
+engine.
 
 ## The app for Linux
 
