@@ -311,9 +311,12 @@ pub(crate) struct Inner {
     pub(crate) leaves: tokio::sync::watch::Sender<bool>,
     /// Connections open now.
     pub(crate) open: Arc<AtomicUsize>,
-    /// Long blocking jobs a request can start (reading doze.hcl again, lint, deleting a data folder): two at a time, so
+    /// Long blocking jobs a request can start (reading doze.hcl again, lint): two at a time, so
     /// they never hold all of the runtime's blocking threads that log follows and journal reads need.
     pub(crate) heavy: Arc<tokio::sync::Semaphore>,
+    /// A test that has this keeps every reset before its wipe.
+    #[cfg(test)]
+    pub(crate) wipes: Arc<tokio::sync::Mutex<()>>,
     /// Recent meter readings.
     pub(crate) meters: meters::Ring,
     /// What the stack's containers use, as the containers engine last said.
@@ -381,6 +384,8 @@ impl Daemon {
             leaves: tokio::sync::watch::Sender::new(false),
             open: Arc::default(),
             heavy: Arc::new(tokio::sync::Semaphore::new(HEAVY)),
+            #[cfg(test)]
+            wipes: Arc::default(),
             meters: meters::Ring::default(),
             usage: Arc::default(),
             modules: entry::Modules::default(),
