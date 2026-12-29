@@ -87,8 +87,10 @@ pub fn run(o: &Options) -> io::Result<()> {
     let (tx, rx) = mpsc::channel();
     let engine = engine::Engine::start(o, tx.clone());
     let read = || keys::Tty::open().and_then(|t| keys::Keys::start(t, tx.clone()));
-    let mut keys = Some(read()?);
+    // The screen first: a key typed before the terminal is raw is held back by it, and a reader that was there by then
+    // is told that there is something for ever, and never what.
     let screen = Screen::enter()?;
+    let mut keys = Some(read()?);
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
     let mut model = Model::new(o.inv, Os::here(), &o.version, o.color, now_ms());
     model.zone = o.zone;

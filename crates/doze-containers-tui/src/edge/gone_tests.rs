@@ -148,12 +148,15 @@ fn over(child: &mut Child, read: Option<&File>, what: &str) -> ExitStatus {
     }
 }
 
-fn ended(at: &str, own: bool, how: How) -> ExitStatus {
-    // One at a time: a child of another test would hold this one's terminal open.
+/// One at a time: a child of another test would hold this one's terminal open.
+fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _one = ONE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    ONE.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn ended(at: &str, own: bool, how: How) -> ExitStatus {
+    let _one = one_at_a_time();
     let what = format!("{at}, own {own}, {how:?}");
     let log = std::env::temp_dir().join(format!(
         "doze-gone-{}-{at}-{own}-{how:?}",
@@ -202,6 +205,22 @@ fn ended(at: &str, own: bool, how: How) -> ExitStatus {
     drop(kept);
     let _ = std::fs::remove_file(log);
     status
+}
+
+/// A key typed while the program starts is one of the view's: the terminal still holds whole lines back then.
+#[test]
+fn a_key_typed_before_the_view_is_there_is_obeyed() {
+    for wait in [0, 5] {
+        let _one = one_at_a_time();
+        let log = std::env::temp_dir().join(format!("doze-early-{}", std::process::id()));
+        std::fs::write(&log, "").unwrap();
+        let (mut child, mut ours) = started("list", true, &log);
+        std::thread::sleep(Duration::from_millis(wait));
+        ours.write_all(b"q").unwrap();
+        let status = over(&mut child, Some(&ours), "a key typed first");
+        let _ = std::fs::remove_file(log);
+        assert_eq!(status.code(), Some(7), "typed after {wait} ms: {status}");
+    }
 }
 
 const AT_WHAT: [&str; 4] = ["list", "flood", "shell", "stuck"];
