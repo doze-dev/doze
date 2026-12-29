@@ -69,7 +69,7 @@ pub(super) fn there(
         };
         let looked = docker
             .get(&format!("/networks/{name}"), ends)
-            .and_then(|mut body| body.read_to_end(&mut Vec::new()));
+            .and_then(|body| body.take(1 << 20).read_to_end(&mut Vec::new()));
         // Any other trouble is the engine's to say when it makes the container.
         if looked.is_err_and(|e| e.to_string().contains("not found")) {
             return Err(missing(name, &x.inv.cmd("env")));

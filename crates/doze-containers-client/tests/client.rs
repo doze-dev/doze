@@ -263,3 +263,38 @@ fn a_limit_on_the_hello_does_not_reach_what_is_asked_after_it() {
     client.call(Op::VolumeList).unwrap();
     let _open = engine.join().unwrap();
 }
+
+/// What answers and never ends its line is not held whole: not in the hello, not in an answer, not where a stream opens.
+#[test]
+fn a_line_without_an_end_is_refused() {
+    let hello: &[u8] = b"{\"hello\":{\"proto\":1,\"version\":\"0.9.1\"}}\n";
+    // Before the flood: nothing, and the hello.
+    let path = socket("endless");
+    let listener = UnixListener::bind(&path).unwrap();
+    std::thread::spawn(move || {
+        for first in [&b""[..], hello, hello, b""] {
+            let (mut c, _) = listener.accept().unwrap();
+            std::thread::spawn(move || {
+                let _ = c.write_all(first);
+                // Far more than anybody should take; a reader that holds it all sees the end and says something else.
+                for _ in 0..64 {
+                    if c.write_all(&[b'x'; 64 << 10]).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    let connect = || Client::connect_as(&path, "test", "0");
+    let too_long = "a line longer than";
+    let err = connect().unwrap_err().to_string();
+    assert!(err.contains(too_long), "{err}");
+    let mut client = connect().unwrap();
+    let fault = client.call(Op::VolumeList).unwrap_err();
+    assert!(fault.message.contains(too_long), "{fault:?}");
+    assert!(client.is_lost());
+    let client = connect().unwrap();
+    let ticket = doze_containers_client::StreamTicket("t".into());
+    let err = client.open(&ticket).unwrap_err().to_string();
+    assert!(err.contains(too_long), "{err}");
+}

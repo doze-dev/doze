@@ -65,7 +65,9 @@ fn has(
     let mut stream = conn.0.open(&ticket).map_err(failed)?;
     let _ = stream.shutdown(std::net::Shutdown::Write);
     let mut said = Vec::new();
-    stream.read_to_end(&mut said).map_err(failed)?;
+    // A program that takes this for no question may print for ever: its first words are enough.
+    let mut first = (&mut stream).take(64 << 10);
+    first.read_to_end(&mut said).map_err(failed)?;
     // Said by the engine itself, or by the container's small init as the command's own output.
     let text = String::from_utf8_lossy(&said);
     if shell::is_missing(&text) {
