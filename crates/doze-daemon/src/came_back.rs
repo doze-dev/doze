@@ -13,7 +13,7 @@
 //! the next restart.
 //!
 //! It is in `run/came-back`, a word and a name to a line, written when a person says it and when such a block starts or
-//! stops. What a stop of the whole daemon does to the blocks is not written: they ran until then. A daemon that a person
+//! stops. A person's sleep counts from the moment they ask for it. What a stop of the whole daemon does to the blocks is not written: they ran until then. A daemon that a person
 //! starts takes nothing from the run before, as ever; only the one that `doze up` puts in the place of a daemon that brought
 //! the project back ([`ARG`]) has what was off and pinned from that. Such a daemon goes when it is asked to
 //! (`give_way`), and not when anything of the project is awake.
@@ -129,6 +129,8 @@ struct Now {
     waking: bool,
     /// What a person put to sleep meanwhile, which is not woken any more.
     asleep: BTreeSet<String>,
+    /// What a person's sleep is stopping: it may run for a moment yet, and is not written as running.
+    stopping: BTreeSet<String>,
     /// What waited and did not start: it is tried again after the next restart.
     failed: BTreeSet<String>,
     /// The daemon stops: what the blocks do from here on is its doing.
@@ -168,6 +170,7 @@ impl Kept {
                 waits,
                 waking: false,
                 asleep: BTreeSet::new(),
+                stopping: BTreeSet::new(),
                 failed: BTreeSet::new(),
                 said,
                 closed: false,
@@ -225,23 +228,42 @@ impl Kept {
             && !now.asleep.contains(name)
     }
 
-    /// A person puts `name` to sleep, or all (`""`). Once the first use was, what they put to sleep stays so: this comes back
-    /// when nothing more of it is woken here, and what had begun is then the engine's to stop. Before the first use there
-    /// is nothing to end: it is asleep, and goes on waiting.
+    /// A person puts `name` to sleep, or all (`""`). That is written at once, before anything stops: they may be about to
+    /// switch the computer off. Once the first use was, what they put to sleep stays so: this comes back when nothing more
+    /// of it is woken here, and what had begun is then the engine's to stop. Before the first use there is nothing to end:
+    /// it is asleep, and goes on waiting. [`Self::slept`] follows.
     pub(crate) async fn put_to_sleep(&self, engine: &Engine, name: &str) {
-        {
-            let mut now = crate::lock(&self.now);
-            now.failed.retain(|n| !name.is_empty() && n != name);
-            if !now.waits || !(now.waking || is_awake(engine)) {
+        let all = name.is_empty();
+        let mut ends = false;
+        self.change(|now| {
+            now.failed.retain(|n| !all && n != name);
+            if now.waits && !(now.waking || is_awake(engine)) {
                 return;
             }
-            if !name.is_empty() {
+            if all {
+                now.stopping.extend(by_themselves(engine));
+                now.said.ran.clear();
+            } else {
+                now.stopping.insert(name.to_owned());
+                now.said.ran.remove(name);
+            }
+            if now.waits && !all {
                 now.asleep.insert(name.to_owned());
-                return;
             }
+            ends = now.waits && all;
+        });
+        if ends {
+            self.ends.send_replace(true);
+            let _ = self.over.subscribe().wait_for(|over| *over).await;
         }
-        self.ends.send_replace(true);
-        let _ = self.over.subscribe().wait_for(|over| *over).await;
+    }
+
+    /// That sleep is done, or did not work: what runs now runs.
+    pub(crate) fn slept(&self, engine: &Engine, name: &str) {
+        crate::lock(&self.now)
+            .stopping
+            .retain(|n| !name.is_empty() && n != name);
+        self.write_down(engine, false);
     }
 
     /// The daemon stops.
@@ -326,30 +348,39 @@ impl Kept {
         mut moves: tokio::sync::broadcast::Receiver<doze_engine::Instance>,
     ) {
         loop {
-            let mut run = by_themselves(engine);
-            let was = {
-                let now = crate::lock(&self.now);
-                now.said
-                    .ran
-                    .difference(&now.failed)
-                    .cloned()
-                    .collect::<BTreeSet<_>>()
-            };
-            if !was.is_subset(&run) {
+            if !self.write_down(engine, false) {
                 // A computer that goes off ends the blocks and this daemon in any order: that is no stop of theirs.
                 tokio::time::sleep(LEFT_FOR).await;
-                run = by_themselves(engine);
+                self.write_down(engine, true);
             }
-            self.change(|n| {
-                n.failed
-                    .retain(|f| !run.contains(f) && !n.said.off.contains(f));
-                n.said.ran = run.union(&n.failed).cloned().collect();
-            });
             // One that was missed is in the next look.
             if let Err(RecvError::Closed) = moves.recv().await {
                 return;
             }
         }
+    }
+}
+
+impl Kept {
+    /// Writes which of the blocks that no connection wakes run; false, and nothing is written, when one is down that ran, but
+    /// for `left`: it has been for a while.
+    fn write_down(&self, engine: &Engine, left: bool) -> bool {
+        let mut done = true;
+        self.change(|n| {
+            // While it still waits, what is written is what it waits for.
+            if n.waits {
+                return;
+            }
+            let mut run = by_themselves(engine);
+            run.retain(|name| !n.stopping.contains(name));
+            done = left || n.said.ran.difference(&n.failed).all(|r| run.contains(r));
+            if done {
+                n.failed
+                    .retain(|f| !run.contains(f) && !n.said.off.contains(f));
+                n.said.ran = run.union(&n.failed).cloned().collect();
+            }
+        });
+        done
     }
 }
 

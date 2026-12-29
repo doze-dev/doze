@@ -604,6 +604,34 @@ fn workers(c: &Computer) -> On<'_> {
     p
 }
 
+/// The computer goes off right after, while the worker still takes its time to stop.
+#[test]
+fn a_sleep_just_before_the_power_goes_is_remembered() {
+    for (tag, args) in [("last", &["sleep"][..]), ("last1", &["sleep", "worker"])] {
+        let c = Computer::new(tag);
+        let p = c.project("shop");
+        let hcl = std::fs::read_to_string(p.dir.join("doze.hcl")).unwrap();
+        let slow = "run = \"trap '' TERM; echo up > worker.ran; sleep 600 & wait; sleep 4\"";
+        let hcl = hcl.replace("run = \"echo up > worker.ran && exec sleep 600\"", slow);
+        assert!(hcl.contains("trap"));
+        std::fs::write(p.dir.join("doze.hcl"), hcl).unwrap();
+        p.up();
+        until("worker ran", || p.ran("worker"));
+        let file = p.record().dir().join("run/came-back");
+        let noted = || std::fs::read_to_string(&file).unwrap_or_default();
+        until("it is noted", || noted().contains("ran worker"));
+        let asked = c.start(&p.dir, args, &[]);
+        std::thread::sleep(Duration::from_millis(1500));
+        p.power_loss();
+        asked.end();
+        c.restarts();
+        drop(TcpStream::connect(("127.0.0.1", p.port)).unwrap());
+        until("web wakes", || p.ran("web"));
+        std::thread::sleep(Duration::from_millis(1500));
+        assert!(!p.ran("worker"), "{args:?}: it was asleep");
+    }
+}
+
 fn did(p: &On<'_>) -> usize {
     let all = ["aa", "bb", "cc"].map(|w| p.dir.join(format!("{w}.did")));
     all.iter().filter(|f| f.exists()).count()

@@ -39,6 +39,9 @@ What `doze off` turned off is off again, and what `doze pin` held is pinned agai
 A `doze up` that gives the project the environment of your terminal, as below, leaves both as they are. A `doze up` after a
 `doze down` starts without either, as ever.
 
+What `doze sleep` put to sleep, all of the project or one worker, does not wake with the first use after a restart. It is
+written down the moment you ask, so it holds when the computer goes off right after.
+
 `doze sleep` while the workers wake holds: what had woken goes to sleep, and the rest stays asleep. A worker that does not
 start at the first use is tried again after the next restart.
 

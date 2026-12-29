@@ -294,6 +294,9 @@ async fn down(d: &Daemon, name: &str) -> Result<(), Error> {
     waiting.put_to_sleep(name).await;
     let done = stopped(d, name).await;
     waiting.put_to_sleep(name).await;
+    if let Some(kept) = &d.inner.kept {
+        kept.slept(d.engine(), name);
+    }
     done
 }
 
