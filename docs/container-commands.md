@@ -73,6 +73,26 @@ containers run in 15 s to take the signal, then names `engine stop --force`. Whe
 without a terminal for 5 s, the engine is asked once whether it is there. A program that is merely quiet is never
 ended for it.
 
+## What needs you
+
+`status` and `doctor` say what the engine says needs a person: a container that keeps exiting, a port that is taken, a pull
+that failed. Each says what it is and the way on, with a command where there is one. In `doctor` it is a warning and changes
+no exit code. One of a kind that this program does not know, from a newer engine, is said in the engine's words. With
+`-o json` they are `needsYou`: `message`, `fix` and `since`. The live view shows them on its engine page.
+
+## Another version of the engine
+
+While containers run, `install` only puts the new engine beside the one in use. To switch now: `dzc sleep --force`, then
+`dzc install`, then `dzc start NAME` for each container that ran. The first one started starts the virtual machine; without
+that nothing begins, also not what has `--restart always`. Containers of a doze project are started by doze when they are
+used.
+
+`sleep` comes first because the virtual machine belongs to the engine that started it. An engine that finds one at work
+takes it over with its containers, and what the new version repaired inside it does not hold there. `status`, `doctor` and
+the app say so until that machine ends.
+
+An engine that somebody started by hand has to be stopped (`dzc engine stop`): asleep it still answers at its socket.
+
 ## Output
 
 A reader that is slow slows the program in the container; what waits is at most a quarter of a megabyte here. No other

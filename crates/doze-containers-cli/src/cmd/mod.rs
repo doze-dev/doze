@@ -39,6 +39,8 @@ mod mac_names;
 mod moment;
 mod names;
 mod networks;
+#[cfg(test)]
+mod notices_tests;
 mod of_doze;
 mod open;
 mod pin;

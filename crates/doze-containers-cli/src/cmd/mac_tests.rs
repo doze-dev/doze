@@ -413,6 +413,10 @@ fn with_containers_running_a_newer_engine_waits_and_stop_switches_to_it() {
         out.contains("0.2.0 (222222222222) is ready: 1 container is running"),
         "{out}"
     );
+    assert!(
+        out.contains("dzc sleep --force, then dzc install, then dzc start NAME"),
+        "{out}"
+    );
     assert_eq!(
         mac.running().as_deref(),
         Some("0.1.0-111111111111"),
@@ -442,7 +446,11 @@ fn an_engine_started_by_hand_is_not_doubled() {
     let (code, _, err) = mac.install(&set);
     assert_eq!(code, 10, "{err}");
     assert!(err.contains("an engine started by hand answers"), "{err}");
-    assert!(err.contains("dzc engine stop   then dzc install"), "{err}");
+    // Not `sleep`: the engine would go on answering at the socket.
+    assert!(
+        err.contains("dzc engine stop, then dzc install, then dzc start NAME"),
+        "{err}"
+    );
     assert!(mac.plist().is_none());
     assert_eq!(mac.calls(), Vec::<String>::new());
     drop(engine);

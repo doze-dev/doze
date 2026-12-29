@@ -3,7 +3,7 @@
 
 use std::time::{Duration, UNIX_EPOCH};
 
-use doze_containers_view::{Os, container::GroupKind, needs, worth};
+use doze_containers_view::{Invocation, Os, container::GroupKind, needs, worth};
 
 use super::ask::{Ask, KEY};
 use super::state::EngineState;
@@ -31,6 +31,11 @@ fn fix(a: &needs::Action) -> Fix {
         needs::Action::Start(name) => engine_fix(a.label(), Ask::Start, name).primary(),
         needs::Action::TryAgain => engine_fix(a.label(), Ask::WakeEngine, "").primary(),
         needs::Action::Logs(_) | needs::Action::EngineLog => Fix::new(a.label(), FixKind::Show),
+        needs::Action::EndMachine => {
+            let mut f = Fix::new(a.label(), FixKind::Copy).primary();
+            f.text = a.command(&Invocation::DOZE).unwrap_or_default();
+            f
+        }
         needs::Action::Dismiss => Fix::new(a.label(), FixKind::Dismiss),
     }
 }
@@ -40,11 +45,16 @@ fn broken(i: &needs::Item, e: &EngineState) -> Item {
     let name = about.map(|c| c.name.clone()).unwrap_or_default();
     let section = match i.kind {
         needs::Kind::KeepsExiting => "logs",
-        needs::Kind::WakeFailed => "engine",
+        needs::Kind::WakeFailed | needs::Kind::OtherMachine => "engine",
         needs::Kind::PullFailed => "images",
         needs::Kind::PortTaken | needs::Kind::Other => "",
     };
-    let detail = match &i.hint {
+    // The engine's own hint names `dzc`; the app's reader types `doze containers`.
+    let own = (i.kind == needs::Kind::OtherMachine)
+        .then(|| i.way_on(&Invocation::DOZE))
+        .flatten()
+        .map(|l| l.plain());
+    let detail = match own.as_ref().or(i.hint.as_ref()) {
         Some(hint) if !i.detail.is_empty() => format!("{} · {hint}", i.detail),
         Some(hint) => hint.clone(),
         None => i.detail.clone(),
@@ -52,7 +62,8 @@ fn broken(i: &needs::Item, e: &EngineState) -> Item {
     Item {
         id: format!("containers:{:?}:{}", i.kind, i.subject),
         print: format!("{}|{detail}", i.title),
-        red: true,
+        // Nothing is broken while the machine of another version runs.
+        red: i.kind != needs::Kind::OtherMachine,
         kind: "container",
         key: KEY.to_owned(),
         stack: about

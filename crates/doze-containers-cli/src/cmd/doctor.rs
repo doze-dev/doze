@@ -12,9 +12,11 @@ use super::{Run, docker};
 use crate::out::{Done, Outcome, View};
 use crate::place::{self, Conn, Place};
 use crate::render::checks::Checks;
+use doze_containers_client::control::EngineView;
 use doze_containers_client::daemon_runs;
 use doze_containers_client::dirs::MAX_SOCKET_PATH;
 use doze_containers_client::launchd::daemon_in;
+use doze_containers_view::Container;
 use doze_containers_view::doctor::{self, Check, State};
 use std::path::PathBuf;
 
@@ -71,6 +73,9 @@ fn rows(x: &mut Run<'_, '_>) -> (Vec<Check>, bool) {
         engine.state = State::Fail;
     }
     let mut out = vec![engine];
+    if let Ok(v) = &answer {
+        out.extend(doctor::notices(v, &told_of(x, &place, v), x.inv));
+    }
     if cfg!(target_os = "macos")
         && let Some(row) = super::mac::job_row(x)
     {
@@ -88,6 +93,15 @@ fn rows(x: &mut Run<'_, '_>) -> (Vec<Check>, bool) {
     out.push(doctor::default_socket(&facts, x.inv));
     out.extend(doctor::context(&facts, x.inv));
     (out, answer.is_ok())
+}
+
+/// The containers, for the names in what `v` says needs the person; asked only when something does.
+fn told_of(x: &mut Run<'_, '_>, place: &Place, v: &EngineView) -> Vec<Container> {
+    if v.needs_you.is_empty() {
+        return Vec::new();
+    }
+    let asked = Conn::open(x, place).and_then(|mut c| c.containers());
+    asked.unwrap_or_default()
 }
 
 /// The host as the engine sees it, from `doze-containerd --doctor --json` (its own `socket path` row is ours).
