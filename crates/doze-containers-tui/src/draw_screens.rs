@@ -357,7 +357,7 @@ pub(crate) fn folded(text: &str, width: usize) -> Vec<String> {
     out
 }
 
-/// `c` as Inspect shows it: its secrets masked until `v` asks for them.
+/// The environment of `c`: its secrets masked until `v` asks for them.
 fn shown_env(m: &Model, c: &Container) -> Vec<String> {
     if c.request.env.is_empty() {
         return details::env(c);
@@ -372,8 +372,12 @@ fn shown_env(m: &Model, c: &Container) -> Vec<String> {
         .collect()
 }
 
-/// Whether `c` was made with anything that is hidden until asked.
-pub(crate) fn has_secrets(c: &Container) -> bool {
+/// Whether `pane` hides anything of `c` until asked.
+fn has_secrets(m: &Model, c: &Container, pane: Pane) -> bool {
+    if pane == Pane::Inspect {
+        let whole = document::inspected(c, m.here);
+        return doze_containers_view::secrets::hidden(whole.clone()) != whole;
+    }
     doze_containers_view::details::details(c, None)
         .env
         .iter()
@@ -436,11 +440,12 @@ fn pane_lines(m: &Model, c: &Container, pane: Pane, width: usize) -> Vec<Line> {
         Pane::Files => Vec::new(),
         Pane::Env => shown_env(m, c),
         Pane::Inspect => {
-            let mut c = c.clone();
-            if !c.request.env.is_empty() {
-                c.request.env = shown_env(m, &c);
-            }
-            let json = document::text(document::inspected(&c, m.here));
+            let whole = document::inspected(c, m.here);
+            let shown = match m.reveal {
+                true => whole,
+                false => doze_containers_view::secrets::hidden(whole),
+            };
+            let json = document::text(shown);
             json.lines().map(str::to_owned).collect()
         }
     };
@@ -538,7 +543,7 @@ fn details_screen(m: &Model, pane: Pane, down: usize, pen: &mut Pen<'_>) {
     }
     pane_body(m, c, pane, down, &mut body(pen, title));
     let mut keys = details::legend(c, m.vm(), pane, m.here);
-    if pane != Pane::Facts && has_secrets(c) {
+    if pane != Pane::Facts && has_secrets(m, c, pane) {
         let does = if m.reveal {
             "hide secrets"
         } else {

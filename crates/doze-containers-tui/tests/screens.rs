@@ -490,3 +490,21 @@ fn inspect_shows_the_document_the_command_prints() {
         assert!(run.text(w, h).contains("\"dockerState\": \"running\""));
     }
 }
+
+/// The whole view shows what a command was given, too: `v` is there for it even with no environment at all.
+#[test]
+fn a_secret_argument_is_hidden_in_the_whole_view() {
+    let command = serde_json::json!(["valkey-server", "--requirepass", "s3cret"]);
+    let mut cache = container("cache", "running", &[], serde_json::json!({}));
+    cache.request.command = serde_json::from_value(command).unwrap();
+    let mut run = Run::opened(awake(), vec![cache]);
+    run.keys("di");
+    let json = run.text(120, 200);
+    assert!(
+        json.contains("--requirepass") && !json.contains("s3cret"),
+        "{json}"
+    );
+    assert!(json.contains("v show secrets"), "{json}");
+    run.keys("v");
+    assert!(run.text(120, 200).contains("s3cret"));
+}

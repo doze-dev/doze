@@ -69,6 +69,7 @@ pub mod problem;
 pub mod pull;
 pub mod restarting;
 pub mod root;
+pub mod secrets;
 pub mod settings;
 pub mod settings_form;
 pub mod settings_scale;
