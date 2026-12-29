@@ -554,6 +554,12 @@ impl StackLock {
         Ok(doze_os::fs::still_at(&file, &run.lock_file()).then(|| StackLock::of(file, run)))
     }
 
+    /// Whether it is the lock of the folder `run` still, and not of one that was moved away since.
+    #[must_use]
+    pub fn is_of(&self, run: &RunDir) -> bool {
+        doze_os::fs::still_at(&self.file, &run.lock_file())
+    }
+
     /// Takes the lock if no one holds it; `None` if someone does.
     pub fn try_take(run: &RunDir) -> io::Result<Option<StackLock>> {
         loop {
