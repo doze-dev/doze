@@ -196,6 +196,8 @@ fn what_was_not_made_again_is_not_said_to_be_deleted() {
     }
     let w = World::new();
     let old = r#"{"on": "container.inspect", "repeat": true, "frames": [{"ok": {"container": {"id": "c0c0", "name": "shop-c0", "image": "nginx:1", "image_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "phase": "exited", "created_ms": 1, "started_ms": 2, "request": {"labels": {"dev.doze.stack": "shop", "dev.doze.block": "c0", "dev.doze.spec": "older"}}, "sleep": {"rule": "never"}}}}]}"#;
+    let none = r#"{"on": "volume.list", "repeat": true, "frames": [{"ok": {"volumes": []}}]}"#;
+    w.engine.answer(none).unwrap();
     w.engine.answer(old).unwrap();
     let (_, plan, _) = w.doze(&["up", "c0", "--dry-run"]);
     let then = "is made again when it next starts";
