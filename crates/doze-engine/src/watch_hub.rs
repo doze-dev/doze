@@ -207,7 +207,7 @@ impl Hub {
     /// Says, the first time, that the files are looked at on a timer.
     fn say_why(&self, why: &std::io::Error) {
         self.said.call_once(|| {
-            tracing::info!(
+            tracing::warn!(
                 "watched files are looked at every second, for nothing tells of a change: {why}"
             );
         });

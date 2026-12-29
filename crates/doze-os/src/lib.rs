@@ -1,9 +1,9 @@
 //! Every operating-system difference doze has, behind one portable API.
 //!
 //! No other crate in the workspace contains `#[cfg(unix)]` or `#[cfg(windows)]`, and this is the only crate allowed
-//! `unsafe`: Win32 calls, the async-signal-safe fork hooks and signal handling, launchd's socket calls, libproc and
-//! sysctl reads of processes ([`meters`]), and this process's own footprint (`proc_pid_rusage`, [`usage`]). Each
-//! `unsafe` block does one thing and says why it is sound, and each is wrapped in a safe function.
+//! `unsafe`: Win32 calls, the async-signal-safe fork hooks and signal handling, launchd's socket calls, FSEvents,
+//! libproc and sysctl reads of processes ([`meters`]), and this process's own footprint (`proc_pid_rusage`, [`usage`]).
+//! Each `unsafe` block does one thing and says why it is sound, and each is wrapped in a safe function.
 //!
 //! - [`answer`]: run a program for what it prints, with a limit on how long it may take.
 //! - [`autostart`]: open the desktop app at login (a LaunchAgent, an XDG entry), in a folder the caller names.
