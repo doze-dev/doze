@@ -20,6 +20,12 @@ fn a_name_is_secret_by_a_whole_part_never_by_a_word_inside_another() {
         ("APIKEY", true),
         ("BASIC_AUTH", true),
         ("MONKEY", false),
+        ("MYSQL_PWD", true),
+        ("PWD", false),
+        ("OLDPWD", false),
+        ("GITHUB_PAT", true),
+        ("PATH", false),
+        ("JWT", true),
         ("PASSAGE_ID", false),
         ("NODE_ENV", false),
         ("PATH", false),
@@ -122,4 +128,37 @@ fn command_mounts_networks_and_restart_read_plainly() {
         "the volumes are Reach it's"
     );
     assert_eq!(d.networks.as_deref(), Some("blog_default, proxy"));
+}
+
+/// A secret under a plain name: by how it begins, or by the name it has inside the value.
+#[test]
+fn a_secret_inside_a_value_is_masked_and_the_rest_is_read() {
+    let hidden = |value: &str| env(&format!("SETTINGS={value}")).masked;
+    let m = MASK;
+    for (value, shown) in [
+        ("sk_live_51H8", m.to_owned()),
+        ("ghp_abcdef", m.to_owned()),
+        ("eyJhbGci.eyJzdWIi.c2ln", m.to_owned()),
+        (
+            "Server=db;User Id=sa;Password=s3cret!;Encrypt=no",
+            format!("Server=db;User Id=sa;Password={m};Encrypt=no"),
+        ),
+        (
+            "host=db password='a b' user=x",
+            format!("host=db password={m} user=x"),
+        ),
+        ("Uid=root;Pwd=s3cret", format!("Uid=root;Pwd={m}")),
+        (
+            "https://x.dev/?token=abc&page=2",
+            format!("https://x.dev/?token={m}&page=2"),
+        ),
+        (
+            "-Xmx512m -Dfile.encoding=UTF-8",
+            "-Xmx512m -Dfile.encoding=UTF-8".to_owned(),
+        ),
+        ("password=", "password=".to_owned()),
+        ("a=b=c", "a=b=c".to_owned()),
+    ] {
+        assert_eq!(hidden(value), shown);
+    }
 }
