@@ -2,10 +2,12 @@
 //! nothing (the engine answers, its program, the socket's path, docker, the default socket, the context) and the
 //! three real tests (a pull, a name lookup from inside a container, a published port).
 
+use crate::Container;
 use crate::docker::{ContextState, Docker, Holder, Pointed};
 use crate::engine;
 use crate::format::{tilde, took};
 use crate::invocation::{Invocation, Os};
+use crate::needs;
 use crate::problem::{Problem, codes};
 use crate::text::{Line, Mark};
 use doze_containers_proto::control::{EngineView, VmPhase};
@@ -158,6 +160,20 @@ pub fn engine_row(
             }
         }
     }
+}
+
+/// What needs the person, a row for each: a warning, for the engine itself works.
+#[must_use]
+pub fn notices(v: &EngineView, containers: &[Container], inv: &Invocation) -> Vec<Check> {
+    let row = |i: needs::Item| {
+        let c = Check::new("notice", State::Warn, i.said());
+        match i.way_on(inv) {
+            Some(way) => c.more(way.plain()).fix(way.plain()),
+            None => c,
+        }
+    };
+    let standing = needs::beside_the_state(v, containers);
+    standing.into_iter().map(row).collect()
 }
 
 /// The engine's program is not where packaging puts it: the host's checks were not made. On Linux the fix is the

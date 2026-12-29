@@ -325,9 +325,15 @@ fn engine_body(m: &Model, pen: &mut Pen<'_>) {
         rows.push(("", Line::new()));
         let warm = machine::warm_rows(e.warm_secs).into_iter().enumerate();
         rows.extend(warm.map(|(n, line)| (if n == 0 { "warm" } else { "" }, line)));
-        for (n, (key, line)) in rows.into_iter().enumerate() {
-            let y = u16::try_from(n).unwrap_or(u16::MAX);
-            pen.put(y, &Line::of(format!(" {key:<9}")).then(line));
+        // What does not fit goes on under itself: a command that is cut cannot be typed.
+        let room = usize::from(pen.area.width).saturating_sub(10).max(20);
+        let mut y = 0;
+        for (key, line) in rows {
+            for (n, part) in line.wrap(room).into_iter().enumerate() {
+                let key = if n == 0 { key } else { "" };
+                pen.put(y, &Line::of(format!(" {key:<9}")).then(part));
+                y += 1;
+            }
         }
     }
 }

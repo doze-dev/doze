@@ -11,7 +11,7 @@ use crate::place::{self, Conn};
 use crate::render::engine::Engine;
 use doze_containers_client::control::EventKind;
 use doze_containers_view::problem::{Problem, codes};
-use doze_containers_view::{engine, wake};
+use doze_containers_view::{engine, needs, wake};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -50,7 +50,13 @@ pub(crate) fn run(x: &mut Run<'_, '_>, watch: bool) -> Outcome {
                         if v.last_wake.as_ref().is_some_and(wake::pending) {
                             v.last_wake = e.view.last_wake.take();
                         }
+                        // What needs the person is kept by its own events, after what the first answer said.
+                        v.needs_you = std::mem::take(&mut e.view.needs_you);
                         e.view = v;
+                        true
+                    }
+                    EventKind::NeedsYou(n) => {
+                        needs::apply(&mut e.view.needs_you, n);
                         true
                     }
                     kind => match wake::of_event(&kind, ev.at_ms) {

@@ -2,9 +2,10 @@
 //! failed) as items every surface lists the same way. The engine writes each sentence and says its kind; here it
 //! becomes a title and a detail, the container's name where the notice names its id, and what a person can do.
 
-use crate::Container;
 use crate::invocation::Invocation;
-use doze_containers_proto::control::NeedsYouView;
+use crate::text::Line;
+use crate::{Container, activation};
+use doze_containers_proto::control::{EngineView, NeedsYouView, VmPhase};
 use doze_order::Order;
 
 /// The conditions the engine reports.
@@ -18,6 +19,8 @@ pub enum Kind {
     PullFailed,
     /// A wake of the VM failed.
     WakeFailed,
+    /// The virtual machine that runs is still that of another version of the engine.
+    OtherMachine,
     /// A notice of a kind this does not know (a newer engine's, or an older one's with none): said as written.
     Other,
 }
@@ -31,6 +34,7 @@ impl Kind {
             "port-taken" => Kind::PortTaken,
             "pull-failed" => Kind::PullFailed,
             "wake-failed" => Kind::WakeFailed,
+            "other-machine" => Kind::OtherMachine,
             _ => Kind::Other,
         }
     }
@@ -49,6 +53,8 @@ pub enum Action {
     EngineLog,
     /// Wake the engine again: a person choosing to; nothing tries again by itself.
     TryAgain,
+    /// Put the engine to sleep, which ends its virtual machine: every container stops.
+    EndMachine,
     /// Put the item away.
     Dismiss,
 }
@@ -63,6 +69,7 @@ impl Action {
             Action::Start(name) => Some(inv.cmd(&format!("start {name}"))),
             Action::EngineLog => Some(inv.cmd("engine logs -n 40")),
             Action::TryAgain => Some(inv.cmd("wake")),
+            Action::EndMachine => Some(inv.cmd("sleep --force")),
             Action::Dismiss => None,
         }
     }
@@ -76,6 +83,7 @@ impl Action {
             Action::Start(_) => "Start",
             Action::EngineLog => "Engine log",
             Action::TryAgain => "Try again",
+            Action::EndMachine => "Copy the command",
             Action::Dismiss => "Dismiss",
         }
     }
@@ -100,6 +108,40 @@ pub struct Item {
     pub actions: Vec<Action>,
 }
 
+/// The title of a notice that comes without a sentence: its kind is a word for programs, never shown.
+const NO_WORDS: &str = "The engine needs you and does not say what for";
+
+impl Item {
+    /// What it is, on one line: the title, and the detail after a colon.
+    #[must_use]
+    pub fn said(&self) -> String {
+        let whole = match self.detail.as_str() {
+            "" => self.title.clone(),
+            // Where `split` parted it.
+            detail if self.kind == Kind::WakeFailed => format!("{}, {detail}", self.title),
+            detail => format!("{}: {detail}", self.title),
+        };
+        whole.replace('\n', " ")
+    }
+
+    /// The way on, for a surface with a prompt: what the engine says to do, and the command that does it or shows more.
+    #[must_use]
+    pub fn way_on(&self, inv: &Invocation) -> Option<Line> {
+        if self.kind == Kind::OtherMachine {
+            // The engine names `dzc` in its own hint, whoever asks.
+            let (sleep, start) = (inv.cmd("sleep --force"), activation::start_again(inv));
+            return Some(Line::new().cool(sleep).text(format!(", then {start}")));
+        }
+        let hint = self.hint.as_ref().map(|h| h.replace('\n', " "));
+        let command = self.actions.iter().find_map(|a| a.command(inv));
+        match (hint, command) {
+            (Some(hint), Some(command)) => Some(Line::of(format!("{hint} · ")).cool(command)),
+            (Some(hint), None) => Some(Line::of(hint)),
+            (None, command) => command.map(|c| Line::new().cool(c)),
+        }
+    }
+}
+
 /// The engine's sentence as a title and a detail: `blog-api-1 keeps exiting: exit code 1, 3 times in 40 s` at
 /// its first colon; the wake's (`The containers engine could not wake, at boot: …`) at its comma.
 fn split(kind: Kind, message: &str) -> (String, String) {
@@ -119,7 +161,11 @@ fn split(kind: Kind, message: &str) -> (String, String) {
 #[must_use]
 pub fn item(n: &NeedsYouView, containers: &[Container]) -> Item {
     let kind = Kind::of(&n.kind);
-    let (title, detail) = split(kind, &n.fault.message);
+    let silent = n.fault.message.trim().is_empty();
+    let (title, detail) = match silent {
+        true => (NO_WORDS.to_owned(), String::new()),
+        false => split(kind, &n.fault.message),
+    };
     let name = || {
         containers
             .iter()
@@ -130,6 +176,8 @@ pub fn item(n: &NeedsYouView, containers: &[Container]) -> Item {
         Kind::KeepsExiting => vec![Action::Logs(name()), Action::Stop(name())],
         Kind::PortTaken => vec![Action::Start(name())],
         Kind::WakeFailed => vec![Action::EngineLog, Action::TryAgain],
+        Kind::OtherMachine => vec![Action::EndMachine],
+        Kind::Other if silent => vec![Action::EngineLog, Action::Dismiss],
         Kind::PullFailed | Kind::Other => vec![Action::Dismiss],
     };
     Item {
@@ -151,6 +199,14 @@ pub fn apply(standing: &mut Vec<NeedsYouView>, notice: NeedsYouView) {
     if !notice.cleared {
         standing.push(notice);
     }
+}
+
+/// The items to say beside the engine's state: all that stands, without the wake that failed while the state says it.
+#[must_use]
+pub fn beside_the_state(v: &EngineView, containers: &[Container]) -> Vec<Item> {
+    let mut out = items(&v.needs_you, containers);
+    out.retain(|i| i.kind != Kind::WakeFailed || v.vm != VmPhase::Failed);
+    out
 }
 
 /// The items of what stands, oldest first.
@@ -183,6 +239,9 @@ mod tests {
             details: BTreeMap::new(),
         }
     }
+
+    const OTHER: &str = "The virtual machine is still that of 0.1.11, and the engine is 0.1.13: what 0.1.13 repairs in \
+                         it holds once it has started anew";
 
     /// "Needs you", broken now: the engine's four sentences as items.
     #[test]
@@ -275,6 +334,47 @@ mod tests {
             Some("doze containers engine logs -n 40")
         );
         assert_eq!(Action::Dismiss.command(&dzc), None);
+    }
+
+    /// Its hint names `dzc` for everybody: each front door says its own command instead.
+    #[test]
+    fn the_machine_of_another_version_is_said_with_the_commands_of_the_front_door() {
+        let mut n = notice("other-machine", "", OTHER, 1);
+        n.fault.hint = Some("dzc sleep --force, then start your containers again".into());
+        let i = item(&n, &[]);
+        assert_eq!(i.kind, Kind::OtherMachine);
+        assert_eq!(
+            i.title,
+            "The virtual machine is still that of 0.1.11, and the engine is 0.1.13"
+        );
+        let way = |inv| i.way_on(&inv).unwrap().plain();
+        assert_eq!(
+            way(Invocation::DZC),
+            "dzc sleep --force, then dzc start NAME for each container that ran, also one with --restart always \
+             (doze starts those of its projects itself, when they are used)"
+        );
+        assert!(
+            way(Invocation::DOZE)
+                .starts_with("doze containers sleep --force, then doze containers start NAME")
+        );
+        assert!(!way(Invocation::DOZE).contains("dzc"));
+    }
+
+    #[test]
+    fn a_kind_from_a_newer_engine_is_said_by_its_words_and_never_by_its_key() {
+        let mut n = notice("volume-elsewhere", "pg", "pg is kept on another disk", 1);
+        n.fault.hint = Some("connect the disk".into());
+        let i = item(&n, &[]);
+        let way = i.way_on(&Invocation::DZC).unwrap().plain();
+        assert_eq!(
+            (i.said().as_str(), way.as_str()),
+            ("pg is kept on another disk", "connect the disk")
+        );
+        // One without a sentence still says something, and where more is.
+        let i = item(&notice("volume-elsewhere", "pg", " ", 1), &[]);
+        assert_eq!(i.said(), NO_WORDS);
+        let way = i.way_on(&Invocation::DZC).unwrap().plain();
+        assert_eq!(way, "dzc engine logs -n 40");
     }
 
     #[test]

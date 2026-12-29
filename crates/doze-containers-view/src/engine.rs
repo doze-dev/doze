@@ -126,7 +126,20 @@ pub struct Status<'a> {
     pub inv: &'a Invocation,
 }
 
-/// `status`'s lines, each under its key (`engine`, `wakes`, `last`, `disk`, `docker`, `version`; a failed engine
+/// What needs the person, each notice under its key `notice`: what it is, then the way on.
+fn notices(s: &Status<'_>) -> Vec<(&'static str, Line)> {
+    let mut out = Vec::new();
+    for i in needs::beside_the_state(s.view, s.containers) {
+        out.push(("notice", Line::of(i.title.replace('\n', " "))));
+        if !i.detail.is_empty() {
+            out.push(("", Line::new().dim(i.detail.replace('\n', " "))));
+        }
+        out.extend(i.way_on(s.inv).map(|l| ("", l)));
+    }
+    out
+}
+
+/// `status`'s lines, each under its key (`engine`, `notice`, `wakes`, `last`, `disk`, `docker`, `version`; a failed engine
 /// says `engine`, `fix` and `log`). A line with an empty key continues the one above.
 #[must_use]
 pub fn status(s: &Status<'_>) -> Vec<(&'static str, Line)> {
@@ -139,9 +152,11 @@ pub fn status(s: &Status<'_>) -> Vec<(&'static str, Line)> {
                 out.push(("fix", Line::of(hint.clone())));
             }
         }
+        out.extend(notices(s));
         out.push(("log", Line::new().cool(s.inv.cmd("engine logs -n 40"))));
         return out;
     }
+    out.extend(notices(s));
     out.push((
         "wakes",
         Line::of(match v.wakes_in_ms {

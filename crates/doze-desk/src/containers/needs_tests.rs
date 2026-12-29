@@ -67,3 +67,35 @@ fn an_engine_that_hangs_again_is_told_again() {
     assert_eq!(attention_of(first, &not_now).hidden, 1);
     assert_eq!(attention_of(vec![hangs(90_000)], &not_now).hidden, 0);
 }
+
+/// After an update nothing is broken: an amber item, with the command as somebody with the app types it.
+#[test]
+fn the_machine_of_another_version_is_amber_with_dozes_own_command() {
+    let mut e = EngineState::default();
+    e.known.notices = serde_json::from_value(serde_json::json!([{
+        "code": "host", "kind": "other-machine", "since_ms": 1,
+        "message": "The virtual machine is still that of 0.1.11, and the engine is 0.1.13: what 0.1.13 repairs in it \
+                    holds once it has started anew",
+        "hint": "dzc sleep --force, then start your containers again",
+    }]))
+    .unwrap();
+    let all = items_on(&e, "arm64", Os::Mac, NOW);
+    let [one] = all.as_slice() else {
+        panic!("{all:?}");
+    };
+    assert!(!one.red);
+    assert!(!one.detail.contains("dzc"), "{}", one.detail);
+    assert!(
+        one.detail.contains("doze containers start NAME"),
+        "{}",
+        one.detail
+    );
+    let [copy] = one.fixes.as_slice() else {
+        panic!("{:?}", one.fixes);
+    };
+    assert_eq!(
+        (copy.kind, copy.text.as_str()),
+        (FixKind::Copy, "doze containers sleep --force")
+    );
+    assert_eq!(one.show.as_ref().unwrap().section, "engine");
+}
