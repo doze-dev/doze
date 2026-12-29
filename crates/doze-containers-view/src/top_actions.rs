@@ -198,6 +198,12 @@ pub fn sleep_question(awake: &[String]) -> (Line, Line) {
     )
 }
 
+/// Said when a key was meant for the container `gone`, in whose place `now` is selected.
+#[must_use]
+pub fn has_gone(gone: &str, now: &str) -> String {
+    format!("{gone} is gone, nothing was done: {now} is selected now")
+}
+
 /// What becomes of a restart that is left between its two halves.
 #[must_use]
 pub fn half_restarted(name: &str) -> String {

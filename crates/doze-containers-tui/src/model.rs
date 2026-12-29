@@ -104,6 +104,10 @@ pub struct Model {
     pub size: Option<(u16, u16)>,
     /// The screen to go back to from a container's details, when they were not opened from the list.
     pub(crate) back: Option<crate::screens::Screen>,
+    /// The names of the containers the person points at, by id: one that is made anew is found again by it.
+    pub(crate) pointed: Vec<(String, String)>,
+    /// The selected container went, and the person has not moved or been told since.
+    pub(crate) gone: Option<crate::selection::Gone>,
     /// Where the selection stood in the list shown.
     pub(crate) selected_at: usize,
     /// Secrets are shown on the details screen (`v`).
@@ -192,6 +196,8 @@ impl Model {
             why: None,
             size: None,
             reveal: false,
+            pointed: Vec::new(),
+            gone: None,
             selected_at: 0,
             back: None,
             tailed: None,

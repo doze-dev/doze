@@ -39,6 +39,7 @@ mod paint;
 mod palette;
 mod prefs;
 mod screens;
+mod selection;
 mod sheet;
 mod stack;
 mod update;

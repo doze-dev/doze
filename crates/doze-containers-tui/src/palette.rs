@@ -499,6 +499,7 @@ fn press_on(m: &mut Model, id: String, key: Key, sure: Option<&String>, cmds: &m
         m.filter = crate::model::Filter::default();
     }
     m.selected = Some(id.clone());
+    m.gone = None;
     match sure {
         // Its key asks a question of its own, which names it.
         Some(_) if key == Key::Backspace => crate::update::on_key(m, key, cmds),

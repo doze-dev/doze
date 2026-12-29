@@ -88,7 +88,7 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
             drop_the_headers_own(&mut m);
         }
     }
-    keep_selection(&mut m);
+    crate::selection::keep(&mut m, &mut cmds);
     keep_shelf_row(&mut m);
     history::noted(&mut m);
     logs::beside(&mut m, &mut cmds);
@@ -380,27 +380,6 @@ fn log_ended(m: &mut Model, id: &str) {
     crate::stack::log_ended(m, id);
 }
 
-/// The selection stays on its container while that is shown; when it goes, the one now in its place is selected,
-/// so a key pressed next does not act at the far end of the list. A heading stays selected while its group is shown.
-fn keep_selection(m: &mut Model) {
-    if let Some(kind) = &m.on_group
-        && !m.groups().iter().any(|g| g.kind == *kind)
-    {
-        m.on_group = None;
-    }
-    let shown = m.shown();
-    let at = m
-        .selected
-        .as_ref()
-        .and_then(|id| shown.iter().position(|s| s == id));
-    if let Some(at) = at {
-        m.selected_at = at;
-    } else {
-        let at = m.selected_at.min(shown.len().saturating_sub(1));
-        m.selected = shown.get(at).cloned();
-    }
-}
-
 /// Where the selection can stand in the list: on the heading of a project or a stack, or on a container.
 #[derive(PartialEq)]
 enum Stand {
@@ -411,6 +390,7 @@ enum Stand {
 /// Moves the selection `by` places. A single step stops on a group's heading on its way; a longer move (a page,
 /// the first, the last) lands on a container.
 fn step(m: &mut Model, by: isize) {
+    m.gone = None;
     let mut stands = Vec::new();
     for group in m.groups() {
         if group.kind != GroupKind::OnTheirOwn {
@@ -614,7 +594,7 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     if crate::stack::on_heading(m, key, cmds) {
         return;
     }
-    if !crate::actions::on_key(m, key, cmds) {
+    if !crate::selection::missed(m, key) && !crate::actions::on_key(m, key, cmds) {
         on_table_key(m, key, cmds);
     }
 }
