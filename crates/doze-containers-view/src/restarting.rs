@@ -29,8 +29,10 @@ pub fn is(c: &Container) -> bool {
             RestartPolicy::No => false,
             RestartPolicy::Always | RestartPolicy::UnlessStopped => c.exit_code.is_some(),
             RestartPolicy::OnFailure { max_retries: 0 } => failed,
-            // Its tries may be used up, which the engine does not say: only while it says that it keeps failing.
-            RestartPolicy::OnFailure { .. } => failed && c.failures > 0,
+            // Once it has failed that often its tries are used up, and nothing starts it again.
+            RestartPolicy::OnFailure { max_retries } => {
+                failed && (1..=max_retries).contains(&c.failures)
+            }
         }
 }
 
@@ -45,7 +47,8 @@ pub fn state(c: &Container) -> Option<String> {
 /// while a try of it runs.
 #[must_use]
 pub fn note(c: &Container, inv: &Invocation) -> Option<Line> {
-    if c.failures == 0 || c.request.restart == RestartPolicy::No {
+    let over = crate::container::phase(c) == ContainerPhase::Exited && !is(c);
+    if c.failures == 0 || c.request.restart == RestartPolicy::No || over {
         return None;
     }
     let (name, n) = (&c.name, c.failures);

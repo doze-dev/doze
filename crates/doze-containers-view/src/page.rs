@@ -338,7 +338,7 @@ fn sentence(c: &Container, a: &About<'_>) -> String {
 }
 
 /// What its restart rule does when it ends by itself: `It failed 8 times in the last minute and starts again by itself
-/// (--restart always).` `None`: it has none, or someone stopped it, and it stays down.
+/// (--restart always).`, or that its tries are used up. `None`: it has none, or someone stopped it, and it stays down.
 fn starts_again(c: &Container) -> Option<String> {
     let (rule, most) = match c.request.restart {
         RestartPolicy::No => return None,
@@ -350,10 +350,14 @@ fn starts_again(c: &Container) -> Option<String> {
     let failed = c.exit_code.is_some_and(|code| code != 0);
     let asked = c.stopped_by.as_deref().is_some_and(|by| !by.is_empty());
     let down = c.phase == ContainerPhase::Exited;
-    if down && !crate::restarting::is(c) && (asked || !failed) {
-        return None;
-    }
     let times = |n: u32| count(n as usize, "time", "times");
+    if down && !crate::restarting::is(c) {
+        let used_up = failed && !asked && c.failures > most;
+        return used_up.then(|| {
+            let n = times(c.failures);
+            format!("It failed {n} and is not started again (--restart {rule}).")
+        });
+    }
     let so_far = match c.failures {
         0 => "It".to_owned(),
         n => format!("It failed {} in the last minute and", times(n)),

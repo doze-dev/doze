@@ -26,15 +26,22 @@ fn only_a_policy_that_starts_it_again_makes_it_restarting() {
             Some("restarting (1)"),
         ),
         (any, None, Some("restarting (1)")),
-        // Three tries may be used up.
+        // Nothing is said of how often it failed: it may be over.
         (few, None, None),
     ] {
         assert_eq!(state(&ended(policy, 0)).as_deref(), good, "{policy:?}");
         assert_eq!(state(&ended(policy, 1)).as_deref(), bad, "{policy:?}");
     }
     let mut c = ended(few, 1);
-    c.failures = 3;
-    assert!(is(&c), "the engine says it keeps failing");
+    for (failures, again) in [(1, true), (3, true), (4, false)] {
+        c.failures = failures;
+        assert_eq!(
+            is(&c),
+            again,
+            "failed {failures} times, started again 3 times"
+        );
+        assert_eq!(note(&c, &Invocation::DZC).is_some(), again);
+    }
 }
 
 #[test]
