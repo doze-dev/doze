@@ -382,7 +382,7 @@ impl Held {
         self.killed
             .extend(own.map(|(n, why)| left_by_a_kill(n, &why)));
         let containers = self.containers.clone();
-        let killed = d.heavy(move || {
+        let killed = doze_os::task::apart("look", move || {
             let mut killed = Vec::new();
             for c in &containers {
                 c.hold();

@@ -24,3 +24,39 @@ pub fn daemon_runs(socket: &Path) -> bool {
         Err(std::fs::TryLockError::Error(_)) => false,
     }
 }
+
+/// How long the system may take to say who has the lock.
+const FOUND_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The process of the engine's daemon that runs at `socket`, for a sentence about it: the one that has its lock open. It
+/// asks `lsof`, so it is for when something is wrong. `None` also for a root service's, which only root may look at.
+#[must_use]
+pub fn daemon_pid(socket: &Path) -> Option<u32> {
+    use std::io::Read as _;
+    let lock = socket.parent()?.join(crate::dirs::DAEMON_LOCK);
+    if !daemon_runs(socket) {
+        return None;
+    }
+    let mut lsof = std::process::Command::new("lsof")
+        .args(["-w", "-t", "--"])
+        .arg(&lock)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let until = std::time::Instant::now() + FOUND_WITHIN;
+    while matches!(lsof.try_wait(), Ok(None)) {
+        if std::time::Instant::now() > until {
+            // It looks at every disk, and one of them may not answer.
+            let _ = lsof.kill();
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let mut said = String::new();
+    lsof.stdout.take()?.read_to_string(&mut said).ok()?;
+    let mut pids = said.lines().filter_map(|l| l.trim().parse().ok());
+    // More than one: a program that the engine starts at this moment has a copy.
+    pids.next()
+}

@@ -346,7 +346,7 @@ async fn a_daemon_that_ends_waits_for_the_one_that_is_being_deleted() {
     }
     let mut said = Vec::new();
     let brief = std::time::Duration::from_millis(300);
-    crate::admin::let_work_end(&s.d, brief, &mut |l| said.push(l)).await;
+    crate::admin::let_work_end(&s.d, brief, std::future::pending(), &mut |l| said.push(l)).await;
     assert!(
         said.iter().any(|l| l.contains("\"db\" is being removed")),
         "{said:?}"

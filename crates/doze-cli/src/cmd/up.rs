@@ -228,7 +228,13 @@ fn warn(
             cfg.stack()
         ));
     }
-    for (title, lost) in doze_daemon::container::unseen_by(cfg) {
+    let (all, silent) = doze_daemon::container::unseen_by(cfg);
+    if let Some(why) = silent {
+        notices.add(format!(
+            "whether a container is made again without its data is not known: {why}"
+        ));
+    }
+    for (title, lost) in all {
         if !lost.unseen.is_empty() {
             notices.add_data(doze_config::unseen::without(&title, &lost.unseen));
         }

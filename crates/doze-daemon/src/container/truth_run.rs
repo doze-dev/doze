@@ -255,7 +255,7 @@ pub(super) fn follow_once(socket: &Path, all: &Containers, tx: &UnboundedSender<
 /// then puts it to sleep, stops it or takes it up.
 async fn look(p: &ContainerPlanner) -> Result<Heard, String> {
     let p = p.clone();
-    doze_os::task::blocking(move || {
+    doze_os::task::apart("look", move || {
         if p.is_another_folders() {
             return Ok(Seen::Gone.into());
         }
@@ -270,8 +270,7 @@ async fn look(p: &ContainerPlanner) -> Result<Heard, String> {
         }
         Ok(heard)
     })
-    .await
-    .map_err(|e| e.to_string())?
+    .await?
 }
 
 /// Looks at one container afresh (an event only says when), and has the stack say what it is.

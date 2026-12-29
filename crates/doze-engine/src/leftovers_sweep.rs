@@ -212,6 +212,13 @@ impl Sweep {
         }
     }
 
+    /// None gets longer than `most` to stop, whatever its plan gave it.
+    pub fn at_most(&mut self, most: Duration) {
+        for f in &mut self.found {
+            f.rec.grace = f.rec.grace.min(most);
+        }
+    }
+
     /// The instances with a record that is still to be looked at.
     #[must_use]
     pub fn left(&self) -> BTreeSet<String> {

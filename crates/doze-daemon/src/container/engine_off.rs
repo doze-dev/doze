@@ -35,6 +35,11 @@ pub fn connect_within(_socket: &Path, _limit: std::time::Duration) -> Result<Cli
     Err(NOT_HERE.into())
 }
 
+/// Nothing runs that could be silent.
+pub(super) fn silent(_socket: &Path, _limit: std::time::Duration) -> Option<String> {
+    None
+}
+
 /// The same.
 pub fn inspect(
     _c: &mut Client,

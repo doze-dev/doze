@@ -36,8 +36,9 @@ pub fn main(args: &[String], build: &doze_control::Build) -> ExitCode {
     // Small on purpose: a stack daemon mostly waits, and the default (a worker per core, 512 blocking threads) left it at
     // ~40 threads; the control socket runs on the two workers too. Four blocking threads take the disk and process-table
     // work: mostly short, but the file lock waits up to 1 s for another doze, and a request's long jobs (lint, a
-    // wipe, `up`'s resolver wait) run for seconds, so those hold two at most (`Daemon::heavy`). A pull and the wait for a
-    // container to be ready have a thread of their own (`container/pulling.rs`). Past four, jobs queue.
+    // wipe, `up`'s resolver wait) run for seconds, so those hold two at most (`Daemon::heavy`). Whatever waits for the
+    // containers engine has a thread of its own (`doze_os::task::apart`): one that hangs would take all four, and then
+    // the daemon serves nobody. Past four, jobs queue.
     let rt = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .max_blocking_threads(4)
@@ -399,14 +400,14 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     let stopping = crate::stopping::Stopping::begin(&engine, &run);
     daemon.closes();
     serving.stop();
-    crate::admin::let_work_end(&daemon, WORK_WAIT, &mut say_line).await;
+    crate::admin::let_work_end(&daemon, WORK_WAIT, stopping.told_now(), &mut say_line).await;
     // Before the front closes, which releases every name: parked, they keep resolving until the stack is back.
     zone.park();
     modules.abort();
     meters.abort();
     drop((background, shared));
     running::shut_down(&engine, stop, &stopping).await;
-    running::settle_containers(settling, &containers, &daemon, owned).await;
+    running::settle_containers(settling, &containers, (&daemon, owned), &stopping).await;
     daemon.last_words().await;
     front.close();
     zone.close().await;

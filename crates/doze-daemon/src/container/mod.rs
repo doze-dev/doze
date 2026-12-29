@@ -657,9 +657,9 @@ pub fn holder(cfg: &Config, old: &std::path::Path, new: bool) -> Option<Holder> 
 }
 
 /// The containers of `cfg` that lose something when they are made again as doze.hcl has them now, each as a person
-/// names it. The engine is asked, for a moment; one that does not answer says nothing. The shared ones are another daemon's.
+/// names it; and why an engine that runs does not say, which is asked for a moment. The shared ones are another daemon's.
 #[must_use]
-pub fn unseen_by(cfg: &Config) -> Vec<(String, GoesAway)> {
+pub fn unseen_by(cfg: &Config) -> (Vec<(String, GoesAway)>, Option<String>) {
     let mut out = Vec::new();
     let own = |i: &&Instance| i.enabled && i.shared().is_none();
     for i in cfg.instances.iter().filter(own) {
@@ -670,10 +670,27 @@ pub fn unseen_by(cfg: &Config) -> Vec<(String, GoesAway)> {
             Ok(Some(lost)) if lost != GoesAway::default() => out.push((i.title(), lost)),
             Ok(_) => {}
             // Nor will it say more of the next.
-            Err(_) => break,
+            Err(why) => {
+                let runs = doze_containers_client::daemon_runs(p.socket());
+                return (out, runs.then_some(why));
+            }
         }
     }
-    out
+    (out, None)
+}
+
+/// Why nothing about the containers of the doze home `home` works now: their engine runs and does not answer, with what
+/// ends that. For whoever looks at a stack: it is only greeted, which wakes nothing, and one that does not run is not
+/// started for it.
+#[must_use]
+pub fn silent_engine(home: &std::path::Path) -> Option<String> {
+    /// A person waits for a list.
+    const GREETS_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
+    let socket = engine_socket(home);
+    if !doze_containers_client::daemon_runs(&socket) {
+        return None;
+    }
+    engine::silent(&socket, GREETS_WITHIN)
 }
 
 impl crate::Daemon {

@@ -54,7 +54,7 @@ pub(crate) fn spawn(e: &Engine, name: &str, when: When, s: Start) {
         // A cancel drops the start where it is: a step it ran is asked to stop, then a process it started is stopped as a
         // running one is, each with its grace. Then the instance is asleep. A task watches its cancel itself: its
         // command is asked to stop, and its end journalled (Go's "was stopped").
-        let res = if !rerun && let Some(err) = barred(&e, &name, boot) {
+        let res = if !rerun && let Some(err) = barred(&e, &name, boot).await {
             Err(err)
         } else if task {
             crate::tasks::run::run(&e, &name, boot, &cause, force, cancel.clone()).await
@@ -137,8 +137,8 @@ async fn stop_left(e: &Engine, name: &str, boot: u64, left: &launch::Left) {
 }
 
 /// Why start `boot` of `name`, of any kind, may not begin.
-fn barred(e: &Engine, name: &str, boot: u64) -> Option<Error> {
-    launch::blocked(e, &e.service(name).ok()?, boot)
+async fn barred(e: &Engine, name: &str, boot: u64) -> Option<Error> {
+    launch::blocked(e, &e.service(name).ok()?, boot).await
 }
 
 /// What the waiters of a cancelled start of `name` hear.

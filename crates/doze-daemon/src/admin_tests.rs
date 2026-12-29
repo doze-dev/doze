@@ -362,7 +362,13 @@ async fn a_container_that_became_something_else_keeps_what_its_reset_owes() {
 async fn a_stop_waits_for_work_under_way_up_to_its_bound() {
     let (d, _e, dir) = stack("stopwait");
     let mut said = Vec::new();
-    let_work_end(&d, Duration::from_secs(5), &mut |line| said.push(line)).await;
+    let_work_end(
+        &d,
+        Duration::from_secs(5),
+        std::future::pending(),
+        &mut |line| said.push(line),
+    )
+    .await;
     assert!(said.is_empty(), "{said:?}");
     let held = d.claim("db", "reset").unwrap();
     let ending = tokio::spawn(async move {
@@ -370,7 +376,13 @@ async fn a_stop_waits_for_work_under_way_up_to_its_bound() {
         drop(held);
     });
     let from = std::time::Instant::now();
-    let_work_end(&d, Duration::from_secs(5), &mut |line| said.push(line)).await;
+    let_work_end(
+        &d,
+        Duration::from_secs(5),
+        std::future::pending(),
+        &mut |line| said.push(line),
+    )
+    .await;
     let waited = from.elapsed();
     ending.await.unwrap();
     assert!(waited >= Duration::from_millis(250) && waited < Duration::from_secs(4));
@@ -380,7 +392,13 @@ async fn a_stop_waits_for_work_under_way_up_to_its_bound() {
     );
     let _held = d.claim("db", "changed").unwrap();
     let from = std::time::Instant::now();
-    let_work_end(&d, Duration::from_millis(200), &mut |line| said.push(line)).await;
+    let_work_end(
+        &d,
+        Duration::from_millis(200),
+        std::future::pending(),
+        &mut |line| said.push(line),
+    )
+    .await;
     assert!(from.elapsed() < Duration::from_secs(2));
     assert!(
         said[2].starts_with("stopping all the same: \"db\" is being changed"),

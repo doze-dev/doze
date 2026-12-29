@@ -1,7 +1,7 @@
 //! What of a stack's containers is taken for left running, and how it ends, against the scripted engine.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-use super::{Done, LeftContainer, NotStopped, look, stop};
+use super::{Done, LeftContainer, NotStopped, Pace, look, stop};
 use crate::container::reset_tests::{
     OURS, Scratch, always, asked, done, fault, made, ours, start_in, volumes,
 };
@@ -121,7 +121,7 @@ fn a_container_that_is_up_is_left_running_and_ends_in_its_own_time() {
             "a look stops nothing"
         );
 
-        let did = stop(&data, Some(&c.cfg), &mut |_| {}).unwrap();
+        let did = stop(&data, Some(&c.cfg), Pace::InOrder, &mut |_| {}).unwrap();
         let stops = c
             .fake
             .seen()
@@ -150,7 +150,9 @@ fn one_that_does_not_stop_is_said_and_an_engine_that_does_not_run_is_not_asked()
     let refuses = fault("internal", "the VM is busy");
     let c = case("lr-no", ("running", &ours()), &refuses);
     let data = c.dir.0.join("data");
-    let Err(NotStopped::Containers { why, .. }) = stop(&data, Some(&c.cfg), &mut |_| {}) else {
+    let Err(NotStopped::Containers { why, .. }) =
+        stop(&data, Some(&c.cfg), Pace::InOrder, &mut |_| {})
+    else {
         panic!("it was said to have stopped");
     };
     assert!(
@@ -168,7 +170,13 @@ fn each_ends_after_what_needs_it() {
     let mut lines: Vec<String> = ["db", "api", "web", "alone"].map(runs).to_vec();
     lines.push(always("container.stop", &done()));
     let c = with("lr-order", FOUR, &lines);
-    stop(&c.dir.0.join("data"), Some(&c.cfg), &mut |_| {}).unwrap();
+    stop(
+        &c.dir.0.join("data"),
+        Some(&c.cfg),
+        Pace::InOrder,
+        &mut |_| {},
+    )
+    .unwrap();
     let stops = asked(&c.fake, "container.stop");
     let mut stops: Vec<&str> = stops
         .iter()
@@ -189,9 +197,12 @@ fn one_that_fails_is_said_with_those_that_ended() {
     );
     lines.push(always("container.stop", &done()));
     let c = with("lr-one", FOUR, &lines);
-    let Err(NotStopped::Containers { why, done }) =
-        stop(&c.dir.0.join("data"), Some(&c.cfg), &mut |_| {})
-    else {
+    let Err(NotStopped::Containers { why, done }) = stop(
+        &c.dir.0.join("data"),
+        Some(&c.cfg),
+        Pace::InOrder,
+        &mut |_| {},
+    ) else {
         panic!("all were said to have stopped");
     };
     assert!(
@@ -222,7 +233,8 @@ fn an_engine_that_does_not_say_is_said_and_asked_no_more() {
         assert!(left.containers.is_empty());
         assert!(left.unknown.unwrap().contains(says), "{tag}");
         assert_eq!(asked(&c.fake, "container.inspect").len(), 1, "{tag}");
-        let Err(NotStopped::Containers { why, done }) = stop(&data, Some(&c.cfg), &mut |_| {})
+        let Err(NotStopped::Containers { why, done }) =
+            stop(&data, Some(&c.cfg), Pace::InOrder, &mut |_| {})
         else {
             panic!("{tag}: it was said to have stopped");
         };
@@ -255,7 +267,7 @@ fn one_that_may_be_another_projects_is_said_and_left() {
         block == "db" && why.contains("shop-db") && why.contains("/other"),
         "{why}"
     );
-    let did = stop(&data, Some(&c.cfg), &mut |_| {}).unwrap();
+    let did = stop(&data, Some(&c.cfg), Pace::InOrder, &mut |_| {}).unwrap();
     assert!(
         !did.ended && did.said[0].starts_with("not stopped: "),
         "{did:?}"
@@ -302,7 +314,7 @@ async fn a_start_stops_what_was_left_in_order_or_with_a_silent_engine_at_once() 
 
         let _left = ["db", "web"].map(|name| left_behind(&run, name));
         let (of, cfg) = (run.clone(), c.cfg.clone());
-        let order = doze_os::task::blocking(move || super::order(&of, &cfg)).await;
+        let order = doze_os::task::apart("order", move || super::order(&of, &cfg)).await;
         let (holds, why) = order.unwrap();
         assert_eq!(why.is_some(), says, "{tag}: {why:?}");
         let said = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));

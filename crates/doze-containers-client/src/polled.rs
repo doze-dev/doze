@@ -2,7 +2,10 @@
 //! ever, and with a question asked now and then while it has nothing. One with neither sleeps until the engine says
 //! something or goes: a local socket's read needs no second look ([`LocalStream`]).
 
+use crate::client::Client;
+use crate::patience::Watch;
 use std::io::{self, Read};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use doze_local::LocalStream;
@@ -12,11 +15,13 @@ use doze_local::LocalStream;
 pub(crate) struct Polled {
     stream: LocalStream,
     /// How long one read waits for a byte before it fails; `None`: for as long as the peer is there.
-    limit: Option<Duration>,
+    pub(crate) limit: Option<Duration>,
     /// When a read that has had nothing gives up; `None`: never.
     pub(crate) until: Option<Instant>,
     /// Asked now and then while a read has nothing.
     pub(crate) still: Option<Still>,
+    /// How long the engine said nothing when a read gave up on it; `None` while none did.
+    pub(crate) silent: Option<Duration>,
 }
 
 /// What a wait that may last goes on for: asked every so often, it says why no more.
@@ -33,6 +38,24 @@ impl std::fmt::Debug for Still {
 }
 
 impl Still {
+    /// Greets the engine at `socket`, on a connection of its own, and ends the wait when it greets nobody back.
+    pub(crate) fn greeting(socket: PathBuf, watch: Watch) -> Still {
+        let mut missed = 0;
+        let ask = move || {
+            let greets = Client::connect_within(&socket, "still there", "", watch.within);
+            missed = greets.map_or(missed + 1, |_| 0);
+            match missed < watch.times {
+                true => Ok(()),
+                false => Err("it does not answer any more".to_owned()),
+            }
+        };
+        Still {
+            every: watch.every,
+            last: Instant::now(),
+            ask: Box::new(ask),
+        }
+    }
+
     /// How long until it is asked in a read that has had nothing since `from`.
     fn due(&self, from: Instant) -> Duration {
         self.every.saturating_sub(self.last.max(from).elapsed())
@@ -55,6 +78,25 @@ impl Polled {
             limit,
             until: None,
             still: None,
+            silent: None,
+        }
+    }
+
+    /// Whether the caller said when a wait is over.
+    pub(crate) fn is_limited(&self) -> bool {
+        self.limit.is_some() || self.until.is_some() || self.still.is_some()
+    }
+
+    /// Whether it has a limit and a question, for [`Self::be_again`].
+    pub(crate) fn patience(&self) -> (Option<Duration>, bool) {
+        (self.limit, self.still.is_some())
+    }
+
+    /// What one call had of its own goes again.
+    pub(crate) fn be_again(&mut self, (limit, asks): (Option<Duration>, bool)) {
+        self.limit = limit;
+        if !asks {
+            self.still = None;
         }
     }
 
@@ -81,9 +123,8 @@ impl Polled {
     }
 }
 
-impl Read for Polled {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let from = Instant::now();
+impl Polled {
+    fn wait(&mut self, buf: &mut [u8], from: Instant) -> io::Result<usize> {
         loop {
             let sleeps = self.sleeps(from)?;
             match self.stream.read_within(buf, sleeps) {
@@ -93,6 +134,23 @@ impl Read for Polled {
                 done => return done,
             }
         }
+    }
+}
+
+impl Read for Polled {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let from = Instant::now();
+        let said = self.wait(buf, from);
+        // The end that the caller set says nothing of the engine: a stream is left like that, too.
+        let left = self.until.is_some_and(|until| until <= Instant::now());
+        if !left
+            && said
+                .as_ref()
+                .is_err_and(|e| e.kind() == io::ErrorKind::TimedOut)
+        {
+            self.silent = Some(Duration::from_secs(from.elapsed().as_secs().max(1)));
+        }
+        said
     }
 }
 

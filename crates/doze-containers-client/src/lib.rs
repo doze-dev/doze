@@ -9,6 +9,7 @@
 //! - `docker` (Unix): the Docker API on the engine's Docker socket, for what the protocol has no word for.
 //! - [`follow`]: following the engine without a gap, and resuming on a new connection (`Client::follow`).
 //! - [`daemon_runs`]: whether the engine's daemon runs, asked without starting it.
+//! - [`patience`]: how long the engine is waited for, and what is said of one that does not answer.
 //! - [`dirs`]: where the engine keeps things under Doze's home, computed the same way on both sides.
 //! - [`place`]: where the engine is on this machine, the one rule for all who talk to it.
 //!
@@ -19,6 +20,7 @@ mod error;
 pub mod files;
 pub mod follow;
 pub mod launchd;
+pub mod patience;
 pub mod place;
 mod running;
 pub mod uninstalled;
@@ -42,7 +44,7 @@ pub use doze_containers_proto::{
 #[cfg(unix)]
 pub use doze_local::LocalStream;
 pub use error::ConnectError;
-pub use running::daemon_runs;
+pub use running::{daemon_pid, daemon_runs};
 
 /// The control socket in a run directory.
 #[must_use]

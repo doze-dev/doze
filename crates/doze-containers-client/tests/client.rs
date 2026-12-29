@@ -263,3 +263,34 @@ fn a_limit_on_the_hello_does_not_reach_what_is_asked_after_it() {
     client.call(Op::VolumeList).unwrap();
     let _open = engine.join().unwrap();
 }
+
+/// Who says no limit waits a few seconds for the hello of an engine that runs, and is told which process it is.
+#[test]
+fn an_engine_that_hangs_is_named_by_its_process() {
+    let path = socket("hangs");
+    let _listener = UnixListener::bind(&path).unwrap();
+    let lock = std::fs::File::create(path.with_file_name("daemon.lock")).unwrap();
+    lock.lock().unwrap();
+    let from = std::time::Instant::now();
+    let err = Client::connect(&path).unwrap_err();
+    assert!(from.elapsed().as_secs() < 9, "{:?}", from.elapsed());
+    let ConnectError::Silent(silent) = &err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(silent.pid, Some(std::process::id()), "it has the lock");
+    assert!(err.to_string().contains("but does not answer"), "{err}");
+}
+
+/// An engine that greets everybody and then says nothing: what it only has to look up is not waited for longer than ten
+/// seconds, by who set no limit at all.
+#[test]
+fn a_look_that_is_never_answered_ends() {
+    let path = socket("deaf");
+    let _server = engine(&path, "{\"hello\":{\"proto\":1}}\n", |_| Vec::new());
+    let mut client = Client::connect(&path).unwrap();
+    let from = std::time::Instant::now();
+    let fault = client.call(Op::EngineStatus).unwrap_err();
+    assert!(fault.message.contains("does not answer"), "{fault:?}");
+    assert!(fault.hint.is_some() && client.is_lost());
+    assert!((9..15).contains(&from.elapsed().as_secs()));
+}

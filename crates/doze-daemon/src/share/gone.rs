@@ -142,7 +142,7 @@ async fn deleted(
     let Some(c) = c else {
         return Ok(Vec::new());
     };
-    match d.heavy(move || c.remove_there()).await {
+    match doze_os::task::apart("removal", move || c.remove_there()).await {
         Ok(Ok(stay)) => Ok(stay),
         Ok(Err(why)) | Err(why) => {
             if let Ok(Some(left)) = again() {

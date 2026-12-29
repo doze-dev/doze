@@ -309,7 +309,7 @@ fn a_pull_beside_another_leaves_what_is_said_of_it() {
             .answer(&on("image.pull", &fault("internal", "the line went away")))
             .unwrap();
         let (next, of) = (s.slow[1].clone(), slow.clone());
-        let ended = tokio::task::spawn_blocking(move || next.provide_in_place_of(&of));
+        let ended = doze_os::task::apart("pull", move || next.provide_in_place_of(&of));
         assert!(ended.await.unwrap().is_err());
         assert_eq!(s.pulls(), 2);
         let now = slow

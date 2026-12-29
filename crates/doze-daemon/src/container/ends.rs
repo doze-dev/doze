@@ -28,12 +28,11 @@ impl ContainerPlanner {
             return Ok(());
         }
         let me = self.clone();
-        doze_os::task::blocking(move || {
+        doze_os::task::apart("stop", move || {
             let _turn = turn;
             end(&me)
         })
-        .await
-        .map_err(|e| e.to_string())?
+        .await?
     }
 
     /// Comes back once no end of the container is under way. One that is decided on after a start began sees that.
@@ -54,6 +53,6 @@ impl ContainerPlanner {
     pub(crate) async fn is_done(&self) {
         self.no_end_under_way().await;
         let work = self.work.clone();
-        let _ = doze_os::task::blocking(move || drop(crate::lock(&work))).await;
+        let _ = doze_os::task::apart("wait", move || drop(crate::lock(&work))).await;
     }
 }

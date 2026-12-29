@@ -25,7 +25,7 @@ use crate::plan::{Op, Plan};
 use crate::stack::Stack;
 use crate::view::View;
 use doze_config::Config;
-use doze_daemon::left_running::{self, NotStopped};
+use doze_daemon::left_running::{self, NotStopped, Pace};
 use doze_daemon::stopping;
 use doze_projects::StackKey;
 use serde::Serialize;
@@ -172,7 +172,7 @@ fn end_left(
     if cfg.is_none() && left_running::may_have_containers(&ctx.home) {
         notices.add(NOT_LOOKED_AT);
     }
-    match left_running::stop(stack.key.dir(), cfg, &mut on(ctx)) {
+    match left_running::stop(stack.key.dir(), cfg, Pace::InOrder, &mut on(ctx)) {
         Ok(done) => {
             done.said.into_iter().for_each(|said| notices.add(said));
             Ok(done.ended)

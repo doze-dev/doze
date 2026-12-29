@@ -206,20 +206,19 @@ pub(crate) async fn reset(d: &Daemon, name: &str, agreed: Option<Vec<String>>) -
     let work = move |was_off| async move {
         // Its containers go with its data (`crate::container::for_modules`).
         crate::container::for_modules::remove_owned_by(owned.module(&its)).await;
-        // A data folder can hold many files, and the task record is a file rewritten: on a blocking thread.
+        // A data folder can hold many files, and the task record is a file rewritten, and the engine is asked.
         let (e, name) = (owned.engine().clone(), its.clone());
-        let wiped = owned
-            .heavy(move || {
-                let wipe = Wipe {
-                    engine: &e,
-                    name: &name,
-                    container: block.as_deref(),
-                    agreed: &agreed,
-                    asked_now: true,
-                };
-                wipe.run()
-            })
-            .await;
+        let wiped = doze_os::task::apart("reset", move || {
+            let wipe = Wipe {
+                engine: &e,
+                name: &name,
+                container: block.as_deref(),
+                agreed: &agreed,
+                asked_now: true,
+            };
+            wipe.run()
+        })
+        .await;
         let made = wiped.map_err(NotReset::midway).and_then(|w| w);
         keep_before(&owned, &its, was_off, &made);
         made
@@ -306,10 +305,12 @@ pub(crate) fn not_reset(name: &str, why: &str) -> String {
 
 /// Waits, for at most `bound`, until no instance is being reset, added or removed, and says what it waits
 /// for. A daemon asked to stop calls it before it stops anything: work on an instance's data is not cut off in the
-/// middle when a moment more would let it end.
+/// middle when a moment more would let it end. `told_now` ends the wait: the records of what is under way are on the disk,
+/// and the next start goes on from them.
 pub(crate) async fn let_work_end(
     d: &Daemon,
     bound: std::time::Duration,
+    told_now: impl Future<Output = ()>,
     say: &mut (dyn FnMut(String) + Send),
 ) {
     const LOOK: std::time::Duration = std::time::Duration::from_millis(50);
@@ -322,12 +323,15 @@ pub(crate) async fn let_work_end(
         "waiting up to {}s before stopping: {first}",
         bound.as_secs()
     ));
-    let from = tokio::time::Instant::now();
-    while from.elapsed() < bound {
-        tokio::time::sleep(LOOK).await;
-        if under_way().is_empty() {
-            return;
+    let ends = async {
+        while !under_way().is_empty() {
+            tokio::time::sleep(LOOK).await;
         }
+    };
+    tokio::select! {
+        () = ends => return,
+        () = tokio::time::sleep(bound) => {}
+        () = told_now => {}
     }
     say(format!(
         "stopping all the same: {}; the next start finishes a reset",

@@ -37,8 +37,8 @@ async fn of(d: &Daemon, name: &str) -> Option<DataView> {
             ..DataView::default()
         }
     } else if let Some(block) = d.container(name) {
-        // The engine is asked over its socket: on a blocking thread.
-        let asked = d.heavy(move || block.data()).await;
+        // The engine is asked over its socket.
+        let asked = doze_os::task::apart("look", move || block.data()).await;
         asked.unwrap_or_else(|why| DataView {
             kind: "container".into(),
             refused: why,
