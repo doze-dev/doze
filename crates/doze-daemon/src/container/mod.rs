@@ -24,6 +24,7 @@ pub mod engine;
 #[cfg(not(unix))]
 #[path = "engine_off.rs"]
 pub mod engine;
+#[cfg_attr(not(unix), allow(dead_code))]
 mod first_run;
 pub(crate) use first_run::LEFT_WAITS;
 pub mod first_start;
