@@ -305,10 +305,8 @@ impl Own {
         let another = first || on_disk.is_none_or(|(was, now)| now > was + SAME_WRITE);
         let waits = f.waits();
         let due = std::mem::take(&mut f.due);
-        let was = if due { f.behind.take() } else { None };
-        if due {
-            f.turn = None;
-        }
+        f.turn = f.turn.filter(|_| !due);
+        let was = f.behind.take_if(|_| due);
         match (&mut f.before, &change.what) {
             (Before::Text(m), What::Text(print)) => {
                 // Two writes may have one time, on a disk that keeps whole seconds.
