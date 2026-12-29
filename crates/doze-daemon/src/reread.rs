@@ -257,7 +257,10 @@ mod tests {
     #[test]
     fn an_edit_to_an_env_file_is_refused() {
         let read = |print: &str| {
-            let of = [("env_file db", doze_config::inputs::READ), ("env_file db KEY", print)];
+            let of = [
+                ("env_file db", doze_config::inputs::READ),
+                ("env_file db KEY", print),
+            ];
             of.map(|(k, v)| (k.to_owned(), v.to_owned())).into()
         };
         assert_eq!(same_env_files(&read("1"), &read("1")), Ok(()));
