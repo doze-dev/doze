@@ -20,6 +20,13 @@ impl ContainerPlanner {
         false
     }
 
+    pub(super) fn is_open_in(
+        &self,
+        _v: &doze_containers_proto::control::ContainerView,
+    ) -> Option<bool> {
+        None
+    }
+
     pub(crate) fn is_copied(&self) {}
 
     pub(crate) fn resumes(&self, _now: bool) {}
