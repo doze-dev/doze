@@ -1,7 +1,7 @@
 //! What the person points at stays what it is. A container that is made anew (Compose does it for every change) has
-//! another id and the same name: the selection goes with the name. When what was selected is gone, the row now in its
-//! place is selected so that the list does not jump, but the next key meant the one that has gone, and does nothing
-//! to the one there now.
+//! another id and the same name: a screen of its own, its log and a group's screen go with the name. When what was
+//! selected in the list is gone, the row now in its place is selected, and stays so when the other comes back; but the
+//! next key meant the one that has gone, and does nothing to the one there now.
 
 use crate::model::Model;
 use crate::msg::{Cmd, Key};
@@ -120,21 +120,10 @@ fn keep_picked(m: &mut Model) {
 }
 
 /// The selection stays on its container while that is shown; when it goes, the one now in its place is selected. One
-/// that a new filter hides was let go by the person who typed it.
+/// that a new filter hides was let go by the person who typed it. When the one that went is there again the selection
+/// stays where the person sees it: they may have looked at the one there now for long.
 fn keep_row(m: &mut Model, filter: &str) {
     let shown = m.shown();
-    // It is there again, made anew after a moment or in the state that the filter asks for: the selection had only been
-    // waiting for it.
-    let back = m.gone.as_ref().and_then(|g| {
-        let is = |c: &&Container| (c.id == g.id || c.name == g.name) && shown.contains(&c.id);
-        m.containers.iter().find(is).map(|c| c.id.clone())
-    });
-    if back.is_some()
-        && let Some(gone) = m.gone.take()
-        && m.selected.as_ref() == Some(&gone.now)
-    {
-        m.selected = back;
-    }
     let on = |id: &String| shown.iter().position(|s| s == id);
     if let Some(at) = m.selected.as_ref().and_then(on) {
         m.selected_at = at;
@@ -159,8 +148,11 @@ fn keep_row(m: &mut Model, filter: &str) {
 }
 
 /// Whether `key` would do something to the selected container that was meant for the one which has gone: it is said,
-/// and the next key is for the one there now.
+/// and the next key is for the one there now. One who opens that one has seen which it is.
 pub(crate) fn missed(m: &mut Model, key: Key) -> bool {
+    if matches!(key, Key::Char('l' | 'd')) {
+        m.gone = None;
+    }
     let acts = matches!(
         key,
         Key::Enter | Key::Backspace | Key::Char('x' | 'R' | 'z' | 's' | 'c' | 'C')
@@ -191,10 +183,12 @@ pub(crate) fn missed_service(m: &mut Model) -> bool {
 fn tell(m: &mut Model, gone: &Gone) {
     let now = m.containers.iter().find(|c| c.id == gone.now);
     let now = now.map(|c| c.name.clone()).unwrap_or_default();
-    let hidden = m.containers.iter().any(|c| c.id == gone.id);
-    let said = match hidden {
-        true => words::is_hidden(&gone.name, &now),
-        false => words::has_gone(&gone.name, &now),
+    let is = |c: &&Container| c.id == gone.id || c.name == gone.name;
+    let there = m.containers.iter().find(is).map(|c| c.id.clone());
+    let said = match there {
+        Some(id) if m.shown().contains(&id) => words::is_back(&gone.name, &now),
+        Some(_) => words::is_hidden(&gone.name, &now),
+        None => words::has_gone(&gone.name, &now),
     };
     m.said = None;
     m.refused = Some((said, m.now_ms));

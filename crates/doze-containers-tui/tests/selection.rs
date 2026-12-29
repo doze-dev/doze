@@ -18,19 +18,23 @@ fn anew(run: &mut Run, name: &str) -> String {
     new
 }
 
-/// Compose makes a service anew: it is removed, and one of the same name comes. The selection waited for it, and a key
-/// pressed in between does nothing to the neighbour.
+/// Compose makes a service anew: it is removed, and one of the same name comes. The selection stays on the row where the
+/// person sees it, and a key that may have been meant for the one that went does nothing, and says why.
 #[test]
-fn the_selection_follows_a_container_that_is_made_anew() {
+fn the_selection_does_not_jump_to_a_container_that_is_made_anew() {
     let mut run = Run::opened(awake(), world());
     run.keys("g");
     assert_eq!(run.model.selected, Some(id("shop-api-1")));
     removed(&mut run, "shop-api-1");
-    let new = anew(&mut run, "shop-api-1");
-    assert_eq!(run.model.selected, Some(new.clone()));
+    let seen = run.model.selected.clone().unwrap();
+    anew(&mut run, "shop-api-1");
+    assert_eq!(run.model.selected, Some(seen.clone()));
     run.asked.clear();
     run.keys("x");
-    assert_eq!(run.asked, [Cmd::Stop(new)]);
+    assert!(run.asked.is_empty(), "{:?}", run.asked);
+    let text = run.text(120, 40);
+    let said = "shop-api-1 went and came back, nothing was done: ";
+    assert!(text.contains(said), "{text}");
 }
 
 #[test]
@@ -116,14 +120,21 @@ fn a_key_meant_for_one_that_the_filter_hides_does_nothing_to_its_neighbour() {
         run.keys("x");
         assert_eq!(run.asked.len(), 1, "{key:?}");
     }
-    // It is shown again: it was the one chosen.
-    let mut run = changed(|c| c.name = "blog-1".into());
-    let c = world()
-        .into_iter()
-        .find(|c| c.name == "shop-api-1")
-        .unwrap();
-    run.send(event(EventKind::Container(Box::new(c))));
-    assert_eq!(run.model.selected, Some(id("shop-api-1")));
+    // It is shown again, and the person looks at the other one by now: no key reaches the one they do not see selected.
+    for (first, stops) in [("", 0), ("l\x1b", 1)] {
+        let mut run = changed(|c| c.name = "blog-1".into());
+        let seen = run.model.selected.clone();
+        run.keys(first);
+        let c = world()
+            .into_iter()
+            .find(|c| c.name == "shop-api-1")
+            .unwrap();
+        run.send(event(EventKind::Container(Box::new(c))));
+        assert_eq!(run.model.selected, seen);
+        run.asked.clear();
+        run.keys("x");
+        assert_eq!(run.asked.len(), stops, "{first:?}: {:?}", run.asked);
+    }
 }
 
 /// One who types a filter that hides the selected row sees what is left, and means that.

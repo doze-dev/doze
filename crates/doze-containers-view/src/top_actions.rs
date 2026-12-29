@@ -210,6 +210,12 @@ pub fn is_hidden(hidden: &str, now: &str) -> String {
     format!("{hidden} no longer matches the filter, nothing was done: {now} is selected now")
 }
 
+/// Said when a key was meant for the container `back`, which went and is there again, and `now` was selected meanwhile.
+#[must_use]
+pub fn is_back(back: &str, now: &str) -> String {
+    format!("{back} went and came back, nothing was done: {now} is selected now")
+}
+
 /// What becomes of a restart that is left between its two halves.
 #[must_use]
 pub fn half_restarted(name: &str) -> String {
