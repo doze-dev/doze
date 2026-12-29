@@ -108,7 +108,7 @@ fn read_again(live: &Live, run: &ctl::RunDir, told: &crate::share::AsTold) -> Re
     let at = SystemTime::now();
     let (path, version) = (live.config(), live.version());
     let shape = entry::with_options(version, &doze_config::NoModules, live.env().clone(), |o| {
-        doze_config::load_shape(path, o)
+        doze_config::load_shape(path, o).map(|cfg| doze_config::plain::noted(path, o, cfg))
     })?;
     let no_record = "there is no record of what this daemon started with";
     same_settings(

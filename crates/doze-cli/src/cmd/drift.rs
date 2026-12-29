@@ -4,6 +4,7 @@
 //! it, and `doze sync` says it.
 
 mod env_files;
+mod given;
 
 use crate::diag::{Diagnostic, ids};
 use crate::stack::Stack;
@@ -35,6 +36,8 @@ pub(crate) struct Drift {
     dotenv: bool,
     /// The variables that have another value than the daemon got.
     variables: Vec<String>,
+    /// What of all this differs by the variables alone.
+    given: given::Given,
     /// doze.hcl has the text that the daemon read: what differs is by the variables.
     same_text: bool,
     /// The daemon is another doze's, and its record cannot say what was edited: who started it, in words.
@@ -78,8 +81,11 @@ impl Drift {
             d.pins = started_pins::moved(&then, &started_pins::in_lock(&stack.project.lock()));
             d.pins.retain(|(source, ..)| declared.contains(source));
         }
-        let edited = doze_daemon::ctl::inputs(&run);
-        let edited = edited.map(|then| Edited::between(&then, &cfg.inputs));
+        let edited = doze_daemon::ctl::inputs(&run).map(|then| {
+            let edited = Edited::between(&then, &cfg.inputs);
+            d.given = given::Given::of(stack, cfg, &then, &edited);
+            edited
+        });
         let env_files = edited.as_ref().map(|e| e.env_files.clone());
         d.recorded_by((conn.daemon(), &crate::ctx::build()), edited)
             .with_env_files(cfg, env_files.unwrap_or_default())
@@ -107,7 +113,7 @@ impl Drift {
             Some(e) => {
                 self.same_text = !e.files;
                 self.dotenv &= self.same_text;
-                self.variables = e.variables;
+                self.variables = self.given.variables(e);
                 if said == Some(own) {
                     return self;
                 }
@@ -197,8 +203,9 @@ impl Drift {
             }
             said => {
                 all.extend(self.blocks_reason());
-                all.extend(self.settings.iter().map(|s| setting_reason(s)));
-                all.extend(said.map(|(them, are)| format!("{them} {are} not what {}", was(are))));
+                let edited = self.settings.iter().filter(|s| !self.given.alone_sets(s));
+                all.extend(edited.map(|s| setting_reason(s)));
+                all.extend(said.map(|(them, are)| self.by_value(&them, are)));
             }
         }
         let moved = |(source, then, now): &(String, String, String)| {
@@ -281,19 +288,6 @@ impl Drift {
         }
     }
 
-    /// [`Self::not_applied`], for `doze status`: without what differs because a variable has another value here than where the
-    /// stack was started (`--var`, or that shell). Nobody edited anything then, and `doze up` would take it away.
-    pub(crate) fn edits_not_applied(mut self) -> Option<String> {
-        if self.same_text && !self.dotenv && !self.variables.is_empty() {
-            self.changes.clear();
-            self.settings.clear();
-            self.urls.clear();
-            self.unnamed = false;
-        }
-        self.variables.clear();
-        self.not_applied()
-    }
-
     /// What the daemon reads that is another now, and whether it is one.
     fn edited(&self) -> (String, &'static str) {
         match self.variables() {
@@ -320,6 +314,19 @@ impl Drift {
         Some(format!("{} changed {by} {}", self.urls()?, self.edited().0))
     }
 
+    /// That `them` have another value, beside an edit of doze.hcl, with what differs by that alone.
+    fn by_value(&self, them: &str, are: &str) -> String {
+        let settings = self.settings.iter().filter(|s| self.given.alone_sets(s));
+        let blocks = self.changes.iter().map(|(name, ..)| name);
+        let blocks = blocks.filter(|name| self.given.alone(name));
+        let what: Vec<&str> = settings.chain(blocks).map(String::as_str).collect();
+        let why = format!("{them} {are} not what {}", was(are));
+        match what.is_empty() {
+            true => why,
+            false => format!("{why} ({})", what.join(", ")),
+        }
+    }
+
     /// The blocks' part of [`Self::reason`], when doze.hcl was edited.
     fn blocks_reason(&self) -> Option<String> {
         let word = |what: &str| match what {
@@ -327,7 +334,9 @@ impl Drift {
             "removed" => "was taken out of doze.hcl",
             _ => "changed in doze.hcl",
         };
-        match self.changes.as_slice() {
+        let edited = self.changes.iter();
+        let edited: Vec<_> = edited.filter(|(n, ..)| !self.given.alone(n)).collect();
+        match edited.as_slice() {
             [] => None,
             [(name, _, what)] => Some(format!("{name} {}", word(what))),
             all => Some(format!(

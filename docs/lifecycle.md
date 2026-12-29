@@ -110,8 +110,9 @@ A module's program notices the closed channel and ends by itself.
 The daemon runs with the `doze.hcl` it read when it started. `doze up` compares the two and starts a new daemon when a
 block, a setting of the whole project, a module's version in `doze.lock` or the names have changed. Until then
 `doze sync` lists what differs, applies nothing and ends with exit code 1, and `doze status` ends with a line that
-says it. That line leaves out a variable that has another value in this terminal than where the stack was started, for
-`doze up` would only take that value away. When `doze.hcl` does not load as it is now, the line says that. A restart of
+says it. That line leaves out what differs only because `--var` or this terminal gives a variable another value than where
+the stack was started, for `doze up` would only take that value away. To tell the two apart the daemon also notes what the
+files alone make, without any such value. A saved `*.auto.doze.vars` or `.env` is an edit like one of `doze.hcl`. When `doze.hcl` does not load as it is now, the line says that. A restart of
 the daemon stops everything for a moment and wakes what was awake.
 
 The `env_file` of a container belongs to this too, for a container gets its variables when it is made: `doze sync` names

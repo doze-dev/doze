@@ -279,6 +279,97 @@ fn status_does_not_say_that_a_variable_was_given() {
     );
 }
 
+/// A stack whose `web` has the variable `word`, declared as `declared` says; and its `doze.hcl` with `more` at the end.
+fn with_word(declared: &str, more: &str) -> String {
+    let apps = APPS.replace("env(\"DZ_WORD\", \"none\")", "var.word");
+    assert!(apps.contains("var.word"));
+    format!("variable \"word\" {{\n  {declared}\n}}\n{apps}{more}")
+}
+
+/// A file of variables belongs to the project: a save of it is an edit, also where the stack has a value of the shell.
+#[test]
+fn a_saved_file_of_variables_is_an_edit() {
+    if !setup::sockets() {
+        return;
+    }
+    for given in [false, true] {
+        let mut w = World::new();
+        let two = "}\nvariable \"other\" {\n  default = \"x\"";
+        let src = with_word(&format!("default = \"a\"\n{two}"), "");
+        w.write(&src.replace(
+            "app \"mail\" {",
+            "app \"mail\" {\n  env = { A = var.other }",
+        ));
+        let vars = w.sb.project().join("x.auto.doze.vars");
+        std::fs::write(&vars, "word = \"one\"\n").unwrap();
+        if given {
+            w.host.env.insert("DOZE_VAR_other".into(), "y".into());
+        }
+        w.up();
+        w.host.env.clear();
+        let quiet = w.run(&["status"]).stdout;
+        assert!(!quiet.contains("not applied"), "{quiet}");
+        std::fs::write(&vars, "word = \"two\"\n").unwrap();
+        let said = w.run(&["status"]).stdout;
+        let line = "not applied yet: the variable word is not what it was when it started (web) · doze up applies it";
+        assert!(said.contains(line), "{said}");
+        assert!(
+            w.run(&["--json", "status"])
+                .stdout
+                .contains("the variable word")
+        );
+        assert_eq!(w.run(&["sync"]).code, w.run(&["sync", "web"]).code);
+        std::fs::remove_file(&vars).unwrap();
+        assert!(w.run(&["status"]).stdout.contains(line));
+    }
+}
+
+/// With a value from `--var` that this shell has not, an edit is said of the block that has it, and of no other.
+#[test]
+fn an_edit_beside_a_given_variable_is_said_of_its_own_block() {
+    if !setup::sockets() {
+        return;
+    }
+    for declared in ["default = \"a\"", "type = string"] {
+        let w = World::new();
+        w.write(&with_word(declared, ""));
+        let up = w.run(&["up", "--all", "--var", "word=two"]);
+        assert_eq!(up.code, 0, "{}{}", up.stdout, up.stderr);
+        if declared.starts_with("type") {
+            // The files make nothing alone, and which block was edited is not known.
+            w.write(&with_word(declared, "# a comment\n"));
+            let said = w.run(&["status", "--var", "word=three"]).stdout;
+            assert!(!said.contains("web changed"), "{said}");
+            assert!(
+                said.contains("doze.hcl was edited since it started"),
+                "{said}"
+            );
+            continue;
+        }
+        w.write(&with_word(declared, "# a comment\n"));
+        let said = w.run(&["status"]).stdout;
+        assert!(!said.contains("not applied"), "{said}");
+        w.fails(
+            &["sync"],
+            "the variable word is not what it was when it started (web)",
+        );
+        let sync = w.run(&["sync"]);
+        assert!(!sync.stderr.contains("web changed"), "{}", sync.stderr);
+        let edited = with_word(declared, "")
+            .replace("app \"mail\" {", "app \"mail\" {\n  env = { A = \"x\" }");
+        w.write(&edited);
+        let said = w.run(&["status"]).stdout;
+        assert!(
+            said.contains("not applied yet: mail changed in doze.hcl · doze up"),
+            "{said}"
+        );
+        w.fails(
+            &["sync"],
+            "mail changed in doze.hcl; the variable word is not what it was when it started (web)",
+        );
+    }
+}
+
 #[test]
 fn status_says_that_the_file_does_not_load() {
     if !setup::sockets() {

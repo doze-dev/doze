@@ -46,6 +46,12 @@ pub(crate) fn of_env(name: &str, value: Option<&str>) -> (String, String) {
     (format!("{ENV}{name}"), print)
 }
 
+/// The variable that `of`, a key of [`Inputs`], is of, and whether `env()` asked for it.
+pub(crate) fn variable(of: &str) -> Option<(bool, &str)> {
+    let env = of.strip_prefix(ENV).map(|name| (true, name));
+    env.or_else(|| of.strip_prefix(VAR).map(|name| (false, name)))
+}
+
 /// The value of `variable "name"`, wherever it came from.
 pub(crate) fn of_var(name: &str, value: &doze_hcl::Value) -> (String, String) {
     (format!("{VAR}{name}"), print_of(&format!("{value:?}")))
@@ -116,6 +122,8 @@ pub struct Edited {
     pub files: bool,
     /// The variables that have another value, by name.
     pub variables: Vec<String>,
+    /// All of those: also where the files' text differs, and what their `variable` blocks say may be why.
+    pub values: Vec<String>,
     /// The variables that a container gets otherwise of its `env_file`, by the container's name; [`NO_NAMES`] among them for
     /// lines that are not said.
     pub env_files: BTreeMap<String, Vec<String>>,
@@ -128,16 +136,21 @@ impl Edited {
         // One that is asked for in one of them only was put in the file, or taken out.
         let other = now
             .iter()
-            .filter(|(k, v)| then.get(*k).is_some_and(|t| t != *v));
-        let name = |(k, _): (&String, &String)| {
+            .filter(|(k, v)| then.get(*k).is_some_and(|t| t != *v))
+            .filter_map(|(k, _)| variable(k));
+        let (mut variables, mut values) = (Vec::new(), Vec::new());
+        for (of_env, name) in other {
+            values.push(name.to_owned());
             // What `variable` says is in the file.
-            let var = k.strip_prefix(VAR).filter(|_| !files);
-            k.strip_prefix(ENV).or(var).map(str::to_owned)
-        };
+            if of_env || !files {
+                variables.push(name.to_owned());
+            }
+        }
         Edited {
             files,
             env_files: env_files(then, now),
-            variables: other.filter_map(name).collect(),
+            variables,
+            values,
         }
     }
 
