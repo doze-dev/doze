@@ -263,7 +263,9 @@ pub async fn start_granted<'a>(
                 return Err(StartError {
                     message: not_ready(&p.name, &e, &hint, log),
                     timeout: e.timed_out(),
-                    lost_port: lost_port(p, &e, granted),
+                    // Of one whose readiness another engine owns, that engine has the port, and another start is given the
+                    // same: a container that is still up would be "started again" for nothing.
+                    lost_port: owner.is_none().then(|| lost_port(p, &e, granted)).flatten(),
                 });
             }
         }

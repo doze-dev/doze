@@ -170,6 +170,12 @@ fn a_start_that_hangs_says_in_what_and_holds_up_nobody() {
             "{name}: {text}"
         );
     }
+    // A command that hangs is no download: `--timeout` holds.
+    let (code, text, took) = w.doze(&["up", "slow", "--timeout", "3s"]);
+    assert!(
+        code != Some(0) && took < Duration::from_secs(8),
+        "{took:?}: {text}"
+    );
     // Its writer comes late, as a person who has to allow it does.
     let task = w.begin(&["task", "tasked"]);
     std::thread::sleep(Duration::from_millis(500));

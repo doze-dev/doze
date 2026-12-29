@@ -20,6 +20,8 @@ mod error;
 pub mod files;
 pub mod follow;
 pub mod launchd;
+// The requests that it limits are Unix's.
+#[cfg_attr(not(unix), allow(dead_code))]
 pub mod patience;
 pub mod place;
 mod running;

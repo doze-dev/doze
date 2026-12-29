@@ -101,7 +101,8 @@ impl Client {
     }
 
     /// As [`Client::connect_as`], for a caller that must not wait for ever: an engine that says nothing for `limit`,
-    /// to the hello or to a request, fails that call. What was asked may still be done, and the connection is of no
+    /// to a request, fails that call; to the hello it has no longer than [`crate::patience`] gives it, for that is nothing
+    /// to work on. What was asked may still be done, and the connection is of no
     /// more use: the answer may come yet.
     ///
     /// # Errors
@@ -112,7 +113,10 @@ impl Client {
         version: &str,
         limit: Duration,
     ) -> Result<Self, ConnectError> {
-        Self::greet(socket, who, version, limit)
+        let hello = limit.min(patience::hello_within(socket, LOOKS_WITHIN));
+        let mut c = Self::greet(socket, who, version, hello)?;
+        c.reader.get_mut().limited(Some(limit));
+        Ok(c)
     }
 
     /// As [`Client::connect_as`], but an engine that does not answer the hello within `limit` fails. That limit ends with the
@@ -127,7 +131,7 @@ impl Client {
         limit: Duration,
     ) -> Result<Self, ConnectError> {
         let mut c = Self::greet(socket, who, version, limit)?;
-        c.reader.get_mut().unlimited();
+        c.reader.get_mut().limited(None);
         Ok(c)
     }
 

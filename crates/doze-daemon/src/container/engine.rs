@@ -81,6 +81,11 @@ fn just_silent(socket: &Path) -> Option<Silent> {
     (at == socket && when.elapsed() < NOT_AGAIN_WITHIN).then(|| silent.clone())
 }
 
+/// What is said of an engine that somebody has just waited for in vain.
+pub(super) fn just_said_nothing(socket: &Path) -> Option<String> {
+    connected(Err(ConnectError::Silent(just_silent(socket)?))).err()
+}
+
 /// The same, but a call the engine says nothing to for `limit` fails.
 pub fn connect_within(socket: &Path, limit: Duration) -> Result<Client, String> {
     doze_os::task::may_wait_for("the containers engine");

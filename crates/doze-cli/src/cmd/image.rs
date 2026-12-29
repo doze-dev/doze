@@ -1,7 +1,7 @@
 //! The image that a start waits for, or what else it is at (a `setup` or `on_ready` command, a download), as the daemon
 //! says it while the start is waited for. A download takes as long as the line needs, and whoever fetches it ends one that
-//! stands still, as the daemon does a command that runs too long: while it goes on it is shown, and the time it takes is
-//! not `--timeout`'s.
+//! stands still, as the daemon does a command that runs too long: while it goes on it is shown. The time that a
+//! download takes is not `--timeout`'s; that of a command is.
 
 use doze_control::{Connection, Op, Pending, Request, Snapshot, words};
 use std::path::Path;
@@ -18,6 +18,7 @@ pub(super) struct Image<'a> {
     asked: Option<Pending>,
     last: Instant,
     said: Option<String>,
+    comes: bool,
 }
 
 impl<'a> Image<'a> {
@@ -29,6 +30,7 @@ impl<'a> Image<'a> {
             asked: None,
             last: Instant::now(),
             said: None,
+            comes: false,
         }
     }
 
@@ -38,7 +40,9 @@ impl<'a> Image<'a> {
             Some(asked) => {
                 if let Some(answer) = asked.poll(Duration::ZERO) {
                     self.asked = None;
-                    self.said = answer.ok().and_then(|r| self.said_in(Snapshot::from(r)));
+                    let it = answer.ok().and_then(|r| self.said_in(Snapshot::from(r)));
+                    self.comes = it.as_ref().is_some_and(|(_, comes)| *comes);
+                    self.said = it.map(|(said, _)| said);
                 }
             }
             None if self.last.elapsed() >= EVERY => {
@@ -50,15 +54,23 @@ impl<'a> Image<'a> {
         self.said.as_deref()
     }
 
-    fn said_in(&self, snap: Snapshot) -> Option<String> {
+    /// Whether what is waited for comes over the line, which takes as long as that needs.
+    pub(super) fn comes(&self) -> bool {
+        self.comes
+    }
+
+    fn said_in(&self, snap: Snapshot) -> Option<(String, bool)> {
         let mut views = snap.instances;
         crate::shared::fold(self.home, &mut views, true);
         let snap = words::snapshot(Duration::ZERO, &views);
         let now = std::time::SystemTime::now();
-        doze_display::waits_for_image(&snap, self.target).map(|p| match p.since {
+        doze_display::waits_for_image(&snap, self.target).map(|p| {
             // Of an image its layers say that it moves.
-            Some(_) if !p.said.starts_with("pulling") => p.so_far(now),
-            _ => p.said.clone(),
+            let said = match p.said.starts_with("pulling") {
+                true => p.said.clone(),
+                false => p.so_far(now),
+            };
+            (said, p.comes())
         })
     }
 }

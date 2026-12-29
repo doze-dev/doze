@@ -127,7 +127,14 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Down, notices: &mut Notice
             notices,
         )?)));
     }
-    let snap = stack.read().ok().flatten().and_then(|c| c.snapshot().ok());
+    let snap = match (&found, stack.read()) {
+        (_, Ok(conn)) => conn.and_then(|c| c.snapshot().ok()),
+        (Found::Daemon(_), Err(why)) => {
+            let _ = writeln!(ctx.err, "{}; it is told to stop", why.message);
+            None
+        }
+        (_, Err(_)) => None,
+    };
     let cfg = match found {
         Found::Unknown | Found::Held(_) => None,
         Found::Gone(_) | Found::Daemon(_) => remember(ctx, notices, &stack, snap.as_ref()),

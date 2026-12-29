@@ -100,9 +100,9 @@ impl Polled {
         }
     }
 
-    /// From now on a read waits for as long as the peer is there.
-    pub(crate) fn unlimited(&mut self) {
-        self.limit = None;
+    /// From now on a read waits for `limit`; `None`: for as long as the peer is there.
+    pub(crate) fn limited(&mut self, limit: Option<Duration>) {
+        self.limit = limit;
     }
 
     /// How long a read begun at `from` may sleep now, `None` for as long as nothing comes; an error once its limit or

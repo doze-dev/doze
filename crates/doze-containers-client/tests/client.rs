@@ -241,6 +241,21 @@ fn an_engine_that_says_nothing_fails_the_call_in_time() {
     assert!(from.elapsed().as_secs() < 5, "{:?}", from.elapsed());
 }
 
+/// One that is given a minute for a request is not given that for its hello, which takes no work.
+#[test]
+fn a_long_limit_is_not_the_hellos() {
+    let path = socket("long");
+    let _listener = UnixListener::bind(&path).unwrap();
+    let from = std::time::Instant::now();
+    let limit = std::time::Duration::from_secs(60);
+    // One whose lock is held runs.
+    let lock = std::fs::File::create(path.with_file_name("daemon.lock")).unwrap();
+    lock.lock().unwrap();
+    let err = Client::connect_within(&path, "test", "0", limit).unwrap_err();
+    assert!(err.to_string().contains("it said nothing for 10s"), "{err}");
+    assert!(from.elapsed().as_secs() < 20, "{:?}", from.elapsed());
+}
+
 /// The limit is for the hello alone. A database that takes longer than that to stop is waited for.
 #[test]
 fn a_limit_on_the_hello_does_not_reach_what_is_asked_after_it() {

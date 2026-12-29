@@ -97,7 +97,7 @@ impl Asker {
         self.waited(request, self.timeout, &mut || {
             let on_its_way = if starts { image.look() } else { None };
             meanwhile(on_its_way);
-            on_its_way.is_some()
+            image.comes()
         })
         .map(drop)
     }

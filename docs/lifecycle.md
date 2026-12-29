@@ -40,7 +40,8 @@ start.
 
 A step has ten minutes, and so has an `env_file` that is a named pipe to be written to. A download has no limit on the
 whole, only on silence: 60 seconds without a byte. While a start is at one of these, `up`, `status` and `why` say which,
-by its command or its file, and for how long (`InstanceView.doing`), and the time does not count against `--timeout`.
+by its command or its file, and for how long (`InstanceView.doing`). The time that a download takes does not count against
+`--timeout`; that of a command does.
 
 Commands are lists of words and never go through a shell. A string is split into words by doze itself; whoever wants a
 shell writes `["sh", "-c", "…"]`.

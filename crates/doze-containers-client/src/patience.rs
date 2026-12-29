@@ -6,7 +6,7 @@
 //! | the hello of an engine that runs                    | [`HELLO_WITHIN`], or what the caller says                   |
 //! | the hello of one that the connection has started    | [`STARTS_WITHIN`]                                           |
 //! | an answer that the engine only has to look up       | [`LOOKS_WITHIN`]                                            |
-//! | what takes its own time (a stop, a start, a clean)  | no limit, while the engine greets who asks: [`Watch`]       |
+//! | what takes its own time (a stop, a start, a clean)  | no limit, while the engine greets who asks (`Watch`)        |
 //! | a stream (events, logs, stats, a pull)              | no limit: it may rightly say nothing; its reader ends it    |
 //!
 //! So the limits are on silence: the stop of a database is never cut short, and an engine that froze in the middle of one

@@ -55,6 +55,13 @@ pub fn waits_for_image<'a>(snap: &'a Snapshot, name: &str) -> Option<&'a Pulling
 }
 
 impl Pulling {
+    /// Whether it is on its way over the line, and whoever fetches it gives up one that stands still. Of a command, or a pipe
+    /// that nobody writes to, nobody can say that it goes on.
+    #[must_use]
+    pub fn comes(&self) -> bool {
+        !(self.said.starts_with("running ") || self.said.starts_with("waiting "))
+    }
+
     /// As it is said to who waits for it: with how long it has been, for what does not say how far it is.
     #[must_use]
     pub fn so_far(&self, now: SystemTime) -> String {

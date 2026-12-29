@@ -91,11 +91,8 @@ fn a_daemon_that_does_not_react_is_ended_by_down_now() {
     let Some(r) = Runs::new() else { return };
     let app = r.app().unwrap();
     signal(r.daemon, "-STOP");
-    let ((status, _), (down, took)) = std::thread::scope(|s| {
-        let status = s.spawn(|| r.doze(&["status"]));
-        let down = r.doze(&["down", "--now"]);
-        (status.join().unwrap(), down)
-    });
+    let (status, _) = r.doze(&["status"]);
+    let (down, took) = r.doze(&["down", "--now"]);
     let said = format!("doze runs (pid {}) but does not answer", r.daemon);
     assert!(
         status.stderr.contains(&said) && status.stderr.contains("doze down --now"),

@@ -372,7 +372,8 @@ impl ContainerPlanner {
         }
         mounted::there(&self.want)?;
         if let Some(p) = self.made() {
-            return Ok(p);
+            // To start it would only wait for the same silence once more.
+            return engine::just_said_nothing(&self.socket).map_or(Ok(p), Err);
         }
         // Again: a reset may have had the work until now, and not finished.
         if let Some(why) = self.uninstalled().or_else(|| self.half_reset()) {
