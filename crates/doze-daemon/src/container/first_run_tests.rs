@@ -173,7 +173,7 @@ fn one_that_a_killed_daemon_left_is_finished_when_that_is_sure() {
         let p = began(&s);
         {
             let _fake = engine_with(&s, &its(phase, at, ready));
-            p.watched_again(zero, &mut |_| ());
+            p.watched_again(zero, &|| false, &mut |_| ());
         }
         assert_eq!(mark(&p).settled, finished, "{tag}");
         let it = next(&s, &p, at);
@@ -196,7 +196,20 @@ fn one_at_work_has_time_to_finish_and_that_is_said_once() {
     let none = always("volume.list", &volumes(&[]));
     let _fake = start(&s.0, &[at_work.clone(), at_work, ready, none]);
     let mut said = Vec::new();
-    p.watched_again(LEFT_WAITS, &mut |l| said.push(l));
+    p.watched_again(LEFT_WAITS, &|| false, &mut |l| said.push(l));
     assert!(mark(&p).settled);
     assert_eq!(said.len(), 1, "{said:?}");
+}
+
+/// `doze down` while the next daemon waits for it: that one does not keep a person waiting.
+#[test]
+fn a_stop_ends_the_wait() {
+    let s = Scratch::new("fr-over");
+    let p = began(&s);
+    let _fake = engine_with(&s, &its("running", FIRST, Some("starting")));
+    let begun = Instant::now();
+    let asked = || begun.elapsed() > LOOKS * 2;
+    p.watched_again(LEFT_WAITS, &asked, &mut |_| ());
+    assert!(begun.elapsed() < LEFT_WAITS / 4);
+    assert_eq!(mark(&p).missed, ALONE);
 }

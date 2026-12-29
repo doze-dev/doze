@@ -174,7 +174,7 @@ pub fn stop(
         let its = |c: &LeftContainer| c.container == p.want().container && !c.asleep;
         // Nobody waits for a first start here: a person wants it down.
         if up.known.iter().any(its) {
-            p.left_alone(Duration::ZERO, &mut |_| ());
+            p.left_alone(Duration::ZERO, &|| false, &mut |_| ());
         }
     }
     let mut holds = cfg.map(|c| up.holds(c)).unwrap_or_default();

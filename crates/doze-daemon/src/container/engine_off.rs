@@ -150,6 +150,11 @@ pub fn usage(_socket: &Path) -> Option<BTreeMap<String, Sampled>> {
     None
 }
 
+/// Nothing runs here.
+pub(super) fn ran(_socket: &Path, _want: &Want) -> Result<super::first_start::Ran, String> {
+    Err(NOT_HERE.into())
+}
+
 /// The same.
 pub(crate) fn is_up(_v: &doze_containers_proto::control::ContainerView) -> bool {
     false

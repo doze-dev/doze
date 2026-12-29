@@ -230,9 +230,10 @@ pub(crate) fn says_what_is_cut(
 
 fn cut_by(cfg: Option<&Config>, snap: Option<&Snapshot>, names: &[String]) -> Vec<String> {
     let of = |name: &str| snap?.instances.iter().find(|v| v.name == name);
-    let sleeps = |name: &str| of(name).is_some_and(|v| v.state == "asleep");
+    let ended = ["asleep", "failed", "off"];
+    let ended = |name: &str| of(name).is_some_and(|v| ended.contains(&v.state.as_str()));
     let all = cfg.into_iter().flat_map(doze_daemon::container::setting_up);
-    all.filter(|n| !sleeps(n) && (names.is_empty() || names.contains(n)))
+    all.filter(|n| !ended(n) && (names.is_empty() || names.contains(n)))
         .collect()
 }
 

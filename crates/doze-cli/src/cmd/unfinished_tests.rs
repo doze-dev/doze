@@ -117,6 +117,8 @@ fn stopping_a_first_start_that_is_under_way_is_said() {
     assert_eq!(cut(Some(&runs("awake")), &["old", "db"]), ["db"]);
     assert_eq!(cut(None, &[]), ["db"], "a daemon that does not answer");
     assert!(cut(Some(&runs("starting")), &["old"]).is_empty());
-    assert!(cut(Some(&runs("asleep")), &[]).is_empty());
+    for ended in ["asleep", "failed", "off"] {
+        assert!(cut(Some(&runs(ended)), &[]).is_empty(), "{ended}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

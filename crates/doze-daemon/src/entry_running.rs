@@ -20,11 +20,8 @@ pub(super) async fn reap_modules(catalog: Arc<Catalog>) {
 /// stop and given its grace, so a database writes what it holds; the new daemon then starts each from its data, as
 /// after any stop. A leftover is never kept running: its output went to the dead daemon, and an app was reached on a
 /// port only that daemon knew.
-pub(super) async fn stop_leftovers(
-    engine: &doze_engine::Engine,
-    cfg: &doze_config::Config,
-    containers: &[Arc<crate::container::ContainerPlanner>],
-) {
+pub(super) async fn stop_leftovers(stack: &super::Assembled) {
+    let (engine, cfg) = (&stack.engine, &stack.cfg);
     // Each line reaches the log as it is said: whoever started this daemon waits on its log, and a database that
     // takes its time to stop must not look like a daemon that hangs.
     let (run, of) = (engine.stack().run_dir(), cfg.clone());
@@ -38,7 +35,7 @@ pub(super) async fn stop_leftovers(
         ));
     }
     if silent.is_none() {
-        first_starts_left(engine, containers).await;
+        first_starts_left(stack).await;
     }
     match engine
         .reconcile(holds, |line| say(format_args!("{line}")))
@@ -52,17 +49,20 @@ pub(super) async fn stop_leftovers(
 
 /// Of what a killed daemon had started, a first start that is not finished has some time to be, before all of it is stopped:
 /// cut off, it would leave a part of a set-up.
-async fn first_starts_left(
-    engine: &doze_engine::Engine,
-    containers: &[Arc<crate::container::ContainerPlanner>],
-) {
-    let ran = doze_engine::leftovers::recorded(&engine.stack().run_dir());
+async fn first_starts_left(stack: &super::Assembled) {
+    let ran = doze_engine::leftovers::recorded(&stack.engine.stack().run_dir());
     let mut each = tokio::task::JoinSet::new();
-    for p in containers.iter().filter(|p| ran.contains(&p.want().block)) {
-        let p = p.clone();
+    for p in stack
+        .containers
+        .now()
+        .iter()
+        .filter(|p| ran.contains(&p.want().block))
+    {
+        let (p, dir) = (p.clone(), stack.cfg.data_dir.clone());
         each.spawn(doze_os::task::apart("look", move || {
+            let over = || crate::stopping::is_asked(dir.as_ref(), std::process::id());
             let mut line = |l: String| say(format_args!("{l}"));
-            p.left_alone(crate::container::LEFT_WAITS, &mut line);
+            p.left_alone(crate::container::LEFT_WAITS, &over, &mut line);
         }));
     }
     while each.join_next().await.is_some() {}

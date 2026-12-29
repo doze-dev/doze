@@ -16,6 +16,7 @@
 use super::unfinished::{self, Mark};
 use super::{ContainerPlanner, engine};
 use doze_containers_proto::control::{ContainerPhase, ContainerView, ReadyState};
+use doze_engine::leftovers::SAY_EVERY;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -139,23 +140,34 @@ impl ContainerPlanner {
     }
 
     /// Before what a killed daemon left of it is stopped (blocking): a first start that is finished meanwhile is noted, and one
-    /// at work has until `within` to be. `say` hears what is waited for. An engine that does not run is not started for it.
-    pub(crate) fn left_alone(&self, within: Duration, say: &mut dyn FnMut(String)) {
+    /// at work has until `within` to be, unless `over`. `say` hears what is waited for, every few seconds: whoever started
+    /// this daemon waits for its words. An engine that does not run is not started for it.
+    pub(crate) fn left_alone(
+        &self,
+        within: Duration,
+        over: &dyn Fn() -> bool,
+        say: &mut dyn FnMut(String),
+    ) {
         match doze_containers_client::daemon_runs(&self.socket) {
-            true => self.watched_again(within, say),
+            true => self.watched_again(within, over, say),
             false => self.may_be_missed(ALONE),
         }
     }
 
-    fn watched_again(&self, within: Duration, say: &mut dyn FnMut(String)) {
+    fn watched_again(
+        &self,
+        within: Duration,
+        over: &dyn Fn() -> bool,
+        say: &mut dyn FnMut(String),
+    ) {
         let its = self.all_its();
         let marks = self.first.marks(&its);
         let sets_up = |m: &&Mark| unfinished::sets_up(std::slice::from_ref(*m));
         let Some(mark) = marks.iter().find(sets_up) else {
             return;
         };
-        let until = Instant::now() + within;
-        let mut said = false;
+        let since = Instant::now();
+        let mut said = None;
         loop {
             let there = engine::found(&self.socket, &self.want).ok().flatten();
             let up = there.filter(|v| {
@@ -163,16 +175,17 @@ impl ContainerPlanner {
             });
             match up {
                 Some(v) if is_ready(&v) => return self.is_ready_now(),
-                Some(_) if Instant::now() < until => {}
+                Some(_) if since.elapsed() < within && !over() => {}
                 _ => return self.may_be_missed(ALONE),
             }
-            if !said {
+            if said.is_none_or(|at: Instant| at.elapsed() >= SAY_EVERY) {
                 say(format!(
-                    "{} is in its first start, which a stopped daemon left at work: it has {}s to finish",
+                    "{} is in its first start, which a stopped daemon left at work: waiting for it to finish ({}s so far, {}s at most)",
                     self.want.block,
+                    since.elapsed().as_secs(),
                     within.as_secs()
                 ));
-                said = true;
+                said = Some(Instant::now());
             }
             std::thread::sleep(LOOKS);
         }
