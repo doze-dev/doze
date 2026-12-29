@@ -1,6 +1,7 @@
 //! The output contract, the doze CLI's: stdout carries what a command produced; stderr carries questions, notes and
 //! errors. `-o json` is `doze/v2`: the result alone on stdout as one document (NDJSON for streams), an error as a
-//! document on stderr. `-q` prints nothing on stdout. Colour only on a terminal, never under `NO_COLOR`.
+//! document on stderr. `-q` prints nothing on stdout, but for the ids of what a
+//! command lists or made ([`Render::ids`]). Colour only on a terminal, never under `NO_COLOR`.
 //!
 //! v2's field rules: camelCase, units in the name (`Bytes`, `Ms`), times as RFC 3339 UTC strings, absent rather than
 //! `null`, keys sorted when printed, and `schema` and `kind` on every top-level document.
@@ -67,8 +68,18 @@ pub(crate) trait Render {
     fn notes(&self, _p: Paint) -> String {
         String::new()
     }
+    /// What `-q` prints, a line each: the ids of a list or of what was made, for another command to take.
+    fn ids(&self) -> Vec<String> {
+        Vec::new()
+    }
     /// The `doze/v2` document.
     fn doc(&self) -> Value;
+}
+
+/// An id as short as Docker shows it, which every command takes.
+pub(crate) fn short_id(id: &str) -> String {
+    let id = id.strip_prefix("sha256:").unwrap_or(id);
+    id.chars().take(12).collect()
 }
 
 /// A command's result.
@@ -255,6 +266,11 @@ pub(crate) fn finish(io: &mut Io<'_>, mode: &Mode, outcome: Outcome) -> u8 {
             let _ = writeln!(io.err, "{}", text(error(d), true));
         }
         return exit;
+    }
+    if let (Some(View::Result(r)), true) = (&view, mode.quiet) {
+        for id in r.ids() {
+            let _ = writeln!(io.out, "{id}");
+        }
     }
     if let (Some(View::Result(r)), false) = (&view, mode.quiet) {
         let _ = write!(io.out, "{}", r.human(mode.out()));

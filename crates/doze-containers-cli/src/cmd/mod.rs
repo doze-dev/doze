@@ -10,6 +10,8 @@ mod doctor;
 mod engine_set;
 mod env;
 mod env_file;
+#[cfg(test)]
+mod ids_tests;
 mod install;
 mod install_plan;
 mod launchd_plan;

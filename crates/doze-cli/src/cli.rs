@@ -44,7 +44,7 @@ pub struct Global {
     /// Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
     #[arg(long, global = true)]
     pub json: bool,
-    /// Print nothing on stdout: the exit code is the answer
+    /// Print nothing on stdout: the exit code is the answer (of containers, images and volumes: their ids)
     #[arg(short, long, global = true)]
     pub quiet: bool,
     /// Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked

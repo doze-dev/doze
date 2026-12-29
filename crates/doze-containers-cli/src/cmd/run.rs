@@ -9,7 +9,7 @@ use super::stream::{exited, not_started};
 use super::verbs::{find, pull_image};
 use super::wait::{self, NOTICEABLE, millis};
 use crate::args::RunArgs;
-use crate::out::{Done, Outcome, Render};
+use crate::out::{Done, Outcome, Render, short_id};
 use crate::paint::Paint;
 use crate::place::{self, Conn, Place};
 use crate::render::verbs::{Acted, Verbed};
@@ -40,7 +40,7 @@ fn steps(c: &Container, pulled: bool, took_ms: u64) -> Vec<Line> {
     if pulled {
         out.push(step("image", format!("{} pulled", c.image)));
     }
-    out.push(step("create", c.name.clone()));
+    out.push(step("create", c.name.clone()).dim(format!("  {}", short_id(&c.id))));
     let in_time = match took_ms {
         0 => String::new(),
         ms => format!(" in {}", took(ms)),
@@ -49,14 +49,21 @@ fn steps(c: &Container, pulled: bool, took_ms: u64) -> Vec<Line> {
     out
 }
 
-/// `run -d`: at a terminal its steps; anywhere else the one line every verb says.
+/// `run -d`: at a terminal its steps, or the one line every verb says; anywhere else standard output is the container's
+/// id alone, as Docker prints it (`ID=$(… run -d nginx)`), and the line is said on standard error.
 struct Ran {
     verbed: Verbed,
     steps: Vec<Line>,
+    id: String,
+    /// Standard output is not a terminal.
+    piped: bool,
 }
 
 impl Render for Ran {
     fn human(&self, p: Paint) -> String {
+        if self.piped {
+            return format!("{}\n", self.id);
+        }
         if self.steps.is_empty() {
             return self.verbed.human(p);
         }
@@ -64,7 +71,15 @@ impl Render for Ran {
     }
 
     fn notes(&self, p: Paint) -> String {
-        self.verbed.notes(p)
+        let line = match self.piped {
+            true => self.verbed.human(p),
+            false => String::new(),
+        };
+        line + &self.verbed.notes(p)
+    }
+
+    fn ids(&self) -> Vec<String> {
+        vec![self.id.clone()]
     }
 
     fn doc(&self) -> Value {
@@ -220,6 +235,7 @@ fn detached(
         .filter(|_| x.mode.color_err)
         .and_then(|width| card::ran_card(&view, here, x.inv, width))
         .unwrap_or_else(|| vec![verbs::ran_detached(&view, x.inv)]);
+    let id = view.id.clone();
     let verbed = Verbed {
         acted: vec![Acted {
             view,
@@ -230,7 +246,12 @@ fn detached(
         here,
         refused: Vec::new(),
     };
-    Ok(Done::ok(Ran { verbed, steps }))
+    Ok(Done::ok(Ran {
+        verbed,
+        steps,
+        id,
+        piped: !x.io.term.stdout,
+    }))
 }
 
 pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {

@@ -2,7 +2,7 @@
 //! for `rm`), `images` (`Image` documents) and `inspect` (the container as the engine keeps it).
 
 use super::container::container_doc;
-use crate::out::{Render, doc, list, object, rfc3339};
+use crate::out::{Render, doc, list, object, rfc3339, short_id};
 use crate::paint::Paint;
 use crate::table::{self, Give};
 use doze_containers_client::control::ImageView;
@@ -152,6 +152,11 @@ impl Render for Images {
             n => format!("{n} images"),
         };
         p.block(&[Line::of(said)])
+    }
+
+    fn ids(&self) -> Vec<String> {
+        let id = |i: &ImageView| short_id(&i.digest.to_string());
+        self.items.iter().map(id).collect()
     }
 
     fn doc(&self) -> Value {

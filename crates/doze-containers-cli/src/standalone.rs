@@ -21,7 +21,7 @@ struct Standalone {
     /// Answer yes to a question (never to a word that must be typed)
     #[arg(short = 'y', long, global = true)]
     yes: bool,
-    /// Print nothing on stdout: the exit code is the answer
+    /// Print nothing on stdout: the exit code is the answer (of containers, images and volumes: their ids)
     #[arg(short, long, global = true)]
     quiet: bool,
     /// No colour, even on a terminal

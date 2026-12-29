@@ -1,6 +1,6 @@
 //! The `Container` kind and the list.
 
-use crate::out::{Render, doc, list, object, rfc3339};
+use crate::out::{Render, doc, list, object, rfc3339, short_id};
 use crate::paint::Paint;
 use crate::render::terminal_list;
 use crate::table::{self, Give};
@@ -142,6 +142,10 @@ impl Render for Listing {
             None => p.block(lines),
         };
         lines + &p.block(&self.shared)
+    }
+
+    fn ids(&self) -> Vec<String> {
+        self.items.iter().map(|c| short_id(&c.id)).collect()
     }
 
     fn doc(&self) -> Value {

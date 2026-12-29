@@ -139,8 +139,9 @@ tty stderr:
 $ doze containers run -d -p 8081:80 --name web2 nginx
 exit 0
 stdout:
-|   ● web2 started
+| 7765623200000000000000000000000000000000000000000000000000000000
 stderr:
+|   ● web2 started
 |   Next: doze containers logs -f web2   ·   doze containers stop web2
 tty exit 0
 tty stdout:

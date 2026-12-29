@@ -56,6 +56,11 @@ impl Render for Listed {
         p.block(&[Line::of(volumes::summary(&self.items))])
     }
 
+    /// A volume has no id but its name.
+    fn ids(&self) -> Vec<String> {
+        self.items.iter().map(|v| v.name.clone()).collect()
+    }
+
     fn doc(&self) -> Value {
         let one = |v: &VolumeView| volume_doc(v, &shelf::mounted_by(&v.used_by, &self.containers));
         list(self.items.iter().map(one).collect())
