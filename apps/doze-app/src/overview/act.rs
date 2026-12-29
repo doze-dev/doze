@@ -106,7 +106,25 @@ impl OverviewView {
         }
     }
 
-    /// The head's switch: Down when up, else Up as last time.
+    /// What ends the action under way, for the head's status line: its words, its hover title, and what it does.
+    pub(crate) fn way_out(
+        &self,
+        cx: &gpui::App,
+    ) -> Option<(&'static str, &'static str, StackAction)> {
+        use doze_desk::overview::titles;
+        let (a, k) = self.acts(cx)?;
+        let a = a.read(cx);
+        match a.busy_shown(&k)? {
+            Busy::Starting => Some(("Stop starting", titles::STOP_STARTING, StackAction::Down)),
+            Busy::Restarting => Some(("Stop", titles::STOP_STARTING, StackAction::Down)),
+            Busy::Stopping if a.stops_long(&k) => {
+                Some(("Stop it now…", titles::STOP_NOW, StackAction::DownNow))
+            }
+            Busy::Stopping | Busy::Removing => None,
+        }
+    }
+
+    /// The head's switch: Down when up or on its way there, else Up as last time.
     pub(super) fn flip_stack(&mut self, cx: &mut Context<Self>) {
         if let Some(problem) = self
             .home
@@ -118,7 +136,8 @@ impl OverviewView {
             self.say(&format!("{}: {problem}", self.home.stack), cx);
             return;
         }
-        let action = if self.home.running {
+        let starts = self.busy(cx).0.is_some_and(Busy::heading_up);
+        let action = if starts || self.home.running {
             StackAction::Down
         } else {
             StackAction::UpLast

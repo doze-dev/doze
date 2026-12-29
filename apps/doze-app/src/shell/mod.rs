@@ -15,6 +15,8 @@ mod containers_tests;
 mod ct_page_tests;
 #[cfg(all(test, feature = "capture", unix))]
 mod ct_remove_tests;
+#[cfg(all(test, feature = "capture", unix))]
+mod cut_tests;
 #[cfg(all(test, feature = "capture"))]
 mod dead_disk_tests;
 #[cfg(all(test, feature = "capture"))]

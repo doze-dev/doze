@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use doze_control::Verb;
 use doze_desk::StackKey;
-use doze_desk::act::{Button, StackAction, dialog_of};
+use doze_desk::act::{Button, Failure, StackAction, dialog_of};
 use doze_display as words;
 use gpui::Context;
 
@@ -181,7 +181,10 @@ impl Acts {
         let Some(st) = self.hub.stack(key) else {
             return;
         };
-        if self.busy.contains_key(key) {
+        if let Some(b) = self.busy_of(key) {
+            if super::cut::cuts(&action, b) {
+                self.cut(key, action, cx);
+            }
             return;
         }
         let cli = self.cli.clone();
@@ -197,11 +200,12 @@ impl Acts {
         self.hub.set_acting(key, true);
         self.failed.remove(key);
         // The busy state shows once the action has lasted a moment: one redraw then, none if it is already over.
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(super::SHOW_BUSY_AFTER).await;
-            let _ = this.update(cx, |_, cx| cx.notify());
-        })
-        .detach();
+        self.show_after(super::SHOW_BUSY_AFTER, cx);
+        if action.busy() == doze_desk::act::Busy::Stopping {
+            self.show_after(super::cut::LONG_STOP, cx);
+        }
+        let halt = doze_desk::act::Halt::default();
+        self.halts.insert(key.clone(), halt.clone());
         // "bringing acme up…" says it is under way, and stays its usual time whenever the action ends (Go: the
         // service's say, a toast like any other), unless it was refused before it began.
         let under_way = self.say_id(action.said(&st.name), false, cx);
@@ -215,7 +219,7 @@ impl Acts {
                     let ended = match (&action, cli) {
                         (StackAction::Remove, _) => doze_desk::act::remove(&k, &name),
                         (_, Some(cli)) => cli
-                            .stack(&action, (&name, &dir), &mut without)
+                            .stack_until(&action, (&name, &dir), &mut without, &halt)
                             .map(|()| String::new()),
                         (_, None) => Ok(String::new()),
                     };
@@ -226,27 +230,45 @@ impl Acts {
             let (done, without) = job.await;
             let _ = this.update(cx, |a, cx| {
                 a.told_without(&k, up && done.is_ok(), without);
-                a.busy.remove(&k);
-                a.begun.remove(&k);
-                a.hub.set_acting(&k, false);
-                match done {
-                    Ok(said) if !said.is_empty() => a.say(said, false, cx),
-                    Ok(_) => cx.notify(),
-                    Err(f) => {
-                        // The page's banner keeps it and Needs you alerts it, from anywhere (as Go); the line is kept
-                        // for Recent, with no third toast.
-                        a.notices.remember(f.said(), std::time::SystemTime::now());
-                        if f.kept {
-                            a.dismiss(under_way, cx);
-                        }
-                        a.failed.insert(k.clone(), f.clone());
-                        a.ask_change(&k, &f, cx);
-                        cx.notify();
-                    }
-                }
+                a.ended(&k, done, under_way, cx);
             });
         })
         .detach();
+    }
+
+    /// The action on `k` is over: what was asked instead of it runs now, or how it ended is said.
+    fn ended(
+        &mut self,
+        k: &StackKey,
+        done: Result<String, Failure>,
+        under_way: u64,
+        cx: &mut Context<Self>,
+    ) {
+        self.busy.remove(k);
+        self.begun.remove(k);
+        self.halts.remove(k);
+        self.hub.set_acting(k, false);
+        if let Some(action) = self.instead.remove(k) {
+            self.dismiss(under_way, cx);
+            self.run_stack(k, action, cx);
+            return;
+        }
+        match done {
+            Ok(said) if !said.is_empty() => self.say(said, false, cx),
+            Ok(_) => cx.notify(),
+            Err(f) => {
+                // The page's banner keeps it and Needs you alerts it, from anywhere (as Go); the line is kept
+                // for Recent, with no third toast.
+                self.notices
+                    .remember(f.said(), std::time::SystemTime::now());
+                if f.kept {
+                    self.dismiss(under_way, cx);
+                }
+                self.failed.insert(k.clone(), f.clone());
+                self.ask_change(k, &f, cx);
+                cx.notify();
+            }
+        }
     }
 
     /// Keeps what an action said that `key`'s containers start without. An `up` that worked and said nothing of it takes

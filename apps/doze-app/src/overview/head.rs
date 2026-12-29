@@ -34,7 +34,8 @@ pub(super) fn head(
         let f = doze_desk::favourites::Favourite::of(st, "");
         crate::favourites::star(t, &f, cx).into_any_element()
     });
-    let line = title_line(t, (&h.stack, star), (&h.dir, &rest), mark);
+    let out = way_out(t, v, cx);
+    let line = title_line(t, (&h.stack, star), (&h.dir, &rest), mark, out);
     let busy = v.busy(cx).0;
     let switch = up(
         t,
@@ -84,6 +85,22 @@ pub(super) fn head(
             cx,
         ))
     })
+}
+
+/// The button that ends the action under way, once there is one.
+fn way_out(
+    t: &Tokens,
+    v: &OverviewView,
+    cx: &mut Context<OverviewView>,
+) -> Option<gpui::AnyElement> {
+    let (label, title, action) = v.way_out(cx)?;
+    let press = cx.listener(
+        move |this: &mut OverviewView, _: &gpui::ClickEvent, _, cx| {
+            this.stack_act(action.clone(), cx);
+        },
+    );
+    let b = btn(t, "way-out", label, "", Btn::Plain, Some(Box::new(press)));
+    Some(b.tooltip(tip(title)).into_any_element())
 }
 
 /// The window the whole head fits on one line in, with a stack's name of ordinary length, a status and the List's
@@ -178,7 +195,7 @@ const UP_LABEL_W: f32 = 56.;
 /// all is a button over the services' own switches: `toolbar::sleep_all`). The label follows the switch: "Up" in the
 /// good colour while doze runs the stack, "Stopped" in the dim one while it does not.
 /// While the stack is busy the switch, faded, shows where it is going at once, and the label, faded with it, says the
-/// same; once the action has lasted a moment the head's status line says what it is doing ("Starting…").
+/// same (while it starts, a press ends the start); once the action has lasted a moment the head's status line says what it is doing ("Starting…").
 fn up(
     t: &Tokens,
     (running, busy): (bool, Option<doze_desk::act::Busy>),
@@ -188,6 +205,7 @@ fn up(
 ) -> impl IntoElement {
     // The status line says what an action is doing ("Starting…", with its spinner); here the label only names the
     // switch's side, in a box of one width, so nothing beside it moves when it changes.
+    let starts = busy.is_some_and(doze_desk::act::Busy::heading_up);
     let on = busy.map_or(running, doze_desk::act::Busy::heading_up);
     let (label, tone) = if on {
         ("Up", t.good)
@@ -226,10 +244,12 @@ fn up(
                 ))
                 .tooltip(tip(if broken {
                     titles::BROKEN_UP
+                } else if starts {
+                    titles::STOP_STARTING
                 } else {
                     titles::UP
                 }))
-                .when(busy.is_none() && !broken, |d| {
+                .when((busy.is_none() || starts) && !broken, |d| {
                     d.on_click(cx.listener(|this, _, _, cx| this.flip_stack(cx)))
                 }),
         )
@@ -313,13 +333,15 @@ fn line_of() -> gpui::Div {
     div().flex().items_center().gap(px(12.)).min_w_0()
 }
 
-/// The head's left: the stack's name and its star, its folder, its status (an action under way, connecting) and the rest of the
+/// The head's left: the stack's name and its star, its folder, its status (an action under way, connecting) with the
+/// button that ends it, and the rest of the
 /// line (asleep, how long it is up, or stopped and when).
 fn title_line(
     t: &Tokens,
     (stack, star): (&str, Option<gpui::AnyElement>),
     (dir, rest): (&str, &str),
     status: Option<gpui::AnyElement>,
+    way_out: Option<gpui::AnyElement>,
 ) -> gpui::Div {
     let path = if rest.is_empty() {
         dir.to_owned()
@@ -357,6 +379,7 @@ fn title_line(
         )
         .child(folder.text_color(t.dim).child(s(path)))
         .children(status)
+        .children(way_out)
         .child(div().flex_1())
 }
 

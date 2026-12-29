@@ -85,6 +85,9 @@ its group with `setsid` escapes this.
 waits for, and it is safe to run twice: a second one only waits. Only `doze down --now` cuts the time short, to two
 seconds each, and says what that may cost. A `doze.hcl` that no longer loads does not keep the project from stopping.
 
+In the desktop app a start can be ended on the way: Stop starting, or the switch, ends the `doze up` that runs and then
+runs `doze down`. A stop that has taken ten seconds offers Stop it now, which asks first and runs `doze down --now`.
+
 At the shutdown of a Mac the desktop app makes macOS wait for this: [restart.md](restart.md).
 
 ### When the daemon was killed

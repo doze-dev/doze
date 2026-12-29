@@ -94,7 +94,8 @@ done
 "$app" shot --synth 2000 --screen grid --out "$shots"/grid-2k.png
 # M2: the dialogs, the sheets, a failed start, the empty folder (each done through the same calls a key makes)
 for act in sleep restart reset-typed; do "$app" shot --fixture shop --screen list --select db --act $act --out "$shots"/act-$act.png; done
-for act in start preflight failed recent; do "$app" shot --fixture shop --stack acme --screen tiles --act $act --out "$shots"/act-$act.png; done
+for act in stops-long stop-now; do "$app" shot --fixture shop --screen list --act $act --out "$shots"/act-$act.png; done
+for act in busy start preflight failed recent; do "$app" shot --fixture shop --stack acme --screen tiles --act $act --out "$shots"/act-$act.png; done
 for mode in dark light; do "$app" shot --fixture shop --screen tiles --act restart-refused --mode $mode --out "$shots"/act-restart-refused-$mode.png; done
 for act in remove empty-found empty; do "$app" shot --fixture shop --screen library --act $act --out "$shots"/act-$act.png; done
 "$app" shot --fixture modules --screen instance --select events --tab console:_ --act action-typed --out "$shots"/act-action.png

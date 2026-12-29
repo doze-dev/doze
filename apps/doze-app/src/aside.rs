@@ -30,7 +30,7 @@ impl Aside for BackgroundExecutor {
             work()
         };
         // GPUI's test clock runs its own threads' work in turn; a real thread's end it does not wait for.
-        if cfg!(any(test, feature = "capture")) {
+        if cfg!(any(test, feature = "capture")) && !for_real() {
             return self.spawn(async move { work() });
         }
         let done = on_a_thread(work);
@@ -45,6 +45,25 @@ impl Aside for BackgroundExecutor {
         let (work, over) = (self.aside(work), self.timer(limit));
         self.spawn(first(work, over))
     }
+}
+
+/// Whether a test asked for real threads (`for_real_here`): for work that ends only when the test ends it.
+fn for_real() -> bool {
+    #[cfg(test)]
+    return FOR_REAL.get();
+    #[cfg(not(test))]
+    false
+}
+
+#[cfg(test)]
+thread_local! {
+    static FOR_REAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// From here on this test's work runs on threads of its own, as the app's does.
+#[cfg(all(test, feature = "capture", unix))]
+pub(crate) fn for_real_here() {
+    FOR_REAL.set(true);
 }
 
 /// `work` on a new thread; with none to be had, on the one that waits for it.

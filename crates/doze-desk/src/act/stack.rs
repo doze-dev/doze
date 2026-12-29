@@ -13,6 +13,7 @@ use doze_control::DiffersView;
 use serde::Deserialize;
 
 use super::failure::{Advice, Failure, failure_of};
+use super::halt::{Ended, Halt};
 use super::old_folder::OldFolder;
 
 /// What to do to a stack.
@@ -25,6 +26,8 @@ pub enum StackAction {
     /// Up these, with what they need (the start sheet).
     Up(Vec<String>),
     Down,
+    /// Down without waiting for anything: what does not stop at once is killed, a daemon that hangs too.
+    DownNow,
     /// Down, then up as last time, unless the stack would not start again.
     Restart,
     /// This one (an up or a restart), and what it changes of a shared container is changed for every stack that uses
@@ -119,6 +122,7 @@ impl StackAction {
             "up-all" => StackAction::UpAll,
             "up" => StackAction::Up(chosen.to_vec()),
             "down" => StackAction::Down,
+            "down-now" => StackAction::DownNow,
             "restart" => StackAction::Restart,
             "remove" | "forget" => StackAction::Remove,
             _ => return None,
@@ -178,6 +182,7 @@ impl StackAction {
             StackAction::UpAll => "up-all",
             StackAction::Up(_) => "up",
             StackAction::Down => "down",
+            StackAction::DownNow => "down-now",
             StackAction::Restart => "restart",
             StackAction::Remove => "remove",
             StackAction::ChangeShared(a, _) => return format!("change-shared {}", a.name()),
@@ -203,7 +208,7 @@ impl StackAction {
     pub fn busy(&self) -> Busy {
         match self {
             StackAction::UpLast | StackAction::UpAll | StackAction::Up(_) => Busy::Starting,
-            StackAction::Down => Busy::Stopping,
+            StackAction::Down | StackAction::DownNow => Busy::Stopping,
             StackAction::Restart => Busy::Restarting,
             StackAction::Remove => Busy::Removing,
             StackAction::ChangeShared(a, _)
@@ -219,6 +224,7 @@ impl StackAction {
             StackAction::UpAll => format!("bringing all of {stack} up…"),
             StackAction::Up(names) => format!("bringing up {}…", names.join(", ")),
             StackAction::Down => format!("stopping {stack}…"),
+            StackAction::DownNow => format!("ending {stack} now…"),
             StackAction::Restart => format!("restarting {stack} on the new doze.hcl…"),
             StackAction::Remove => format!("removing {stack} from doze…"),
             StackAction::ChangeShared(a, _)
@@ -268,6 +274,7 @@ impl StackAction {
                 vec![l]
             }
             StackAction::Down => vec![line(&["down"])],
+            StackAction::DownNow => vec![line(&["down", "--now"])],
             StackAction::Restart => vec![line(&["down"]), line(&["up", "--last"])],
             StackAction::Remove => Vec::new(),
             StackAction::ChangeShared(a, _)
@@ -334,6 +341,8 @@ pub struct Ran {
     pub old_folder: Option<OldFolder>,
     /// The data its containers start without now, a sentence each.
     pub without: Vec<String>,
+    /// It was ended on the way ([`Halt`]).
+    pub halted: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -377,21 +386,29 @@ struct Place {
 impl Cli {
     /// Runs `doze <args>` in `dir` and waits.
     pub fn run(&self, dir: &Path, args: &[String]) -> Ran {
+        self.run_until(dir, args, &Halt::default())
+    }
+
+    /// The same, for as long as `halt` lets it.
+    fn run_until(&self, dir: &Path, args: &[String], halt: &Halt) -> Ran {
         crate::drawing::not_here("a command is run");
         let mut cmd = Command::new(&self.program);
-        let out = doze_os::shell_env::give(&mut cmd)
+        let cmd = doze_os::shell_env::give(&mut cmd)
             .args(args)
             .current_dir(dir)
             .env("NO_COLOR", "1")
             .env("DOZE_HOME", &self.home)
-            .env_remove("DOZE_APP_CHILD")
-            .output();
-        match out {
-            Ok(o) => read_ran(
-                o.status.success(),
-                &String::from_utf8_lossy(&o.stdout),
-                &String::from_utf8_lossy(&o.stderr),
+            .env_remove("DOZE_APP_CHILD");
+        match halt.run(cmd) {
+            Ok(Ended::Itself { status, out, err }) => read_ran(
+                status.success(),
+                &String::from_utf8_lossy(&out),
+                &String::from_utf8_lossy(&err),
             ),
+            Ok(Ended::Halted) => Ran {
+                halted: true,
+                ..Ran::default()
+            },
             Err(e) => Ran {
                 ok: false,
                 printed: format!("could not run {}: {e}", self.program.display()),
@@ -409,12 +426,23 @@ impl Cli {
         (stack, dir): (&str, &Path),
         without: &mut Vec<String>,
     ) -> Result<(), Failure> {
+        self.stack_until(action, (stack, dir), without, &Halt::default())
+    }
+
+    /// The same, for as long as `halt` lets it: what was ended has not failed, and what was to come after it is not begun.
+    pub fn stack_until(
+        &self,
+        action: &StackAction,
+        (stack, dir): (&str, &Path),
+        without: &mut Vec<String>,
+        halt: &Halt,
+    ) -> Result<(), Failure> {
         let mut done = |args: &[String], tell: bool| {
-            let ran = self.run(dir, args);
+            let ran = self.run_until(dir, args, halt);
             if tell {
                 without.extend(ran.without);
             }
-            if ran.ok {
+            if ran.ok || ran.halted {
                 return Ok(());
             }
             let f = failure_of(&action.failed(stack), dir, &ran.printed).beside(ran.advice);
@@ -487,6 +515,7 @@ pub fn read_ran(exit_ok: bool, stdout: &str, stderr: &str) -> Ran {
         differs: error.differs,
         leaves: error.data_asks,
         old_folder: error.old_folder,
+        halted: false,
         advice: Advice {
             notes: error.notes,
             fix: error.fix,

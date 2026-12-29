@@ -51,6 +51,7 @@ fn star_five(root: &Root, cx: &mut Context<Root>) {
 fn others(root: &Root, act: &str, window: &mut Window, cx: &mut Context<Root>) -> u64 {
     match act {
         "toast-not-done" => say_not_done(root, cx),
+        "stops-long" | "stop-now" => stop_long(root, act == "stop-now", cx),
         "clean" => {
             root.containers.update(cx, |c, cx| c.clean(cx));
             1500
@@ -151,6 +152,20 @@ fn lib_act(root: &mut Root, name: &str, action: StackAction, cx: &mut Context<Ro
     if let Some(k) = row {
         root.library.update(cx, |l, cx| l.act(&k, action, cx));
     }
+}
+
+/// A stop of the stack shown that has taken long, or the question before one is ended (`ask`).
+fn stop_long(root: &Root, ask: bool, cx: &mut Context<Root>) -> u64 {
+    if let Some(k) = shown(root) {
+        root.acts.update(cx, |a, cx| {
+            if ask {
+                return a.stack(&k, StackAction::DownNow, cx);
+            }
+            a.run_stack(&k, StackAction::Down, cx);
+            a.age(&k, crate::act::LONG_STOP, cx);
+        });
+    }
+    300
 }
 
 /// A stack's sleep the engine did not follow, from a daemon from before doze followed the engine: the toast the app

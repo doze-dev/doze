@@ -57,6 +57,38 @@ pub fn stop_dialog(st: &StackView) -> Dialog {
     d
 }
 
+/// The question before a stack is ended without waiting for it, a daemon that hangs too. Always asked.
+pub fn stop_now_dialog(st: &StackView) -> Dialog {
+    let name = stack_name(st, "the stack");
+    Dialog {
+        kind: "down".into(),
+        title: format!("Stop {name} without waiting?"),
+        stack: true,
+        needed: true,
+        danger: true,
+        rows: vec![
+            kv(
+                "What happens",
+                "What has not stopped is killed, and so is doze's daemon for this stack if it hangs.",
+            ),
+            kv(
+                "Data",
+                "Nothing is deleted. What a database had not saved yet may be lost.",
+            ),
+        ],
+        buttons: vec![
+            Button {
+                danger: true,
+                ..Button::run("Stop it now", "down-now", &[])
+            },
+            Button::cancel(),
+        ],
+        default: 1,
+        foot: vec!["From a script: doze down --now".into()],
+        ..Dialog::default()
+    }
+}
+
 /// The question before a stack is removed from doze, running or not: its services stop, its files stay. Always asked.
 pub fn forget_dialog(st: &StackView) -> Dialog {
     let name = stack_name(st, "this stack");
