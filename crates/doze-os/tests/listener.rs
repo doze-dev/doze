@@ -27,6 +27,16 @@ impl Drop for Idle {
     }
 }
 
+/// The tests here run one after another: on macOS a program that one of them starts can go away with a socket that another
+/// makes at that moment.
+static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn alone() -> std::sync::MutexGuard<'static, ()> {
+    ALONE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 fn tree(pid: u32) -> Vec<Started> {
     let token = "none".to_owned();
     vec![Started { pid, token }]
@@ -41,7 +51,12 @@ fn listens_where_it_is_told() {
     let Ok(at) = std::env::var(LISTEN_AT) else {
         return;
     };
-    let _held = TcpListener::bind(at).unwrap();
+    // What another test starts at this moment has every socket of its parent until it runs its own program.
+    let free = (0..500).find_map(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        TcpListener::bind(&at).ok()
+    });
+    let _held = free.unwrap();
     std::thread::sleep(std::time::Duration::from_secs(60));
 }
 
@@ -67,6 +82,7 @@ fn settled(not: Whose, look: impl Fn() -> Whose) -> Whose {
 /// A server that put itself in the background is under its first process no more.
 #[test]
 fn one_that_carries_the_token_is_its_own() {
+    let _alone = alone();
     let port = TcpListener::bind("127.0.0.1:0")
         .and_then(|l| l.local_addr())
         .unwrap()
@@ -91,6 +107,7 @@ fn one_that_carries_the_token_is_its_own() {
 #[cfg(target_os = "macos")]
 #[test]
 fn the_one_at_the_nearer_address_is_the_one_that_answers() {
+    let _alone = alone();
     let l = TcpListener::bind("0.0.0.0:0").unwrap();
     let port = l.local_addr().unwrap().port();
     drop(l);
@@ -105,6 +122,7 @@ fn the_one_at_the_nearer_address_is_the_one_that_answers() {
 
 #[test]
 fn the_one_that_listens_is_told_from_the_one_that_does_not() {
+    let _alone = alone();
     let me = std::process::id();
     let idle = Idle::new();
     for host in ["127.0.0.1", "0.0.0.0", "::"] {
@@ -116,18 +134,36 @@ fn the_one_that_listens_is_told_from_the_one_that_does_not() {
         assert_eq!(whose(port, &tree(me)), Whose::Its, "{host}");
         assert_eq!(whose(port, &tree(idle.0.id())), Whose::Other(me), "{host}");
         drop(l);
-        assert_eq!(
-            whose(port, &tree(idle.0.id())),
-            Whose::Unsaid,
-            "{host}: gone"
-        );
+        let gone = (0..500).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            whose(port, &tree(idle.0.id())) == Whose::Unsaid
+        });
+        assert!(gone, "{host}");
     }
+}
+
+/// A child has its parent's socket too, for a moment after every fork; of one that is not told whose it is nothing follows
+/// while the parent is known.
+#[test]
+fn a_child_with_the_same_socket_hides_nobody() {
+    let _alone = alone();
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let same = std::os::fd::OwnedFd::from(l.try_clone().unwrap());
+    // macOS shows no environment of its own programs.
+    let mut child = std::process::Command::new("/bin/sleep");
+    let child = Idle(child.arg("60").stdin(same).spawn().unwrap());
+    let idle = Idle::new();
+    let said = whose(port, &tree(idle.0.id()));
+    let either = [std::process::id(), child.0.id()].map(Whose::Other);
+    assert!(either.contains(&said), "{said:?}");
 }
 
 /// How long the two looks take, for who changes them: `--ignored --nocapture`.
 #[test]
 #[ignore = "a measurement"]
 fn how_long_a_look_takes() {
+    let _alone = alone();
     let me = std::process::id();
     let idle = Idle::new();
     for host in ["127.0.0.1", "0.0.0.0"] {

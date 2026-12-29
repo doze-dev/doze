@@ -66,6 +66,7 @@ pub fn whose(port: u16, trees: &[Started]) -> Whose {
         return Whose::Its;
     }
     let mut other: Option<(At, u32)> = None;
+    let mut untold = None;
     for pid in crate::identity::own().unwrap_or_default() {
         if under.contains(&pid) {
             continue;
@@ -77,11 +78,14 @@ pub fn whose(port: u16, trees: &[Started]) -> Whose {
             Some(true) => its = its.max(Some(at)),
             Some(false) if other.is_none_or(|(o, _)| o < at) => other = Some((at, pid)),
             Some(false) => {}
-            None => return Whose::Unsaid,
+            // It may be the child of another that is told here, which has its socket until it starts its own program.
+            None => untold = untold.max(Some(at)),
         }
     }
     match other {
+        Some((at, _)) if untold > Some(at) => Whose::Unsaid,
         Some((at, pid)) if its.is_none_or(|i| i < at) => Whose::Other(pid),
+        None if untold > its => Whose::Unsaid,
         _ if its.is_some() => Whose::Its,
         _ => Whose::Unsaid,
     }
