@@ -95,3 +95,8 @@ tokio = { version = "1.54", features = ["rt", "macros"] }
 # Runs itself as `<program> __daemon` and `<program> __fetch` through the embedding entry point, so it has its own main.
 name = "embed"
 harness = false
+
+[[test]]
+# Runs itself as `dzc`, whose program is another repository's, so it has its own main.
+name = "containers_signals"
+harness = false
