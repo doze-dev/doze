@@ -213,7 +213,7 @@ fn buttons(
             click,
         )
         .when(!on, |b| b.cursor_default())
-        .when(silent, |b| b.opacity(0.5).tooltip(tip(NOT_ANSWERED)))
+        .when(silent, |b| b.tooltip(tip(NOT_ANSWERED)))
     };
     let start = act(
         START_ALL,

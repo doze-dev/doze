@@ -451,3 +451,24 @@ fn a_countdown_in_a_detail_does_not_change_the_signature() {
     a.items[0].title = "api did not become ready".into();
     assert_ne!(signature(&first), signature(&of(&a)));
 }
+
+/// What a stack that does not answer had awake is not counted, and the bar's hover says that it does not answer.
+#[test]
+fn a_stack_that_does_not_answer_is_not_said_to_be_awake() {
+    let lost = |name: &str| {
+        let mut st = awake(name);
+        st.link.conn = Conn::Down;
+        st.link.down_since = Some(now() - Duration::from_secs(60));
+        st
+    };
+    let tip = |all: &[StackView]| build(all, now()).tooltip;
+    assert_eq!(tip(&[awake("a"), awake("b")]), "doze · 2 awake");
+    assert_eq!(
+        tip(&[awake("a"), lost("b")]),
+        "doze · 1 awake · 1 does not answer"
+    );
+    assert_eq!(tip(&[lost("b")]), "doze · does not answer");
+    let m = build(&[lost("b")], now());
+    assert_eq!(m.lines[0].sub, "doze does not answer");
+    assert!(m.lines[0].trouble);
+}

@@ -663,3 +663,70 @@ fn a_home_that_shares_nothing_says_nothing_of_it() {
     assert_eq!((a, c), before);
     assert_eq!(once.awake(), (0, 0));
 }
+
+/// What a stack that does not answer had is said as what it was, and counted nowhere as what is.
+#[test]
+fn a_stack_that_does_not_answer_is_in_no_figure() {
+    let mut lost = market();
+    lost.link.conn = Conn::Down;
+    lost.link.down_since = Some(at(1));
+    let shown = |stacks: &[StackView]| {
+        let engine = EngineState::default();
+        let line = StatusLine::default();
+        let none = Attention::default();
+        let bar = bar((stacks, 0), &line, (&[], &[]), &none, at(0));
+        let mut tiles = Tiles {
+            running: tiles::running(&[], Own::default(), &engine),
+            asleep: tiles::asleep(&[], &engine),
+            ..Tiles::default()
+        };
+        tiles.say_silent(stacks);
+        (tiles, bar.segs[0].tone)
+    };
+    let (tiles, tone) = shown(&[lost]);
+    assert_eq!(tiles.running.was, "market had 38 MB");
+    assert_eq!(tiles.asleep.count, "None");
+    assert_eq!(tiles.asleep.sub, "1 in market was asleep");
+    assert_eq!(tone, Tone::Bad, "also when it was put aside");
+}
+
+/// Also with what is wrong put aside, Home does not call it quiet.
+#[test]
+fn a_home_with_a_stack_in_trouble_is_not_quiet() {
+    let title =
+        |st: StackView| head::head(&Attention::default(), (&[st], (0, 0)), None, at(0)).title;
+    assert!(title(market()).starts_with("All quiet."));
+    let mut lost = market();
+    lost.link.conn = Conn::Down;
+    lost.link.down_since = Some(at(1));
+    assert_eq!(title(lost), "1 stack up, 1 does not answer.");
+    let mut left = market();
+    left.running = false;
+    left.still_runs = Some(Arc::default());
+    assert_eq!(title(left), "market is not all stopped.");
+}
+
+#[test]
+fn the_bar_has_a_word_beside_its_red_dot() {
+    let said = |st: StackView, a: &Attention| {
+        let line = StatusLine::default();
+        let b = bar((&[st], 0), &line, (&[], &[]), a, at(0));
+        (b.segs[0].value.clone(), b.segs[0].tone)
+    };
+    let a = Attention {
+        items: vec![Item {
+            red: true,
+            key: "/h/projects/market".into(),
+            ..Item::default()
+        }],
+        ..Attention::default()
+    };
+    let needs = "1 up · 1 awake · 1 needs you".to_owned();
+    assert_eq!(said(market(), &a), (needs, Tone::Bad));
+    let mut st = market();
+    st.running = false;
+    st.still_runs = Some(Arc::default());
+    let (value, tone) = said(st, &Attention::default());
+    assert!(value.ends_with("market not all stopped"), "{value}");
+    assert_eq!(tone, Tone::Bad);
+}

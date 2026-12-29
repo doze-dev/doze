@@ -187,16 +187,28 @@ fn views(t: &Tokens, v: &OverviewView, cx: &mut Context<OverviewView>) -> impl I
         }))
 }
 
-/// The width of the box the stack's switch's label is in: room for "Stopped" at the label's size and weight. The
+/// The width of the box the stack's switch's label is in: room for "Stopping" at the label's size and weight. The
 /// label is at its right end, by the switch, so "Up" and "Stopped" change nothing beside them.
-const UP_LABEL_W: f32 = 56.;
+const UP_LABEL_W: f32 = 60.;
+
+/// What the label beside the switch says.
+fn up_label(on: bool, still_runs: bool, busy: bool) -> &'static str {
+    match (on, busy, still_runs) {
+        (true, ..) => "Up",
+        // What the page lists may be awake still.
+        (false, true, _) => "Stopping",
+        // Not known to be stopped.
+        (false, false, true) => "Not up",
+        (false, false, false) => "Stopped",
+    }
+}
 
 /// `.swl`: the stack's switch with its state said before it, and ⋯. It is the page's only switch for the stack (Sleep
 /// all is a button over the services' own switches: `toolbar::sleep_all`). The label follows the switch: "Up" in the
 /// good colour while doze runs the stack, "Stopped" in the dim one while it does not.
-/// While the stack is busy the switch, faded, shows where it is going at once, and the label, faded with it, says the
-/// same. While it starts the switch is not faded, as a press on it ends the start, and its label is in the dim colour, as
-/// the stack is not up yet; once the action has lasted a moment the head's status line says what it is doing ("Starting…").
+/// While the stack stops the switch, faded, shows where it is going at once, and the label says "Stopping". While it
+/// starts the switch is not faded, as a press on it ends the start, and its label is in the dim colour, as the stack is
+/// not up yet; once the action has lasted a moment the head's status line says what it is doing ("Starting…").
 fn up(
     t: &Tokens,
     (running, still_runs, busy): (bool, bool, Option<doze_desk::act::Busy>),
@@ -208,13 +220,11 @@ fn up(
     // switch's side, in a box of one width, so nothing beside it moves when it changes.
     let starts = busy.is_some_and(doze_desk::act::Busy::heading_up);
     let on = busy.map_or(running, doze_desk::act::Busy::heading_up);
-    let (label, tone) = if on {
-        ("Up", if starts { t.dim } else { t.good })
-    } else if still_runs && busy.is_none() {
-        // Not up, and not known to be stopped.
-        ("Not up", t.warn)
-    } else {
-        ("Stopped", t.dim)
+    let label = up_label(on, still_runs, busy.is_some());
+    let tone = match label {
+        "Up" if !starts => t.good,
+        "Not up" => t.warn,
+        _ => t.dim,
     };
     div()
         .flex()
@@ -230,7 +240,6 @@ fn up(
                 .text_size(px(ty::SM))
                 .font_weight(ty::SEMIBOLD)
                 .text_color(tone)
-                .when(busy.is_some() && !starts, |d| d.opacity(0.4))
                 .child(label)
                 .probe("stack-up", label),
         )
@@ -407,4 +416,17 @@ fn go(
         })),
     )
     .tooltip(tip(title))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::up_label;
+
+    #[test]
+    fn a_stack_that_stops_is_not_said_to_be_stopped() {
+        let said = |on, still_runs, busy| up_label(on, still_runs, busy);
+        assert_eq!(said(false, false, true), "Stopping");
+        assert_eq!(said(false, false, false), "Stopped");
+        assert_eq!(said(false, true, false), "Not up");
+    }
 }

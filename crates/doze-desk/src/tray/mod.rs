@@ -95,14 +95,34 @@ pub fn build(stacks: &[StackView], now: SystemTime) -> Model {
         m.lines.push(l);
     }
     m.lines.sort_by(|a, b| a.name.cmp(&b.name));
-    if m.lines.iter().any(|l| l.running) {
-        m.tooltip = format!("doze · {awake} {}", words::Look::Awake.word());
-    }
+    let up = stacks.iter().filter(|s| s.running).count();
+    let silent = stacks.iter().filter(|s| s.daemon_lost(now)).count();
+    // What one that does not answer had awake is not known to be now.
+    let known = format!("{awake} {}", words::Look::Awake.word());
+    m.tooltip = match (up, silent) {
+        (0, _) => m.tooltip,
+        (_, 0) => format!("doze · {known}"),
+        (u, s) if u == s => format!("doze · {}", unanswered(s)),
+        (_, s) => format!("doze · {known} · {s} {}", unanswered(s)),
+    };
     m
+}
+
+/// Of `n` stacks.
+fn unanswered(n: usize) -> &'static str {
+    match n {
+        1 => "does not answer",
+        _ => "do not answer",
+    }
 }
 
 /// Fills in how a running stack is; returns how many of its services are awake.
 fn how(l: &mut Line, st: &StackView, now: SystemTime) -> usize {
+    if st.daemon_lost(now) {
+        (l.trouble, l.used) = (true, st.since);
+        "doze does not answer".clone_into(&mut l.sub);
+        return 0;
+    }
     let snap = st.words_at(now);
     let t = words::tally(&snap.instances);
     l.awake = t.awake + t.waking + t.dozing > 0;

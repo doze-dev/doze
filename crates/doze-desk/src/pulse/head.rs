@@ -8,6 +8,7 @@ use doze_display as words;
 
 use super::wakes::{Wake, because, took};
 use crate::attention::Attention;
+use crate::library::NOT_ALL_STOPPED;
 use crate::view::StackView;
 
 /// The head.
@@ -25,15 +26,28 @@ fn plural(n: usize) -> &'static str {
 
 /// `All quiet. 3 stacks up, 11 of 26 services awake.`
 /// The shared containers, `once` awake of all, are a service each however many stacks use them.
-fn calm(stacks: &[StackView], once: (usize, usize)) -> String {
+/// A stack that does not answer has none that is known to be awake.
+fn calm(stacks: &[StackView], once: (usize, usize), now: SystemTime) -> String {
     let n = stacks.len();
     let up: Vec<&StackView> = stacks.iter().filter(|s| s.running).collect();
     let (mut awake, mut all) = once;
-    for st in &up {
+    for st in up.iter().filter(|s| !s.daemon_lost(now)) {
         for i in st.words().instances.iter().filter(|i| i.counts()) {
             all += 1;
             awake += usize::from(words::awake_now(i));
         }
+    }
+    // Also when it was put aside, nothing is said to be quiet.
+    let silent = up.iter().filter(|s| s.daemon_lost(now)).count();
+    if silent > 0 {
+        let up = format!("{} stack{} up", up.len(), plural(up.len()));
+        return match silent {
+            1 => format!("{up}, 1 does not answer."),
+            s => format!("{up}, {s} do not answer."),
+        };
+    }
+    if let Some(st) = stacks.iter().find(|s| s.still_runs.is_some()) {
+        return format!("{} is {NOT_ALL_STOPPED}.", super::name_of(st));
     }
     match (n, up.len(), awake) {
         (0, _, _) => "All quiet.".to_owned(),
@@ -63,12 +77,12 @@ fn last_wake(w: &Wake, now: SystemTime) -> String {
 }
 
 /// Each part a sentence of its own, its first letter a capital: a stack's item leads with "In market," so a service's
-/// name is never capitalised, and neither is doze's.
+/// name is never capitalised, and neither is doze's or a stack's.
 fn sentences(parts: &[String]) -> String {
     parts
         .iter()
         .map(|p| {
-            if p.starts_with("doze ") {
+            if p.starts_with("doze ") || p.ends_with(NOT_ALL_STOPPED) {
                 return format!("{p}.");
             }
             let mut c = p.chars();
@@ -116,7 +130,7 @@ pub(super) fn head(
         line = format!("{line} {}", last_wake(w, now));
     }
     Head {
-        title: calm(stacks, once),
+        title: calm(stacks, once, now),
         line,
         needs: false,
     }

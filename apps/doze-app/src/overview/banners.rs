@@ -92,7 +92,7 @@ pub(crate) fn stale_words(b: &doze_desk::overview::Banner, name: &str) -> String
     }
 }
 
-/// The warn banner of the stack `name`, whose daemon does not answer, with its words (the stack page's and an instance
+/// The banner of the stack `name`, whose daemon does not answer, with its words (the stack page's and an instance
 /// page's), and for one that `hangs`, what to do; `ends` is the stack that it is time to offer that for.
 pub(crate) fn stale_banner(
     t: &Tokens,
@@ -102,7 +102,12 @@ pub(crate) fn stale_banner(
 ) -> AnyElement {
     let sub = if hangs {
         format!(
-            "What you see is from then. doze keeps asking. If it stays like this, stop it now, then switch {name} on again."
+            "What you see is from then. doze keeps asking.{}",
+            match ends {
+                Some(_) =>
+                    format!(" If it stays like this, stop it now, then switch {name} on again."),
+                None => String::new(),
+            }
         )
     } else {
         String::new()
@@ -129,7 +134,7 @@ pub(crate) fn stale_banner(
     let said = banner(
         t,
         "banner-stale",
-        t.warn,
+        if hangs { t.bad } else { t.warn },
         (text, &sub),
         stop.into_iter().collect(),
     );
@@ -170,7 +175,7 @@ pub(crate) fn engine_banner(
     let said = banner(
         t,
         "banner-engine",
-        t.warn,
+        t.bad,
         (&line, &sub),
         vec![copy.into_any_element()],
     );

@@ -9,7 +9,7 @@ use doze_display::{Tone, awake_now};
 use crate::attention::{Attention, Item, MachinePart, to_fix};
 use crate::containers::DOCKER_ITEM;
 use crate::containers::status::StatusLine;
-use crate::library::Check;
+use crate::library::{Check, NOT_ALL_STOPPED};
 use crate::view::StackView;
 
 /// Where a part opens.
@@ -85,7 +85,20 @@ fn stacks_seg(stacks: &[StackView], shared_awake: usize, a: &Attention, now: Sys
         (_, u) if silent > 1 => format!("{u} up · {silent} do not answer · {awake} awake"),
         (_, u) => format!("{u} up · {awake} awake"),
     };
-    let calm = if up.is_empty() { Tone::Dim } else { Tone::Good };
+    let left: Vec<&StackView> = stacks.iter().filter(|s| s.still_runs.is_some()).collect();
+    let red = a.items.iter().filter(|i| i.red && !i.fixed && is_stack(i));
+    let value = match (left.as_slice(), silent, red.count()) {
+        ([one], ..) => format!("{value} · {} {NOT_ALL_STOPPED}", super::name_of(one)),
+        ([_, ..], ..) => format!("{value} · {} {NOT_ALL_STOPPED}", left.len()),
+        (_, 0, n) if n > 0 => format!("{value} · {n} need{} you", if n == 1 { "s" } else { "" }),
+        _ => value,
+    };
+    // Also of what was put aside.
+    let calm = match (silent + left.len(), up.is_empty()) {
+        (1.., _) => Tone::Bad,
+        (0, true) => Tone::Dim,
+        (0, false) => Tone::Good,
+    };
     Seg {
         label: "Stacks",
         value,

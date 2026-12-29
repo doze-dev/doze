@@ -380,15 +380,11 @@ impl Render for InstanceView {
                 let key = ends.then(|| self.key.clone());
                 crate::overview::stale_banner(&t, &self.page.stack, words, (*hangs, key))
             }))
-            .child(
-                div()
-                    .when(self.stale.is_some(), |d| d.opacity(0.55))
-                    .child(head::head(
-                        &if self.lost() { t.muted() } else { t },
-                        self,
-                        cx,
-                    )),
-            )
+            .child(div().child(head::head(
+                &if self.lost() { t.muted() } else { t },
+                self,
+                cx,
+            )))
             .children(self.broken.as_deref().map(|b| {
                 let home = cx.listener(|_, _, _, cx| cx.emit(InstanceEvent::Home));
                 crate::overview::broken_banner(&t, (b, &self.page.stack), Box::new(home))

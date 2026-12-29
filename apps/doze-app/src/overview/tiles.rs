@@ -176,13 +176,7 @@ fn group_head(t: &Tokens, title: &str, what: &str) -> impl IntoElement {
         .mx(px(28.))
         .mb(px(12.))
         .child(small_heading(&title, ty::XS, ty::BOLD, t.dim))
-        .child(
-            div()
-                .text_size(px(ty::XS))
-                .text_color(t.dim)
-                .opacity(0.8)
-                .child(s(what)),
-        )
+        .child(div().text_size(px(ty::XS)).text_color(t.dim).child(s(what)))
 }
 
 /// The tile's top line: dot, name, pin, switch.

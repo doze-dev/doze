@@ -409,4 +409,37 @@ mod tests {
             assert_eq!((m.bright, m.panel), (t.bright, t.panel));
         }
     }
+
+    /// Small words can be read on every ground they are on: 4.5 to 1, in both themes.
+    #[test]
+    fn small_words_can_be_read() {
+        fn light(c: gpui::Hsla) -> f32 {
+            let c = gpui::Rgba::from(c);
+            let lin = |v: f32| match v <= 0.04045 {
+                true => v / 12.92,
+                false => ((v + 0.055) / 1.055).powf(2.4),
+            };
+            0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+        }
+        let both = [true, false].map(|dark| load(dark).unwrap().1);
+        for t in both.iter().flat_map(|t| [*t, t.muted()]) {
+            for (ground, on) in [("bg", t.bg), ("side", t.side), ("panel", t.panel)] {
+                for (ink, c) in [
+                    ("dim", t.dim),
+                    ("text", t.text),
+                    ("bad", t.bad),
+                    ("warn", t.warn),
+                    ("good", t.good),
+                ] {
+                    let (a, b) = (light(c), light(on));
+                    let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                    assert!(
+                        ratio >= 4.5,
+                        "{ink} on {ground}, dark {}: {ratio:.2}",
+                        t.dark
+                    );
+                }
+            }
+        }
+    }
 }

@@ -377,7 +377,7 @@ impl Bell {
                     .min_w_0()
                     .overflow_hidden()
                     .text_ellipsis()
-                    .child("leaves by itself once fixed"),
+                    .child("leaves once fixed"),
             )
     }
 }
