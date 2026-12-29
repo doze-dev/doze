@@ -175,7 +175,7 @@ is counted, and why the program failed then says when the next try is (`crates/d
 No value from an `env_file` is ever said, only the file and the names. A line may be no `NAME=value` and have an `=` all the
 same, such as a bare address with a password in it, or the last line of a pasted key. So a name is said only when it is made
 of letters, digits and `_`, and what follows the `=` has a letter or a digit and does not begin with a sign that ends a text
-(a quote, a comma, another `=`). Every other line is said by its number, `LAST=` too (`doze_os::dotenv`). What nobody can
+(a quote, a comma, a colon, another `=`). Every other line is said by its number, `LAST=` too (`doze_os::dotenv`). What nobody can
 tell from a setting is taken for one: a secret of its own with an `=` and a word after it. An `env_file` that
 is a pipe is opened by the start alone, so nothing notices a change in it.
 

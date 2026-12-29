@@ -31,14 +31,15 @@ pub(super) fn without_list(path: &std::path::Path) {
     let Ok(path) = CString::new(path.as_os_str().as_bytes()) else {
         return;
     };
-    // SAFETY: the list is made here, checked, and freed once; the path is a string that ends in a zero and outlives the call.
-    unsafe {
-        let none = acl_init(1);
-        if !none.is_null() {
-            acl_set_link_np(path.as_ptr(), ACL_TYPE_EXTENDED, none);
-            acl_free(none);
-        }
+    // SAFETY: it takes a number and gives a new, empty list, or null.
+    let none = unsafe { acl_init(1) };
+    if none.is_null() {
+        return;
     }
+    // SAFETY: the list is the one above; the path is a string that ends in a zero, and both outlive the call.
+    unsafe { acl_set_link_np(path.as_ptr(), ACL_TYPE_EXTENDED, none) };
+    // SAFETY: the list was made above, is freed once and not used after.
+    unsafe { acl_free(none) };
 }
 
 /// Only a Mac's list says who may delete a file; elsewhere it is the folder's to say.

@@ -47,7 +47,7 @@ pub const UNSAID: &str = "a line that may be part of a secret";
 pub fn may_be_said(name: &str, value: &str) -> bool {
     let starts = name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
     let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
-    let ends_a_text = |c: char| "=\"'`,;\\)]}>#".contains(c) || c.is_control();
+    let ends_a_text = |c: char| "=\"'`,;:&|?\\)]}>#".contains(c) || c.is_control();
     let is_a_value =
         value.contains(|c: char| c.is_ascii_alphanumeric()) && !value.starts_with(ends_a_text);
     starts && name.chars().all(word) && is_a_value
@@ -196,7 +196,7 @@ mod tests {
             "  ",
             "\u{feff}",
         ];
-        const TAILS: [&str; 15] = [
+        const TAILS: [&str; 18] = [
             "",
             "\"",
             "'",
@@ -212,6 +212,9 @@ mod tests {
             "  # the key",
             "\"}",
             "\", \"b\": 1}",
+            ":a1",
+            "&b=1",
+            "|two",
         ];
         const ENDS: [&str; 3] = ["\n", "\r\n", "\\\n"];
         // The same ones each time (xorshift).
@@ -239,7 +242,7 @@ mod tests {
                 .step_by(width)
                 .map(|at| &whole[at..whole.len().min(at + width)])
                 .collect();
-            let (head, tail, end) = (HEADS[any(7)], TAILS[any(15)], ENDS[any(3)]);
+            let (head, tail, end) = (HEADS[any(7)], TAILS[any(TAILS.len())], ENDS[any(3)]);
             let after = ["", "\n", "\nB=\"1\"\n", "\n\nC=\n"][any(4)];
             let text = format!("{head}{}{tail}{after}", lines.join(end));
             let vars = parse(&text);

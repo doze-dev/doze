@@ -406,6 +406,16 @@ fn with(dir: &std::path::Path, text: &str, found: &mut Vec<PathBuf>) {
     }
 }
 
+/// In each secret of [`with_bare_lines`].
+const BARE: &str = "canary9";
+
+/// An env file with the variable `A`, and lines that are none: an address, and the ends of pasted keys.
+fn with_bare_lines(n: u32) -> String {
+    format!(
+        "A={n}\npostgres://admin:{BARE}{n}@db/app?sslmode=require\n{BARE}Key{n}==\nFERNET=\n{BARE}_0x{n}=\n{BARE}K{n}==\";\n"
+    )
+}
+
 /// A line of an env file that is no variable is never said or written down: not of a container, nor of an app that is
 /// started again for it, nor from the record of an earlier doze.
 #[test]
@@ -413,13 +423,10 @@ fn a_secret_on_a_line_of_its_own_is_nowhere() {
     if !setup::sockets() {
         return;
     }
-    const BARE: &str = "canary9";
     let w = World::new();
     let project = w.sb.project();
     let save = |n: u32| {
-        let text = format!(
-            "A={n}\npostgres://admin:{BARE}{n}@db/app?sslmode=require\n{BARE}Key{n}==\nFERNET=\n{BARE}_0x{n}=\n{BARE}K{n}==\";\n"
-        );
+        let text = with_bare_lines(n);
         for file in ["db.env", "web.env"] {
             std::fs::write(project.join(file), &text).unwrap();
         }
