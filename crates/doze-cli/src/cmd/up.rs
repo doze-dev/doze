@@ -375,7 +375,8 @@ pub(crate) fn start_asleep(
     spawn(ctx, mode, stack, true).map(drop)
 }
 
-/// [`start`], or with `asleep` [`start_asleep`], and whether this call spawned the daemon (false: another doze had started it).
+/// [`start`], or with `asleep` [`start_asleep`], and whether this call spawned the daemon (false: another doze had started
+/// it).
 fn spawn(
     ctx: &mut Ctx<'_>,
     mode: &Mode,

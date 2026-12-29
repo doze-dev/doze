@@ -103,8 +103,9 @@ pub(super) fn watch(
     )
 }
 
-/// The stack's containers made ready in the background (not by a daemon that nobody asked for, `crate::asleep`), and followed while the daemon runs: those its stack takes out
-/// of the run stopped, and its picture of each held to the engine's (`crate::container::truth`).
+/// The stack's containers made ready in the background, unless nobody asked for this daemon (`crate::asleep`), and followed
+/// while it runs: those its stack takes out of the run stopped, and its picture of each held to the engine's
+/// (`crate::container::truth`).
 pub(super) fn start_containers(
     engine: &doze_engine::Engine,
     containers: &crate::container::Containers,

@@ -225,6 +225,7 @@ fn first_word(line: &str) -> String {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     const ODD: &str = "/opt/my \"apps\" & 100%/<doze>\\x";
 
     /// Each form is put, read, renewed and taken away in the folder that is given, on whatever system this runs.

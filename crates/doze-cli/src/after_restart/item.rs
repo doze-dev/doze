@@ -23,7 +23,7 @@ pub(crate) fn wanted(ctx: &Ctx<'_>) -> Result<Item, &'static str> {
     if !is_own_home(ctx) {
         return Err("not for this doze home, which is not your own ~/.doze");
     }
-    if ctx.var("CI").is_some_and(|v| v != "false") {
+    if in_ci(ctx) {
         return Err("not in CI");
     }
     if ctx.host.boot_id().is_none() {
@@ -34,6 +34,10 @@ pub(crate) fn wanted(ctx: &Ctx<'_>) -> Result<Item, &'static str> {
     };
     place(&at.home, at.config.as_deref(), at.session)
         .ok_or("this system has neither systemd for each user nor a desktop that starts programs at a login")
+}
+
+fn in_ci(ctx: &Ctx<'_>) -> bool {
+    ctx.var("CI").is_some_and(|v| v != "false")
 }
 
 fn is_own_home(ctx: &Ctx<'_>) -> bool {
@@ -63,7 +67,8 @@ pub(crate) fn put(ctx: &Ctx<'_>, item: &Item) -> io::Result<()> {
 /// For `doze doctor`: that nothing brings the projects back here although the setting is on.
 pub(crate) fn check(ctx: &Ctx<'_>) -> Option<Check> {
     ctx.host.login_items().filter(|_| is_own_home(ctx))?;
-    if !settings::after_restart(&ctx.home) || doze_projects::list(&ctx.home).is_empty() {
+    let any = || !doze_projects::list(&ctx.home).is_empty();
+    if in_ci(ctx) || !settings::after_restart(&ctx.home) || !any() {
         return None;
     }
     let said = match wanted(ctx) {
