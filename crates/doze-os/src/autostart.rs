@@ -45,6 +45,7 @@ pub(crate) fn write(path: &Path, text: &str) -> io::Result<()> {
 
 /// Takes a login item away; one that is not there is no failure.
 pub(crate) fn remove(path: &Path) -> io::Result<()> {
+    crate::guard::real_login_item(path);
     match std::fs::remove_file(path) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),

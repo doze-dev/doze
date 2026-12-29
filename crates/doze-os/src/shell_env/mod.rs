@@ -290,6 +290,65 @@ pub fn once() -> &'static Found {
 
 static ONCE: OnceLock<Found> = OnceLock::new();
 
+/// What belongs to the shell that was asked, or to this doze, and not to the person's environment.
+const NOT_THEIRS: [&str; 7] = [
+    "PWD",
+    "OLDPWD",
+    "SHLVL",
+    "_",
+    RESOLVING_ENV,
+    NOTE_ENV,
+    // The one this process was started for counts.
+    "DOZE_HOME",
+];
+
+/// The whole environment of the person's login shell, for what is started as if they had done it in a terminal, and why it
+/// could not be had: then only the fallback `PATH` is in it. The values may be secrets: they go to a process and nowhere
+/// else.
+pub struct Whole {
+    pub vars: BTreeMap<String, String>,
+    pub why: Option<String>,
+}
+
+/// Its values are never printed.
+impl std::fmt::Debug for Whole {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Whole")
+            .field("vars", &self.vars.len())
+            .field("why", &self.why)
+            .finish()
+    }
+}
+
+/// Asks the login shell for all it has, whatever this process was started with, and waits for `limit` at most.
+pub fn whole(limit: Duration) -> Whole {
+    let shell = login_shell();
+    whole_of(&Own::now(), &shell, || ask(&shell, limit))
+}
+
+fn whole_of(
+    own: &Own,
+    shell: &Path,
+    ask: impl FnOnce() -> Result<BTreeMap<String, String>, Why>,
+) -> Whole {
+    let mut all = BTreeMap::new();
+    let found = decide(own, true, shell, || {
+        let env = ask()?;
+        all.clone_from(&env);
+        Ok(env)
+    });
+    all.retain(|k, _| !NOT_THEIRS.contains(&k.as_str()));
+    let why = match &found {
+        Found::Fallback { shell, why, .. } => {
+            all.clear();
+            Some(format!("the login shell {}: {why}", shell.display()))
+        }
+        _ => None,
+    };
+    all.extend(found.vars().clone());
+    Whole { vars: all, why }
+}
+
 /// Asks now: with `force`, even when this process has a person's `PATH` (what the Doze app would get).
 pub fn look(force: bool) -> Found {
     let own = Own::now();

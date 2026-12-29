@@ -172,7 +172,7 @@ pub fn real_home_write(path: &Path, what: &str) {
     }
 }
 
-/// Stops a test that is about to write a login item of the person's own: what it would start at their next login is a
+/// Stops a test that is about to write or remove a login item of the person's own: what it would start at their next login is a
 /// program that is gone by then, or one of a test.
 ///
 /// # Panics
@@ -191,7 +191,7 @@ pub fn real_login_item(path: &Path) {
     });
     if theirs {
         panic!(
-            "a test tried to write a login item of the person's own ({}); give it a folder of its own",
+            "a test tried to change a login item of the person's own ({}); give it a folder of its own",
             path.display()
         );
     }

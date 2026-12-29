@@ -221,6 +221,51 @@ fn first_word(line: &str) -> String {
     out.replace("%%", "%")
 }
 
+/// Whether `exe` is a doze that a person installed, by where it is: the app among the applications, or a program where
+/// packages and people put them. A build, a download, a copy on another disk or a preview is none.
+pub fn is_installed(exe: &Path, person: &Path) -> bool {
+    const SYSTEM: [&str; 6] = [
+        "/Applications",
+        "/opt/homebrew",
+        "/usr/local",
+        "/usr/bin",
+        "/home/linuxbrew",
+        "/nix/store",
+    ];
+    const OWN: [&str; 3] = ["Applications", ".local/bin", "bin"];
+    SYSTEM.iter().any(|d| exe.starts_with(d)) || OWN.iter().any(|d| exe.starts_with(person.join(d)))
+}
+
+/// Why nothing ran at the last login, as far as the items that are `there` tell, and what to do about it. The system says
+/// nothing of an item it was told to leave out, so where that is switched is named.
+pub fn did_not_run(there: &[Item]) -> String {
+    let Some(item) = there.first() else {
+        return "doze's login item is not there · doze settings after-restart on puts it there"
+            .into();
+    };
+    let Some(runs) = item.program() else {
+        return format!(
+            "doze's login item {} cannot be read · doze settings after-restart on writes it anew",
+            item.file.display()
+        );
+    };
+    let there = runs.is_file();
+    let runs = runs.display();
+    if !there {
+        return format!("doze's login item runs {runs}, which is gone · doze up puts that right");
+    }
+    let look = match item.kind {
+        Kind::Agent => {
+            "allow doze in System Settings, General, Login Items & Extensions".to_owned()
+        }
+        Kind::Unit => format!("systemctl --user status {LABEL} says why"),
+        Kind::Entry => "look whether your desktop's settings start doze at login".to_owned(),
+    };
+    format!(
+        "doze's login item did not run · {look}. It runs {runs}; doze settings after-restart on has it run the doze you type that with"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -277,6 +322,58 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_build_or_a_download_is_no_installed_doze() {
+        for (exe, is) in [
+            ("/Applications/Doze.app/Contents/MacOS/doze-app", true),
+            (
+                "/Users/me/Applications/Doze.app/Contents/MacOS/doze-app",
+                true,
+            ),
+            ("/opt/homebrew/bin/doze", true),
+            ("/Users/me/.local/bin/doze", true),
+            ("/usr/bin/doze", true),
+            ("/Users/me/code/doze/target/debug/doze", false),
+            (
+                "/Users/me/Downloads/Doze.app/Contents/MacOS/doze-app",
+                false,
+            ),
+            ("/Volumes/Doze/Doze.app/Contents/MacOS/doze-app", false),
+            ("/Users/you/.local/bin/doze", false),
+        ] {
+            assert_eq!(
+                is_installed(Path::new(exe), Path::new("/Users/me")),
+                is,
+                "{exe}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_item_that_did_not_run_says_where_to_look() {
+        let home = tempfile::tempdir().unwrap();
+        assert!(did_not_run(&[]).contains("is not there"));
+        for (kind, look) in [
+            (Kind::Agent, "System Settings, General, Login Items"),
+            (Kind::Unit, "systemctl --user status dev.doze.after-restart"),
+            (Kind::Entry, "desktop"),
+        ] {
+            let item = Item {
+                kind,
+                file: home.path().join("x"),
+                wanted: None,
+            };
+            item.put(Path::new("/bin/sh")).unwrap();
+            let said = did_not_run(std::slice::from_ref(&item));
+            assert!(said.contains(look) && said.contains("/bin/sh"), "{said}");
+            item.put(Path::new("/nowhere/doze")).unwrap();
+            let said = did_not_run(std::slice::from_ref(&item));
+            assert!(said.contains("/nowhere/doze, which is gone"), "{said}");
+            item.remove().unwrap();
+        }
+    }
+
     /// It is not the app's item: neither switch turns the other.
     #[test]
     fn it_is_beside_the_apps_own_item() {
@@ -302,9 +399,13 @@ mod tests {
         assert_eq!(there(home.path(), None), [item]);
     }
 
-    /// Whatever a test does, the person's own login items are not written.
+    /// Whatever a test does, the person's own login items are neither written nor removed. One that is told that it may is
+    /// not asked to try.
     #[test]
-    fn a_test_cannot_write_the_persons_login_items() {
+    fn a_test_cannot_touch_the_persons_login_items() {
+        if !crate::guard::kept_from_the_machine() {
+            return;
+        }
         let ids = crate::privilege::ids();
         let Some(home) = ids.and_then(|(uid, _)| crate::privilege::home_of(uid)) else {
             return;
@@ -312,6 +413,14 @@ mod tests {
         for item in forms(&home, None) {
             let put = std::panic::catch_unwind(|| item.put(Path::new("/x/doze")));
             assert!(put.is_err(), "{item:?}");
+            // Never the item itself: where the guard is missing this would take it away.
+            let near = Item {
+                file: item.file.with_extension("no-such-item"),
+                wanted: None,
+                ..item
+            };
+            let removed = std::panic::catch_unwind(|| near.remove());
+            assert!(removed.is_err(), "{near:?}");
         }
     }
 }
