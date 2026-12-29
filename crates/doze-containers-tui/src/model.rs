@@ -263,12 +263,34 @@ impl Model {
                 .any(|c| c.phase == ContainerPhase::Waking)
     }
 
-    /// Whether a figure in seconds is on screen: a fresh wake, a refusal that will go, the countdown to sleep, an
+    /// The container whose facts are on screen: on its details, or in the panel beside the list.
+    fn told_of(&self) -> Option<&Container> {
+        use doze_containers_view::top::details::Pane;
+        if self.logs.is_some() {
+            return None;
+        }
+        match &self.screen {
+            Screen::Details { pane, .. } if *pane == Pane::Facts => self.detailed(),
+            Screen::Containers => {
+                let (w, h) = self.size?;
+                let window = ratatui_core::layout::Rect::new(0, 0, w, h);
+                self.selected().filter(|_| crate::draw_home::fits(window))
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether a figure in seconds is on screen: a fresh wake, a refusal that will go, a countdown to sleep, an
     /// age under a minute.
     fn counting(&self) -> bool {
         let young = |at: Option<u64>| at.is_some_and(|at| self.now_ms.saturating_sub(at) < 60_000);
         let engine = self.engine.as_ref();
+        let counts = |c| {
+            let all = &self.containers;
+            doze_containers_view::list::counts_down(c, all, engine, self.now_ms)
+        };
         self.woke.is_some()
+            || self.told_of().is_some_and(counts)
             || self.refused.is_some()
             || self.said.is_some()
             || self.pulling().is_some_and(|p| p.ready_ms.is_some())

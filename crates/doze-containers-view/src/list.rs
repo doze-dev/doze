@@ -82,7 +82,7 @@ fn awake_reason(c: &Container, now_ms: u64) -> Option<String> {
     let rule_ms = u64::from(secs) * 1000;
     Some(match c.idle_since_ms {
         Some(since) => format!(
-            "sleeps in {}",
+            "{SLEEPS_IN}{}",
             clock((since + rule_ms).saturating_sub(now_ms))
         ),
         None => format!("sleeps after {} idle", span(rule_ms)),
@@ -119,10 +119,49 @@ pub struct Group {
     pub rows: Vec<ListRow>,
 }
 
-fn list_row(c: &Container, engine: Option<&EngineView>, now_ms: u64, here: Here) -> ListRow {
+/// [`reason`] of `c` among `all` the containers: when a neighbour keeps it awake past its own idle time, that is said
+/// in place of a countdown that ends in nothing ([`crate::held`]).
+#[must_use]
+pub fn reason_among(
+    c: &Container,
+    all: &[Container],
+    engine: Option<&EngineView>,
+    now_ms: u64,
+) -> Option<String> {
+    let own = reason(c, engine, now_ms);
+    match &own {
+        Some(said) if said.starts_with(SLEEPS_IN) => crate::held::awake_by(c, all, now_ms).or(own),
+        _ => own,
+    }
+}
+
+/// Whether what is said of `c` counts seconds down to its sleep: it changes with time alone until then.
+#[must_use]
+pub fn counts_down(
+    c: &Container,
+    all: &[Container],
+    engine: Option<&EngineView>,
+    now_ms: u64,
+) -> bool {
+    let left = |said: String| Some(said.strip_prefix(SLEEPS_IN)? != "0:00");
+    reason_among(c, all, engine, now_ms)
+        .and_then(left)
+        .unwrap_or(false)
+}
+
+/// How a countdown to sleep begins.
+const SLEEPS_IN: &str = "sleeps in ";
+
+fn list_row(
+    c: &Container,
+    all: &[Container],
+    engine: Option<&EngineView>,
+    now_ms: u64,
+    here: Here,
+) -> ListRow {
     ListRow {
         row: Row::of(c, now_ms, here),
-        reason: reason(c, engine, now_ms),
+        reason: reason_among(c, all, engine, now_ms),
         on: switch_on(c),
     }
 }
@@ -171,7 +210,7 @@ pub fn groups(
                 sub,
                 rows: members
                     .iter()
-                    .map(|c| list_row(c, engine, now_ms, at.here))
+                    .map(|c| list_row(c, items, engine, now_ms, at.here))
                     .collect(),
             }
         })

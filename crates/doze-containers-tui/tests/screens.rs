@@ -362,3 +362,41 @@ fn a_secret_is_shown_only_when_it_is_asked_for() {
         "{json}"
     );
 }
+
+/// A Compose project's web server that would sleep after 15 s, beside a worker with no such rule: the engine never
+/// puts it to sleep, and it says so and by whom, in place of a countdown that stands at nothing.
+#[test]
+fn details_say_which_neighbour_keeps_a_container_awake() {
+    let on = |name: &str, more: serde_json::Value| {
+        let mut c = container(name, "running", &[], more);
+        c.request.network_mode =
+            serde_json::from_value(serde_json::json!({"Named": "hello_default"})).unwrap();
+        c
+    };
+    let web = on(
+        "hello-web-1",
+        serde_json::json!({"sleep": {"rule": "after", "idle_secs": 15}, "idle_since_ms": NOW - 24_000}),
+    );
+    let mut run = Run::opened(
+        awake(),
+        vec![web, on("hello-worker-1", serde_json::json!({}))],
+    );
+    run.model.selected = Some(id("hello-web-1"));
+    run.keys("d");
+    for (w, h) in [(60, 20), (80, 24), (120, 40)] {
+        let screen = run.text(w, h);
+        let said = screen.split_whitespace().collect::<Vec<_>>().join(" ");
+        let by = "Kept awake by hello-worker-1, which has no sleep rule.";
+        assert!(said.contains(by), "{screen}");
+        assert!(!said.contains("0:00"), "{screen}");
+    }
+    // Nothing counts, so nothing is redrawn each second.
+    assert!(run.model.tick_after_ms() > 1000);
+    // On its own it counts down, each second, until it is over.
+    run.model.containers.truncate(1);
+    run.model.containers[0].view.idle_since_ms = Some(NOW - 5_000);
+    assert!(run.text(80, 24).contains("Sleeps in 0:10."));
+    assert_eq!(run.model.tick_after_ms(), 1000);
+    run.after(12_000);
+    assert!(run.model.tick_after_ms() > 1000);
+}

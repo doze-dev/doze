@@ -46,6 +46,7 @@ pub mod fold;
 pub use doze_containers_proto::labels;
 pub mod card;
 pub mod format;
+pub mod held;
 pub mod help;
 pub mod home;
 pub mod install;

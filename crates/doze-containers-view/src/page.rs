@@ -324,7 +324,7 @@ fn sentence(c: &Container, a: &About<'_>) -> String {
                 .started_ms
                 .map(|t| format!("Awake for {}.", span(a.now_ms.saturating_sub(t))))
                 .unwrap_or_else(|| "Awake.".to_owned());
-            match list::reason(c, a.engine, a.now_ms) {
+            match list::reason_among(c, a.containers, a.engine, a.now_ms) {
                 Some(r) => format!("{up} {}.", capital(&r)),
                 None => up,
             }
