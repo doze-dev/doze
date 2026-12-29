@@ -1,7 +1,7 @@
 //! One task for every `watch` of an engine (see [`Hub`]).
 
 use super::places::Place;
-use super::{INTERVAL, QUIET_STRIDE, SETTLE, Set, Snapshot, Tracker};
+use super::{INTERVAL, Moved, QUIET_STRIDE, SETTLE, Set, Snapshot, Tracker};
 use doze_os::notice::{Notice, Tell, Told};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -23,7 +23,7 @@ fn aligned(t: Instant, gap: Duration, epoch: Instant) -> Instant {
 }
 
 /// What one watcher does with a settled change. It must not block: the hub's lock is held.
-pub(crate) type React = Box<dyn Fn(PathBuf) + Send>;
+pub(crate) type React = Box<dyn Fn(Moved) + Send>;
 
 struct Sub {
     sets: Vec<Set>,
@@ -117,7 +117,7 @@ impl Hub {
         lock(&self.state)
     }
 
-    /// Watches `sets` until the returned [`Watching`] drops; `react` gets each settled change's first path.
+    /// Watches `sets` until the returned [`Watching`] drops; `react` gets each settled change's paths.
     pub(crate) fn watch(self: &Arc<Hub>, sets: Vec<Set>, react: React) -> Watching {
         let id = {
             let mut st = self.lock();
@@ -164,12 +164,11 @@ impl Hub {
         Some(globs)
     }
 
-    /// Hands each watcher its part of a look, and reports what has settled: by `settled` where the system tells, and
-    /// otherwise (`None`) what this look found no further change to. The gap before the next look on a timer, and whether
+    /// Hands each watcher its part of a look, and reports what has settled ([`Seen`]). The gap before the next look on a timer, and whether
     /// a change is still settling. A watcher that came while the look was under way, wanting a glob it did not cover, is
     /// left for the next look: half a baseline would make every file it missed look added a look later, and restart its
     /// app for nothing.
-    fn take(&self, looked: &[(Glob, Snapshot)], settled: Option<bool>) -> (Duration, bool) {
+    fn take(&self, looked: &[(Glob, Snapshot)], seen: Seen) -> (Duration, bool) {
         let now = Instant::now();
         let mut st = self.lock();
         let (mut gap, mut settling) = (INTERVAL * QUIET_STRIDE, false);
@@ -193,12 +192,15 @@ impl Hub {
                 cur.extend(snap.iter().map(|(p, sig)| (p.clone(), *sig)));
             }
             let moved = sub.track.look(cur, now);
-            if settled.unwrap_or(!moved)
-                && let Some(path) = sub.track.pending.take()
-            {
-                (sub.react)(path);
+            let quiet = match seen {
+                Seen::OnTimer => !moved,
+                Seen::Quiet => !sub.track.fresh,
+                Seen::Stirred(began) => !moved && sub.track.last_change + SETTLE <= began,
+            };
+            if let Some(paths) = sub.track.settled(quiet, now) {
+                (sub.react)(paths);
             }
-            settling |= sub.track.pending.is_some();
+            settling |= !sub.track.pending.is_empty();
             gap = gap.min(sub.track.gap(now));
         }
         (gap, settling)
@@ -212,6 +214,24 @@ impl Hub {
             );
         });
     }
+}
+
+/// What is known when a look is made of whether the files have settled.
+#[derive(Debug, Clone, Copy)]
+enum Seen {
+    /// Nothing tells of changes: those have settled to which this look finds no further one.
+    OnTimer,
+    /// Nothing has been told for [`SETTLE`]: all have.
+    Quiet,
+    /// Something was told since, of whatever files: a watcher's have when this look, begun then, finds them as they were
+    /// [`SETTLE`] before.
+    Stirred(Instant),
+}
+
+/// The longest wait between two looks while something is told all the time, after a look that took `took`: they never
+/// cost more than a tenth of a core, and a change is not kept waiting for that.
+fn at_latest(took: Duration) -> Duration {
+    (took * 10).clamp(SETTLE * 2, INTERVAL)
 }
 
 /// A folder and one glob in it.
@@ -233,8 +253,10 @@ enum Why {
     Poked,
 }
 
-/// Waits for the next look: `due`, or a watcher that comes or goes, or [`SETTLE`] after the last thing told.
-async fn next(h: &Hub, mut due: Option<Instant>) -> Why {
+/// Waits for the next look: `due`, or a watcher that comes or goes, or [`SETTLE`] after the last thing told; when that
+/// goes on, no longer than `most` after the first.
+async fn next(h: &Hub, mut due: Option<Instant>, most: Duration) -> Why {
+    let mut latest = due.map(|_| Instant::now() + most);
     loop {
         let time = async {
             match due {
@@ -245,7 +267,10 @@ async fn next(h: &Hub, mut due: Option<Instant>) -> Why {
         tokio::select! {
             () = time => return Why::Due,
             () = h.poke.notified() => return Why::Poked,
-            () = h.stir.came.notified() => due = h.stir.last().map(|t| t + SETTLE),
+            () = h.stir.came.notified() => {
+                let latest = *latest.get_or_insert_with(|| Instant::now() + most);
+                due = h.stir.last().map(|t| (t + SETTLE).min(latest));
+            }
         }
     }
 }
@@ -253,11 +278,12 @@ async fn next(h: &Hub, mut due: Option<Instant>) -> Why {
 async fn hub_loop(hub: std::sync::Weak<Hub>) {
     let mut due = None;
     let mut notice = None;
+    let mut most = at_latest(Duration::ZERO);
     loop {
         let Some(h) = hub.upgrade() else {
             return;
         };
-        let why = next(&h, due).await;
+        let why = next(&h, due, most).await;
         let Some(globs) = h.wanted() else {
             return;
         };
@@ -277,6 +303,7 @@ async fn hub_loop(hub: std::sync::Weak<Hub>) {
             due = Some(Instant::now() + INTERVAL);
             continue;
         };
+        most = at_latest(began.elapsed());
         notice = kept;
         if let Some(e) = refused {
             h.say_why(&e);
@@ -286,10 +313,15 @@ async fn hub_loop(hub: std::sync::Weak<Hub>) {
             // A look for a new watcher can come upon half a change of another's files, before that is told.
             let last = h.stir.last();
             let quiet = why == Why::Due && last.is_none_or(|t| t + SETTLE <= began);
-            let (_, settling) = h.take(&looked, Some(quiet));
+            let seen = if quiet {
+                Seen::Quiet
+            } else {
+                Seen::Stirred(began)
+            };
+            let (_, settling) = h.take(&looked, seen);
             settling.then(|| last.map_or(began, |t| t.max(began)) + SETTLE)
         } else {
-            let (gap, _) = h.take(&looked, None);
+            let (gap, _) = h.take(&looked, Seen::OnTimer);
             let was = due.filter(|_| why == Why::Due).unwrap_or(began);
             Some(next_look(was, Instant::now(), gap, h.epoch))
         };

@@ -16,6 +16,8 @@ pub(super) struct Place {
     /// The folders to watch with all that is in them, and those in them that were walked.
     pub(super) tops: Vec<PathBuf>,
     pub(super) under: Vec<PathBuf>,
+    /// The nearest folder that is there, and the name in it that would lead on to `start`; `None`: it is there.
+    missing: Option<(PathBuf, String)>,
     /// Folders in it that are left alone.
     skipped: Vec<PathBuf>,
     /// Links that lead to it or are in it, and what those lead to.
@@ -33,7 +35,10 @@ impl Place {
         walk.of(dir, &glob);
         let mut files = Snapshot::new();
         for p in walk.files.into_values() {
-            if let Ok(m) = std::fs::metadata(&p) {
+            // A pipe has another time after each read of it, which is no save.
+            if let Ok(m) = std::fs::metadata(&p)
+                && (m.is_file() || m.is_dir())
+            {
                 files.insert(p, (m.len(), m.modified().ok()));
             }
         }
@@ -71,6 +76,12 @@ impl Place {
                     _ => (real.clone(), real),
                 };
                 if top.is_dir() {
+                    if let Ok(rest) = at.strip_prefix(there)
+                        && let Some(next) = rest.components().next()
+                    {
+                        let next = next.as_os_str().to_string_lossy().into_owned();
+                        self.missing = Some((top.clone(), next));
+                    }
                     self.tops.push(top);
                     return whole;
                 }
@@ -122,6 +133,14 @@ impl Place {
         if self.start.starts_with(at) || self.linked.iter().any(linked) {
             return true;
         }
+        if let Some((folder, name)) = &self.missing
+            && at.parent() == Some(folder)
+            && at
+                .file_name()
+                .is_some_and(|n| may_be(&n.to_string_lossy(), name))
+        {
+            return true;
+        }
         let Ok(rest) = at.strip_prefix(&self.start) else {
             return false;
         };
@@ -145,6 +164,12 @@ impl Place {
     }
 }
 
+/// Whether `a` and `b` may be one name to the disk, which can take upper and lower case, and an accent in one character
+/// or in two, for the same. The look then asks the disk itself.
+fn may_be(a: &str, b: &str) -> bool {
+    a.eq_ignore_ascii_case(b) || !a.is_ascii() && !b.is_ascii()
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -164,7 +189,7 @@ mod tests {
             "src/a.ts",
             "src/deep/b.ts",
             "node_modules/x/i.ts",
-            "env/pyvenv.cfg",
+            "env/lib/python3.13/site-packages/i.ts",
         ] {
             write(&dir.join(f));
         }
@@ -177,7 +202,13 @@ mod tests {
             ("**/*.ts", "src/app.log", false, false),
             ("**/*.ts", "src/moved", true, true),
             ("**/*.ts", "node_modules/x/i.ts", false, false),
-            ("**/*.ts", "env/lib/i.ts", false, false),
+            ("**/*.ts", "env/lib/i.ts", false, true),
+            (
+                "**/*.ts",
+                "env/lib/python3.13/site-packages/i.ts",
+                false,
+                false,
+            ),
             ("node_modules/x/*.ts", "node_modules/x/i.ts", false, true),
             ("src/*.ts", "src/deep/b.ts", false, false),
             ("src/*.ts", "src/deep", true, false),
@@ -185,7 +216,10 @@ mod tests {
             ("src/*.ts", "src", true, true),
             ("src/*.ts", "other/a.ts", false, false),
             ("later/on/*.ts", "later", true, true),
+            ("later/on/*.ts", "Later", true, true),
+            ("sp\u{e9}cial/*.ts", "spe\u{301}cial", true, true),
             ("later/on/*.ts", "src/a.ts", false, false),
+            ("later/on/*.ts", "app.log", false, false),
             ("package.json", "package.json", false, true),
             ("package.json", "src/a.ts", false, false),
         ] {

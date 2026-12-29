@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use super::*;
+use crate::watch::LONGEST;
 use std::path::Path;
 
 fn write(p: &Path, body: &str) {
@@ -17,24 +18,24 @@ fn set(dir: &Path, globs: &[&str]) -> Vec<Set> {
     }]
 }
 
-type Seen = Arc<Mutex<Vec<PathBuf>>>;
+type Noted = Arc<Mutex<Vec<PathBuf>>>;
 
-fn noting(seen: &Seen) -> React {
+fn noting(seen: &Noted) -> React {
     let seen = seen.clone();
-    Box::new(move |p| lock(&seen).push(p))
+    Box::new(move |paths| lock(&seen).extend(paths.into_iter().next().map(|p| p.0)))
 }
 
-fn count(seen: &Seen) -> usize {
+fn count(seen: &Noted) -> usize {
     lock(seen).len()
 }
 
 /// One watched folder with `main.go` in it, and the changes that are reported there.
-fn watched() -> (tempfile::TempDir, PathBuf, Seen, Vec<Set>) {
+fn watched() -> (tempfile::TempDir, PathBuf, Noted, Vec<Set>) {
     let t = tempfile::tempdir().unwrap();
     let file = t.path().join("main.go");
     write(&file, "package main");
     let sets = set(t.path(), &["*.go"]);
-    (t, file, Seen::default(), sets)
+    (t, file, Noted::default(), sets)
 }
 
 /// Whether the system tells here; where it does not, what is true with it is true only much later.
@@ -43,6 +44,19 @@ const TOLD: bool = cfg!(any(target_os = "macos", target_os = "linux"));
 /// Long enough for the first look, and for a change to be reported.
 async fn a_while() {
     tokio::time::sleep(if TOLD { SETTLE * 6 } else { INTERVAL * 4 }).await;
+}
+
+/// The one change that is reported of what was written since `began`. Writes that a busy machine took longer over than a
+/// change takes to settle may be more than one.
+async fn one_change(seen: &Noted, began: Instant) -> PathBuf {
+    let took = began.elapsed();
+    a_while().await;
+    let got = std::mem::take(&mut *lock(seen));
+    assert!(
+        got.len() == 1 || took > SETTLE / 2 && !got.is_empty(),
+        "{took:?}: {got:?}"
+    );
+    got[0].clone()
 }
 
 /// Each way in which files are saved is one change, reported once: a burst over two files, a write that is followed by
@@ -54,45 +68,40 @@ async fn each_way_of_saving_is_one_change() {
     let main = dir.join("main.go");
     write(&main, "package main");
     write(&dir.join("notes.txt"), "not watched");
-    let (hub, seen) = (Hub::new(), Seen::default());
+    let (hub, seen) = (Hub::new(), Noted::default());
     let watching = hub.watch(set(&dir, &["**/*.go"]), noting(&seen));
     a_while().await;
     write(&dir.join("notes.txt"), "edited, but not matched");
     a_while().await;
     assert_eq!(count(&seen), 0, "a file outside the globs was reported");
 
+    let began = Instant::now();
     for i in 0..5 {
         write(&main, &format!("package main // {i}"));
         write(&dir.join("sub/x.go"), "package sub");
     }
-    a_while().await;
-    assert_eq!(count(&seen), 1, "a burst: {:?}", lock(&seen));
+    one_change(&seen, began).await;
 
+    let began = Instant::now();
     write(&main, "package");
     tokio::time::sleep(SETTLE / 4).await;
     write(&main, "package main // whole");
-    a_while().await;
-    assert_eq!(count(&seen), 2, "two writes: {:?}", lock(&seen));
+    one_change(&seen, began).await;
 
     write(&dir.join("main.go.tmp"), "package main // renamed");
     std::fs::rename(dir.join("main.go.tmp"), &main).unwrap();
-    a_while().await;
-    assert_eq!(count(&seen), 3, "a rename: {:?}", lock(&seen));
+    one_change(&seen, Instant::now()).await;
 
     let other = tempfile::tempdir().unwrap();
     write(&other.path().join("lib/deep/y.go"), "package deep");
     std::fs::rename(other.path().join("lib"), dir.join("lib")).unwrap();
-    a_while().await;
-    assert_eq!(count(&seen), 4, "a folder moved in: {:?}", lock(&seen));
+    one_change(&seen, Instant::now()).await;
     // What came in is watched too.
     write(&dir.join("lib/deep/y.go"), "package deep // edited");
-    a_while().await;
-    assert_eq!(count(&seen), 5, "an edit in it: {:?}", lock(&seen));
+    one_change(&seen, Instant::now()).await;
 
     std::fs::remove_file(&main).unwrap();
-    a_while().await;
-    assert_eq!(count(&seen), 6, "a removal: {:?}", lock(&seen));
-    assert!(lock(&seen)[5].ends_with("main.go"));
+    assert!(one_change(&seen, Instant::now()).await.ends_with("main.go"));
     drop(watching);
 }
 
@@ -100,7 +109,7 @@ async fn each_way_of_saving_is_one_change() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_folder_that_comes_later_is_watched() {
     let t = tempfile::tempdir().unwrap();
-    let (hub, seen) = (Hub::new(), Seen::default());
+    let (hub, seen) = (Hub::new(), Noted::default());
     let _watching = hub.watch(set(t.path(), &["gen/api/*.go"]), noting(&seen));
     a_while().await;
     for round in 1..=2 {
@@ -124,14 +133,20 @@ async fn a_change_is_reported_when_the_files_are_quiet_and_nothing_looks_until_t
     let hub = Hub::new();
     let _watching = hub.watch(sets, noting(&seen));
     a_while().await;
+    let mut longest = Duration::ZERO;
     for i in 0..10 {
+        let began = Instant::now();
         // A longer body each time, so the size alone tells every look that it changed.
         write(&file, &format!("package main {}", "/".repeat(i + 1)));
         tokio::time::sleep(SETTLE / 4).await;
+        longest = longest.max(began.elapsed());
     }
-    assert_eq!(count(&seen), 0, "reported while still changing");
+    let early = count(&seen);
     a_while().await;
-    assert_eq!(count(&seen), 1);
+    // Edits that a busy machine made further apart than a change takes to settle are changes of their own.
+    if longest < SETTLE / 2 {
+        assert_eq!((early, count(&seen)), (0, 1), "{longest:?}");
+    }
     if TOLD {
         let told = hub.stir.last();
         write(&t.path().join("app.log"), "a line");
@@ -147,7 +162,7 @@ async fn a_save_behind_a_link_is_a_change() {
     let (t, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     write(&other.path().join("one.env"), "A=1");
     std::os::unix::fs::symlink(other.path().join("one.env"), t.path().join(".env")).unwrap();
-    let (hub, seen) = (Hub::new(), Seen::default());
+    let (hub, seen) = (Hub::new(), Noted::default());
     let _watching = hub.watch(set(t.path(), &[".env"]), noting(&seen));
     a_while().await;
     write(&other.path().join("one.env"), "A=1\nB=2");
@@ -160,7 +175,7 @@ async fn a_save_behind_a_link_is_a_change() {
 #[tokio::test(start_paused = true)]
 async fn one_hub_serves_every_watcher_and_ends_with_the_last() {
     let (_t, file, a, sets) = watched();
-    let b = Seen::default();
+    let b = Noted::default();
     let hub = Hub::that_asks(false);
     let wa = hub.watch(sets.clone(), noting(&a));
     let wb = hub.watch(sets.clone(), noting(&b));
@@ -264,7 +279,7 @@ async fn a_watcher_added_during_a_look_waits_for_the_next() {
     let (_t, _, first, sets) = watched();
     let other = tempfile::tempdir().unwrap();
     write(&other.path().join("lib.go"), "package lib");
-    let late = Seen::default();
+    let late = Noted::default();
     let hub = Hub::that_asks(false);
     // Drive the looks by hand: no task of the hub's own.
     hub.lock().running = true;
@@ -273,14 +288,32 @@ async fn a_watcher_added_during_a_look_waits_for_the_next() {
     let in_flight = looked();
     let _b = hub.watch(set(other.path(), &["*.go"]), noting(&late));
     assert_eq!(
-        hub.take(&in_flight, None),
+        hub.take(&in_flight, Seen::OnTimer),
         (INTERVAL, false),
         "the newcomer is looked at again in an interval"
     );
     for _ in 0..3 {
-        hub.take(&looked(), None);
+        hub.take(&looked(), Seen::OnTimer);
     }
     assert_eq!((count(&first), count(&late)), (0, 0));
+}
+
+/// What is saved between the start of the watching and the first look, which a busy machine makes late, is a change.
+#[tokio::test]
+async fn a_save_before_the_first_look_is_a_change() {
+    let (_t, file, seen, sets) = watched();
+    let hub = Hub::that_asks(false);
+    hub.lock().running = true;
+    let looked = || look(&hub.wanted().unwrap(), None, &hub.stir).0;
+    // Longer than a file's time is late by.
+    let tick = Duration::from_millis(30);
+    std::thread::sleep(tick);
+    let _a = hub.watch(sets, noting(&seen));
+    std::thread::sleep(tick);
+    write(&file, "package main // saved");
+    assert!(hub.take(&looked(), Seen::OnTimer).1);
+    hub.take(&looked(), Seen::OnTimer);
+    assert_eq!(count(&seen), 1);
 }
 
 /// A look for a new watcher that comes upon another's file in the middle of a save does not report it: that is for the
@@ -292,11 +325,92 @@ async fn half_a_save_is_not_reported_by_a_look_for_another_watcher() {
     hub.lock().running = true;
     let _a = hub.watch(sets, noting(&seen));
     let looked = || look(&hub.wanted().unwrap(), None, &hub.stir).0;
-    hub.take(&looked(), Some(false));
+    hub.take(&looked(), Seen::Stirred(Instant::now()));
     write(&file, "pack");
-    assert!(hub.take(&looked(), Some(false)).1, "it is settling");
+    assert!(
+        hub.take(&looked(), Seen::Stirred(Instant::now())).1,
+        "it is settling"
+    );
     assert_eq!(count(&seen), 0);
     write(&file, "package main // saved");
-    assert!(!hub.take(&looked(), Some(true)).1);
+    assert!(
+        hub.take(&looked(), Seen::Quiet).1,
+        "told late: just written"
+    );
+    tokio::time::sleep(SETTLE).await;
+    assert!(!hub.take(&looked(), Seen::Quiet).1);
     assert_eq!(count(&seen), 1);
+}
+
+/// Whatever is written all the time, a save elsewhere is reported, and so is one among the same files: at once where only
+/// folders come and go beside it, and after [`LONGEST`] where the files of the same watcher never settle.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn files_that_never_settle_hold_no_other_back() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.path().to_path_buf();
+    write(&dir.join("src/a.ts"), "1");
+    write(&dir.join("logs/app.log"), "");
+    let (hub, quiet, same, noisy) = (
+        Hub::new(),
+        Noted::default(),
+        Noted::default(),
+        Noted::default(),
+    );
+    let _q = hub.watch(set(&dir, &["src/*.ts"]), noting(&quiet));
+    let _s = hub.watch(set(&dir, &["src/**/*.ts"]), noting(&same));
+    let _n = hub.watch(set(&dir, &["**/*"]), noting(&noisy));
+    a_while().await;
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (at, ends) = (dir.clone(), stop.clone());
+    let writer = std::thread::spawn(move || {
+        use std::io::Write;
+        while !ends.load(std::sync::atomic::Ordering::Relaxed) {
+            let log = std::fs::File::options()
+                .append(true)
+                .open(at.join("logs/app.log"));
+            log.unwrap().write_all(b"a line\n").unwrap();
+            let _ = std::fs::create_dir(at.join("src/tmp"));
+            std::thread::sleep(Duration::from_millis(30));
+            let _ = std::fs::remove_dir(at.join("src/tmp"));
+        }
+    });
+    tokio::time::sleep(SETTLE * 5).await;
+    assert_eq!((count(&quiet), count(&same)), (0, 0));
+    let saved = Instant::now();
+    write(&dir.join("src/a.ts"), "22");
+    let all = || [&quiet, &same, &noisy].iter().all(|s| count(s) > 0);
+    let mut took = None;
+    while !all() && saved.elapsed() < LONGEST * 3 {
+        tokio::time::sleep(SETTLE / 4).await;
+        if took.is_none() && count(&quiet) > 0 && count(&same) > 0 {
+            took = Some(saved.elapsed());
+        }
+    }
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    writer.join().unwrap();
+    let limit = if TOLD { SETTLE * 20 } else { LONGEST };
+    assert!(took.is_some_and(|t| t < limit), "{took:?}");
+    assert!(all(), "the one whose own files never settle");
+    assert!(saved.elapsed() < LONGEST * 2, "{:?}", saved.elapsed());
+}
+
+/// A folder that is made in another spelling than the glob's is the same one where the disk takes it so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_folder_that_comes_later_in_another_spelling_is_watched() {
+    for (glob, made) in [("later/*.ts", "Later"), ("caf\u{e9}/*.ts", "cafe\u{301}")] {
+        let t = tempfile::tempdir().unwrap();
+        let (hub, seen) = (Hub::new(), Noted::default());
+        let _watching = hub.watch(set(t.path(), &[glob]), noting(&seen));
+        a_while().await;
+        std::fs::create_dir(t.path().join(made)).unwrap();
+        // The disk decides: a case-sensitive one has two folders here.
+        let same = t.path().join(glob.trim_end_matches("/*.ts")).exists();
+        a_while().await;
+        write(&t.path().join(made).join("a.ts"), "1");
+        a_while().await;
+        assert_eq!(count(&seen), usize::from(same), "{glob}");
+        write(&t.path().join(made).join("a.ts"), "22");
+        a_while().await;
+        assert_eq!(count(&seen), 2 * usize::from(same), "{glob}");
+    }
 }

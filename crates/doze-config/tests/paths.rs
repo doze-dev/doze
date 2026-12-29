@@ -405,3 +405,28 @@ fn lint_is_quiet_about_a_folder_that_a_task_of_the_stack_makes() {
     let (_p, cfg) = loaded("mount-other", &src);
     assert_eq!(warned(&cfg).len(), 1, "{:?}", cfg.warnings);
 }
+
+/// A folder with the mark of a cache that has what `watch` asks for is named, once, unless a pattern names it.
+#[test]
+fn code_in_a_folder_that_says_it_is_a_cache_is_a_warning() {
+    let src = r#"
+app "web" {
+  run   = "x"
+  dir   = "web"
+  watch = ["**/*.ts", "kept/*.ts"]
+}
+"#;
+    let files = [
+        ("doze.hcl", src),
+        ("web/a.ts", ""),
+        ("web/kept/CACHEDIR.TAG", ""),
+        ("web/kept/b.ts", ""),
+        ("web/target/CACHEDIR.TAG", ""),
+        ("web/target/c.ts", ""),
+    ];
+    let p = Project::new("caches", &files);
+    let said = doze_config::lint_left_alone::warnings(&p.load().unwrap());
+    let kept = Path::new(&under(&p.stack(), "web")).join("kept");
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains(&format!("leaves {} alone", kept.display())));
+}

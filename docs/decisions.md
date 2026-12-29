@@ -30,6 +30,10 @@ notification needs an open file for each on macOS. That is so for kqueue and not
 beside a folder of 30,000 files and up to two seconds for each save. Both systems are called directly; a library for it
 would bring the other systems' ways too. On Windows it still looks, which is one code path that is needed anyway.
 
+**An app that writes what it watches is known by its timing.** Counting restarts alone would also stop a person who saves
+every few seconds. Who wrote a file is told only to root. A program's writes come at the same moment after each start and a
+person's do not, and an app that wrote nothing cannot have written the file. A wrong guess costs one save ten seconds.
+
 **A shared container is shared whole.** Sharing a database server between projects shares the container and nothing
 more. Making a database or a user for each project would mean knowing each image.
 

@@ -21,17 +21,28 @@ mod macos;
 mod rate;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod spent;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod wrote;
 #[cfg(target_os = "linux")]
 use linux as native;
 #[cfg(target_os = "macos")]
 use macos as native;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub use spent::spent;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub use wrote::wrote;
 
 /// Not known here.
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 #[must_use]
 pub fn spent(_: u32) -> Option<std::time::Duration> {
+    None
+}
+
+/// Not known here.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[must_use]
+pub fn wrote(_: u32) -> Option<u64> {
     None
 }
 

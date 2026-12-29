@@ -200,16 +200,31 @@ that watches there is no watcher at all.
   lost some of it, everything is looked at.
 - A change counts once nothing has happened to the files for 120 ms. Two writes, a new file renamed over the old one, or
   a branch switch over hundreds of files are one change.
-- What an app writes while it starts is no save: the files are looked at afresh when it is ready.
+- Where something is written all the time, each app's own files are asked: they have settled when two looks at least
+  120 ms apart find them the same. Files that never settle restart their app five seconds after the first change.
+- A save made while the app is built, stopped or started counts too. When the app is ready it is restarted once more,
+  unless its program was started after that save and so has read it. The last save is always the one that runs in the end.
 - A file counts when it is written and closed. One that a program holds open and goes on writing is not noticed.
 - A file or folder behind a link is watched where it is.
 
 A pattern does not go into folders that a tool filled, unless it names them. By name: `.git`, `.hg`, `.svn`, `.doze`,
-`node_modules`, `__pycache__`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `.gradle`, `.terraform`. By what is in it: a
-folder with a `CACHEDIR.TAG` (Cargo's `target`, many caches) or a `pyvenv.cfg` (a Python environment, whatever it is
-called). `dist`, `build`, `out`, `vendor` and a `target` without the tag are watched, for people also give these names to
-folders of their own. The hash of a task's `inputs` leaves out only `.git`, `node_modules` and `.doze`: with other files it
+`node_modules`, `site-packages`, `__pycache__`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `.gradle`, `.terraform`. By
+what is in it: a folder with a `CACHEDIR.TAG` (Cargo's `target`, many caches). When such a folder has files that the
+pattern asks for and is not called `target` or hidden, `doze lint` says that it is left alone. `dist`, `build`, `out`,
+`vendor` and a `target` without the tag are watched, for people also give these names to folders of their own. The hash of a task's `inputs` leaves out only `.git`, `node_modules` and `.doze`: with other files it
 would be another hash, and every task that is done would run again.
+
+An app may write a file that it watches itself: a log, a database, something generated at each start. The system does not
+say who wrote a file, so doze goes by when each file changes. One that changes at the same moment after each start (while
+the app starts, or as long after as the last time, within half a minute) looks like the app's own, unless none of the
+app's programs wrote anything since the last look. macOS and Linux say how much they wrote, but not where.
+Three such changes in a row are followed at once, the next one when the file was left alone for ten seconds, one more
+after a minute, and then none: the app stays up, and `doze status` names the file and says that it runs with older files.
+Any other file still restarts the app at once. So does the same file when it changes at another moment, so a person who
+saves often is followed, and gets the last save also when their saves came as evenly as a program's. A start that writes
+again what was there is no change. An app that writes at ever other moments, or less often than every half minute, is not
+recognised and goes on being restarted. A script that saves one file at the same moment after each start of an app that
+writes files too is taken for the app (`crates/doze-engine/src/own_files.rs`).
 
 Where the system does not tell, the matching files are looked at every second, and every three after a quiet minute:
 on Windows, on a network's disk or a folder shared into a virtual machine, and on Linux when the limit

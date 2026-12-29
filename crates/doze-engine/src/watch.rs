@@ -4,7 +4,9 @@
 //! with the last look, so something told twice, late, or for a file that ended up as it was, is no change.
 //!
 //! A change is reported once nothing has been told for `SETTLE`, so a save that writes twice, one that writes a new
-//! file and renames it over the old, or a checkout that touches hundreds of files, is one change.
+//! file and renames it over the old, or a checkout that touches hundreds of files, is one change. In a project where
+//! something is told all the time, each watcher is asked by itself: its files have settled when two looks at least
+//! `SETTLE` apart find them the same. Files that never settle are reported all the same after `LONGEST`.
 //!
 //! Where the system does not tell (a network's disk, Linux without a watch left to give, Windows), the files are looked
 //! at every `INTERVAL` while an app that is watched is awake, and `QUIET_STRIDE` times less often after a minute with
@@ -13,14 +15,17 @@
 //! An engine looks at all its instances' files in one `Hub`: ten watched apps have one stream and one look, and a
 //! folder they share is listed once.
 
-use doze_order::Order;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 /// How long nothing may happen to the files before what happened to them is one change. Longer than the system gathers
 /// changes before it tells of them, and shorter than anybody waits.
 const SETTLE: Duration = Duration::from_millis(120);
+
+/// How long a change waits for its files to settle, at most: a log that is written without a pause must not keep a save
+/// beside it from being noticed.
+const LONGEST: Duration = Duration::from_secs(5);
 
 /// How often the files are looked at where the system does not tell.
 const INTERVAL: Duration = Duration::from_secs(1);
@@ -51,54 +56,90 @@ pub struct Set {
 /// Every matched file and its size and modification time.
 type Snapshot = BTreeMap<PathBuf, (u64, Option<SystemTime>)>;
 
-/// The first of the paths that differ between two looks: changed, added or gone.
-fn changed(prev: &Snapshot, cur: &Snapshot) -> Option<PathBuf> {
-    let mut out: Vec<&PathBuf> = cur
-        .iter()
-        .filter(|(p, sig)| prev.get(*p) != Some(sig))
-        .map(|(p, _)| p)
-        .collect();
-    out.extend(prev.keys().filter(|p| !cur.contains_key(*p)));
-    out.order();
-    out.first().map(|p| (*p).clone())
+/// The paths that differ between two looks: changed, added or gone.
+fn changed(prev: &Snapshot, cur: &Snapshot) -> BTreeSet<PathBuf> {
+    let other = cur.iter().filter(|(p, sig)| prev.get(*p) != Some(sig));
+    let gone = prev.keys().filter(|p| !cur.contains_key(*p));
+    other.map(|(p, _)| p).chain(gone).cloned().collect()
 }
 
-/// One watcher's memory between looks: what it saw last, the first path of a change still settling, when the files
-/// last moved.
+/// The files of a settled change, in order, each with when it was last seen to have moved.
+pub(crate) type Moved = Vec<(PathBuf, std::time::Instant)>;
+
+/// The files of a first look that were written from `begun` on. A time that is still to come says nothing.
+fn written_since(begun: SystemTime, cur: &Snapshot) -> BTreeSet<PathBuf> {
+    let now = SystemTime::now();
+    let since = |sig: &(u64, Option<SystemTime>)| sig.1.is_some_and(|t| t > begun && t <= now);
+    let new = cur.iter().filter(|(_, sig)| since(sig));
+    new.map(|(p, _)| p.clone()).collect()
+}
+
+/// One watcher's memory between looks: what it saw last, the paths of a change still settling, each with when it moved last, and since when it does,
+/// when the files last moved.
 #[derive(Debug)]
 struct Tracker {
+    /// When the watching began: the first look comes a moment later, and what was saved until then counts.
+    begun: SystemTime,
     prev: Option<Snapshot>,
-    pending: Option<PathBuf>,
+    pending: BTreeMap<PathBuf, tokio::time::Instant>,
+    since: tokio::time::Instant,
     last_change: tokio::time::Instant,
+    /// The last look came upon a file that was written less than [`SETTLE`] before it: a busy system tells late.
+    fresh: bool,
 }
 
 impl Tracker {
     fn new(now: tokio::time::Instant) -> Tracker {
         Tracker {
+            begun: SystemTime::now(),
             prev: None,
-            pending: None,
+            pending: BTreeMap::new(),
+            since: now,
             last_change: now,
+            fresh: false,
         }
     }
 
-    /// Takes in a look: the first is the baseline; a difference starts a change, or belongs to the one that is settling,
-    /// whose first path is kept. Whether there was one.
+    /// Takes in a look: the first is the baseline for the next; a difference starts a change, or belongs to the one that is settling.
+    /// Whether there was one.
     fn look(&mut self, cur: Snapshot, now: tokio::time::Instant) -> bool {
-        let first = self.prev.as_ref().and_then(|prev| changed(prev, &cur));
-        self.prev = Some(cur);
-        let Some(path) = first else {
-            return false;
+        let moved = match &self.prev {
+            Some(prev) => changed(prev, &cur),
+            None => written_since(self.begun, &cur),
         };
-        self.pending.get_or_insert(path);
+        let just = |p: &PathBuf| {
+            let written = cur.get(p).and_then(|sig| sig.1);
+            let ago = written.and_then(|t| t.elapsed().ok());
+            ago.is_some_and(|ago| ago < SETTLE)
+        };
+        self.fresh = moved.iter().any(just);
+        self.prev = Some(cur);
+        if moved.is_empty() {
+            return false;
+        }
+        if self.pending.is_empty() {
+            self.since = now;
+        }
+        self.pending.extend(moved.into_iter().map(|p| (p, now)));
         self.last_change = now;
         true
+    }
+
+    /// The change that has settled, if there is one: `quiet` says so, or it has waited for [`LONGEST`].
+    fn settled(&mut self, quiet: bool, now: tokio::time::Instant) -> Option<Moved> {
+        let long = now.saturating_duration_since(self.since) >= LONGEST;
+        if self.pending.is_empty() || !quiet && !long {
+            return None;
+        }
+        let moved = std::mem::take(&mut self.pending).into_iter();
+        Some(moved.map(|(p, at)| (p, at.into_std())).collect())
     }
 
     /// The wait before its next look, where the files have to be looked at.
     fn gap(&self, now: tokio::time::Instant) -> Duration {
         next_gap(
             now.saturating_duration_since(self.last_change),
-            self.pending.is_some(),
+            !self.pending.is_empty(),
         )
     }
 }

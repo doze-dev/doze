@@ -118,8 +118,12 @@ fn a_look_for_saves_leaves_out_what_tools_filled() {
         "target/c.js",
         "vendor/target/d.js",
         "vendor/target/CACHEDIR.TAG",
-        "env/lib/e.js",
-        "env/pyvenv.cfg",
+        "env/lib/python3.13/site-packages/e.js",
+        "api/pyvenv.cfg",
+        "api/lib/python3.13/site-packages/g.js",
+        "api/lib/h.js",
+        "own/CACHEDIR.TAG",
+        "own/i.js",
         "web/.next/f.js",
         "node_modules/g.js",
     ] {
@@ -136,15 +140,26 @@ fn a_look_for_saves_leaves_out_what_tools_filled() {
             .map(|n| String::from_utf8(n).unwrap())
             .collect::<Vec<_>>()
     };
-    assert_eq!(saves("**/*.js"), ["dist/b.js", "src/a.js", "target/c.js"]);
+    assert_eq!(
+        saves("**/*.js"),
+        ["api/lib/h.js", "dist/b.js", "src/a.js", "target/c.js"]
+    );
     assert_eq!(saves("vendor/target/*.js"), ["vendor/target/d.js"]);
-    assert_eq!(saves("env/**/*.js"), ["env/lib/e.js"]);
+    let inside = "env/lib/python3.13/site-packages/*.js";
+    assert_eq!(saves(inside), ["env/lib/python3.13/site-packages/e.js"]);
+    // What nobody would expect to be left alone is told.
+    assert_eq!(left_alone(dir, "**/*.js"), [dir.join("own")]);
+    assert!(left_alone(dir, "own/*.js").is_empty());
+    assert!(left_alone(dir, "**/*.ts").is_empty());
     assert_eq!(saves("web/.next/*.js"), ["web/.next/f.js"]);
     assert_eq!(
         files(dir, &pats(&["**/*.js"])),
         [
+            "api/lib/h.js",
+            "api/lib/python3.13/site-packages/g.js",
             "dist/b.js",
-            "env/lib/e.js",
+            "env/lib/python3.13/site-packages/e.js",
+            "own/i.js",
             "src/a.js",
             "target/c.js",
             "vendor/target/d.js",

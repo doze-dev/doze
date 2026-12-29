@@ -14,9 +14,11 @@ const SKIPPED: [&str; 3] = [".git", "node_modules", ".doze"];
 
 /// Folders that tools fill, which a look for saved files leaves alone too, unless the pattern names them: nobody writes
 /// there by hand. Names that people also give to folders of their own (`dist`, `build`, `out`, `vendor`, `target`)
-/// are not here: such a folder is left alone only when it says itself what it is ([`MARKS`]).
-const MADE: [&str; 9] = [
+/// are not here: such a folder is left alone only when it says itself what it is ([`MARK`]). `site-packages` is what a virtual environment
+/// of Python holds, whatever it is called: one made in the folder of the code itself hides nothing of that.
+const MADE: [&str; 10] = [
     "__pycache__",
+    "site-packages",
     ".next",
     ".nuxt",
     ".svelte-kit",
@@ -27,9 +29,9 @@ const MADE: [&str; 9] = [
     ".svn",
 ];
 
-/// The files by which a folder says that a tool filled it: the mark of a cache (<https://bford.info/cachedir/>: Cargo's
-/// `target`, the caches of pytest, mypy and ruff), and what is in every virtual environment of Python.
-const MARKS: [&str; 2] = ["CACHEDIR.TAG", "pyvenv.cfg"];
+/// The file by which a folder says that it is a cache (<https://bford.info/cachedir/>): Cargo's `target`, those of
+/// pytest, mypy and ruff.
+const MARK: &str = "CACHEDIR.TAG";
 
 // fuzz:parser fuzz_glob
 /// Whether the slash-separated relative path `name` matches `pattern`.
@@ -252,6 +254,35 @@ pub fn files(dir: &Path, patterns: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// The folders under `dir` that a look for saved files leaves alone because they say that they are caches, though `pattern`
+/// matches a file in them. Not one that a tool names so itself (`target`, or a hidden one): those are no surprise.
+#[must_use]
+pub fn left_alone(dir: &Path, pattern: &str) -> Vec<PathBuf> {
+    let pat = slashed(pattern);
+    let mut walk = Walk {
+        saves: true,
+        ..Walk::default()
+    };
+    walk.of(dir, &pat);
+    let mut out = walk.skipped;
+    out.retain(|at| {
+        let name = at.file_name().unwrap_or_default().to_string_lossy();
+        let tools = name == "target" || name.starts_with('.');
+        let Ok(rel) = at.strip_prefix(dir) else {
+            return false;
+        };
+        if tools || !at.join(MARK).exists() {
+            return false;
+        }
+        let rel = rel.to_string_lossy();
+        let rel = rel.replace(std::path::MAIN_SEPARATOR, "/");
+        let mut inside = Walk::default();
+        inside.folder(at, rel.as_bytes(), &pat, true);
+        !inside.files.is_empty()
+    });
+    out
+}
+
 /// What [`files`] finds, with where each file is.
 fn found(dir: &Path, patterns: &[String]) -> BTreeMap<Vec<u8>, PathBuf> {
     let mut walk = Walk::default();
@@ -293,7 +324,7 @@ fn under(dir: &Path, rel: &str) -> PathBuf {
 /// A walk over what patterns can match.
 #[derive(Debug, Default)]
 pub(crate) struct Walk {
-    /// It is for files that somebody saves: what tools fill is left alone ([`MADE`], [`MARKS`]), and the folders are
+    /// It is for files that somebody saves: what tools fill is left alone ([`MADE`], [`MARK`]), and the folders are
     /// noted. A hash of inputs reads those too, as it always did: with other files it would be another hash, and every
     /// task that was done would run again.
     pub(crate) saves: bool,
@@ -341,8 +372,7 @@ impl Walk {
         };
         let entries: Vec<std::fs::DirEntry> = entries.flatten().collect();
         if self.saves {
-            let marked = |e: &std::fs::DirEntry| MARKS.iter().any(|m| e.file_name() == *m);
-            if !named && entries.iter().any(marked) {
+            if !named && entries.iter().any(|e| e.file_name() == MARK) {
                 self.skipped.push(at.to_path_buf());
                 return;
             }

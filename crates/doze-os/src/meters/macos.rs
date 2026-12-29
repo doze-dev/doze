@@ -88,6 +88,17 @@ impl Reader {
         (r == 0).then(|| nanos(own.saturating_add(ended)))
     }
 
+    /// The bytes that `pid` wrote to files. `None` too when a child of it has ended, for what that wrote is not known.
+    #[allow(clippy::unused_self)] // WHY: the same shape as the Linux reader's
+    pub(super) fn wrote(&self, pid: u32) -> Option<u64> {
+        let p = c_int::try_from(pid).ok()?;
+        // SAFETY: rusage_info_v4 is plain integers, for which all-zero bytes are a value.
+        let mut info: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
+        // SAFETY: `info` is a live rusage_info_v4, the struct RUSAGE_INFO_V4 asks the kernel to fill.
+        let r = unsafe { libc::proc_pid_rusage(p, libc::RUSAGE_INFO_V4, (&raw mut info).cast()) };
+        (r == 0 && info.ri_child_elapsed_abstime == 0).then_some(info.ri_logical_writes)
+    }
+
     fn command(&mut self, pid: c_int) -> Option<String> {
         let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
         let mut len = self.args.len();

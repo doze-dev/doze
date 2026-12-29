@@ -46,6 +46,14 @@ impl Reader {
         all_ticks(&s).map(|t| t.saturating_mul(self.tick_ns))
     }
 
+    /// The bytes that `pid` and those of its children that have ended wrote, to files and to anything else.
+    #[allow(clippy::unused_self)] // WHY: the same shape as the macOS reader's
+    pub(super) fn wrote(&self, pid: u32) -> Option<u64> {
+        let s = std::fs::read_to_string(format!("/proc/{pid}/io")).ok()?;
+        let line = s.lines().find_map(|l| l.strip_prefix("wchar:"))?;
+        line.trim().parse().ok()
+    }
+
     /// `pid`'s parent, memory, CPU time and command; `None` once it is gone.
     pub(super) fn read(&mut self, pid: u32) -> Option<Raw> {
         let s = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;

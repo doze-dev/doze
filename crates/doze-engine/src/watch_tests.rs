@@ -19,18 +19,19 @@ fn quiet_files_are_looked_at_less_often_until_they_change() {
 }
 
 #[test]
-fn a_file_that_changed_came_or_went_is_a_difference_and_the_first_by_name_is_said() {
+fn every_file_that_changed_came_or_went_is_a_difference() {
     let snap = |files: &[(&str, u64)]| -> Snapshot {
         let one = |(p, n): &(&str, u64)| (PathBuf::from(p), (*n, None));
         files.iter().map(one).collect()
     };
     let was = snap(&[("b", 1), ("c", 1)]);
-    assert_eq!(changed(&was, &was), None);
-    for (now, first) in [
-        (vec![("b", 1), ("c", 2)], "c"),
-        (vec![("a", 1), ("b", 2), ("c", 1)], "a"),
-        (vec![("c", 2)], "b"),
+    assert!(changed(&was, &was).is_empty());
+    for (now, differ) in [
+        (vec![("b", 1), ("c", 2)], vec!["c"]),
+        (vec![("a", 1), ("b", 2), ("c", 1)], vec!["a", "b"]),
+        (vec![("c", 2)], vec!["b", "c"]),
     ] {
-        assert_eq!(changed(&was, &snap(&now)).unwrap(), PathBuf::from(first));
+        let differ = differ.into_iter().map(PathBuf::from).collect();
+        assert_eq!(changed(&was, &snap(&now)), differ);
     }
 }
