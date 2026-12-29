@@ -68,6 +68,11 @@ pub enum Msg {
         /// The sample.
         sample: StatsView,
     },
+    /// Container `id`'s log is read from its kept end from here on: no line of an earlier reading follows.
+    LogBegins {
+        /// The container.
+        id: String,
+    },
     /// Lines of the log being read (of container `id`).
     LogLines {
         /// The container.

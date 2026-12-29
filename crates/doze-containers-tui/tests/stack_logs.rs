@@ -260,3 +260,39 @@ fn waking_a_sleeping_group_is_a_key_and_says_what_it_does() {
     assert!(run.asked.last().unwrap().wakes());
     assert!(run.text(120, 40).contains("waking 3 of shop"));
 }
+
+/// Paused, the logs of all of them stay where they are too, count what came and hold no more than twice what is kept.
+#[test]
+fn a_paused_merged_log_stays_where_it_is() {
+    let mut run = shop_opened();
+    run.model.size = Some((120, 40));
+    run.keys("lf");
+    let top = |run: &Run| -> Vec<String> {
+        let text = run.text(120, 40);
+        let from = text.lines().position(|l| l.contains("─ Logs ─")).unwrap();
+        text.lines()
+            .skip(from + 1)
+            .take(4)
+            .map(str::to_owned)
+            .collect()
+    };
+    let read = top(&run);
+    for n in 0..5000 {
+        let (s, ms) = (n / 1000, n % 1000);
+        run.send(Msg::LogLines {
+            id: id("shop-api-1"),
+            lines: vec![format!("2026-12-06T18:00:0{s}.{ms:03}Z busy {n}")],
+        });
+    }
+    assert_eq!(top(&run), read);
+    let logs = &run.model.stack.as_ref().unwrap().logs;
+    assert_eq!(logs.lines.len(), 4000);
+    assert!(
+        run.text(120, 40)
+            .contains("paused · 5,000 new lines, the first 3,994 kept below")
+    );
+    // Followed again, all of them are read again.
+    let asked = run.asked.len();
+    run.keys("G");
+    assert!(matches!(run.asked[asked..], [Cmd::GroupLogs(_)]));
+}

@@ -73,9 +73,34 @@ pub fn state(c: &Container, s: &Showing) -> Line {
         (true, false, ContainerPhase::Asleep) => "new lines appear when it wakes",
         (true, false, ContainerPhase::Exited | ContainerPhase::Created) => "it is not running",
         (true, _, _) => "following",
-        (false, _, _) => "not following",
+        (false, _, _) => "paused",
     };
     l.text(format!(" · {follow} · {kept}"))
+}
+
+/// How a log stands that is not followed while lines came all the same, the fullest way to say it first, for the
+/// window to take the first that fits: `paused · 12,431 new lines, the first 2,000 kept below`. `below` is how many of
+/// the `came` are kept under what is read; with a search, `found` of the `kept` lines are shown.
+#[must_use]
+pub fn paused(came: usize, below: usize, kept: usize, found: Option<usize>) -> Vec<String> {
+    let new = format!("paused · {} new", thousands(came));
+    let lines = format!("{new} {}", if came == 1 { "line" } else { "lines" });
+    let first = (below < came).then(|| {
+        let below = thousands(below);
+        format!("{lines}, the first {below} kept below")
+    });
+    let of = found.map(|n| format!("{new} · {} of {}", thousands(n), count_lines(kept)));
+    [of, first, Some(lines), Some(new)]
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+/// Said when a log is followed again after more lines came than are kept: those between are gone from here.
+#[must_use]
+pub fn caught_up(came: usize) -> String {
+    let (came, kept) = (count_lines(came), thousands(KEPT));
+    format!("{came} came meanwhile: the newest {kept} are kept, older ones were let go")
 }
 
 fn count_lines(n: usize) -> String {
@@ -269,6 +294,26 @@ mod tests {
         assert_eq!(clean("\x1bMup ünï"), "up ünï");
     }
 
+    #[test]
+    fn a_paused_log_says_what_came_and_how_much_of_it_is_there() {
+        assert_eq!(
+            paused(1, 1, 31, None),
+            ["paused · 1 new line", "paused · 1 new"]
+        );
+        assert_eq!(
+            paused(12_431, 2000, 4000, None),
+            [
+                "paused · 12,431 new lines, the first 2,000 kept below",
+                "paused · 12,431 new lines",
+                "paused · 12,431 new"
+            ]
+        );
+        assert_eq!(
+            paused(3, 3, 2003, Some(12))[0],
+            "paused · 3 new · 12 of 2,003 lines"
+        );
+    }
+
     /// Board tui-05's first line and keys.
     #[test]
     fn the_first_line_says_the_state_and_what_is_kept() {
@@ -292,7 +337,7 @@ mod tests {
         s.following = false;
         assert_eq!(
             state(&c, &s).plain(),
-            "● awake · not following · 12 of 2,000 lines"
+            "● awake · paused · 12 of 2,000 lines"
         );
         c.phase = ContainerPhase::Asleep;
         let s = Showing {

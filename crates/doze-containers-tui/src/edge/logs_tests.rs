@@ -52,3 +52,13 @@ fn a_log_the_engine_has_already_closed_is_read_to_its_end() {
     let read = read_out(ours.into(), false);
     assert_eq!(read.unwrap(), ["starting", "FATAL: missing DATABASE_URL"]);
 }
+
+/// Once a log is read again, nothing of the reading before reaches the screen: it would stand there twice.
+#[test]
+fn a_reading_that_was_stopped_says_nothing_more() {
+    let reading = Reading::default();
+    assert!(reading.give(0, || true));
+    reading.stop();
+    assert!(!reading.give(0, || panic!("it spoke")));
+    assert!(reading.give(1, || true));
+}

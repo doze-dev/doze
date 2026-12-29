@@ -281,7 +281,18 @@ fn logs(m: &Model, s: &Stack, l: &Layout, pen: &mut Pen<'_>) {
     let Some(r) = l.logs else { return };
     let focused = s.focus == Part::Logs;
     let found = (!s.logs.search.text.is_empty()).then(|| s.logs.found().len());
-    let state = words::log_state(s.logs.following, s.logs.lines.len(), found);
+    let kept = s.logs.lines.len();
+    let state = match (s.logs.following, s.logs.came) {
+        (false, 1..) => {
+            let below = s.logs.came - s.logs.missed;
+            let said = doze_containers_view::logs::paused(s.logs.came, below, kept, found);
+            // The one that leaves the panel's edge room for its name.
+            let room = usize::from(r.width).saturating_sub(12);
+            let fits = said.iter().find(|s| s.chars().count() <= room);
+            fits.or(said.last()).cloned().unwrap_or_default()
+        }
+        _ => words::log_state(s.logs.following, kept, found),
+    };
     let quiet = words::quiet(&crate::stack::quiet(m, s)).unwrap_or_default();
     titled(pen, l, r, focused, (words::LOGS, &state, &quiet));
     let mut pen = within(pen, r);

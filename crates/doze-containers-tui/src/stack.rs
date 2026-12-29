@@ -466,6 +466,12 @@ fn on_logs(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) -> bool {
             });
             true
         }
+        // The logs of no member are being read, as far as the screen knows: all are, again (`beside`). What is there
+        // already is not kept twice.
+        Took::Again => {
+            s.reading.clear();
+            true
+        }
         Took::Nothing => false,
     }
 }

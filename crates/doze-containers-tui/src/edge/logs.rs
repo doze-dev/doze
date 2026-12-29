@@ -31,8 +31,8 @@ pub(super) struct Reading {
 impl Reading {
     /// Closes the streams that are open; their threads end without a word.
     pub(super) fn stop(&self) {
-        self.round.fetch_add(1, Ordering::Relaxed);
         let mut streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
+        self.round.fetch_add(1, Ordering::Relaxed);
         for stream in streams.drain(..) {
             let _ = stream.shutdown(Shutdown::Both);
         }
@@ -41,7 +41,16 @@ impl Reading {
     /// Reads `id`'s log from now on, on a thread of its own, in place of what was read.
     pub(super) fn start(&self, reach: &Reach, id: String, framed: bool) {
         self.stop();
+        // After every line of the reading before, which has ended ([`Reading::give`]).
+        let _ = reach.tx.send(Msg::LogBegins { id: id.clone() });
         self.also(reach, id, framed);
+    }
+
+    /// Whether `send` was let send what reading `round` has read, and could: a reading that was stopped says
+    /// nothing more, and none is stopped while it speaks.
+    fn give(&self, round: u64, send: impl FnOnce() -> bool) -> bool {
+        let _held = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
+        self.round.load(Ordering::Relaxed) == round && send()
     }
 
     /// Reads the logs of every one of `members` (its id, and whether its output is framed) from now on, each on a
@@ -104,7 +113,8 @@ impl Reading {
         while self.round.load(Ordering::Relaxed) == round {
             let n = match stream.read(&mut buf) {
                 Ok(0) => {
-                    each(feed.rest().into_iter().collect());
+                    let last: Vec<String> = feed.rest().into_iter().collect();
+                    let _ = last.is_empty() || self.give(round, || each(last));
                     break;
                 }
                 Ok(n) => n,
@@ -114,7 +124,7 @@ impl Reading {
                 Err(e) => return Err(words::broke_off(&e.to_string())),
             };
             let lines = feed.push(buf.get(..n).unwrap_or_default());
-            if !lines.is_empty() && !each(lines) {
+            if !lines.is_empty() && !self.give(round, || each(lines)) {
                 break;
             }
         }
@@ -134,8 +144,9 @@ impl Reading {
         self.stop();
         let round = self.round.load(Ordering::Relaxed);
         let (me, tx) = (self.clone(), reach.tx.clone());
+        let id = crate::logs::ENGINE.to_owned();
+        let _ = tx.send(Msg::LogBegins { id: id.clone() });
         std::thread::spawn(move || {
-            let id = crate::logs::ENGINE.to_owned();
             let mut file = match File::open(&path) {
                 Ok(f) => f,
                 Err(e) => {
@@ -160,7 +171,11 @@ impl Reading {
                         lines.drain(..gone);
                         skip -= gone;
                         let id = id.clone();
-                        if !lines.is_empty() && tx.send(Msg::LogLines { id, lines }).is_err() {
+                        if lines.is_empty() {
+                            continue;
+                        }
+                        let send = || tx.send(Msg::LogLines { id, lines }).is_ok();
+                        if !me.give(round, send) {
                             return;
                         }
                     }

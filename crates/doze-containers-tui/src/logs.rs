@@ -17,7 +17,7 @@ pub(crate) const ENGINE: &str = "";
 pub struct Logs {
     /// The container's id.
     pub id: String,
-    /// The lines kept, oldest first (at most [`words::KEPT`]).
+    /// The lines kept, oldest first (at most [`words::KEPT`], and [`HELD`] more while it is paused).
     pub lines: VecDeque<String>,
     /// New lines are followed: the end stays in sight.
     pub following: bool,
@@ -33,7 +33,19 @@ pub struct Logs {
     pub(crate) mark: Option<usize>,
     /// What a key did (a file saved), until the next key.
     pub said: Option<String>,
+    /// How many lines came since it was paused.
+    pub(crate) came: usize,
+    /// How many of those are not kept: there is no more room under what is being read.
+    pub(crate) missed: usize,
+    /// Its container ran again while it was paused: what it wrote since is read when it is followed again.
+    pub(crate) behind: bool,
+    /// The log is about to be read again from its kept end: what comes next takes the place of what is here.
+    replaced: bool,
 }
+
+/// How many lines more than [`words::KEPT`] a paused log holds. Nothing of what is being read is dropped for them:
+/// when they are full, what comes is counted and not kept, and read again when the log is followed.
+const HELD: usize = words::KEPT;
 
 impl Logs {
     /// The log of container `id`, about to be read.
@@ -49,7 +61,44 @@ impl Logs {
             search: Filter::default(),
             mark: None,
             said: None,
+            came: 0,
+            missed: 0,
+            behind: false,
+            replaced: false,
         }
+    }
+
+    /// Whether a line more would take the place of one kept while the person reads: none does.
+    fn full(&self) -> bool {
+        !self.following && self.lines.len() >= words::KEPT + HELD
+    }
+
+    /// Drops the oldest lines over what is kept of a log that is followed.
+    fn trim(&mut self) {
+        while self.following && self.lines.len() > words::KEPT {
+            self.lines.pop_front();
+            self.mark = self.mark.map(|at| at.saturating_sub(1));
+        }
+    }
+
+    /// Followed again after a pause. Whether it has to be read again from its kept end, because not all that came is
+    /// here.
+    fn resume(&mut self) -> bool {
+        let came = std::mem::take(&mut self.came);
+        if came > words::KEPT {
+            self.said = Some(words::caught_up(came));
+        }
+        self.trim();
+        let again = self.missed > 0 || self.behind;
+        self.missed = 0;
+        self.behind = false;
+        again
+    }
+
+    /// The log is read again from its kept end: the first lines of that take the place of these.
+    pub(crate) fn read_again(&mut self) {
+        self.replaced = true;
+        self.open = true;
     }
 
     /// The lines the search matches, by where they stand among those kept.
@@ -125,7 +174,16 @@ impl Logs {
     }
 
     /// New lines from the stream. While the person reads further up, the window stays on what they read.
-    pub fn add(&mut self, lines: Vec<String>) {
+    pub fn add(&mut self, mut lines: Vec<String>) {
+        if std::mem::take(&mut self.replaced) {
+            self.forget();
+        }
+        if !self.following {
+            let room = (words::KEPT + HELD).saturating_sub(self.lines.len());
+            self.came += lines.len();
+            self.missed += lines.len().saturating_sub(room);
+            lines.truncate(room);
+        }
         let want = self.search.text.to_lowercase();
         // Where only matches are shown, only they move what is read.
         let all = want.is_empty() || self.mark.is_some();
@@ -134,10 +192,7 @@ impl Logs {
             .filter(|l| all || self.text(l).to_lowercase().contains(&want))
             .count();
         self.lines.extend(lines);
-        while self.lines.len() > words::KEPT {
-            self.lines.pop_front();
-            self.mark = self.mark.map(|at| at.saturating_sub(1));
-        }
+        self.trim();
         if !self.following {
             self.up = (self.up + added).min(self.lines.len().saturating_sub(1));
         }
@@ -219,6 +274,8 @@ pub(crate) enum Took {
     Leave,
     /// It asks for the lines kept to be saved to a file.
     Save,
+    /// It is followed again, and has to be read again from its kept end.
+    Again,
     /// It is no key of a log.
     Nothing,
 }
@@ -226,6 +283,15 @@ pub(crate) enum Took {
 impl Logs {
     /// A key on a log shown in `room` rows: the search, the matches, following, wrapping and moving.
     pub(crate) fn key(&mut self, key: Key, room: usize) -> Took {
+        let paused = !self.following;
+        let took = self.press(key, room);
+        if paused && self.following && self.resume() {
+            return Took::Again;
+        }
+        took
+    }
+
+    fn press(&mut self, key: Key, room: usize) -> Took {
         let page = isize::try_from(room).unwrap_or(1);
         self.said = None;
         if self.search.typing {
@@ -284,6 +350,8 @@ impl Logs {
         self.lines.clear();
         self.mark = None;
         self.up = 0;
+        self.came = 0;
+        self.missed = 0;
     }
 
     /// The time the engine stamped a kept line with, as it was sent (RFC 3339 in UTC, which orders as text).
@@ -317,6 +385,12 @@ impl Logs {
             if at == 0 && self.lines.len() >= words::KEPT {
                 continue;
             }
+            if self.full() {
+                self.came += 1;
+                self.missed += 1;
+                continue;
+            }
+            self.came += usize::from(!self.following);
             let below = self.lines.len() - at;
             let counts = all || self.text(&line).to_lowercase().contains(&want);
             self.lines.insert(at, line);
@@ -325,10 +399,7 @@ impl Logs {
             if !self.following && counts && below < self.up.max(1) {
                 self.up = (self.up + 1).min(self.lines.len().saturating_sub(1));
             }
-            while self.lines.len() > words::KEPT {
-                self.lines.pop_front();
-                self.mark = self.mark.map(|at| at.saturating_sub(1));
-            }
+            self.trim();
         }
     }
 }
@@ -354,6 +425,14 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
             cmds.push(Cmd::SaveLog {
                 file: words::file_name(name.map_or(of, |c| c.name.as_str())),
                 lines: logs.lines.iter().cloned().collect(),
+            });
+        }
+        Took::Again => {
+            let id = logs.id.clone();
+            cmds.push(if id == ENGINE {
+                Cmd::EngineLog
+            } else {
+                read(m, &id)
             });
         }
         Took::Nothing if key == Key::Char('?') => m.sheet = Some(0),

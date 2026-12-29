@@ -109,14 +109,38 @@ fn head(m: &Model, logs: &Logs, found: usize, pen: &mut Pen<'_>) {
         let n = found.iter().position(|m| *m == at).map_or(0, |n| n + 1);
         words::match_at(n, found.len())
     });
-    let state = said.or(at).unwrap_or_else(|| words::state(c, &showing));
     let width = usize::from(pen.area.width);
-    if head.width() + 2 + state.width() < width {
+    let fits = |l: &Line| head.width() + 2 + l.width() < width;
+    let state = said
+        .or(at)
+        .or_else(|| paused(logs, showing.found, &words::state(c, &showing), fits))
+        .unwrap_or_else(|| words::state(c, &showing));
+    if fits(&state) {
         let x = u16::try_from(width - state.width() - 1).unwrap_or(0);
         let drawn = pen.paint.line(&state);
         pen.buf
             .set_line(pen.area.x + x, pen.area.y, &drawn, pen.area.width - x);
     }
+}
+
+/// What is said of a log that is paused while lines came: the fullest that `fits` of how its container stands (the
+/// start of `state`) and how many came, then only how many. `None`: it is followed, or nothing came.
+fn paused(
+    logs: &Logs,
+    found: Option<usize>,
+    state: &Line,
+    fits: impl Fn(&Line) -> bool,
+) -> Option<Line> {
+    if logs.following || logs.came == 0 {
+        return None;
+    }
+    let said = words::paused(logs.came, logs.came - logs.missed, logs.lines.len(), found);
+    let stands = Line(state.0.first().cloned().into_iter().collect());
+    let whole = said
+        .iter()
+        .map(|s| stands.clone().text(format!(" · {s}")))
+        .find(&fits);
+    whole.or_else(|| said.iter().map(|s| Line::of(s.clone())).find(&fits))
 }
 
 /// A row with what the search matched lit, and `›` before the match stepped to (seen without colour too).

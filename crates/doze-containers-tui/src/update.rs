@@ -48,6 +48,11 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
         }
         Msg::Stats(sample) => sampled(&mut m, sample, now_ms),
         Msg::Sampled { at_ms, sample } => sampled(&mut m, sample, at_ms),
+        Msg::LogBegins { id } => {
+            if let Some(logs) = m.logs.as_mut().filter(|l| l.id == id) {
+                logs.read_again();
+            }
+        }
         Msg::LogLines { id, lines } => log_lines(&mut m, &id, lines),
         // Lines read for a container the person has since moved off answer nothing on screen: kept, they would
         // stand in for the selected one's, which would then read as having written nothing.
@@ -256,18 +261,21 @@ fn on_tick(m: &mut Model, cmds: &mut Vec<Cmd>) {
 /// A log that is followed and whose stream ended is read again when its container runs again: the engine ends the
 /// stream when a container sleeps. Reading wakes nothing; this only follows a wake that happened.
 fn follow_again(m: &mut Model, c: &ContainerView, cmds: &mut Vec<Cmd>) {
-    let again = m.logs.as_ref().is_some_and(|l| {
-        l.id == c.id && l.following && !l.open && c.phase == ContainerPhase::Running
-    });
-    if again {
-        cmds.push(logs::read(m, &c.id));
-        if let Some(l) = &mut m.logs {
-            l.lines.clear();
-            l.mark = None;
-            l.open = true;
-            l.up = 0;
-        }
+    let ended = |l: &&mut logs::Logs| l.id == c.id && !l.open;
+    if c.phase != ContainerPhase::Running {
+        return;
     }
+    let Some(l) = m.logs.as_mut().filter(ended) else {
+        return;
+    };
+    if !l.following {
+        // What is being read stays; the rest is read when the person asks for it.
+        l.behind = true;
+        return;
+    }
+    l.forget();
+    l.open = true;
+    cmds.push(logs::read(m, &c.id));
 }
 
 /// An event: folded by the one fold every surface shares (`doze_containers_view::fold`), then what this screen
