@@ -381,7 +381,7 @@ fn started(
     cx.spawn(async move |cx: &mut AsyncApp| {
         let _keep = launches;
         while let Ok(a) = args.recv().await {
-            cx.update(|cx| follow_args(cx, &a));
+            cx.update(|cx| follow_args(cx, &a.args));
         }
     })
     .detach();

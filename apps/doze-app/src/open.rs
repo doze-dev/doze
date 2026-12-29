@@ -86,7 +86,7 @@ pub(crate) fn run(mut a: cli::App) -> ExitCode {
             Ok(true) => return said_open(),
             Ok(false) => {}
             Err(e) => {
-                eprintln!("doze-app open: the running app did not answer: {e}");
+                eprintln!("doze-app open: {e}");
                 return ExitCode::FAILURE;
             }
         }
