@@ -38,13 +38,18 @@ impl Drop for Reap {
 /// behind that write ends the shell before it has saved. Its first `sleep` ignores the signals too, so the trap runs
 /// at once.
 fn stack(sb: &fixture::Sandbox) {
+    stack_with(sb, "");
+}
+
+/// [`stack`], whose app first runs the shell line `first`.
+fn stack_with(sb: &fixture::Sandbox, first: &str) {
     let (pids, saved) = (sb.root.join("cache.pids"), sb.root.join("cache.saved"));
     let hcl = format!(
         r#"stack = "shop"
 home = "{home}"
 
 app "cache" {{
-  run = "exec 2>/dev/null; trap 'sleep 0.5; echo saved >> {saved}; exit 0' TERM INT; echo $$ >> {pids}; while :; do (trap '' TERM INT; exec sleep 0.1); done"
+  run = "exec 2>/dev/null; trap 'sleep 0.5; echo saved >> {saved}; exit 0' TERM INT; {first} echo $$ >> {pids}; while :; do (trap '' TERM INT; exec sleep 0.1); done"
 }}
 "#,
         home = sb.home().display(),
@@ -77,9 +82,18 @@ fn first_start(pids: &Path) -> u32 {
     }
 }
 
+/// [`gone_within`], of the one process: what it started may stay.
+fn ends_within(pid: u32, within: Duration) -> bool {
+    waited(within, || !doze_os::process::alive(pid))
+}
+
 fn gone_within(pid: u32, within: Duration) -> bool {
+    waited(within, || !doze_os::process::tree_alive(pid))
+}
+
+fn waited(within: Duration, over: impl Fn() -> bool) -> bool {
     let from = Instant::now();
-    while doze_os::process::tree_alive(pid) {
+    while !over() {
         if from.elapsed() > within {
             return false;
         }
@@ -88,7 +102,8 @@ fn gone_within(pid: u32, within: Duration) -> bool {
     true
 }
 
-/// `up`, then the daemon killed outright; the daemon's pid and the app's.
+/// `up`, then the daemon killed outright; the daemon's pid and the app's. Where the system asks the app to end with its
+/// daemon (Linux) that is over when this comes back: until then the app takes its half second, and is there to a look.
 fn up_then_kill_the_daemon(sb: &fixture::Sandbox, host: &fixture::FakeHost) -> (Reap, u32) {
     let key = doze_projects::StackKey::for_config(&sb.home(), &sb.project().join("doze.hcl"));
     let up = fixture::run(sb, host, Terminals::default(), false, &["up"]);
@@ -98,6 +113,9 @@ fn up_then_kill_the_daemon(sb: &fixture::Sandbox, host: &fixture::FakeHost) -> (
     let reap = Reap(vec![daemon, app]);
     doze_os::process::kill(daemon).unwrap();
     assert!(gone_within(daemon, Duration::from_secs(10)));
+    if doze_os::process::leader_dies_with_parent() {
+        assert!(ends_within(app, Duration::from_secs(10)));
+    }
     (reap, app)
 }
 
@@ -112,13 +130,14 @@ fn the_next_up_stops_what_a_killed_daemon_left_running() {
     host.daemon_exe = Some(sb.program());
     stack(&sb);
     let (mut reap, old) = up_then_kill_the_daemon(&sb, &host);
+    let was_left = doze_os::process::tree_alive(old);
     let key = doze_projects::StackKey::for_config(&sb.home(), &sb.project().join("doze.hcl"));
 
     let up = fixture::run(&sb, &host, Terminals::default(), false, &["up"]);
     reap.0
         .extend(doze_projects::daemon_pid(&key).map(|p| p.pid));
     assert_eq!(up.code, 0, "{}\n{}", up.stdout, up.stderr);
-    if doze_os::process::sweep_needed() {
+    if was_left {
         // What the start waits for, on a pipe too.
         let waits = format!("› stopping 1 process a stopped daemon left behind (pid {old})");
         assert!(up.stderr.contains(&waits), "{}", up.stderr);
@@ -282,12 +301,19 @@ fn down_touches_nothing_while_a_daemon_holds_the_lock() {
     }
     let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
     host.daemon_exe = Some(sb.program());
-    stack(&sb);
-    let (_reap, old) = up_then_kill_the_daemon(&sb, &host);
-    if !doze_os::process::tree_alive(old) {
-        // The system took the app down with its daemon: nothing is left to hold.
-        return;
-    }
+    // What the app starts is recorded with it, and no system ends that with the daemon.
+    let file = sb.root.join("helper.pid");
+    let first = format!("sleep 300 & echo $! > {};", file.display());
+    stack_with(&sb, &first);
+    let (mut reap, old) = up_then_kill_the_daemon(&sb, &host);
+    let helper: u32 = lines(&file)[0].parse().unwrap();
+    reap.0.push(helper);
+    let app_was_left = doze_os::process::alive(old);
+    assert_eq!(app_was_left, !doze_os::process::leader_dies_with_parent());
+    assert!(doze_os::process::alive(helper));
+    let socket =
+        doze_projects::StackKey::for_config(&sb.home(), &sb.project().join("doze.hcl")).socket();
+    assert!(socket.exists(), "a killed daemon leaves its socket");
     let key = doze_projects::StackKey::for_config(&sb.home(), &sb.project().join("doze.hcl"));
     assert!(
         key.pid_file().exists(),
@@ -305,14 +331,21 @@ fn down_touches_nothing_while_a_daemon_holds_the_lock() {
     assert!(said.contains("nothing was stopped or removed"), "{said}");
     assert!(!said.contains("not running"), "{said}");
     assert!(key.pid_file().exists(), "the pid file was cleared");
-    assert!(doze_os::process::tree_alive(old), "the app was stopped");
+    assert!(socket.exists(), "the socket was cleared");
+    assert!(doze_os::process::alive(helper), "the helper was stopped");
+    assert_eq!(
+        doze_os::process::alive(old),
+        app_was_left,
+        "the app was stopped"
+    );
 
     // Said, not only closed: a program that another test starts at this moment has the file open too.
     held.unlock().unwrap();
     let down = fixture::run(&sb, &host, Terminals::default(), false, &["down"]);
     assert_eq!(down.code, 0, "{}", down.stderr);
     assert!(gone_within(old, Duration::from_secs(1)));
-    assert!(!key.pid_file().exists());
+    assert!(ends_within(helper, Duration::from_secs(1)));
+    assert!(!key.pid_file().exists() && !socket.exists());
 }
 
 /// A step of the clock after a daemon started (a VM whose host slept, the first time sync after a boot) makes the
