@@ -219,7 +219,10 @@ impl Acts {
         let under_way = self.say_going(action.said(&st.name), cx);
         let (k, name, dir) = (key.clone(), st.name.clone(), PathBuf::from(&st.dir));
         let hub = self.hub.clone();
-        let (named_so, asks) = (name.clone(), cli.clone().map(|c| (c, dir.clone())));
+        let (named_so, asks) = (
+            name.clone(),
+            cli.clone().map(|c| (c, dir.clone(), k.clone())),
+        );
         cx.spawn(async move |this, cx| {
             let job = cx.background_executor().aside({
                 let k = k.clone();

@@ -150,6 +150,37 @@ fn a_stack_action_runs_the_cli_in_the_folder_and_reads_its_failure() {
     );
 }
 
+/// A project of which the whole folder is read is stopped, asked and started as that, or a part of it would be left out.
+#[test]
+fn a_project_started_with_its_folder_is_always_named_so() {
+    if !Path::new("/bin/sh").exists() {
+        return; // the stand-in is a shell script
+    }
+    let (bin, home, work) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    std::fs::write(work.path().join("doze.hcl"), "").unwrap();
+    let key = StackKey::for_config(home.path(), work.path());
+    std::fs::create_dir_all(key.dir()).unwrap();
+    doze_projects::update(key.dir(), |p| p.is_at(work.path())).unwrap();
+    let cli = Cli {
+        program: fake_doze(bin.path()),
+        home: home.path().to_path_buf(),
+    };
+    for action in [StackAction::Down, StackAction::UpLast] {
+        let _ = cli.stack(&action, ("shop", work.path(), &key), &mut Vec::new());
+    }
+    let _ = cli.still_runs((work.path(), &key), &doze_desk::act::Halt::default());
+    let calls = std::fs::read_to_string(home.path().join("calls")).unwrap();
+    let dir = work.path().display();
+    assert_eq!(
+        calls,
+        format!("--json -y down -c {dir}\n--json -y up --last -c {dir}\n--json status -c {dir}\n")
+    );
+}
+
 /// A container's reset names what the daemon says goes and stays; the name is typed and Cancel is the default, as for
 /// any reset. The palette offers it for a container as for a module.
 #[test]

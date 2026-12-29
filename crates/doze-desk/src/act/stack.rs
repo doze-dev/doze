@@ -385,20 +385,36 @@ struct Place {
     line: usize,
 }
 
+/// The project was started with its folder `dir`, of which every file is read, and not with its doze.hcl.
+fn reads_folder(key: &StackKey, dir: &Path) -> bool {
+    let record = doze_projects::load(key.dir()).ok().flatten();
+    record.is_some_and(|p| p.starts_with() == dir)
+}
+
 impl Cli {
     /// Runs `doze <args>` for the project in `dir` and waits.
     pub fn run(&self, dir: &Path, args: &[String]) -> Ran {
-        self.run_until(dir, args, &Halt::default())
+        self.run_until((dir, None), args, &Halt::default())
     }
 
-    /// The same, for as long as `halt` lets it. A stop is told which doze.hcl it is of (its name goes on the stack's
-    /// record, so not the folder's) and runs in doze's home: a program that
-    /// is to begin in a folder whose disk hangs never begins.
-    fn run_until(&self, dir: &Path, args: &[String], halt: &Halt) -> Ran {
+    /// The same, for as long as `halt` lets it. A stop is told what it is of and runs in doze's home: a program that is to
+    /// begin in a folder whose disk hangs never begins. A project of which the whole folder is read is always told so.
+    fn run_until(
+        &self,
+        (dir, key): (&Path, Option<&StackKey>),
+        args: &[String],
+        halt: &Halt,
+    ) -> Ran {
         crate::drawing::not_here("a command is run");
         let cmd = match args.iter().any(|a| a == "down") {
-            true => self.command_for(args, dir),
-            false => self.command(args, dir),
+            true => self.command_for(args, (dir, key)),
+            false => {
+                let mut cmd = self.command(args, dir);
+                if key.is_some_and(|k| reads_folder(k, dir)) {
+                    cmd.arg("-c").arg(dir);
+                }
+                cmd
+            }
         };
         match halt.run(cmd) {
             Ok(Ended::Itself { status, out, err }) => read_ran(
@@ -443,15 +459,24 @@ impl Cli {
     }
 
     /// The command about the stack of the folder `dir`, run from doze's home: that folder may be on a disk that is away.
-    fn command_for<A: AsRef<std::ffi::OsStr>>(&self, args: &[A], dir: &Path) -> Command {
+    fn command_for<A: AsRef<std::ffi::OsStr>>(
+        &self,
+        args: &[A],
+        (dir, key): (&Path, Option<&StackKey>),
+    ) -> Command {
         let mut cmd = self.command(args, &self.home);
-        cmd.arg("-c").arg(dir.join("doze.hcl"));
+        cmd.arg("-c");
+        match key.is_some_and(|k| reads_folder(k, dir)) {
+            true => cmd.arg(dir),
+            false => cmd.arg(dir.join("doze.hcl")),
+        };
         cmd
     }
 
-    /// What is known of each block of the stack of the folder `dir` after a stop that did not end well.
-    pub fn still_runs(&self, dir: &Path, halt: &Halt) -> StillRuns {
-        let said = halt.output(self.command_for(&["--json", "status"], dir));
+    /// What is known of each block of the stack `key` of the folder `dir` after a stop that did not end well. `doze down`
+    /// says it too (`error.blocks`), but only as it ends: how it is later is `doze status`'s to say, so it always is.
+    pub fn still_runs(&self, (dir, key): (&Path, &StackKey), halt: &Halt) -> StillRuns {
+        let said = halt.output(self.command_for(&["--json", "status"], (dir, Some(key))));
         StillRuns::read(
             said.map(|s| String::from_utf8_lossy(&s).into_owned())
                 .as_deref(),
@@ -470,7 +495,7 @@ impl Cli {
             return super::unread::stop(stack, key, halt);
         }
         let mut done = |args: &[String], tell: bool| {
-            let ran = self.run_until(dir, args, halt);
+            let ran = self.run_until((dir, Some(key)), args, halt);
             if tell {
                 without.extend(ran.without);
             }

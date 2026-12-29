@@ -29,12 +29,15 @@ impl Drop for Ends {
 }
 
 /// What the program says of the stack of the folder; of no block when it does not answer in time.
-pub(super) async fn known((cli, dir): (Cli, PathBuf), cx: &mut AsyncApp) -> StillRuns {
+pub(super) async fn known(
+    (cli, dir, key): (Cli, PathBuf, StackKey),
+    cx: &mut AsyncApp,
+) -> StillRuns {
     let halt = Halt::default();
     let _ends = Ends(halt.clone());
     let ask = {
         let halt = halt.clone();
-        move || cli.still_runs(&dir, &halt)
+        move || cli.still_runs((&dir, &key), &halt)
     };
     let job = cx.background_executor().aside(ask);
     let limit = cx.background_executor().timer(WITHIN);
@@ -84,12 +87,12 @@ impl Acts {
     }
 
     /// Whom to ask of the stack `k`, while something of it is left.
-    fn left_of(&self, k: &StackKey) -> Option<(Cli, PathBuf)> {
+    fn left_of(&self, k: &StackKey) -> Option<(Cli, PathBuf, StackKey)> {
         let st = self.hub.stack(k)?;
         (!st.running && st.still_runs.is_some())
             .then(|| self.cli.clone())
             .flatten()
-            .map(|cli| (cli, PathBuf::from(&st.dir)))
+            .map(|cli| (cli, PathBuf::from(&st.dir), k.clone()))
     }
 
     /// Takes in what doze said; whether something is still left.
