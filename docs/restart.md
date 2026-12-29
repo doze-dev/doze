@@ -11,7 +11,7 @@ waits for. In this order:
 
 All of it may take 40 seconds, because macOS gives up after 45. What has not stopped by then is killed about three
 seconds later. A project of which something still runs after its stop counts as running: it is asked to stop again until
-that time is over. macOS does not wait after a long press of the power button, with an empty battery, or with
+that time is over. Once somebody calls the log-out off, a project that was started again is left alone. macOS does not wait after a long press of the power button, with an empty battery, or with
 `sudo reboot`.
 
 Whatever hangs meanwhile, a disk, a daemon or the engine, holds up only itself: each question is asked on a thread of its
