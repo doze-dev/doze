@@ -171,6 +171,7 @@ pub(crate) fn timed_under(
         let took = ready.of(name, start.elapsed());
         let (state, line) = label(name);
         r.ok(ctx.out, name, state, line, took);
+        r.but(ctx.out, ready.wrong(name));
     }
     ready.stop();
     let problem = r.refused.said();

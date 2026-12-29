@@ -8,6 +8,7 @@ use crate::elsewhere::Pace;
 use crate::logs::RunLog;
 use crate::pidfile::Pids;
 use crate::ready::{self, NotReady, Readiness};
+use crate::stranger::{Answer, Other};
 use doze_module_proto::msg::run::{Plan, Process, StopHow};
 use doze_os::listener::Started;
 use doze_os::tree::Tree;
@@ -31,6 +32,8 @@ pub struct Unit {
     notify: Vec<crate::health::Channel>,
     /// It runs, but its owner says it was not ready in its time, and what was missing.
     late: Option<String>,
+    /// It is ready, and another program is who answers at its port.
+    answered_by: Option<Other>,
 }
 
 /// The start order: each process after the ones it names; an unknown name or a cycle is an error (Go's `orderSpecs`,
@@ -246,7 +249,7 @@ pub async fn start_granted<'a>(
             }
         }
         match gate(&mut unit, p, log, budget, (pids, cut), (owner, granted)).await {
-            Ok(()) => {}
+            Ok(by) => unit.answered_by = by.or(unit.answered_by.take()),
             Err(Gate::Failed(e)) => {
                 unit.stop(Grace::Declared).await;
                 return Err(e);
@@ -288,7 +291,7 @@ async fn gate(
     budget: Duration,
     (pids, cut): (Option<&Pids>, Option<&CutShort>),
     (owner, granted): (Option<&dyn Readiness>, Option<u16>),
-) -> Result<(), Gate> {
+) -> Result<Option<Other>, Gate> {
     // One of its processes may answer for another.
     let trees: Vec<Started> = unit.procs.iter().filter_map(|(_, t)| started(t)).collect();
     let Some((_, tree)) = unit.procs.last_mut() else {
@@ -311,15 +314,17 @@ async fn gate(
                 said => said?,
             }
             let Some(port) = at else {
-                return Ok(());
+                return Ok(None);
             };
-            if crate::stranger::answered(port, &trees, &mut alive).await? {
-                return Ok(());
+            match crate::stranger::answered(port, p, &trees, &mut alive).await? {
+                Answer::Its => return Ok(None),
+                Answer::Other(by) => return Ok(Some(by)),
+                Answer::Gone => {}
             }
         }
     };
     tokio::pin!(ready);
-    tokio::select! {
+    let by = tokio::select! {
         biased;
         ready = &mut ready => ready,
         () = elsewhere => ready.await,
@@ -330,7 +335,7 @@ async fn gate(
             .await
             .map_err(|e| Gate::Failed(e.into()))?;
     }
-    Ok(())
+    Ok(by)
 }
 
 fn started(tree: &Tree) -> Option<Started> {
@@ -403,7 +408,7 @@ async fn trap_hint(unit: &mut Unit, p: &Process, e: &NotReady) -> String {
 fn lost_port(p: &Process, e: &NotReady, granted: Option<u16>) -> Option<u16> {
     if !matches!(
         e,
-        NotReady::ExitedDuringStartup | NotReady::ExitedImmediately | NotReady::Taken { .. }
+        NotReady::ExitedDuringStartup | NotReady::ExitedImmediately | NotReady::Taken(_)
     ) {
         return None;
     }
@@ -458,6 +463,11 @@ impl Unit {
     /// What was missing, when it runs but was not ready in its time.
     pub fn late(&self) -> Option<&str> {
         self.late.as_deref()
+    }
+
+    /// The program that answers at its port, when that is another and may do so for it.
+    pub fn answered_by(&self) -> Option<&Other> {
+        self.answered_by.as_ref()
     }
 
     /// The pids of every process, for the pidfile sweep.

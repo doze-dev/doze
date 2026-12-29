@@ -6,10 +6,13 @@
 
 use crate::engine::Engine;
 use crate::error::Error;
+use crate::lifecycle::Now;
 use std::sync::{Arc, OnceLock};
 
 /// How many of a run's last lines an exit's explanation reads.
 const TAIL: usize = 50;
+/// How much of the last of them is quoted, in characters.
+const LINE: usize = 160;
 
 /// A failure's text in, a line saying its cause out (`None`: nothing to add). It may block (a process lookup,
 /// another daemon asked), and should answer within about a second.
@@ -29,6 +32,16 @@ impl std::fmt::Debug for Hook {
     }
 }
 
+/// The last line of `lines` with a word in it, no longer than a row can take.
+fn last_said(lines: &[String]) -> Option<String> {
+    let mut last = lines.iter().rev().map(|l| l.trim());
+    let last = last.find(|l| l.chars().any(char::is_alphanumeric))?;
+    match last.char_indices().nth(LINE) {
+        Some((at, _)) => Some(format!("{}…", last.get(..at)?)),
+        None => Some(last.to_owned()),
+    }
+}
+
 impl Engine {
     /// Asks `f` about each failed start from now on (once; a second call changes nothing).
     pub fn explain_failures_with(&self, f: Explain) {
@@ -37,23 +50,35 @@ impl Engine {
 
     /// What an exit by itself says: `text` ("exited with status 1"), with the hook's line first when the run's last
     /// lines name a cause it knows ("127.0.0.1:8025 is held by post's mail (exited with status 1)"). A process that was
-    /// ready and then died on its second port (mailpit's web UI) is a crash, not a failed start.
+    /// ready and then died on its second port (mailpit's web UI) is a crash, not a failed start. Without one, who answered at
+    /// its port, when that was another ([`crate::stranger`]); else the last line it printed.
     pub(crate) async fn explained_exit(&self, name: &str, success: bool, text: String) -> String {
-        let Some(f) = self.inner.explain.0.get().cloned().filter(|_| !success) else {
+        if success {
             return text;
-        };
-        let log = self.update(|c| c.live.get(name).and_then(|l| l.log.clone()));
+        }
+        let (log, by) = self.update(|c| {
+            let mut said =
+                c.m.table()
+                    .get(name, Now::current())
+                    .into_iter()
+                    .flat_map(|v| v.conditions);
+            let by = said.find(|c| c.id == crate::stranger::ID).map(|c| c.title);
+            (c.live.get(name).and_then(|l| l.log.clone()), by)
+        });
         let Some(log) = log else { return text };
         // The pumps carry the last lines a moment after the exit is seen.
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        let line = doze_os::task::blocking(move || f(&log.recent(TAIL).join("\n")))
-            .await
-            .ok()
-            .flatten()
-            .filter(|l| !l.trim().is_empty());
-        match line {
-            Some(l) => format!("{} ({text})", l.trim()),
-            None => text,
+        let hook = self.inner.explain.0.get().cloned();
+        let read = doze_os::task::blocking(move || {
+            let lines = log.recent(TAIL);
+            let cause = hook.and_then(|f| f(&lines.join("\n")));
+            (cause.filter(|l| !l.trim().is_empty()), last_said(&lines))
+        });
+        let (cause, last) = read.await.unwrap_or_default();
+        match (cause.or(by), last) {
+            (Some(l), _) => format!("{} ({text})", l.trim()),
+            (None, Some(l)) => format!("{text}: {}", self.shown(name).text(l)),
+            (None, None) => text,
         }
     }
 
