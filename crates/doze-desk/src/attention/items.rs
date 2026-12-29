@@ -94,10 +94,7 @@ pub fn stack_items(st: &StackView, f: &StackFacts<'_>, now: SystemTime) -> Vec<I
         f.without,
         &name,
     ));
-    out.extend(
-        not_back_item(base_item("not-back", "ended"), st, &name)
-            .or_else(|| ended_item(base_item("ended", "ended"), st, &name, now)),
-    );
+    out.extend(ended_item(base_item("ended", "ended"), st, &name, now));
     out.extend(daemon_item(base_item("daemon", "daemon"), st, &name, now));
     if st.running && st.link.conn == Conn::Live {
         let snap = st.words();
@@ -136,7 +133,7 @@ fn without_item(base: Item, without: &[String], name: &str) -> Option<Item> {
 
 /// It ran until the computer restarted, was to come back asleep, and could not.
 fn not_back_item(base: Item, st: &StackView, name: &str) -> Option<Item> {
-    (!st.running && !st.not_back.is_empty()).then(|| Item {
+    (!st.running).then(|| Item {
         print: st.not_back.clone(),
         title: format!("{name} did not come back after the restart"),
         detail: st.not_back.clone(),
@@ -153,6 +150,9 @@ fn not_back_item(base: Item, st: &StackView, name: &str) -> Option<Item> {
 /// start's own moment before the daemon is seen. One that a restart of the computer ended is no such thing: it comes back
 /// by itself, or the person has turned that off.
 fn ended_item(base: Item, st: &StackView, name: &str, now: SystemTime) -> Option<Item> {
+    if !st.not_back.is_empty() {
+        return not_back_item(base, st, name);
+    }
     let up = st.last_up?;
     if st.running
         || st.ended_by_restart

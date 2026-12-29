@@ -372,9 +372,13 @@ impl Run<'_, '_> {
             return Ok(());
         }
         self.go_on()?;
-        let app = found.login.iter();
+        let app = found.login.app.iter();
         let app = app.map(|at| (at.as_path(), std::fs::remove_file(at)));
-        let after = found.after_restart.iter().map(|i| (i.file(), i.remove()));
+        let after = found
+            .login
+            .after_restart
+            .iter()
+            .map(|i| (i.file(), i.remove()));
         let mut all = true;
         for (at, gone) in app.chain(after) {
             if let Err(e) = gone {
