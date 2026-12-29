@@ -388,6 +388,23 @@ fn top_draws_stored_state_wakes_only_on_w_and_gives_the_terminal_back() {
     );
 }
 
+/// An engine that takes the call and never says hello (stopped, stuck) does not keep the view from opening: it says for
+/// how long nothing has answered, and `q` leaves.
+#[test]
+fn top_opens_on_an_engine_that_says_nothing_and_says_so() {
+    let sb = Sandbox::new("top-silent");
+    let run = sb.root.join("run");
+    std::fs::create_dir_all(&run).unwrap();
+    let _silent = std::os::unix::net::UnixListener::bind(run.join("engine.sock")).unwrap();
+    let mut top = Top::open(&sb, &run);
+    until("the view says that nothing has answered", || {
+        top.shows("the engine has not answered for")
+    });
+    top.press(b"q");
+    let (code, drawn) = top.ended();
+    assert_eq!(code, Some(0), "{drawn}");
+}
+
 /// Without a terminal it refuses before it looks for an engine, and names what works in a pipe.
 #[test]
 fn top_in_a_pipe_refuses_and_names_status_w() {
