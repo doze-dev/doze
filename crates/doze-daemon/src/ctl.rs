@@ -562,6 +562,29 @@ impl Wait {
         }
     }
 
+    /// Waits until `file`, the lock of `run` as it was opened, is had; `false`: somebody has it still after `most`. It is
+    /// this one open file that is looked at again, and nothing by its name: who has the lock may be moving the folder, or
+    /// another into its place, and a folder made anew meanwhile would be in the way of that.
+    fn until_locked(
+        &mut self,
+        file: &std::fs::File,
+        run: &RunDir,
+        most: Option<Duration>,
+        say: &mut dyn FnMut(&Waited),
+    ) -> io::Result<bool> {
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(true),
+                Err(std::fs::TryLockError::WouldBlock) => {}
+                Err(std::fs::TryLockError::Error(e)) => return Err(e),
+            }
+            if most.is_some_and(|most| self.from.elapsed() >= most) {
+                return Ok(false);
+            }
+            self.goes_on(run, say);
+        }
+    }
+
     /// Until the next look; who has the lock is said at the first, and every few seconds.
     fn goes_on(&mut self, run: &RunDir, say: &mut dyn FnMut(&Waited)) {
         if self.said.is_none_or(|at| at.elapsed() >= SAY_EVERY) {
@@ -628,13 +651,9 @@ impl StackLock {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
                 file => file?,
             };
-            match file.try_lock() {
-                Ok(()) if doze_os::fs::still_at(&file, &run.lock_file()) => {
-                    return Ok(Some(StackLock::of(file, run)));
-                }
-                Ok(()) => {}
-                Err(std::fs::TryLockError::WouldBlock) => wait.goes_on(run, say),
-                Err(std::fs::TryLockError::Error(e)) => return Err(e),
+            wait.until_locked(&file, run, None, say)?;
+            if doze_os::fs::still_at(&file, &run.lock_file()) {
+                return Ok(Some(StackLock::of(file, run)));
             }
         }
     }
@@ -651,13 +670,18 @@ impl StackLock {
     ) -> io::Result<Option<StackLock>> {
         let mut wait = Wait::begins();
         loop {
-            if let Some(lock) = StackLock::try_take(run)? {
-                return Ok(Some(lock));
-            }
-            if most.is_some_and(|most| wait.from.elapsed() >= most) {
+            doze_os::fs::private_dir(run.path())?;
+            let file = match StackLock::open(run) {
+                // Who made the folder for nothing took it away again.
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                file => file?,
+            };
+            if !wait.until_locked(&file, run, most, say)? {
                 return Ok(None);
             }
-            wait.goes_on(run, say);
+            if doze_os::fs::still_at(&file, &run.lock_file()) {
+                return Ok(Some(StackLock::of(file, run)));
+            }
         }
     }
 
