@@ -2,7 +2,7 @@
 //! command of its own each, since the one that gets the person's input must be the one that reads it.
 
 use super::Run;
-use super::stream::{begin, carry_to_end, terminal_of};
+use super::stream::{answers, begin, carry_to_end, terminal_of};
 use crate::client::{ClientInside, ClientRan};
 use crate::place::{self, Place};
 use doze_containers_client::control::Exec;
@@ -40,8 +40,14 @@ pub(crate) fn client_inside(
         working_dir: None,
         tty,
     })?;
-    let how = super::carry::How { tty, stdin: true };
-    let code = carry_to_end(x, &place, opened, how)?;
+    let how = super::carry::How {
+        tty,
+        stdin: true,
+        reads: false,
+        answers: Some(answers(x, &place, opened.1.clone())),
+        since: None,
+    };
+    let code = carry_to_end(x, &place, (opened, what.container), how)?;
     Ok(ClientRan::Exited(code))
 }
 

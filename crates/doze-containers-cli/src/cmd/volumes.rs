@@ -52,7 +52,15 @@ fn listed(conn: &mut Conn) -> Result<Vec<VolumeView>, Problem> {
 fn waited(x: &mut Run<'_, '_>, mut conn: Conn, op: Op) -> Result<Answer, Problem> {
     let engine = conn.status()?;
     let wakes = engine.vm != VmPhase::Awake;
-    let (answer, _) = wait::said(x, wakes, engine.wakes_in_ms, move || conn.try_call(op))?;
+    let (answer, _) = wait::said(
+        x,
+        wait::Wait {
+            to: "for the volumes",
+            wakes,
+            usually: engine.wakes_in_ms,
+        },
+        move || conn.try_call(op),
+    )?;
     answer.map_err(|f| problem::fault(&f))
 }
 

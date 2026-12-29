@@ -2,10 +2,10 @@
 //! for `rm`), `images` (`Image` documents) and `inspect` (the container as the engine keeps it).
 
 use super::container::container_doc;
-use crate::out::{Render, doc, list, object, rfc3339};
+use crate::out::{Render, doc, list, object, rfc3339, short_id};
 use crate::paint::Paint;
 use crate::table::{self, Give};
-use doze_containers_client::control::ImageView;
+use doze_containers_client::control::{ImageView, VolumeView};
 use doze_containers_view::Container;
 use doze_containers_view::Here;
 use doze_containers_view::format::bytes;
@@ -29,6 +29,8 @@ pub(crate) struct Verbed {
     pub here: Here,
     /// The names it was refused for, as error documents naming the container (`sleep`): after the others in JSON.
     pub refused: Vec<Value>,
+    /// The unnamed volumes that stay of a removed container, by its id.
+    pub left: Vec<(String, VolumeView)>,
 }
 
 impl Render for Verbed {
@@ -48,7 +50,13 @@ impl Render for Verbed {
     fn doc(&self) -> Value {
         let one = |a: &Acted| {
             if a.did == Did::Removed {
-                return doc("Removed", json!({"id": a.view.id, "name": a.view.name}));
+                let its = self.left.iter().filter(|(id, _)| *id == a.view.id);
+                let left: Vec<Value> = its
+                    .map(|(_, v)| json!({"name": v.name, "bytes": v.bytes}))
+                    .collect();
+                let left = (!left.is_empty()).then_some(left);
+                let v = json!({"id": a.view.id, "name": a.view.name, "volumesLeft": left});
+                return doc("Removed", object(v));
             }
             let mut d = container_doc(&a.view, self.here);
             if let Value::Object(m) = &mut d {
@@ -154,35 +162,17 @@ impl Render for Images {
         p.block(&[Line::of(said)])
     }
 
+    fn ids(&self) -> Vec<String> {
+        let id = |i: &ImageView| short_id(&i.digest.to_string());
+        self.items.iter().map(id).collect()
+    }
+
     fn doc(&self) -> Value {
         list(self.items.iter().map(image_doc).collect())
     }
 }
 
-/// What was asked for at create, as the engine keeps it, with what was not set left out (absent rather than `null`
-/// or empty).
-fn pruned(v: Value) -> Value {
-    match v {
-        Value::Object(mut m) => {
-            m.retain(|_, v| {
-                *v = pruned(v.take());
-                match v {
-                    Value::Null => false,
-                    Value::Bool(b) => *b,
-                    Value::Number(n) => n.as_f64() != Some(0.0),
-                    Value::String(s) => !s.is_empty(),
-                    Value::Array(a) => !a.is_empty(),
-                    Value::Object(o) => !o.is_empty(),
-                }
-            });
-            Value::Object(m)
-        }
-        Value::Array(a) => Value::Array(a.into_iter().map(pruned).collect()),
-        other => other,
-    }
-}
-
-/// `inspect`: each container as the engine keeps it, JSON in every mode.
+/// `inspect`: each container with what it was made with, JSON in every mode.
 pub(crate) struct Inspected {
     pub all: Vec<Container>,
     /// How far a name gets on this machine.
@@ -192,8 +182,8 @@ pub(crate) struct Inspected {
 impl Inspected {
     fn one(&self, c: &Container) -> Value {
         let mut d = container_doc(c, self.here);
-        if let (Value::Object(m), Ok(request)) = (&mut d, serde_json::to_value(&c.request)) {
-            m.insert("request".into(), pruned(request));
+        if let Value::Object(m) = &mut d {
+            m.insert("request".into(), super::asked::doc(&c.request));
         }
         d
     }

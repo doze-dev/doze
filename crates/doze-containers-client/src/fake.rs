@@ -14,7 +14,7 @@
 use doze_local::{LocalListener, LocalStream};
 use serde_json::Value;
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -27,6 +27,10 @@ struct Line {
     frames: Vec<Value>,
     /// A stream connection's bytes, as they are (`"raw"`).
     raw: Option<String>,
+    /// The op that has to be asked for before a Docker request has its frames.
+    after: Option<String>,
+    /// What is sent into a stream is read to its end before it is answered.
+    takes: bool,
     repeat: bool,
     used: bool,
 }
@@ -47,6 +51,8 @@ struct Shared {
     conns: Vec<Arc<LocalStream>>,
     /// The ops whose answers are kept back.
     held: std::collections::BTreeSet<String>,
+    /// What was sent into the last stream that takes it.
+    taken: Vec<u8>,
     gone: bool,
 }
 
@@ -92,6 +98,8 @@ fn line(l: &str) -> io::Result<Line> {
             .cloned()
             .unwrap_or_default(),
         raw: v.get("raw").and_then(Value::as_str).map(str::to_owned),
+        after: v.get("after").and_then(Value::as_str).map(str::to_owned),
+        takes: v.get("takes").and_then(Value::as_bool).unwrap_or(false),
         repeat: v.get("repeat").and_then(Value::as_bool).unwrap_or(false),
         used: false,
     })
@@ -193,6 +201,12 @@ impl FakeEngine {
     #[must_use]
     pub fn seen(&self) -> Vec<String> {
         lock(&self.shared).seen.clone()
+    }
+
+    /// All that was sent into the last stream whose script line takes it.
+    #[must_use]
+    pub fn taken(&self) -> Vec<u8> {
+        lock(&self.shared).taken.clone()
     }
 
     /// The ops asked for, in order (`engine.status`, `events`, …).
@@ -319,14 +333,23 @@ fn serve(conn: LocalStream, shared: &Mutex<Shared>, hello: &str) {
     if reader.read_line(&mut text).unwrap_or(0) == 0 {
         return;
     }
+    if let Some((head, after, body)) = docker(shared, &text) {
+        // The client is answered at once; the connection stays until it leaves, as events' does.
+        let _ = out.write_all(head.as_bytes());
+        while after.as_deref().is_some_and(|op| !asked(shared, op)) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let _ = out.write_all(body.as_bytes());
+        while reader.read_line(&mut text).unwrap_or(0) > 0 {}
+        return;
+    }
     while waits(shared, "hello") {
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     if writeln!(out, "{hello}").is_err() {
         return;
     }
-    if let Some(bytes) = stream_bytes(shared, &text) {
-        let _ = out.write_all(&bytes);
+    if streamed(shared, &text, (&mut reader, &mut out)) {
         return;
     }
     loop {
@@ -373,16 +396,73 @@ fn serve(conn: LocalStream, shared: &Mutex<Shared>, hello: &str) {
     }
 }
 
+/// A stream connection served to its end, if `hello` asks for one that a script line has.
+fn streamed(
+    shared: &Mutex<Shared>,
+    hello: &str,
+    (from, to): (&mut impl Read, &mut LocalStream),
+) -> bool {
+    let Some((bytes, takes)) = stream_bytes(shared, hello) else {
+        return false;
+    };
+    if takes {
+        let mut all = Vec::new();
+        let _ = from.read_to_end(&mut all);
+        lock(shared).taken = all;
+    }
+    let _ = to.write_all(&bytes);
+    true
+}
+
 /// Whether the answer to an `op` is kept back ([`FakeEngine::hold`]).
 fn waits(shared: &Mutex<Shared>, op: &str) -> bool {
     let s = lock(shared);
     !s.gone && s.held.contains(op)
 }
 
+/// Whether `op` was asked for, or the engine has gone.
+fn asked(shared: &Mutex<Shared>, op: &str) -> bool {
+    let s = lock(shared);
+    let of = |l: &String| {
+        serde_json::from_str::<Value>(l).is_ok_and(|r| r.get("op").is_some_and(|o| o == op))
+    };
+    s.gone || s.seen.iter().any(of)
+}
+
+/// The answer to a request of Docker's API: its head, and its body with the op that has to be asked for first (`"after"`), when a script line has one for its path:
+/// `{"on": "docker", "when": {"path": "/events"}, "frames": [{…}, …]}`, each frame a line of the body, for a path that has
+/// that in it.
+fn docker(shared: &Mutex<Shared>, request: &str) -> Option<(String, Option<String>, String)> {
+    let path = request.split_ascii_whitespace().nth(1)?;
+    let mut s = lock(shared);
+    let has = |l: &Line| {
+        let of = l.when.get("path").and_then(Value::as_str);
+        l.on == "docker" && of.is_some_and(|of| path.contains(of))
+    };
+    let l = s
+        .script
+        .iter_mut()
+        .find(|l| (l.repeat || !l.used) && has(l))?;
+    l.used = true;
+    let body: String = l.frames.iter().map(|f| format!("{f}\n")).collect();
+    // In chunks with no end: what follows the first is waited for.
+    let head = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
+    let over = match path.contains("/events") {
+        true => "",
+        false => "0\r\n\r\n",
+    };
+    let body = match body.is_empty() {
+        true => String::new(),
+        false => format!("{:x}\r\n{body}\r\n", body.len()),
+    };
+    Some((head.to_owned(), l.after.clone(), body + over))
+}
+
 /// What a stream connection carries, when its hello names a ticket a script line has bytes for:
 /// `{"on": "stream", "when": {"stream": "T1"}, "raw": "text"}` as it is, or `"frames": [[1, "out\n"], [2, "err\n"]]`
-/// in Docker's frames (a byte for which, three zeros, a big-endian length). The connection is closed after them.
-fn stream_bytes(shared: &Mutex<Shared>, hello: &str) -> Option<Vec<u8>> {
+/// in Docker's frames (a byte for which, three zeros, a big-endian length). The connection is closed after them. With
+/// `"takes": true` what is sent into it is read to its end first, and kept ([`FakeEngine::taken`]).
+fn stream_bytes(shared: &Mutex<Shared>, hello: &str) -> Option<(Vec<u8>, bool)> {
     let hello: Value = serde_json::from_str(hello).ok()?;
     let req = hello.get("hello")?;
     req.get("stream")?;
@@ -404,7 +484,7 @@ fn stream_bytes(shared: &Mutex<Shared>, hello: &str) -> Option<Vec<u8>> {
         out.extend_from_slice(&u32::try_from(body.len()).unwrap_or(0).to_be_bytes());
         out.extend_from_slice(body.as_bytes());
     }
-    Some(out)
+    Some((out, l.takes))
 }
 
 /// The ops that answer with a stream.

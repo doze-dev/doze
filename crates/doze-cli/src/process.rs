@@ -117,6 +117,10 @@ impl Host for Process {
         Interrupt::watch().unwrap_or_else(|_| Interrupt::never())
     }
 
+    fn reader_gone(&self) -> bool {
+        doze_os::reader::gone()
+    }
+
     fn ask(&self) -> Option<bool> {
         let mut answer = String::new();
         io::stdin().read_line(&mut answer).ok()?;
@@ -345,8 +349,7 @@ pub fn main(argv: Vec<OsString>) -> u8 {
         stdout: io::stdout().is_terminal(),
         stderr: io::stderr().is_terminal(),
     };
-    let stdout = io::stdout();
-    let mut out = BufWriter::new(stdout.lock());
+    let mut out = BufWriter::new(doze_containers_cli::stdout());
     let mut err = io::stderr();
     let exit = match as_person(&argv).and_then(|()| surroundings()) {
         Ok((home, cwd, registry)) => {
@@ -374,7 +377,7 @@ pub fn main(argv: Vec<OsString>) -> u8 {
         }
     };
     let _ = out.flush();
-    exit.code()
+    out.get_ref().exit(exit.code())
 }
 
 /// The doze home, the working directory and the official registry, or why there are none.

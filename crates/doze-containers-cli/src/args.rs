@@ -6,8 +6,8 @@ mod volumes;
 
 use clap::{Args, Subcommand, ValueEnum};
 pub use verbs::{
-    EngineCmd, ExecArgs, InspectArgs, Logs, Names, Ps, PullArgs, RmArgs, RunArgs, Shared,
-    SleepArgs, StopArgs,
+    EngineCmd, ExecArgs, InspectArgs, KillArgs, Logs, Names, Ps, PullArgs, RmArgs, RmiArgs,
+    RunArgs, Shared, SleepArgs, StopArgs, Tail,
 };
 pub use volumes::{VolumeCmd, Volumes};
 
@@ -76,10 +76,14 @@ pub enum ContainersCmd {
     Reset(Shared),
     /// Remove containers (-f stops a running one first)
     Rm(RmArgs),
+    /// End containers at once, with no time to finish; -s sends another signal
+    Kill(KillArgs),
     /// Fetch an image, so the next run starts at once
     Pull(PullArgs),
     /// The images the engine holds
     Images,
+    /// Remove images that no container uses, by name (clean removes them all)
+    Rmi(RmiArgs),
     /// The volumes the engine holds: listed, made, removed, copied out to a folder
     #[command(visible_alias = "volumes")]
     Volume(Volumes),
@@ -144,8 +148,10 @@ impl ContainersCmd {
             ContainersCmd::On(_) => "on",
             ContainersCmd::Reset(_) => "reset",
             ContainersCmd::Rm(_) => "rm",
+            ContainersCmd::Kill(_) => "kill",
             ContainersCmd::Pull(_) => "pull",
             ContainersCmd::Images => "images",
+            ContainersCmd::Rmi(_) => "rmi",
             ContainersCmd::Volume(_) => "volume",
             ContainersCmd::Inspect(_) => "inspect",
             ContainersCmd::Engine(e) => e.name(),

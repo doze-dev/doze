@@ -60,6 +60,11 @@ pub trait Host {
     fn watch_interrupt(&self) -> Interrupt {
         Interrupt::never()
     }
+    /// Whether the reader of standard output has gone (`| head` that has its lines): a follow ends then, though it has
+    /// nothing to write.
+    fn reader_gone(&self) -> bool {
+        false
+    }
     /// Whether this process's own standard input and terminal may be handed to a container (`doze containers run
     /// -it`, `exec -it`): only the real process's; a test's host has none to give.
     fn hands_terminal(&self) -> bool {

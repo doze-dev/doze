@@ -1,6 +1,6 @@
 //! The `Container` kind and the list.
 
-use crate::out::{Render, doc, list, object, rfc3339};
+use crate::out::{Render, doc, list, object, rfc3339, short_id};
 use crate::paint::Paint;
 use crate::render::terminal_list;
 use crate::table::{self, Give};
@@ -9,7 +9,7 @@ use doze_containers_view::Container;
 use doze_containers_view::Here;
 use doze_containers_view::container::{self, HEADER, Row, Under};
 use doze_containers_view::docker::Docker;
-use doze_containers_view::{Invocation, Os, address};
+use doze_containers_view::{Invocation, Os, address, restarting};
 use serde_json::{Value, json};
 
 /// One container as a `Container` document; `here`: how far a name gets on this machine. `address` is what
@@ -39,7 +39,10 @@ pub(crate) fn container_doc(c: &Container, here: Here) -> Value {
             "image": c.image,
             "imageDigest": c.image_digest.to_string(),
             "state": container::state(c),
-            "dockerState": container::docker_state(c.phase),
+            "dockerState": match restarting::is(c) {
+                true => "restarting",
+                false => container::docker_state(c.phase),
+            },
             "exitCode": (c.phase == ContainerPhase::Exited).then_some(c.exit_code).flatten(),
             "health": c.health,
             // What it is part of, a Compose project or a stack. `project` held the stack alone; it stays for one
@@ -98,8 +101,9 @@ pub(crate) struct Listing {
     pub now_ms: u64,
     pub engine: Option<EngineView>,
     pub docker: Option<Docker>,
-    /// The containers that projects share and nobody can use now, each with why.
-    pub shared: Vec<doze_containers_view::Line>,
+    /// What is said of single containers under the list: one that keeps failing, one that projects share and nobody can
+    /// use now, each with why.
+    pub said: Vec<doze_containers_view::Line>,
     pub inv: Invocation,
     /// How far a name gets on this machine.
     pub here: Here,
@@ -141,7 +145,11 @@ impl Render for Listing {
             Some(width) => p.block(&terminal_list::notes(lines, width)),
             None => p.block(lines),
         };
-        lines + &p.block(&self.shared)
+        lines + &p.block(&self.said)
+    }
+
+    fn ids(&self) -> Vec<String> {
+        self.items.iter().map(|c| short_id(&c.id)).collect()
     }
 
     fn doc(&self) -> Value {

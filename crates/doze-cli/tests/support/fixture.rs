@@ -262,6 +262,8 @@ pub(crate) struct FakeHost {
     pub now: Option<SystemTime>,
     /// What `watch_interrupt` hands out, so a test can press Ctrl-C.
     pub interrupt: doze_os::interrupt::Interrupt,
+    /// Standard output's reader is gone.
+    pub reader_gone: bool,
     /// Where the machine's system files are (`/etc/resolver`, the launchd job): never the real ones.
     pub system: Option<PathBuf>,
     /// Each privileged script handed over: what it is for, the script, whether the system's prompt was asked for.
@@ -372,6 +374,9 @@ impl Host for FakeHost {
     }
     fn now(&self) -> SystemTime {
         self.now.unwrap_or_else(SystemTime::now)
+    }
+    fn reader_gone(&self) -> bool {
+        self.reader_gone
     }
     fn watch_interrupt(&self) -> doze_os::interrupt::Interrupt {
         self.interrupt.clone()

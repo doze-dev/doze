@@ -6,7 +6,8 @@ you keep yours and point it at the engine with `doze containers shell-init` (or 
 **Works** means that it was checked with the real client. **Not checked** means that the engine serves it and nobody
 has compared it with a real client yet. **Refused** means that the engine says no in words, with another way where
 there is one. It never pretends to have done something. `dzc doctor --docker` prints the same table;
-`crates/doze-containers-view` has a test that keeps the two equal.
+`crates/doze-containers-view` has a test that keeps the two equal. The commands of doze itself, for whoever has no docker
+CLI: [container-commands.md](container-commands.md).
 
 | What | Works | Checked |
 |---|---|---|

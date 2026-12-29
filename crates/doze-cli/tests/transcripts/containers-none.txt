@@ -41,7 +41,7 @@ $ doze containers status -o json -q
 exit 2
 stderr:
 | error[DZ0102]: -o json and -q ask for opposite things
-|   fix: pick one: -o json for a program, -q for the exit code alone
+|   fix: pick one: -o json for a program, -q for ids alone
 
 $ doze engine status
 exit 2

@@ -255,24 +255,20 @@ json:
 $ doze containers rmi
 exit 2
 stderr:
-| error[DZ0101]: there is no command `rmi`
-|   doze containers clean deletes the images that no container uses, and asks first
-|   fix: doze containers clean
+| error[DZ0101]: this command needs <image>...
+|   fix: doze containers rmi --help
 json exit 2
 json:
 | {
 |   "schema": "doze/v1",
-|   "command": "doze containers",
+|   "command": "doze containers rmi",
 |   "ok": false,
 |   "error": {
 |     "code": "usage",
-|     "message": "there is no command `rmi`",
+|     "message": "this command needs \u003cimage\u003e...",
 |     "exit": 2,
 |     "id": "DZ0101",
-|     "notes": [
-|       "doze containers clean deletes the images that no container uses, and asks first"
-|     ],
-|     "fix": "doze containers clean"
+|     "fix": "doze containers rmi --help"
 |   }
 | }
 

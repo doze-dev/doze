@@ -34,7 +34,9 @@ pub fn state_word(phase: ContainerPhase) -> &'static str {
 /// that owns it says.
 #[must_use]
 pub fn state(c: &Container) -> &'static str {
-    if is_starting(c) {
+    if crate::restarting::is(c) {
+        "restarting"
+    } else if is_starting(c) {
         Look::Waking.word()
     } else {
         state_word(phase(c))
@@ -358,13 +360,16 @@ fn owner_name(c: &Container) -> Option<&str> {
     }
 }
 
-/// The containers in the list's order (by project, then by name), without the stopped ones unless `all`; and how
-/// many were left out.
+/// The containers in the list's order (by project, then by name), without the stopped ones unless `all` (one that is
+/// about to be started again is not stopped); and how many were left out.
 #[must_use]
 pub fn listed(mut items: Vec<Container>, all: bool) -> (Vec<Container>, usize) {
     let before = items.len();
     if !all {
-        items.retain(|c| !matches!(phase(c), ContainerPhase::Exited | ContainerPhase::Created));
+        items.retain(|c| {
+            let down = matches!(phase(c), ContainerPhase::Exited | ContainerPhase::Created);
+            !down || crate::restarting::is(c)
+        });
     }
     items.order_by(|a, b| {
         owner_name(a)

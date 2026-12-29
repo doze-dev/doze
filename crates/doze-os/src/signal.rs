@@ -3,6 +3,19 @@
 
 use std::io;
 
+/// Whether this process ignores the signal `number`. Asked before a handler is put in, it says what whoever started the
+/// process wants: `nohup` and a script's `&` have it ignore a signal, and it is to go on ignoring it.
+#[cfg(unix)]
+#[allow(unsafe_code)] // one look at a signal's action: each block says why it is sound
+#[must_use]
+pub fn ignored(number: i32) -> bool {
+    // SAFETY: sigaction is plain data; all zeroes is a valid value, filled in below.
+    let mut now: libc::sigaction = unsafe { std::mem::zeroed() };
+    // SAFETY: with no new action this only reads the one there is; the pointer is to the local above.
+    let asked = unsafe { libc::sigaction(number, std::ptr::null(), &raw mut now) };
+    asked == 0 && now.sa_sigaction == libc::SIG_IGN
+}
+
 /// Waits until this process is asked to stop. The handlers are installed when this is first polled.
 pub async fn stop_requested() -> io::Result<()> {
     install()?.requested().await

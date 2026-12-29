@@ -147,6 +147,8 @@ pub mod codes {
     pub const CONTAINERS_RUNNING: Code = Code::new("DZ0714", Exit::NeedsConfirmation);
     /// A doze stack's daemon said it put its container to sleep or turned it off, and the engine still has it awake.
     pub const STACK_NOT_DONE: Code = Code::new("DZ0715", Exit::Failed);
+    /// A log was shown to its end, and the engine says in it that output is missing.
+    pub const OUTPUT_MISSING: Code = Code::new("DZ0717", Exit::Partial);
 }
 
 /// One problem, in the reader's words.
@@ -363,6 +365,9 @@ pub fn unexpected(op: &str) -> Problem {
 /// An engine's refusal, in the CLI's classes: what was not found exits 4, the machine's problems 10, the rest 1.
 #[must_use]
 pub fn fault(f: &Fault) -> Problem {
+    if let Some(p) = crate::shared_folders::refused(&f.message) {
+        return p;
+    }
     let code = match f.code {
         ErrorCode::NotFound => codes::ENGINE_NO_SUCH,
         ErrorCode::WakeFailed | ErrorCode::Host | ErrorCode::Registry | ErrorCode::Protocol => {
@@ -385,7 +390,7 @@ pub fn json_and_quiet() -> Problem {
         codes::JSON_AND_QUIET,
         "-o json and -q ask for opposite things",
     )
-    .fix("pick one: -o json for a program, -q for the exit code alone")
+    .fix("pick one: -o json for a program, -q for ids alone")
 }
 
 /// `-a` with a verb.

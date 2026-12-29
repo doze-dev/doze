@@ -44,10 +44,10 @@ pub struct Global {
     /// Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
     #[arg(long, global = true)]
     pub json: bool,
-    /// Print nothing on stdout: the exit code is the answer
+    /// Print nothing on stdout: the exit code is the answer (of containers, images and volumes: their ids)
     #[arg(short, long, global = true)]
     pub quiet: bool,
-    /// Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
+    /// Answer yes to the question a command asks (DOZE_YES=1); one about another project's containers is still asked
     #[arg(short = 'y', long, global = true)]
     pub yes: bool,
     /// How long to wait for one service to become ready, not counting the time its image takes to download

@@ -78,6 +78,12 @@ pub fn is_missing(engine_said: &str) -> bool {
     engine_said.contains("executable file not found") || engine_said.contains("no such file")
 }
 
+/// Whether what came in place of a program's output is the engine saying that it could not be started.
+#[must_use]
+pub fn not_started(said: &str) -> bool {
+    said.starts_with("unable to start container process")
+}
+
 /// The programs the app's Shell tab opens, in the order tried: bash where the image has it, else sh.
 pub const PROGRAMS: [&str; 2] = ["bash", "sh"];
 
@@ -158,6 +164,7 @@ mod tests {
         let said =
             "unable to start container process: exec: \"sh\": executable file not found in $PATH\n";
         assert!(is_missing(said) && !is_missing("# "));
+        assert!(not_started(said) && !not_started("sh: unable to start"));
         assert_eq!(tab::exited(Some(0)), "exited 0");
         assert_eq!(tab::exited(Some(1)), "exited 1");
         assert_eq!(tab::exited(None), "ended");

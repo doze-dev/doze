@@ -1,27 +1,39 @@
 //! The commands, one file per verb. Reads (the list, `status`, `disk`, `doctor --quick`) never wake the VM: they
 //! answer from the engine's stored state. Without an engine every command that needs one exits 10 with the fix.
 
+mod begins;
+mod between_tries;
 mod carry;
 mod clean;
 mod client;
 mod default;
 mod docker;
 mod doctor;
+mod ending;
 mod engine_set;
 mod env;
 mod env_file;
+mod frames;
+#[cfg(test)]
+mod ids_tests;
 mod install;
 mod install_plan;
+mod kill;
+#[cfg(test)]
+mod kill_tests;
 mod launchd_plan;
 pub(crate) mod leaving;
+mod left_volumes;
 mod limits;
 mod list;
 mod live;
 mod logs;
+mod losses;
 mod mac;
 mod mac_first;
 #[cfg(target_os = "macos")]
 mod mac_names;
+mod moment;
 mod names;
 mod networks;
 mod of_doze;
@@ -29,9 +41,13 @@ mod open;
 mod pin;
 mod power;
 mod request;
+mod rmi;
 mod run;
+#[cfg(test)]
+mod scripted;
 mod settings;
 mod shared;
+mod since;
 mod sleep;
 mod stacked;
 mod status;
@@ -42,8 +58,9 @@ mod users;
 mod verbs;
 mod volumes;
 mod volumes_of;
-mod wait;
+pub(crate) mod wait;
 mod warm;
+mod way_out;
 
 pub(crate) use install_plan::quote;
 
@@ -171,6 +188,8 @@ fn verb(x: &mut Run<'_, '_>, c: &Containers) -> Outcome {
         Some(ContainersCmd::On(s)) => shared::only(x, SharedAct::On, s),
         Some(ContainersCmd::Reset(s)) => shared::only(x, SharedAct::Reset, s),
         Some(ContainersCmd::Rm(r)) => verbs::rm(x, r),
+        Some(ContainersCmd::Kill(k)) => kill::kill(x, k),
+        Some(ContainersCmd::Rmi(i)) => rmi::rmi(x, i),
         Some(ContainersCmd::Pull(p)) => verbs::pull(x, p),
         Some(ContainersCmd::Images) => verbs::images(x),
         Some(ContainersCmd::Volume(v)) => volumes::run(x, v),

@@ -3,7 +3,7 @@
 //! - stdout carries what a command produced; stderr carries progress, notices and errors.
 //! - `--json` (or `DOZE_JSON=1`) makes stdout one envelope, `doze/v1`, on success and on failure alike, for every
 //!   command that has a result to give; a command without one refuses `--json`.
-//! - `-q` prints nothing on stdout: the exit code is the answer.
+//! - `-q` prints nothing on stdout: the exit code is the answer. `doze containers` prints the ids of what it lists.
 //! - colour only on a terminal, never under `NO_COLOR` or `--no-color`.
 //!
 //! The update line, at most once a day on an interactive terminal, comes last ([`crate::update`]).

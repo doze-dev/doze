@@ -143,6 +143,24 @@ fn ctrl_c_ends_a_follow_cleanly() {
     assert_eq!(lines[1], "{\"type\":\"end\",\"ok\":true}");
 }
 
+/// `doze logs -f api | head -1`: once `head` has gone the follow ends, though no further line comes to fail on.
+#[test]
+fn a_follow_ends_when_its_reader_has_gone() {
+    if !setup::sockets() {
+        return;
+    }
+    let (sb, mut host, _d) = setup("held");
+    host.reader_gone = true;
+    let ran = fixture::run(
+        &sb,
+        &host,
+        Terminals::default(),
+        false,
+        &["logs", "-f", "api"],
+    );
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+}
+
 /// A container's reset sends the names it listed, asked or with `-y`, so the daemon deletes nothing else; a module
 /// has no list to send.
 #[test]

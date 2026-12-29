@@ -33,7 +33,37 @@ pub type Dial = fn(SocketAddr, Duration) -> io::Result<TcpStream>;
 
 /// The real dial.
 pub fn dial(addr: SocketAddr, within: Duration) -> io::Result<TcpStream> {
-    TcpStream::connect_timeout(&addr, within)
+    open(within, |left| TcpStream::connect_timeout(&addr, left))
+}
+
+/// Connects by `once`, and again in the time there is while the system has no memory for it.
+fn open(
+    within: Duration,
+    mut once: impl FnMut(Duration) -> io::Result<TcpStream>,
+) -> io::Result<TcpStream> {
+    let until = Instant::now() + within;
+    loop {
+        let left = until.saturating_duration_since(Instant::now());
+        match once(left.max(SHORT)) {
+            Err(e) if short_of_memory(&e) && left > SHORT => std::thread::sleep(SHORT),
+            done => return done,
+        }
+    }
+}
+
+/// How long until a call that the system had no memory for is made again.
+pub(crate) const SHORT: Duration = Duration::from_millis(5);
+
+/// Whether `e` is the system's want of memory for sockets (`ENOBUFS`), which macOS says of any connection when much is sent
+/// on the whole machine. A connect or a read did nothing then, and is made again. A write must not be: a long one goes in
+/// parts, and nobody knows how many of them went.
+pub(crate) fn short_of_memory(e: &io::Error) -> bool {
+    let number = match () {
+        () if cfg!(target_os = "macos") => 55,
+        () if cfg!(target_os = "linux") => 105,
+        () => return false,
+    };
+    e.raw_os_error() == Some(number)
 }
 
 /// Every address tried, in the order tried, and how each ended: what a person reads when none connected.
@@ -393,6 +423,26 @@ mod tests {
             return;
         }
         panic!("no freed port stayed closed in {TRIES} tries");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_connect_the_system_has_no_memory_for_is_made_again_in_its_time() {
+        let full =
+            || io::Error::from_raw_os_error(if cfg!(target_os = "macos") { 55 } else { 105 });
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        let mut refusals = 2;
+        let opened = open(Duration::from_secs(10), |left| {
+            if refusals > 0 {
+                refusals -= 1;
+                return Err(full());
+            }
+            TcpStream::connect_timeout(&addr, left)
+        });
+        assert_eq!(opened.unwrap().peer_addr().unwrap(), addr);
+        let late = open(Duration::from_millis(30), |_| Err(full()));
+        assert!(short_of_memory(&late.unwrap_err()));
     }
 
     #[test]

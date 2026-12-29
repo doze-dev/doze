@@ -201,7 +201,7 @@ fn launchctl(x: &Run<'_, '_>, args: &[&str]) -> Result<(), String> {
 /// `Err(n)`: `n` containers run. An engine that does not answer is idle.
 pub(crate) fn quiesce_now(x: &Run<'_, '_>) -> Result<(), usize> {
     let place = place::of(x.io);
-    let Ok(mut conn) = Conn::open(x, &place) else {
+    let Ok(mut conn) = Conn::open_as(x, &place, "cli") else {
         return Ok(());
     };
     match conn.try_call(Op::EngineStop {
@@ -224,7 +224,7 @@ pub(crate) fn quiesce_now(x: &Run<'_, '_>) -> Result<(), usize> {
 /// Stops every container and the engine, which then exits: before its job is removed.
 pub(crate) fn stop_all(x: &Run<'_, '_>) {
     let place = place::of(x.io);
-    if let Ok(mut conn) = Conn::open(x, &place) {
+    if let Ok(mut conn) = Conn::open_as(x, &place, "cli") {
         let _ = conn.try_call(Op::EngineStop {
             force: true,
             exit: true,

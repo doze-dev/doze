@@ -33,7 +33,9 @@ $ doze containers clean --volumes
 exit 9
 stderr:
 | error[DZ0705]: removing 2 volumes needs the word volumes typed at a terminal
-|   2 volumes (shop_pgdata, scratch): a volume is data, and this cannot be undone
+|   shop_pgdata   400 MB   last used 23 days ago
+|   scratch       0 B
+|   a volume is data, and this cannot be undone
 |   fix: doze containers clean --volumes -y --force
 tty exit 0
 tty stdout:
@@ -50,7 +52,9 @@ $ doze containers clean --volumes -y
 exit 9
 stderr:
 | error[DZ0705]: removing 2 volumes needs the word volumes typed at a terminal
-|   2 volumes (shop_pgdata, scratch): a volume is data, and this cannot be undone
+|   shop_pgdata   400 MB   last used 23 days ago
+|   scratch       0 B
+|   a volume is data, and this cannot be undone
 |   fix: doze containers clean --volumes -y --force
 tty exit 1
 tty stderr:
