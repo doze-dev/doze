@@ -47,9 +47,9 @@ seconds, and given up when two greetings in a row stay without an answer.
 
 Who only looks may give up sooner, and decides nothing by that. The daemon gives the engine 10 seconds for every start and
 stop, whoever waited in vain a moment ago. Its looks at one container after the other have 3 seconds, wait for a silence
-once, and the first greeting that succeeds ends that too (`container/engine.rs`). A container that a look did not learn is `unknown`, and is
-looked at again after 2, 4, 8 and at most 30 seconds until it is known (`container/look_again.rs`). When all are known
-nothing polls.
+once, and the first greeting that succeeds ends that too (`container/engine.rs`). A container that a look did not learn is
+`unknown`, and is looked at again after 2, 4, 8 and at most 30 seconds until it is known (`container/look_again.rs`). When
+all are known nothing polls.
 
 The way out that is named is one that works for that engine: first to try again in a moment, then `kill -9` of its process.
 The virtual machine is a process of its own, so the containers run on. On Linux it is the same with `sudo`, and systemd

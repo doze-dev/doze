@@ -88,7 +88,8 @@ its group with `setsid` escapes this.
 
 `doze down` stops blocks before what they need, so an app can write its last to the database. It says what it still
 waits for, and it is safe to run twice: a second one only waits. Only `doze down --now` cuts the time short, to two
-seconds each, and says what that may cost. It always ends. A daemon that is not gone after 15 seconds is killed, but only
+seconds each, and says what that may cost. A container keeps its own stop time: its engine is asked to stop it, and one that
+is not seen to be down is named, with exit code 1. The command always ends. A daemon that is not gone after 15 seconds is killed, but only
 the process that is proven to hold the project's daemon lock at that moment (`state_folder::kill`), and what it left is
 stopped as [below](#when-the-daemon-was-killed), still with two seconds each. It waits five seconds for another `doze up`
 or `doze down` that has the project's lock, and then goes on without it. It
