@@ -102,7 +102,7 @@ pub struct FakeEngine {
     shared: Arc<Mutex<Shared>>,
     socket: PathBuf,
     /// Held as a daemon holds it.
-    _lock: File,
+    held: File,
 }
 
 impl std::fmt::Debug for FakeEngine {
@@ -169,7 +169,7 @@ impl FakeEngine {
         Ok(FakeEngine {
             shared,
             socket,
-            _lock: lock_file,
+            held: lock_file,
         })
     }
 
@@ -283,6 +283,8 @@ impl Drop for FakeEngine {
         // not woken keeps its socket open until the test program ends.
         let _ = LocalStream::connect(&self.socket);
         let _ = std::fs::remove_file(&self.socket);
+        // In so many words: a program that another test starts at this moment has a copy of the open file until it runs.
+        let _ = self.held.unlock();
     }
 }
 
@@ -417,6 +419,19 @@ mod tests {
     use super::*;
     use crate::{Client, StreamTicket};
     use std::io::Read;
+
+    #[test]
+    fn one_that_is_gone_runs_no_more_whoever_has_a_copy_of_its_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let hello = r#"{"hello": {"proto": 1, "version": "0.1.2"}}"#;
+        let engine = FakeEngine::start(dir.path(), hello).unwrap();
+        let socket = engine.socket.clone();
+        let copy = engine.held.try_clone().unwrap();
+        assert!(crate::daemon_runs(&socket));
+        drop(engine);
+        assert!(!crate::daemon_runs(&socket));
+        drop(copy);
+    }
 
     /// macOS sleeps through an end only in a read, and a socket set not to block fails a plain read that finds nothing: what
     /// `open` gives waits elsewhere, both for more and for the end.
