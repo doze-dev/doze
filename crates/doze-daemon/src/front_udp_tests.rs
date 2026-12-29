@@ -142,16 +142,19 @@ async fn a_wake_that_fails_drops_the_session_and_the_next_datagram_tries_again()
 #[tokio::test]
 async fn an_idle_session_ends_and_lets_the_instance_sleep() {
     let f = fake(Duration::ZERO).await;
-    let limits = Limits {
-        idle: Duration::from_millis(150),
-        ..Limits::default()
-    };
+    let limits = Limits::default();
     let at = front(f.clone(), limits).await;
     let c = client(at).await;
     c.send(b"once").await.unwrap();
     assert!(answer(&c).await.is_some());
     assert_eq!(f.holds.load(Ordering::SeqCst), 1);
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    // The clock jumps over the quiet time. A short limit would run while an answer is on its way too, and a machine that
+    // stands still for a moment would end the session before it.
+    tokio::time::pause();
+    tokio::time::sleep(limits.idle - Duration::from_secs(1)).await;
+    assert_eq!(f.holds.load(Ordering::SeqCst), 1, "not idle yet");
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    tokio::time::resume();
     assert_eq!(f.holds.load(Ordering::SeqCst), 0, "no holder once idle");
     c.send(b"later").await.unwrap();
     assert!(answer(&c).await.is_some(), "a new session after");
