@@ -57,4 +57,17 @@ mod tests {
             assert_eq!(p.starts_with(), *starts, "{told:?}");
         }
     }
+
+    /// Its state folder is not free for another to take.
+    #[test]
+    fn a_folder_without_a_doze_hcl_still_has_its_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = crate::paths::real(dir.path()).join("shop");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("apps.hcl"), "").unwrap();
+        let key = crate::StackKey::for_config(&dir.path().join("home"), &folder);
+        std::fs::create_dir_all(key.dir()).unwrap();
+        crate::update(key.dir(), |p| p.is_at(&folder)).unwrap();
+        assert_eq!(crate::legacy::owned_by_record(&key), Some(folder));
+    }
 }
