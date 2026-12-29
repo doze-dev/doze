@@ -127,14 +127,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Down, notices: &mut Notice
             notices,
         )?)));
     }
-    let snap = match (&found, stack.read()) {
-        (_, Ok(conn)) => conn.and_then(|c| c.snapshot().ok()),
-        (Found::Daemon(_), Err(why)) => {
-            let _ = writeln!(ctx.err, "{}; it is told to stop", why.message);
-            None
-        }
-        (_, Err(_)) => None,
-    };
+    let snap = what_runs(ctx, &stack, &found);
     let cfg = match found {
         Found::Unknown | Found::Held(_) => None,
         Found::Gone(_) | Found::Daemon(_) => remember(ctx, notices, &stack, snap.as_ref()),
@@ -152,20 +145,8 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Down, notices: &mut Notice
             ended || left
         }
         Found::Daemon(pid) => {
-            if doze_projects::daemon_pid(&stack.key).is_none_or(|p| p.pid != pid) {
-                notices.add(format!(
-                    "a doze daemon (pid {pid}) is starting for this stack; it is asked to stop"
-                ));
-            }
-            if a.now {
-                // One that ended by itself stopped what it ran.
-                if now(ctx, &stack, pid, &awake_in(snap.as_ref()))? {
-                    end_left(ctx, notices, &stack, (cfg.as_ref(), pace))?;
-                }
-                true
-            } else {
-                stop(&stack.key, pid, &mut on(ctx))?
-            }
+            let awake = awake_in(snap.as_ref());
+            end_daemon(ctx, notices, &stack, pid, (&awake, cfg.as_ref(), pace))?
         }
     };
     if let Some(cfg) = &cfg {
@@ -185,6 +166,41 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Down, notices: &mut Notice
         cleared,
         shared: cfg.as_ref().map(shared).unwrap_or_default(),
     })))
+}
+
+/// What the daemon says that it runs, when it answers. One that does not is stopped all the same, and that is said.
+fn what_runs(ctx: &mut Ctx<'_>, stack: &Stack, found: &Found) -> Option<Snapshot> {
+    match (found, stack.read()) {
+        (_, Ok(conn)) => conn.and_then(|c| c.snapshot().ok()),
+        (Found::Daemon(_), Err(why)) => {
+            let _ = writeln!(ctx.err, "{}; it is told to stop", why.message);
+            None
+        }
+        (_, Err(_)) => None,
+    }
+}
+
+/// Stops the daemon `pid`, which has `awake`, at `pace`; whether it stopped.
+fn end_daemon(
+    ctx: &mut Ctx<'_>,
+    notices: &mut Notices,
+    stack: &Stack,
+    pid: u32,
+    (awake, cfg, pace): (&[String], Option<&Config>, Pace),
+) -> Result<bool, Diagnostic> {
+    if doze_projects::daemon_pid(&stack.key).is_none_or(|p| p.pid != pid) {
+        notices.add(format!(
+            "a doze daemon (pid {pid}) is starting for this stack; it is asked to stop"
+        ));
+    }
+    if !matches!(pace, Pace::Now) {
+        return stop(&stack.key, pid, &mut on(ctx));
+    }
+    // One that ended by itself stopped what it ran.
+    if now(ctx, stack, pid, awake)? {
+        end_left(ctx, notices, stack, (cfg, pace))?;
+    }
+    Ok(true)
 }
 
 /// Ends what a daemon that was killed left running, which nothing else would ever stop; whether there was anything. What is

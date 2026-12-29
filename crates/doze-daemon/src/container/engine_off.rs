@@ -93,6 +93,11 @@ pub(super) fn needs_image(_socket: &Path, _want: &Want, _any: &AnyDoes) -> Resul
     Err(NOT_HERE.into())
 }
 
+/// Nobody waits for one.
+pub(super) fn just_said_nothing(_socket: &Path) -> Option<String> {
+    None
+}
+
 /// Not known: no engine answers here.
 pub(super) fn is_gone(_socket: &Path, _id: &str) -> bool {
     false

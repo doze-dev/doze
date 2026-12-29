@@ -199,7 +199,7 @@ impl ContainerPlanner {
     /// Refused for what [`Self::prepare`] refuses, before anything is pulled for it.
     fn there(&self) -> Result<There, String> {
         super::mounted::there(&self.want)?;
-        if let Some(p) = self.made() {
+        if let Some(p) = self.made()? {
             return Ok(There::Made(p));
         }
         // Once in a daemon's life, for the container may be there from a doze that did not: its volumes are in the

@@ -109,6 +109,19 @@ impl World {
     }
 }
 
+/// As a person who has to allow it does.
+fn a_pipe_whose_writer_comes_late(w: &World) {
+    let task = w.begin(&["task", "tasked"]);
+    std::thread::sleep(Duration::from_millis(500));
+    std::fs::write(w.0.project().join("task.pipe"), "TOKEN=whole\n").unwrap();
+    let out = task.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
 #[test]
 fn a_start_that_hangs_says_in_what_and_holds_up_nobody() {
     if !setup::sockets() {
@@ -171,21 +184,12 @@ fn a_start_that_hangs_says_in_what_and_holds_up_nobody() {
         );
     }
     // A command that hangs is no download: `--timeout` holds.
-    let (code, text, took) = w.doze(&["up", "slow", "--timeout", "3s"]);
+    let (code, text, took) = w.doze(&["wake", "slow", "--timeout", "6s"]);
     assert!(
-        code != Some(0) && took < Duration::from_secs(8),
+        code != Some(0) && text.contains(waits[0].1) && took < Duration::from_secs(10),
         "{took:?}: {text}"
     );
-    // Its writer comes late, as a person who has to allow it does.
-    let task = w.begin(&["task", "tasked"]);
-    std::thread::sleep(Duration::from_millis(500));
-    std::fs::write(w.0.project().join("task.pipe"), "TOKEN=whole\n").unwrap();
-    let out = task.wait_with_output().unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    a_pipe_whose_writer_comes_late(&w);
     let (code, text, took) = w.doze(&["down"]);
     assert!(
         code == Some(0) && took < Duration::from_secs(12),

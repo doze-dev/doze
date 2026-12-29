@@ -1,5 +1,6 @@
 //! An instance whose port belongs to another engine (a container's, which that engine publishes): its process never binds
 //! the port, so one that ends while it starts has not lost it to anybody, and is not started again on the same port.
+#![allow(clippy::unwrap_used)]
 
 mod common;
 

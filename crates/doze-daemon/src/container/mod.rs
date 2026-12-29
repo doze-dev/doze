@@ -371,9 +371,8 @@ impl ContainerPlanner {
             return Err("its settings changed meanwhile".into());
         }
         mounted::there(&self.want)?;
-        if let Some(p) = self.made() {
-            // To start it would only wait for the same silence once more.
-            return engine::just_said_nothing(&self.socket).map_or(Ok(p), Err);
+        if let Some(p) = self.made()? {
+            return Ok(p);
         }
         // Again: a reset may have had the work until now, and not finished.
         if let Some(why) = self.uninstalled().or_else(|| self.half_reset()) {
@@ -392,9 +391,17 @@ impl ContainerPlanner {
     }
 
     /// The container that was made ready, when the engine has it still (blocking).
-    fn made(&self) -> Option<engine::Prepared> {
-        self.prepared()
-            .filter(|p| !engine::is_gone(&self.socket, &p.id))
+    ///
+    /// # Errors
+    /// The engine says nothing: a start would only wait for the same silence once more.
+    fn made(&self) -> Result<Option<engine::Prepared>, String> {
+        let Some(p) = self.prepared() else {
+            return Ok(None);
+        };
+        if engine::is_gone(&self.socket, &p.id) {
+            return Ok(None);
+        }
+        engine::just_said_nothing(&self.socket).map_or(Ok(Some(p)), Err)
     }
 
     /// The container gone from the engine, its volumes left for the next one, and which they are (blocking). It waits for one
