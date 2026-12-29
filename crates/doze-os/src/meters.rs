@@ -19,10 +19,21 @@ mod linux;
 mod macos;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod rate;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod spent;
 #[cfg(target_os = "linux")]
 use linux as native;
 #[cfg(target_os = "macos")]
 use macos as native;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub use spent::spent;
+
+/// Not known here.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[must_use]
+pub fn spent(_: u32) -> Option<std::time::Duration> {
+    None
+}
 
 /// How long apart the two readings of a root seen for the first time are.
 #[cfg(any(target_os = "macos", target_os = "linux"))]

@@ -129,8 +129,9 @@ pub fn held_sentence(v: &Instance) -> Vec<Span> {
         && conns == 0
         && let Some(by) = sessions.next()
     {
+        let works = v.holders.iter().any(|h| crate::note::work(h) == Some(by));
         return vec![
-            Span::plain("In use: "),
+            Span::plain(if works { "It is " } else { "In use: " }),
             Span::strong(by.to_owned()),
             Span::plain("."),
         ];

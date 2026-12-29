@@ -15,7 +15,7 @@ second is what people see.
 | `reaped` | asleep | nothing of it runs; doze still listens at its address |
 | `booting` | waking | its needs are starting, or it is, or it is not ready yet |
 | `active` | awake | something holds it, or it never sleeps |
-| `idle` | dozing | it runs, nothing holds it, and its idle time is running |
+| `idle` | dozing | it runs, nothing holds it, and its idle time is running. Awake, when it works by itself |
 | `crashing` | crashing | it ended by itself and will be started again after a wait |
 | `failed` | failed | it did not start, or doze gave up on it |
 | `done` | done | a task that ran and succeeded |
@@ -53,6 +53,41 @@ doze can put to sleep only what it stands in front of. A block with a port sleep
 A block stays awake while anything holds it: a client's connection, another block that needs it, a pin (`doze pin`),
 or, for a container, somebody's terminal in it. `doze why` lists them. When the last one lets go, its idle time
 begins.
+
+### One that works with nobody connected
+
+An app can answer `202 accepted` and then work on for longer than its idle time. When that is up, doze looks at the CPU
+time that the program and all it started have used since its last connection. From 5 % of one core on it works: it is
+given another idle time and looked at again at the end of that, so it sleeps between one and two idle times after its
+work is done. `doze why`, `doze status` and the app say `working (23% CPU) with nobody connected`. `doze sleep` stops it at
+once all the same.
+
+- No timer runs for this. The CPU time is read when the last connection ends, and when the idle time is up.
+- What it needs stays awake with it, as always.
+- Work that waits more than it computes (a slow answer from another service) uses next to nothing and is not seen.
+  Such an app needs `sleep = "never"`, a longer `sleep`, or `doze pin`.
+- There is no end to it: work that takes three hours must not be cut off in the third. After an hour the block carries a
+  warning, on its row and in the app, that it has worked so long with nobody connected and may be stuck.
+- Only an `app` or a `service` with a `run` is looked at, not a container or a module. On Windows doze does not read the
+  CPU time, and there connections alone decide.
+
+The 5 % is from idle programs, on an Apple M-series Mac in December 2026, in percent of one core over the two minutes after
+their last request and over the next two:
+
+| | First two minutes | After |
+|---|---|---|
+| Node, `node --watch`, nodemon, Bun, `bun --hot`, Java 21 | 0 to 0.04 | 0 to 0.03 |
+| uvicorn, with `--reload` too | 0.07 to 0.09 | 0.06 to 0.09 |
+| Node that makes 2,000 objects each second | 0.07 | 0.07 |
+| `flask --debug` | 0.16 | 0.13 |
+| `vite` | 0.31 | 0.27 |
+| Django's `runserver` | 0.35 | 0.30 |
+| `next dev`, with the compiling of its first page | 1.01 | 0.32 |
+
+A tool that is told to look at thousands of files on a timer is above it (`nodemon --legacy-watch` over 3,000 files used
+24 %), and then stays awake and says so.
+
+### UDP
 
 A UDP client has no connection, so doze keeps a session for each address it hears from. The session holds the block
 until 60 seconds pass with no packet either way. While the block wakes, 64 packets and 256 KiB are kept for at most 30

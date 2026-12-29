@@ -40,6 +40,12 @@ impl Reader {
         out
     }
 
+    /// The CPU time of `pid` and of those of its children that have ended, in nanoseconds.
+    pub(super) fn spent(&self, pid: u32) -> Option<u64> {
+        let s = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+        all_ticks(&s).map(|t| t.saturating_mul(self.tick_ns))
+    }
+
     /// `pid`'s parent, memory, CPU time and command; `None` once it is gone.
     pub(super) fn read(&mut self, pid: u32) -> Option<Raw> {
         let s = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
@@ -68,6 +74,15 @@ fn stat(s: &str, tick_ns: u64, page: u64) -> Option<Raw> {
     })
 }
 
+/// Fields 14 to 17 of a `stat` line (see [`stat`]): its own time, and that of the children it waited for.
+fn all_ticks(s: &str) -> Option<u64> {
+    let after = s.get(s.rfind(')')? + 1..)?;
+    let mut ticks = after.split_whitespace().skip(11).take(4);
+    (0..4).try_fold(0u64, |sum, _| {
+        Some(sum.saturating_add(ticks.next()?.parse().ok()?))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -82,6 +97,11 @@ mod tests {
         assert_eq!(r.cpu_ns, 200 * 10_000_000);
         assert_eq!(r.rss, 256 * 4096);
         assert!(stat("4242 (x) S", 1, 1).is_none());
+        assert_eq!(
+            all_ticks("7 (a (b) c) S 1 7 7 0 -1 0 0 0 0 0 150 50 30 5 20 0"),
+            Some(235)
+        );
+        assert_eq!(all_ticks("7 (x) S 1 7"), None);
     }
 
     #[test]

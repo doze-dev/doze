@@ -73,6 +73,21 @@ impl Reader {
         })
     }
 
+    /// The CPU time of `pid` and of those of its children that have ended, in nanoseconds.
+    #[allow(clippy::unused_self)] // WHY: the same shape as the Linux reader's
+    pub(super) fn spent(&self, pid: u32) -> Option<u64> {
+        let p = c_int::try_from(pid).ok()?;
+        // SAFETY: rusage_info_v2 is plain integers, for which all-zero bytes are a value.
+        let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+        // SAFETY: `info` is a live rusage_info_v2, the struct RUSAGE_INFO_V2 asks the kernel to fill.
+        let r = unsafe { libc::proc_pid_rusage(p, libc::RUSAGE_INFO_V2, (&raw mut info).cast()) };
+        let own = info.ri_user_time.saturating_add(info.ri_system_time);
+        let ended = info
+            .ri_child_user_time
+            .saturating_add(info.ri_child_system_time);
+        (r == 0).then(|| nanos(own.saturating_add(ended)))
+    }
+
     fn command(&mut self, pid: c_int) -> Option<String> {
         let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
         let mut len = self.args.len();

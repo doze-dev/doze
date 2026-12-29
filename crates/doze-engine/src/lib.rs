@@ -43,6 +43,7 @@ pub mod sync;
 pub mod tasks;
 pub mod warnings;
 pub mod watch;
+mod work;
 
 mod boot;
 mod converge;

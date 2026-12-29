@@ -2,7 +2,7 @@
 //!
 //! - `listen [delay_ms]`: after the delay, serves HTTP 200 on `$PORT` until asked to stop (or `$STOP_FILE` appears),
 //!   then exits 0 (after `$LINGER_MS`, when asked). Each start appends a line to `$STARTS` when set, and writes the
-//!   `$PORT` it was given to `$PORT_FILE` (before the delay) when set.
+//!   `$PORT` it was given to `$PORT_FILE` (before the delay) when set. While the file `$BUSY_WHILE` is there it computes.
 //! - `listenif <file>`: `listen`, or exits 1 while the file is not there.
 //! - `exit <code> [after_ms]`: exits with the code.
 //! - `exitwhen <dir> <code>`: run `n` of this folder (its pid is line `n` of `<dir>/runs`) exits with the code once
@@ -119,6 +119,17 @@ async fn listen_with(
     }
     if let Ok(f) = std::env::var("PORT_FILE") {
         std::fs::write(f, std::env::var("PORT").unwrap_or_default())?;
+    }
+    if let Ok(f) = std::env::var("BUSY_WHILE") {
+        std::thread::spawn(move || {
+            loop {
+                if std::path::Path::new(&f).exists() {
+                    std::hint::black_box((0..100_000u64).fold(0, u64::wrapping_add));
+                } else {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+        });
     }
     tokio::time::sleep(delay).await;
     // `LISTEN_ON` overrides `$PORT`: an app that ignores the port doze gave it (the port trap).

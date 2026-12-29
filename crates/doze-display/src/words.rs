@@ -49,6 +49,8 @@ pub fn what(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
         } else if let Some(by) = holder_named(v) {
             extra = format!("woken by {by}");
         }
+    } else if let Some(by) = v.holders.iter().find_map(crate::note::work) {
+        by.clone_into(&mut extra);
     } else if v.state == State::Idle
         && v.idle_since.is_some()
         && !v.always_on
@@ -172,7 +174,7 @@ fn held_by(v: &Instance, snap: &Snapshot, now: SystemTime) -> Option<String> {
             Holder::Dependant(name) => Some(format!("{name} needs it")),
             Holder::Connections(n) => Some(format!("{n} connection{}", plural(u64::from(*n)))),
             Holder::Pin => Some("pinned awake".to_owned()),
-            Holder::Session(by) => Some(by.clone()),
+            Holder::Session(by) | Holder::Work(by) => Some(by.clone()),
             Holder::Other => None,
         })
         .collect();
@@ -242,6 +244,35 @@ mod tests {
             says(&v),
             "kept asleep: putting back what a stopped restore left"
         );
+    }
+
+    /// One that works by itself is awake, for that and nothing else, on every surface; it does not say when it sleeps,
+    /// for it may not.
+    #[test]
+    fn one_that_works_by_itself_says_so() {
+        let now = UNIX_EPOCH + Duration::from_secs(1_791_727_480);
+        let snap = Snapshot {
+            idle_timeout: Duration::from_secs(120),
+            instances: Vec::new(),
+        };
+        let by = "working (23% CPU) with nobody connected";
+        let v = Instance {
+            name: "api".into(),
+            kind: Kind::App,
+            run: "bun server.ts".into(),
+            state: State::Idle,
+            idle_since: Some(now),
+            holders: vec![Holder::Work(by.into())],
+            ..Instance::default()
+        };
+        assert_eq!(crate::look::look(&v), crate::look::Look::Awake);
+        assert_eq!(because(&v, &snap, now), by);
+        assert_eq!(what(&v, &snap, now), format!("bun server.ts · {by}"));
+        let asked: String = crate::dialog::held_sentence(&v)
+            .iter()
+            .map(|s| s.text.as_ref())
+            .collect();
+        assert_eq!(asked, format!("It is {by}."));
     }
 
     // Go: TestAlwaysOnRowsSayTheyRunUntilStopped. An instance that never sleeps says so, and is never counted

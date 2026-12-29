@@ -17,6 +17,10 @@ hand its listeners and connections to the new one. That is not built. Until it i
 
 **Blocks sleep after two minutes.** One minute was tried: things fell asleep while somebody read a page.
 
+**CPU time says whether an app works.** Connections do not show what an app does after it answered. An app could tell
+doze itself, but none does. The CPU time needs nothing from the app and is read only when a sleep is due. It misses work
+that only waits, and it takes a busy loop for work; both are said in [lifecycle.md](lifecycle.md) instead of guessed at.
+
 **Databases are containers.** doze once built Postgres, Valkey and others for each system and had a module for each.
 An image exists for every version of every database, and people already know its settings. So there are no engine
 builds and no list of databases in the daemon, only a table of examples for `doze init`.

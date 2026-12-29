@@ -56,6 +56,11 @@ fn wire_instance() -> wire::InstanceView {
                 count: 0,
             },
             wire::HolderView {
+                kind: "work".into(),
+                name: "working (23% CPU) with nobody connected".into(),
+                count: 0,
+            },
+            wire::HolderView {
                 kind: "lease".into(),
                 ..Default::default()
             },
@@ -175,6 +180,7 @@ fn an_instance_carries_every_field_the_words_read() {
             words::Holder::Connections(3),
             words::Holder::Pin,
             words::Holder::Session("a terminal is attached to it".into()),
+            words::Holder::Work("working (23% CPU) with nobody connected".into()),
             words::Holder::Other,
         ],
         started_at: Some(t(2)),

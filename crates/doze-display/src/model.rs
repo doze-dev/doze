@@ -115,6 +115,8 @@ pub enum Holder {
     /// A use inside its container that doze was told of when it wanted to put it to sleep (`session`), in words that
     /// follow its name: `a command run in it has not ended`.
     Session(String),
+    /// What it does by itself with nobody connected (`work`): `working (23% CPU) with nobody connected`.
+    Work(String),
     /// A holder this crate does not know.
     Other,
 }

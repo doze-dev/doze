@@ -97,6 +97,8 @@ struct Slot {
     late: Option<crate::ready::Late>,
     /// What uses it that this engine does not see ([`Table::mark_used`]).
     used: Option<String>,
+    /// What it goes on doing with nobody connected ([`Table::mark_working`]).
+    work: Option<work::Work>,
     /// What each of its running processes with a health channel last reported, by process name (`health`).
     reports: BTreeMap<String, Vec<doze_module_proto::msg::health::Condition>>,
 }
@@ -211,6 +213,7 @@ impl Table {
         s.started = None;
         s.idle_since = None;
         s.late = None;
+        work::over(s);
         s.view.state = State::Booting;
         s.view.last_error.clear();
     }
@@ -338,6 +341,7 @@ impl Table {
         let s = self.slot(name);
         s.view.conns = s.view.conns.saturating_add(1);
         s.idle_since = None;
+        work::over(s);
         if s.view.state == State::Idle {
             s.view.state = State::Active;
         }
@@ -415,6 +419,7 @@ fn clear_runtime(s: &mut Slot) {
         s.view.last_error.clear();
     }
     s.used = None;
+    work::over(s);
     s.view.healthy = None;
     health::clear(s);
     s.view.restart_max = 0;
@@ -458,6 +463,8 @@ mod late;
 
 #[path = "lifecycle_used.rs"]
 mod used;
+#[path = "lifecycle_work.rs"]
+mod work;
 
 #[path = "lifecycle_fail.rs"]
 mod fail;

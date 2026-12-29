@@ -319,6 +319,10 @@ fn pills(v: &words::Instance) -> Vec<Pill> {
                 by.clone(),
                 "somebody uses it inside its container, not through doze's proxy",
             )),
+            Holder::Work(by) => Some(pill(
+                by.clone(),
+                "it was using the CPU when its idle time was up, so it got another; doze looks again at the end of that",
+            )),
             Holder::Other => None,
         })
         .collect()

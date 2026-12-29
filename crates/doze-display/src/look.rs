@@ -199,6 +199,8 @@ pub fn look(v: &Instance) -> Look {
             State::Failed | State::Error => Look::Failed,
             _ if v.tainted => Look::Tainted,
             State::Active => Look::Awake,
+            // What it does by itself keeps it up, as a connection would.
+            State::Idle if v.holders.iter().any(|h| matches!(h, Holder::Work(_))) => Look::Awake,
             State::Idle => Look::Dozing,
             State::Booting => Look::Waking,
             // What a stack without a daemon is, which nothing wakes; and what a daemon that died left running.
@@ -263,7 +265,7 @@ pub fn in_use(v: &Instance) -> Option<String> {
         .filter_map(|h| match h {
             Holder::Dependant(name) => Some(Cow::Borrowed(name.as_str())),
             Holder::Connections(n) => Some(Cow::Owned(format!("{n} connection(s)"))),
-            Holder::Session(by) => Some(Cow::Borrowed(by.as_str())),
+            Holder::Session(by) | Holder::Work(by) => Some(Cow::Borrowed(by.as_str())),
             Holder::Pin | Holder::Other => None,
         })
         .collect();
