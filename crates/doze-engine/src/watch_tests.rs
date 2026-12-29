@@ -18,20 +18,40 @@ fn quiet_files_are_looked_at_less_often_until_they_change() {
     assert_eq!(next_gap(Duration::ZERO, false), i);
 }
 
+/// Files of these sizes.
+fn snap(files: &[(&str, u64)]) -> Snapshot {
+    let one = |(p, n): &(&str, u64)| {
+        let print = Print {
+            size: *n,
+            modified: None,
+            changed: None,
+            folder: false,
+        };
+        (PathBuf::from(p), print)
+    };
+    files.iter().map(one).collect()
+}
+
+/// A save is reported after a while beside a log that never settles, and the log when it was left alone.
+#[test]
+fn a_file_that_never_settles_is_not_reported_with_a_save_beside_it() {
+    let mut now = tokio::time::Instant::now();
+    let mut track = Tracker::new(now);
+    track.look(snap(&[("a.ts", 0), ("app.log", 0)]), now);
+    let mut reported = Vec::new();
+    for size in 1..30 {
+        now += Duration::from_millis(500);
+        assert!(track.look(snap(&[("a.ts", 1), ("app.log", size)]), now));
+        reported.extend(track.settled(false, now).into_iter().flatten());
+    }
+    let paths = |of: Moved| -> Vec<PathBuf> { of.into_iter().map(|m| m.0).collect() };
+    assert_eq!(paths(reported), [PathBuf::from("a.ts")]);
+    let last = track.settled(true, now).unwrap();
+    assert_eq!(paths(last), [PathBuf::from("app.log")]);
+}
+
 #[test]
 fn every_file_that_changed_came_or_went_is_a_difference() {
-    let snap = |files: &[(&str, u64)]| -> Snapshot {
-        let one = |(p, n): &(&str, u64)| {
-            let print = Print {
-                size: *n,
-                modified: None,
-                changed: None,
-                folder: false,
-            };
-            (PathBuf::from(p), print)
-        };
-        files.iter().map(one).collect()
-    };
     let was = snap(&[("b", 1), ("c", 1)]);
     assert!(changed(&was, &was).is_empty());
     for (now, differ) in [

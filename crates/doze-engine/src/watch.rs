@@ -119,8 +119,16 @@ fn changed(prev: &Snapshot, cur: &Snapshot) -> BTreeSet<PathBuf> {
     files.map(|(p, _)| p.clone()).collect()
 }
 
-/// The files of a settled change, in order, each with when it was last seen to have moved.
-pub(crate) type Moved = Vec<(PathBuf, std::time::Instant)>;
+/// The files of a settled change, in order, each with when it was first written since the program was started; `None`: only before.
+pub(crate) type Moved = Vec<(PathBuf, Option<std::time::Instant>)>;
+
+/// A file of a change that still settles.
+#[derive(Debug)]
+struct Moving {
+    first: Option<std::time::Instant>,
+    /// When it was last seen to have moved.
+    last: tokio::time::Instant,
+}
 
 /// The files of a first look that were written, or put there, from `begun` on, and the folders that one was removed from. A time
 /// that is still to come says nothing.
@@ -131,14 +139,16 @@ fn written_since(begun: SystemTime, cur: &Snapshot) -> BTreeSet<PathBuf> {
     new.map(|(p, _)| p.clone()).collect()
 }
 
-/// One watcher's memory between looks: what it saw last, the paths of a change still settling, each with when it moved last, and since when it does,
-/// when the files last moved.
+/// One watcher's memory between looks: what it saw last, the files of a change still settling, and since when it does, when the
+/// files last moved.
 #[derive(Debug)]
 struct Tracker {
     /// When the watching began: the first look comes a moment later, and what was saved until then counts.
     begun: SystemTime,
+    /// When the program was started that is restarted for the files.
+    started: SystemTime,
     prev: Option<Snapshot>,
-    pending: BTreeMap<PathBuf, tokio::time::Instant>,
+    pending: BTreeMap<PathBuf, Moving>,
     since: tokio::time::Instant,
     last_change: tokio::time::Instant,
     /// The last look came upon a file that was written less than [`SETTLE`] before it: a busy system tells late.
@@ -149,6 +159,7 @@ impl Tracker {
     fn new(now: tokio::time::Instant) -> Tracker {
         Tracker {
             begun: SystemTime::now(),
+            started: SystemTime::now(),
             prev: None,
             pending: BTreeMap::new(),
             since: now,
@@ -170,16 +181,48 @@ impl Tracker {
             ago.is_some_and(|ago| ago < SETTLE)
         };
         self.fresh = moved.iter().any(just);
-        self.prev = Some(cur);
         if moved.is_empty() {
+            self.prev = Some(cur);
             return false;
         }
         if self.pending.is_empty() {
             self.since = now;
         }
-        self.pending.extend(moved.into_iter().map(|p| (p, now)));
+        for p in moved {
+            let at = self.since_the_start(cur.get(&p), now);
+            let new = Moving {
+                first: None,
+                last: now,
+            };
+            let moving = self.pending.entry(p).or_insert(new);
+            (moving.first, moving.last) = (moving.first.or(at), now);
+        }
+        self.prev = Some(cur);
         self.last_change = now;
         true
+    }
+
+    /// When the file was written that a look found like this at `now`; `None`: before the program was started. A log goes on, so
+    /// that is not known later.
+    fn since_the_start(
+        &self,
+        print: Option<&Print>,
+        now: tokio::time::Instant,
+    ) -> Option<std::time::Instant> {
+        let now = now.into_std();
+        let Some(written) = print.and_then(|p| p.changed) else {
+            return Some(now);
+        };
+        let ago = written.elapsed().unwrap_or_default();
+        (written >= self.started).then(|| now.checked_sub(ago).unwrap_or(now))
+    }
+
+    /// The program is started now.
+    fn starts(&mut self) {
+        self.started = SystemTime::now();
+        for moving in self.pending.values_mut() {
+            moving.first = None;
+        }
     }
 
     /// The change that has settled, if there is one: `quiet` says that all of it has, or it has waited for [`LONGEST`], and some
@@ -189,9 +232,9 @@ impl Tracker {
         if self.pending.is_empty() || !quiet && !long {
             return None;
         }
-        let has = |_: &PathBuf, at: &mut tokio::time::Instant| quiet || *at + SETTLE <= now;
+        let has = |_: &PathBuf, m: &mut Moving| quiet || m.last + SETTLE <= now;
         let settled = self.pending.extract_if(.., has);
-        let settled: Moved = settled.map(|(p, at)| (p, at.into_std())).collect();
+        let settled: Moved = settled.map(|(p, m)| (p, m.first)).collect();
         self.since = now;
         (!settled.is_empty()).then_some(settled)
     }

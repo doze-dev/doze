@@ -49,9 +49,12 @@ const QUIET: Duration = Duration::from_secs(10);
 /// A file that changes all the time does so no further apart than this, evenly or not.
 const OFTEN: Duration = Duration::from_secs(2);
 
-/// How long after a start a change came: after it began, and after it was over.
+/// When a change came: how long after a start began, and after it was over.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct After {
+    /// The first write of it, and the last.
+    pub(super) at: Instant,
+    pub(super) last: Instant,
     pub(super) began: Duration,
     pub(super) over: Duration,
 }
@@ -164,11 +167,11 @@ impl Moments {
 
     /// It changed so long `after` the start while a restart for it waited. Whether that goes on waiting: a change at another moment
     /// than those in the waits before is somebody else's.
-    pub(super) fn meanwhile(&mut self, at: Instant, after: After) -> bool {
+    pub(super) fn meanwhile(&mut self, after: After) -> bool {
         self.all_the_time = true;
         // Of those in the start only the first was seen, so how this one follows on it is not known.
         let was_in_start = std::mem::replace(&mut self.in_start, after.over.is_zero());
-        let in_step = self.steps(at);
+        let in_step = self.steps(after);
         let known = self.seen < self.of.len();
         let goes_on = was_in_start || self.note(after) > 1 || !known || in_step;
         if !goes_on {
@@ -182,10 +185,10 @@ impl Moments {
         self.of.first().is_none_or(|m| m.times() == 1)
     }
 
-    /// A change `at` this time, so long `after` the start. `None`: it is followed.
-    pub(super) fn change(&mut self, at: Instant, after: After) -> Option<When> {
+    /// A change so long `after` the start. `None`: it is followed.
+    pub(super) fn change(&mut self, after: After) -> Option<When> {
         let was_in_start = std::mem::replace(&mut self.in_start, after.over.is_zero());
-        let in_step = self.steps(at) || was_in_start && self.seen > 0 && self.all_the_time;
+        let in_step = self.steps(after) || was_in_start && self.seen > 0 && self.all_the_time;
         let times = self.note(after);
         let first = self.of.first().map_or(0, Moment::times);
         if self.seen == 1 && (AT_ONCE + 1..PROVEN).contains(&times) {
@@ -225,12 +228,12 @@ impl Moments {
         1
     }
 
-    /// Notes that a change came at `at`. Whether that was as long after the one before it as that came after the one before, or
+    /// Notes when a change came. Whether that was as long after the one before it as that came after the one before, or
     /// as the first after the start: a program that writes every so often. One that writes all the time need not be even.
-    fn steps(&mut self, at: Instant) -> bool {
-        let gap = self.last.map(|last| at.saturating_duration_since(last));
+    fn steps(&mut self, after: After) -> bool {
+        let gap = self.last.replace(after.last);
+        let gap = gap.map(|last| after.at.saturating_duration_since(last));
         let before = std::mem::replace(&mut self.gap, gap);
-        self.last = Some(at);
         let first = self.of.first();
         let over = first.and_then(|m| m.over);
         let steps = [before, first.map(|m| m.began.after), over.map(|o| o.after)];

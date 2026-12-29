@@ -24,7 +24,7 @@ use crate::own_files::{Next, Own, What};
 use crate::saved_since::{Moves, Read};
 use crate::stack::{Kind, Service, When};
 use crate::state::State;
-use crate::watch::{React, Set, Watching};
+use crate::watch::{Moved, React, Set, Watching};
 use doze_module_proto::msg::health::{Condition, Level};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -63,13 +63,12 @@ pub(crate) struct Saves {
 }
 
 impl Saves {
-    /// `path` moved, as a look saw `at`.
-    fn moved(&mut self, path: PathBuf, at: Instant) {
+    /// `path` moved, first `at` this time since the program was started.
+    fn moved(&mut self, path: PathBuf, at: Option<Instant>) {
         let moves = self.again.entry(path).or_default();
         moves.times += 1;
-        if self.own.is_since_the_start(at) {
-            moves.first.get_or_insert(at);
-        }
+        let at = at.filter(|at| self.own.is_since_the_start(*at));
+        moves.first = moves.first.or(at);
     }
 
     /// Not watched any more: it is stopped, or was put to sleep.
@@ -151,6 +150,9 @@ pub(crate) fn runs(e: &Engine, name: &str) {
         if let Some(l) = c.live.get_mut(name) {
             l.saves.read.by_program = Some(SystemTime::now());
             l.saves.own.starts(Instant::now());
+            if let Some(w) = &l.saves.watching {
+                w.starts();
+            }
             // They stay counted: the program may have read what was there between two of them.
             for moves in l.saves.again.values_mut() {
                 moves.first = None;
@@ -179,7 +181,7 @@ pub(crate) fn start_is_over(e: &Engine, name: &str) {
         if let Some(file) = env_file.filter(|_| saves.given.0.is_some())
             && !saves.again.contains_key(&file)
         {
-            saves.moved(file, Instant::now());
+            saves.moved(file, Some(Instant::now()));
         }
         (!saves.busy && !saves.again.is_empty()).then_some(())
     });
@@ -215,7 +217,7 @@ fn look_at(e: &Engine, svc: &Service) -> Option<Watching> {
 }
 
 /// `paths` were saved: acted on now, or, while something is under way already, after it.
-async fn saved(e: Engine, name: String, paths: Vec<(PathBuf, Instant)>) {
+async fn saved(e: Engine, name: String, paths: Moved) {
     let mine = e.update(|c| {
         let starting = c.m.starting(&name);
         let Some(saves) = c.live.get_mut(&name).map(|l| &mut l.saves) else {
@@ -349,7 +351,7 @@ fn hold(e: &Engine, name: &str, files: Vec<(PathBuf, Option<(Duration, u64)>)>) 
                 Some(own.wait_is_over(&path, turn))
             });
             if due == Some(true) {
-                saved(e, name, vec![(path, Instant::now())]).await;
+                saved(e, name, vec![(path, Some(Instant::now()))]).await;
             }
         });
     }

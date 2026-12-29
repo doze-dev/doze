@@ -286,6 +286,8 @@ impl Own {
         let since =
             |of: Option<Instant>| of.map_or(Duration::ZERO, |of| at.saturating_duration_since(of));
         let after = After {
+            at,
+            last: change.not_before.map_or(at, |last| last.max(at)),
             began: since(self.began),
             over: since(self.over),
         };
@@ -322,7 +324,7 @@ impl Own {
                 if another && (after_its_end || nothing_written) {
                     m.forgive();
                 } else if another && waits {
-                    if !m.meanwhile(at, after) {
+                    if !m.meanwhile(after) {
                         return Verdict::Follow;
                     }
                     if !due {
@@ -335,7 +337,7 @@ impl Own {
                     }
                     return Verdict::Follow;
                 }
-                m.change(at, after).map_or(Verdict::Follow, Verdict::Hold)
+                m.change(after).map_or(Verdict::Follow, Verdict::Hold)
             }
             (Before::Variables(c), What::Variables(_, print)) => {
                 if due {

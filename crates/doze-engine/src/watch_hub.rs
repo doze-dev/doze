@@ -398,6 +398,17 @@ impl std::fmt::Debug for Watching {
     }
 }
 
+impl Watching {
+    /// The program is started now that is restarted for these files.
+    pub(crate) fn starts(&self) {
+        if let Some(h) = self.hub.upgrade()
+            && let Some(sub) = h.lock().subs.get_mut(&self.id)
+        {
+            sub.track.starts();
+        }
+    }
+}
+
 impl Drop for Watching {
     fn drop(&mut self) {
         if let Some(h) = self.hub.upgrade() {

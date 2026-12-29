@@ -64,6 +64,13 @@ struct Day {
     starts: usize,
 }
 
+/// A file that settles, as `watch.rs` has it: what the first look after a start finds is its first write.
+struct Moving {
+    first: Option<At>,
+    look: At,
+    last: At,
+}
+
 /// The files between two looks, as `saved.rs` has them.
 #[derive(Default)]
 struct Moved {
@@ -90,7 +97,7 @@ fn day(app: &App, saves: &[Save], end: At, any: &mut Any) -> Day {
     let mut saves_left = saves.iter().peekable();
     // On the disk: when each file was written last, and what is in it.
     let mut disk: BTreeMap<&'static str, (At, u64)> = BTreeMap::new();
-    let mut settling: Option<(At, BTreeMap<&'static str, At>)> = None;
+    let mut settling: Option<(At, BTreeMap<&'static str, Moving>)> = None;
     let mut again: BTreeMap<&'static str, Moved> = BTreeMap::new();
     let mut waits: Vec<(At, &'static str, u64)> = Vec::new();
     let (mut now, mut n, mut last) = (0.0, 0, 0f64);
@@ -112,10 +119,21 @@ fn day(app: &App, saves: &[Save], end: At, any: &mut Any) -> Day {
         let mut touch = |file: &'static str, now: At| {
             n += 1;
             disk.insert(file, (now, n));
-            settling
-                .get_or_insert_with(|| (now, BTreeMap::new()))
-                .1
-                .insert(file, now);
+            let files = &mut settling.get_or_insert_with(|| (now, BTreeMap::new())).1;
+            let look = now + 0.04 * (n % 7) as f64;
+            let new = || Moving {
+                first: None,
+                look,
+                last: now,
+            };
+            let m = files.entry(file).or_insert_with(new);
+            if m.first.is_none() {
+                m.look = look;
+            }
+            if now <= m.look {
+                m.first = Some(now);
+            }
+            m.last = now;
             last = now;
         };
         if now == save {
@@ -138,23 +156,22 @@ fn day(app: &App, saves: &[Save], end: At, any: &mut Any) -> Day {
         let mut reports = Vec::new();
         if now == settled {
             let (_, files) = settling.take().unwrap();
-            let still = |at: &At| at + 0.16 > now + 1e-9;
-            let (go_on, quiet) = files.into_iter().partition(|(_, at)| still(at));
-            reports.extend::<BTreeMap<_, _>>(quiet);
+            let still = |m: &Moving| m.last + 0.16 > now + 1e-9;
+            let (go_on, quiet): (BTreeMap<_, _>, BTreeMap<_, _>) =
+                files.into_iter().partition(|(_, m)| still(m));
+            reports.extend(quiet.into_iter().map(|(file, m)| (file, m.first)));
             settling = Some((now, go_on)).filter(|(_, files)| !files.is_empty());
         }
         waits.retain(|(due, file, turn)| {
             if *due <= now && own.wait_is_over(Path::new(file), *turn) {
-                reports.push((*file, now));
+                reports.push((*file, Some(now)));
             }
             *due > now
         });
         for (file, seen) in reports {
             let m = again.entry(file).or_default();
             m.times += 1;
-            if seen >= begun {
-                m.first.get_or_insert(seen + 0.05);
-            }
+            m.first = m.first.or(seen.filter(|at| *at >= begun));
         }
         if now < over || again.is_empty() {
             continue;
@@ -192,6 +209,8 @@ fn day(app: &App, saves: &[Save], end: At, any: &mut Any) -> Day {
                 own.starts(at(begun));
                 over = begun + any.from(app.starts.0, app.starts.1);
                 begins.push((begun, over));
+                let settling = settling.iter_mut().flat_map(|s| s.1.values_mut());
+                settling.for_each(|m| m.first = None);
                 writes = first_write(begun, any);
                 // What the program writes in its start is counted at its end.
                 written = 5;
@@ -357,6 +376,8 @@ fn what_an_app_writes_at_its_moments_does_not_restart_it_for_ever() {
         Writes::Every(5.0, 5.0),
         Writes::Once(0.05),
         Writes::Once(4.0),
+        Writes::For(0.1, 0.2, f64::INFINITY),
+        Writes::For(0.2, 0.4, f64::INFINITY),
         Writes::For(0.1, 1.6, f64::INFINITY),
         Writes::For(0.1, 1.6, 12.0),
         Writes::For(0.99, 1.01, 1.5),
@@ -379,7 +400,7 @@ fn what_an_app_writes_at_its_moments_does_not_restart_it_for_ever() {
                 }
                 let most = most as f64 / DAYS as f64;
                 // Beside a log that never settles.
-                let limit = if writes == Writes::Every(0.05, 0.15) {
+                let limit = if matches!(writes, Writes::Every(_, 0.15) | Writes::For(_, 0.2, _)) {
                     LONG
                 } else {
                     0.6
