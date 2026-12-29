@@ -92,6 +92,13 @@ fn a_file_of_this_machine_is_read_whole_or_says_why_not() {
             .unwrap_err()
             .starts_with("it is 1.0 MB, larger than")
     );
+    // One that has no end is not begun.
+    if cfg!(unix) {
+        assert_eq!(
+            host_text(Path::new("/dev/zero")).unwrap_err(),
+            "it is not a file"
+        );
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

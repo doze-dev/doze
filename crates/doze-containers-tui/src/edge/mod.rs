@@ -11,6 +11,7 @@ mod engine;
 mod files;
 mod inbox;
 mod keys;
+mod last_lines;
 mod logs;
 mod modes;
 mod shelf;

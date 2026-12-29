@@ -493,8 +493,10 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
 #[derive(Debug, Default)]
 pub struct Feed {
     framed: bool,
-    /// Bytes of a frame not complete yet.
+    /// The bytes of a frame's header that is not complete yet.
     held: Vec<u8>,
+    /// How much of the frame begun is still to come: it is never waited for whole, for nobody knows how long it is.
+    left: usize,
     /// The line being written.
     line: Vec<u8>,
 }
@@ -536,32 +538,38 @@ impl Feed {
 
     /// Takes the next bytes of the stream and gives the lines they complete.
     pub fn push(&mut self, bytes: &[u8]) -> Vec<String> {
-        let mut out = Vec::new();
-        if !self.framed {
-            self.text(bytes, &mut out);
-            return out;
-        }
-        self.held.extend_from_slice(bytes);
-        while let Some((head, rest)) = self.held.split_first_chunk::<8>() {
-            let [stream, 0, 0, 0, a, b, c, d] = *head else {
-                self.framed = false;
-                break;
-            };
-            if stream > 2 {
-                self.framed = false;
+        let (mut bytes, mut out) = (bytes, Vec::new());
+        while !bytes.is_empty() {
+            if !self.framed {
+                self.text(bytes, &mut out);
                 break;
             }
-            let len = usize::try_from(u32::from_be_bytes([a, b, c, d])).unwrap_or(usize::MAX);
-            let Some(payload) = rest.get(..len) else {
-                break;
+            let most = if self.left > 0 {
+                self.left
+            } else {
+                8 - self.held.len()
             };
-            let payload = payload.to_vec();
-            self.held.drain(..8 + len);
-            self.text(&payload, &mut out);
-        }
-        if !self.framed {
-            let held = std::mem::take(&mut self.held);
-            self.text(&held, &mut out);
+            let (now, rest) = bytes.split_at(most.min(bytes.len()));
+            bytes = rest;
+            if self.left > 0 {
+                self.left -= now.len();
+                self.text(now, &mut out);
+                continue;
+            }
+            self.held.extend_from_slice(now);
+            match *self.held {
+                [0..=2, 0, 0, 0, a, b, c, d] => {
+                    let len = u32::from_be_bytes([a, b, c, d]);
+                    self.left = usize::try_from(len).unwrap_or(usize::MAX);
+                    self.held.clear();
+                }
+                [_, _, _, _, _, _, _, _] => {
+                    self.framed = false;
+                    let held = std::mem::take(&mut self.held);
+                    self.text(&held, &mut out);
+                }
+                _ => {}
+            }
         }
         out
     }

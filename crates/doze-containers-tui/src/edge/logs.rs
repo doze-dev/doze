@@ -10,6 +10,7 @@ use doze_containers_client::LocalStream;
 use doze_containers_client::control::{Answer, Op};
 use doze_containers_view::logs as words;
 use doze_containers_view::top::actions;
+use doze_containers_view::why::TAIL;
 use std::fs::File;
 use std::io::{ErrorKind, Read as _, Seek as _, SeekFrom, Write as _};
 use std::net::Shutdown;
@@ -17,9 +18,6 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
-
-/// How long the reading of a log that is kept whole waits for more of it.
-const BOUND: Duration = Duration::from_secs(5);
 
 /// The logs being read, if any are.
 #[derive(Debug, Clone, Default)]
@@ -204,34 +202,14 @@ fn tail(reach: &Reach, id: &str, framed: bool) -> Result<Vec<String>, String> {
     let op = Op::ContainerLogs {
         container: id.to_owned(),
         follow: false,
-        tail: Some(doze_containers_view::why::TAIL),
+        tail: Some(TAIL),
         timestamps: false,
     };
     let Answer::Stream(ticket) = client.call(op).map_err(|f| f.message)? else {
         return Err("container.logs answered something else".into());
     };
-    read_out(client.open(&ticket).map_err(|e| e.to_string())?, framed)
-}
-
-/// Every line of `stream`, to its end. The wait is bounded in the read itself: a socket's own timeout cannot be set
-/// on macOS once the engine has sent everything and closed.
-fn read_out(stream: LocalStream, framed: bool) -> Result<Vec<String>, String> {
-    let (mut feed, mut out, mut buf) = (Feed::new(framed), Vec::new(), vec![0u8; 16 << 10]);
-    loop {
-        match stream.read_within(&mut buf, Some(BOUND)) {
-            Ok(0) => {
-                out.extend(feed.rest());
-                return Ok(out);
-            }
-            Ok(n) => out.extend(feed.push(buf.get(..n).unwrap_or_default())),
-            Err(e) if e.kind() == ErrorKind::Interrupted => {}
-            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
-                let secs = BOUND.as_secs();
-                return Err(format!("the engine sent nothing more for {secs} s"));
-            }
-            Err(e) => return Err(e.to_string()),
-        }
-    }
+    let stream = client.open(&ticket).map_err(|e| e.to_string())?;
+    super::last_lines::read(&stream, framed, usize::try_from(TAIL).unwrap_or(usize::MAX))
 }
 
 /// Writes `lines` to `file` in the folder the program was started in, or beside it under a number when it is

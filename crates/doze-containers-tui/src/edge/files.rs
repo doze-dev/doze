@@ -12,6 +12,7 @@ use doze_containers_client::files::{NotSaved, READ_MOST, asleep, save, unknown_o
 use doze_containers_view::files::{self as said, PREVIEW_MOST, base, text_of};
 use doze_containers_view::format::tilde;
 use doze_containers_view::top::files as words;
+use std::io::Read as _;
 use std::path::Path;
 
 /// A fault of a listing or a read, as the model tells them apart.
@@ -104,11 +105,19 @@ pub(super) fn save_file(reach: &Reach, cmd: &Cmd) {
 /// [`doze_containers_view::top::stack::FILE_MOST`], bytes that are not text shown as such.
 pub(super) fn host_text(path: &Path) -> Result<String, String> {
     use doze_containers_view::top::stack::{FILE_MOST, too_big};
-    let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
-    if size > FILE_MOST {
-        return Err(too_big(size));
+    let of = std::fs::metadata(path).map_err(|e| e.to_string())?;
+    // A container's label names the path: a device or a pipe there would have no size, and no end.
+    if !of.is_file() {
+        return Err("it is not a file".to_owned());
     }
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    if of.len() > FILE_MOST {
+        return Err(too_big(of.len()));
+    }
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    file.take(FILE_MOST)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
