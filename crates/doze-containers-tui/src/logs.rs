@@ -240,6 +240,17 @@ pub(crate) fn why(m: &mut Model, cmds: &mut Vec<Cmd>) {
     }
 }
 
+/// The container on the details screen ended again, or the engine says something new of it: why is read once more.
+/// What was read before stays on screen until then.
+pub(crate) fn why_again(m: &mut Model, id: &str, cmds: &mut Vec<Cmd>) {
+    if !m.detailed().is_some_and(|c| c.id == id) {
+        return;
+    }
+    let before = m.why.take();
+    why(m, cmds);
+    m.why = before.filter(|(read, _)| read == id);
+}
+
 /// The selected container's last lines, for the panel beside the list: read when the selection, its state or its
 /// wakes change, and every ten seconds while it runs. Reading wakes nothing.
 pub(crate) fn beside(m: &mut Model, cmds: &mut Vec<Cmd>) {

@@ -95,13 +95,12 @@ pub fn forced_note(c: &Container) -> Option<String> {
     })
 }
 
-/// How `c` ended, `killed (137)`, while it is exited with a code; `None` otherwise.
+/// How `c` ended, `killed (137)`, while it is exited with a code; `restarting (1)` while its rule is about to start it
+/// again ([`crate::restarts`]); `None` otherwise.
 #[must_use]
 pub fn ending(c: &Container) -> Option<String> {
     match (crate::container::phase(c), c.exit_code) {
-        (ContainerPhase::Exited, Some(code)) => {
-            Some(format!("{} ({code})", Ending::of_container(c, code).word()))
-        }
+        (ContainerPhase::Exited, Some(code)) => Some(format!("{} ({code})", word(c))),
         _ => None,
     }
 }
@@ -140,6 +139,9 @@ pub fn sentence(c: &Container, inv: &Invocation) -> Option<String> {
 #[must_use]
 pub fn word(c: &Container) -> &'static str {
     match (crate::container::phase(c), c.exit_code) {
+        (ContainerPhase::Exited, Some(_)) if crate::restarts::again(c) => {
+            crate::restarts::RESTARTING
+        }
         (ContainerPhase::Exited, Some(code)) => Ending::of_container(c, code).word(),
         (phase, _) => crate::container::state_word(phase),
     }

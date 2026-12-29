@@ -400,3 +400,76 @@ fn details_say_which_neighbour_keeps_a_container_awake() {
     run.after(12_000);
     assert!(run.model.tick_after_ms() > 1000);
 }
+
+/// A container that ends as soon as it starts and is started again each time: a loop, not one that waits for a person.
+#[test]
+fn a_crash_loop_is_said_as_one_and_its_last_line_is_kept_up_to_date() {
+    let api = |phase: &str, more: serde_json::Value| {
+        let mut c = container("api", phase, &[], more);
+        c.request.restart = serde_json::from_value(serde_json::json!("Always")).unwrap();
+        c
+    };
+    let down = || api("exited", serde_json::json!({"exit_code": 1}));
+    let mut run = Run::opened(awake(), vec![down()]);
+    for (w, h) in [(60, 20), (80, 24), (120, 40)] {
+        let list = run.text(w, h);
+        assert!(
+            list.contains("restarting (1)") && !list.contains("exited (1)"),
+            "{list}"
+        );
+    }
+    let asked_why = |run: &Run| {
+        run.asked
+            .iter()
+            .filter(|c| matches!(c, Cmd::Why { .. }))
+            .count()
+    };
+    let before = asked_why(&run);
+    run.keys("d");
+    assert_eq!(asked_why(&run), before + 1);
+    let wrote = |line: &str| Msg::WhyLines {
+        id: id("api"),
+        lines: Ok(vec![format!("2026-12-12T10:00:00Z {line}")]),
+    };
+    run.send(wrote("cannot reach db:5432"));
+    let notice = serde_json::json!({
+        "code": "host", "message": "api keeps exiting: exit code 1, 7 times in 13 s",
+        "kind": "container-keeps-exiting", "subject": id("api"), "since_ms": NOW,
+    });
+    run.send(event(EventKind::NeedsYou(
+        serde_json::from_value(notice).unwrap(),
+    )));
+    assert_eq!(
+        asked_why(&run),
+        before + 2,
+        "the engine said something new of it"
+    );
+    for (w, h) in [(60, 20), (80, 24), (120, 40)] {
+        let screen = run.text(w, h);
+        let said = screen.split_whitespace().collect::<Vec<_>>().join(" ");
+        for wanted in [
+            "restarting (1)",
+            "It starts again by itself (--restart always).",
+            "exit code 1, 7 times in 13 s",
+            "cannot reach db:5432",
+        ] {
+            assert!(said.contains(wanted), "{wanted}: {screen}");
+        }
+        assert!(!said.contains("Nothing wakes"), "{screen}");
+    }
+    // It ran and ended again: its log is read again, and what was read stays until then.
+    run.send(event(EventKind::Container(Box::new(api(
+        "running",
+        serde_json::json!({}),
+    )))));
+    assert_eq!(
+        asked_why(&run),
+        before + 2,
+        "an end is what there is to read for"
+    );
+    run.send(event(EventKind::Container(Box::new(down()))));
+    assert_eq!(asked_why(&run), before + 3);
+    assert!(run.text(80, 24).contains("cannot reach db:5432"));
+    run.send(wrote("cannot reach db:5433"));
+    assert!(run.text(80, 24).contains("cannot reach db:5433"));
+}

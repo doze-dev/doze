@@ -65,6 +65,7 @@ pub mod page;
 pub mod platform;
 pub mod problem;
 pub mod pull;
+pub mod restarts;
 pub mod root;
 pub mod settings;
 pub mod settings_form;

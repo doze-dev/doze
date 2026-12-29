@@ -304,8 +304,10 @@ fn sentence(c: &Container, a: &About<'_>) -> String {
         }
         ContainerPhase::Exited => match c.exit_code {
             Some(_) => format!(
-                "{}. Nothing wakes a stopped container.",
-                crate::ending::sentence(c, &Invocation::DOZE).unwrap_or_default()
+                "{}. {}",
+                crate::ending::sentence(c, &Invocation::DOZE).unwrap_or_default(),
+                crate::restarts::sentence(c)
+                    .unwrap_or_else(|| "Nothing wakes a stopped container.".to_owned())
             ),
             None => "It is stopped. Nothing wakes a stopped container.".to_owned(),
         },

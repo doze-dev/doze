@@ -281,11 +281,14 @@ fn follow_again(m: &mut Model, c: &ContainerView, cmds: &mut Vec<Cmd>) {
 /// An event: folded by the one fold every surface shares (`doze_containers_view::fold`), then what this screen
 /// keeps of it beside the model (a wake's line, the rows that say they stop, a log followed again).
 fn on_event(m: &mut Model, event: Event, cmds: &mut Vec<Cmd>) {
+    let mut ended = false;
     if let EventKind::Container(c) = &event.kind {
         let had = m.containers.iter().find(|x| x.id == c.id);
-        if c.owner.stack().is_some() && had.is_none_or(|had| had.phase != c.phase) {
+        let moved = had.is_none_or(|had| had.phase != c.phase);
+        if c.owner.stack().is_some() && moved {
             cmds.push(Cmd::Tell);
         }
+        ended = moved && c.phase == ContainerPhase::Exited;
     }
     m.known.apply(&event);
     match &event.kind {
@@ -315,7 +318,11 @@ fn on_event(m: &mut Model, event: Event, cmds: &mut Vec<Cmd>) {
             }
             follow_again(m, c, cmds);
             crate::stack::runs_again(m, c, cmds);
+            if ended {
+                logs::why_again(m, &c.id, cmds);
+            }
         }
+        EventKind::NeedsYou(n) if !n.cleared => logs::why_again(m, &n.subject, cmds),
         EventKind::ContainerRemoved { id } => {
             m.stopping.retain(|s| s != id);
             m.stats.retain(|s| s.id != *id);
