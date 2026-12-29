@@ -133,6 +133,11 @@ fn a_stack_with_names_is_named_resolved_routed_and_gives_every_name_back() {
     );
     wait("the zone answers", || lookup(&dns, host) == Some(ip));
 
+    // It listens beside the zone, not before it, and an address is the app's own until then.
+    let fronts = format!("fronting doze on 127.0.0.1:{front}\n");
+    let log = || std::fs::read_to_string(root.0.join("daemon.log")).unwrap_or_default();
+    wait("the front door listens", || log().contains(&fronts));
+
     status_says_where(&run, host, &format!("{ip}:{port}"), front);
 
     assert_eq!(ended::stop(&run), Ok(true));
