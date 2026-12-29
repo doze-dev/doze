@@ -319,6 +319,12 @@ fn serve(conn: LocalStream, shared: &Mutex<Shared>, hello: &str) {
     if reader.read_line(&mut text).unwrap_or(0) == 0 {
         return;
     }
+    if let Some(said) = docker(shared, &text) {
+        // The client is answered at once; the connection stays until it leaves, as events' does.
+        let _ = out.write_all(&said);
+        while reader.read_line(&mut text).unwrap_or(0) > 0 {}
+        return;
+    }
     while waits(shared, "hello") {
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
@@ -377,6 +383,35 @@ fn serve(conn: LocalStream, shared: &Mutex<Shared>, hello: &str) {
 fn waits(shared: &Mutex<Shared>, op: &str) -> bool {
     let s = lock(shared);
     !s.gone && s.held.contains(op)
+}
+
+/// The answer to a request of Docker's API, when a script line has one for its path:
+/// `{"on": "docker", "when": {"path": "/events"}, "frames": [{…}, …]}`, each frame a line of the body, for a path that has
+/// that in it.
+fn docker(shared: &Mutex<Shared>, request: &str) -> Option<Vec<u8>> {
+    let path = request.split_ascii_whitespace().nth(1)?;
+    let mut s = lock(shared);
+    let has = |l: &Line| {
+        let of = l.when.get("path").and_then(Value::as_str);
+        l.on == "docker" && of.is_some_and(|of| path.contains(of))
+    };
+    let l = s
+        .script
+        .iter_mut()
+        .find(|l| (l.repeat || !l.used) && has(l))?;
+    l.used = true;
+    let body: String = l.frames.iter().map(|f| format!("{f}\n")).collect();
+    // In chunks with no end: what follows the first is waited for.
+    let head = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
+    let over = match path.contains("/events") {
+        true => "",
+        false => "0\r\n\r\n",
+    };
+    let body = match body.is_empty() {
+        true => String::new(),
+        false => format!("{:x}\r\n{body}\r\n", body.len()),
+    };
+    Some(format!("{head}{body}{over}").into_bytes())
 }
 
 /// What a stream connection carries, when its hello names a ticket a script line has bytes for:

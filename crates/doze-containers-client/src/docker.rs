@@ -2,6 +2,9 @@
 //! stream out of a container and into it, and an image given as a file. HTTP/1.1, one connection a call, and nothing of
 //! it is held in memory but one buffer.
 
+mod ends;
+mod tries;
+
 pub use crate::heard::Ends;
 use crate::heard::Heard;
 use crate::polled::Polled;
@@ -9,6 +12,9 @@ use doze_local::LocalStream;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
+
+pub use ends::{Ended, Endings};
+pub use tries::Tries;
 
 /// The API version asked for: the oldest the engine takes.
 const VERSION: &str = "v1.44";
