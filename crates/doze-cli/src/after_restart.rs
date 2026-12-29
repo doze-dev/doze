@@ -24,7 +24,8 @@ use doze_daemon::state_folder;
 use doze_doctor::{Check, State};
 use doze_order::Order;
 use doze_projects::after_restart::Ended;
-use doze_projects::{Project, settings};
+use doze_projects::at_login::{self, AtLogin};
+use doze_projects::{Project, away, settings};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use time::OffsetDateTime;
@@ -37,6 +38,27 @@ pub(crate) const GO: &str = "--go";
 /// How long the names service, which the system starts at the same time, is waited for. A project that starts before it
 /// has its services on 127.0.0.1 until it starts again.
 const NAMES_WITHIN: Duration = Duration::from_secs(20);
+
+/// How long the login shell may take: a cold start of everything a person has in it, when the whole computer starts.
+pub(crate) const SHELL_WITHIN: Duration = Duration::from_secs(10);
+
+/// Writes down that the login item ran in the start `boot` of the computer, and why the login shell did not say its
+/// environment (`shell`).
+pub(crate) fn ran(home: &Path, boot: Option<&str>, shell: Option<String>) {
+    let Some(boot) = boot.filter(|_| settings::after_restart(home) && home.is_dir()) else {
+        return;
+    };
+    let exe = std::env::current_exe().unwrap_or_default();
+    let now = AtLogin {
+        boot: boot.to_owned(),
+        program: exe.to_string_lossy().into_owned(),
+        version: crate::ctx::VERSION.to_owned(),
+        shell: shell.unwrap_or_default(),
+    };
+    if let Err(e) = at_login::save(home, &now) {
+        eprintln!("doze: {}: {e}", home.display());
+    }
+}
 
 /// Whether anything is to come back in the doze home `home`, in the start `boot` of the computer.
 pub(crate) fn is_anything(home: &Path, boot: Option<&str>) -> bool {
@@ -103,6 +125,8 @@ fn bring(ctx: &mut Ctx<'_>, dir: &Path, boot: &str) {
     let now = OffsetDateTime::from(ctx.host.now());
     let written = doze_projects::update(dir, |p| match &came {
         Ok(()) => p.came_up(now, Some(boot.to_owned())),
+        // It was said since the last login. Whoever deleted the folder is done with it.
+        Err(why) if is_gone(p) && p.not_back() == Some(why.as_str()) => p.ended_by_person(),
         Err(why) => p.left_down(boot.to_owned(), why),
     });
     let said = match &came {
@@ -144,23 +168,72 @@ pub(crate) fn name(p: &Project) -> String {
         .unwrap_or_else(folder)
 }
 
-/// For `doze doctor`: each project that was to come back at the last login and did not.
-pub(crate) fn not_back(home: &Path) -> Vec<Check> {
-    let all = doze_projects::list(home).into_iter();
-    all.filter(|p| state_folder::ended(p.dir()) != Ended::Runs)
-        .filter_map(|p| {
-            let said = format!(
-                "{} did not come back after the restart: {} · doze up in {} starts it",
-                name(&p),
-                p.not_back()?,
-                Path::new(&p.config)
-                    .parent()
-                    .unwrap_or(Path::new(""))
-                    .display()
-            );
-            Some(Check::new("after a restart", State::Warn, said))
-        })
-        .collect()
+fn folder(p: &Project) -> &Path {
+    Path::new(&p.config).parent().unwrap_or(Path::new(""))
+}
+
+/// Its folder is deleted or moved, and not only away with its disk.
+fn is_gone(p: &Project) -> bool {
+    away::gone(&folder(p).to_string_lossy())
+}
+
+/// Why `p` was not looked at after a restart, though it ran: the login item did not run.
+pub(crate) fn missed(ctx: &Ctx<'_>, p: &Project) -> Option<String> {
+    let when = (ctx.host.boot_id(), state_folder::ended(p.dir()));
+    at_login::missed(&ctx.home, p, (when.0.as_deref(), when.1), || item::all(ctx))
+}
+
+/// For `doze doctor`: each project that was to come back at the last login and did not, and what is missing from those that
+/// did.
+pub(crate) fn not_back(ctx: &Ctx<'_>) -> Vec<Check> {
+    let check = |said| Check::new("after a restart", State::Warn, said);
+    let mut out = Vec::new();
+    let (mut names, mut item) = (Vec::new(), None);
+    let mut shell = None;
+    for p in doze_projects::list(&ctx.home) {
+        shell = shell.or_else(|| without_shell(&ctx.home, p.dir()));
+        if state_folder::ended(p.dir()) == Ended::Runs {
+            continue;
+        }
+        if let Some(why) = missed(ctx, &p) {
+            names.push(name(&p));
+            item = Some(why);
+        } else if let Some(why) = p.not_back() {
+            let then = match is_gone(&p) {
+                true => "if you moved it, doze up in its new place; if you deleted it, there is nothing to do: doze says this until the next login, and Remove in the app takes it off the list".to_owned(),
+                false => format!("doze up in {} starts it", folder(&p).display()),
+            };
+            out.push(check(format!(
+                "{} did not come back after the restart: {why} · {then}",
+                name(&p)
+            )));
+        }
+    }
+    out.extend(item.map(|why| {
+        check(format!(
+            "{} did not come back after the restart: {why}",
+            names.join(", ")
+        ))
+    }));
+    out.extend(shell.map(|why| check(format!("projects {why}"))));
+    out
+}
+
+/// That the project of the state folder `dir`, which came back after a restart and runs since, has not what the person's shell
+/// sets.
+pub(crate) fn without_shell(home: &Path, dir: &Path) -> Option<String> {
+    let why = at_login::load(home).shell;
+    (!why.is_empty() && runs_asleep(dir)).then(|| {
+        format!(
+            "came back after the restart without the environment of your shell: {why} · doze down && doze up in a terminal gives it that"
+        )
+    })
+}
+
+/// Whether the daemon of the state folder `dir` was started by the login item, and by nobody since.
+pub(crate) fn runs_asleep(dir: &Path) -> bool {
+    state_folder::identify(dir)
+        .is_some_and(|pid| doze_daemon::came_back::is_asleep(&RunDir::of(dir), pid))
 }
 
 /// Forgets what ran before, in all projects that do not run now: they were not to come back while this was off, and do not

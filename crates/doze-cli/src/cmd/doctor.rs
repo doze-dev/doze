@@ -101,7 +101,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool, repair: bool) -
     checks.extend(doze_doctor::leftovers::checks(m.home()));
     checks.extend(orphaned_state(&ctx.home));
     checks.extend(after_restart::item::check(ctx));
-    checks.extend(after_restart::not_back(&ctx.home));
+    checks.extend(after_restart::not_back(ctx));
     checks.extend(set_aside(&ctx.home));
     if verbose {
         checks.extend(history(m.home()));

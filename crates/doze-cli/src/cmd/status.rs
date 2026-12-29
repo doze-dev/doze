@@ -57,10 +57,11 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, _notices: &mut Not
             r.strangers(ctx.host, &cfg.stack());
             r.module_ports = declared::module_ports(&cfg);
             r.written = declared::written(&cfg);
-            r.not_back = doze_projects::load(stack.key.dir())
-                .ok()
-                .flatten()
-                .and_then(|p| p.not_back().map(str::to_owned));
+            let had = doze_projects::load(stack.key.dir()).ok().flatten();
+            r.not_back = had.and_then(|p| {
+                let why = crate::after_restart::missed(ctx, &p);
+                why.or_else(|| p.not_back().map(str::to_owned))
+            });
             r
         }
     };
@@ -69,6 +70,13 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, _notices: &mut Not
         report.hint = crate::config::shape_of(ctx, mode, &stack.project)
             .ok()
             .and_then(|cfg| crate::cmd::trust_hint::status_line(&cfg, &ctx.home, mode.out()));
+        if let Some(why) = crate::after_restart::without_shell(&ctx.home, stack.key.dir()) {
+            let line = mode.out().warn(&format!("it {why}")).into_owned();
+            report.hint = Some(match report.hint.take() {
+                Some(hint) => format!("{line}\n{hint}"),
+                None => line,
+            });
+        }
     }
     Ok(Done::ok(if a.graph {
         View::Graph(Box::new(report))
@@ -231,9 +239,14 @@ impl Report {
             .filter(|v| v.state == doze_display::State::Reaped)
             .map(|v| v.name.as_str())
             .collect();
-        let mut hand = doze_display::left_asleep(&snap);
+        let mut hand = doze_display::by_hand(&snap);
         hand.retain(|n| names.contains(n));
-        doze_display::wake_by_hand(&hand)
+        let lines = [
+            doze_display::at_first_use(&snap),
+            doze_display::wake_by_hand(&hand),
+        ];
+        let lines: Vec<String> = lines.into_iter().flatten().collect();
+        (!lines.is_empty()).then(|| lines.join("\n"))
     }
 
     fn cells(&self, v: &InstanceView, p: Paint) -> Vec<String> {

@@ -4,8 +4,16 @@
 //! | The item                       | At `doze up`, with the setting on                                 |
 //! |--------------------------------|-------------------------------------------------------------------|
 //! | is not there                   | is put there, and that is said, with how to turn it off           |
-//! | runs a program that is there   | stays as it is                                                    |
 //! | runs one that is gone          | is put there anew, for this program (it was moved, or upgraded)   |
+//! | runs a doze that nobody        | is put there anew, when this one is installed: a build, a         |
+//! | installed                      | download or a preview had put it there                            |
+//! | runs an older installed doze   | is put there anew, when this one is installed too                 |
+//! | runs any other                 | stays as it is                                                    |
+//!
+//! Installed is what is where programs are put (`doze_os::after_restart::is_installed`), and older is what a login wrote down
+//! of the version it ran. So trying another copy of doze changes nothing for the next login; `doze settings after-restart on`
+//! has the item run the doze it is typed with, whichever that is. That the item did not run is no reason to write it: the
+//! person may have switched it off in the system's settings.
 //!
 //! None is put there in CI, under a test, or for another doze home than the person's own: a `DOZE_HOME` that somebody sets
 //! may be gone tomorrow, and a login does not know of it.
@@ -13,10 +21,10 @@
 use crate::ctx::Ctx;
 use crate::notice::Notices;
 use doze_doctor::{Check, State};
-use doze_os::after_restart::{Item, place, there};
-use doze_projects::settings;
+use doze_os::after_restart::{Item, is_installed, place, there};
+use doze_projects::{at_login, settings};
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Where the item of this run goes, or why it has none, for a person.
 pub(crate) fn wanted(ctx: &Ctx<'_>) -> Result<Item, &'static str> {
@@ -53,11 +61,42 @@ pub(crate) fn all(ctx: &Ctx<'_>) -> Vec<Item> {
         .unwrap_or_default()
 }
 
-/// Puts `item` there for this program, and takes away one of another form that is left.
-pub(crate) fn put(ctx: &Ctx<'_>, item: &Item) -> io::Result<()> {
+/// This doze, as an item runs it.
+fn own(ctx: &Ctx<'_>) -> io::Result<PathBuf> {
     let exe = ctx.host.exe().ok_or(io::ErrorKind::NotFound)?;
     let path = ctx.var("PATH").map(std::ffi::OsString::from);
-    item.put(&doze_os::autostart::stable(&exe, path.as_deref()))?;
+    Ok(doze_os::autostart::stable(&exe, path.as_deref()))
+}
+
+/// Whether the item that runs `other`, which is there, is to run `own` from now on: the table above. `at_login` is what the
+/// last login wrote down.
+fn takes_over(
+    (own, version): (&Path, &str),
+    other: &Path,
+    at_login: &at_login::AtLogin,
+    person: &Path,
+) -> bool {
+    if own == other || !is_installed(own, person) {
+        return false;
+    }
+    let numbers = |v: &str| {
+        let release = v.split(['-', '+']).next().unwrap_or_default();
+        let parts: Result<Vec<u64>, _> = release.split('.').map(str::parse).collect();
+        parts.ok().filter(|p| p.len() == 3)
+    };
+    let older = || {
+        // By the file: the item may name a link to it.
+        let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let known = real(Path::new(&at_login.program)) == real(other);
+        let (then, now) = (numbers(&at_login.version), numbers(version));
+        known && then.zip(now).is_some_and(|(then, now)| then < now)
+    };
+    !is_installed(other, person) || older()
+}
+
+/// Puts `item` there for this program, and takes away one of another form that is left.
+pub(crate) fn put(ctx: &Ctx<'_>, item: &Item) -> io::Result<()> {
+    item.put(&own(ctx)?)?;
     for old in all(ctx).iter().filter(|old| *old != item) {
         old.remove()?;
     }
@@ -80,15 +119,29 @@ pub(crate) fn check(ctx: &Ctx<'_>) -> Option<Check> {
 }
 
 /// After a `doze up`: the table above. What cannot be written is said and no failure of the `up`.
-pub(crate) fn at_up(ctx: &Ctx<'_>, notices: &mut Notices) {
+/// `dir`: the state folder of the project that is up.
+pub(crate) fn at_up(ctx: &Ctx<'_>, dir: &Path, notices: &mut Notices) {
     if !settings::after_restart(&ctx.home) {
         return;
     }
     let Ok(item) = wanted(ctx) else {
         return;
     };
+    if !doze_projects::is_among(&ctx.home, dir) {
+        notices.add(format!(
+            "this project does not come back by itself after a restart: its state is in {}, and doze starts nothing on a folder of your own while nobody is there",
+            dir.display()
+        ));
+        return;
+    }
     let runs = item.program().filter(|_| item.is_there());
-    if runs.as_ref().is_some_and(|p| p.is_file()) {
+    let person = ctx.host.login_items().map(|at| at.home).unwrap_or_default();
+    let stays = |other: &PathBuf| {
+        let own = own(ctx).unwrap_or_default();
+        let this = (own.as_path(), crate::ctx::VERSION);
+        other.is_file() && !takes_over(this, other, &at_login::load(&ctx.home), &person)
+    };
+    if runs.as_ref().is_some_and(stays) {
         return;
     }
     match put(ctx, &item) {
@@ -100,5 +153,50 @@ pub(crate) fn at_up(ctx: &Ctx<'_>, notices: &mut Notices) {
             "your projects will not come back by themselves after a restart: {}: {e}",
             item.file().display()
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_an_installed_doze_takes_the_item_and_never_from_a_newer_one() {
+        let (app, brew) = (
+            "/Applications/Doze.app/Contents/MacOS/doze-app",
+            "/opt/homebrew/bin/doze",
+        );
+        let build = "/Users/me/code/doze/target/debug/doze";
+        let ran = |program: &str, version: &str| at_login::AtLogin {
+            program: program.into(),
+            version: version.into(),
+            ..at_login::AtLogin::default()
+        };
+        let unknown = at_login::AtLogin::default();
+        for (own, version, other, last, takes) in [
+            (app, "0.5.0", build, &unknown, true),
+            (build, "0.5.0", app, &ran(app, "0.4.0"), false),
+            (app, "0.5.0", brew, &unknown, false),
+            (app, "0.5.0", brew, &ran(brew, "0.4.9"), true),
+            (app, "0.5.0", brew, &ran(brew, "0.10.0"), false),
+            (app, "0.5.0", brew, &ran(brew, "0.5.0"), false),
+            (
+                app,
+                "0.5.0",
+                brew,
+                &ran("/usr/local/bin/doze", "0.4.0"),
+                false,
+            ),
+            (app, "dev", brew, &ran(brew, "0.4.0"), false),
+            (app, "0.5.0", app, &ran(app, "0.4.0"), false),
+        ] {
+            let took = takes_over(
+                (Path::new(own), version),
+                Path::new(other),
+                last,
+                Path::new("/Users/me"),
+            );
+            assert_eq!(took, takes, "{own} {version} from {other}");
+        }
     }
 }

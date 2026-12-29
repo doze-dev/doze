@@ -21,7 +21,9 @@ use doze_daemon::{ctl, started_pins};
 use doze_fetch::lock::Lock;
 use doze_fetch::modules::Modules;
 use doze_fetch::registry::source::Source;
-use std::path::Path;
+use std::collections::VecDeque;
+use std::ffi::{OsStr, OsString};
+use std::path::{Component, Path, PathBuf};
 
 /// The project's file is there to be read.
 pub(super) fn is_there(ctx: &Ctx<'_>, config: &Path) -> Result<(), String> {
@@ -60,12 +62,79 @@ fn asked_about(exe: &Path, person: &Path, config: &Path) -> Option<&'static str>
     if exe.to_string_lossy().contains(".app/Contents/MacOS/") {
         return None;
     }
-    // Not resolved: that would read them.
-    let mut all = ASKED_ABOUT.iter();
-    let place = all.find(|(dir, _)| config.starts_with(person.join(dir)));
-    place
-        .map(|(_, called)| *called)
-        .or_else(|| config.starts_with("/Volumes").then_some("disk"))
+    // Those of the person's folder are reached by its other name too, where it is a link itself.
+    let mut persons = vec![person.to_path_buf()];
+    persons.extend(std::fs::canonicalize(person));
+    let is_in = |at: &Path| {
+        let mut all = ASKED_ABOUT.iter();
+        let place = all.find(|(dir, _)| persons.iter().any(|p| is_under(at, &p.join(dir))));
+        place.map(|(_, called)| *called)
+    };
+    follow(config, &is_in)
+}
+
+/// How many links are followed before it is a circle, as the system counts.
+const LINKS: usize = 40;
+
+/// The first place on the way to `path` that `is_in` knows, or `disk` for another one than the system's. Links are followed
+/// one part of the path at a time, and nothing in such a place is looked at: a look is what macOS asks about.
+fn follow(path: &Path, is_in: &dyn Fn(&Path) -> Option<&'static str>) -> Option<&'static str> {
+    let mut left: VecDeque<OsString> = parts(path);
+    let (mut at, mut links) = (PathBuf::from("/"), 0);
+    while let Some(part) = left.pop_front() {
+        if part == ".." {
+            at.pop();
+            continue;
+        }
+        at.push(part);
+        if let Some(place) = is_in(&at) {
+            return Some(place);
+        }
+        let Ok(to) = std::fs::read_link(&at) else {
+            if at
+                .parent()
+                .is_some_and(|dir| is_under(dir, Path::new("/Volumes")))
+            {
+                return Some("disk");
+            }
+            // The system's own disk, by its other name.
+            if is_under(&at, Path::new("/System/Volumes/Data")) {
+                at = PathBuf::from("/");
+            }
+            continue;
+        };
+        links += 1;
+        if links > LINKS {
+            return None;
+        }
+        at.pop();
+        if to.is_absolute() {
+            at = PathBuf::from("/");
+        }
+        for part in parts(&to).into_iter().rev() {
+            left.push_front(part);
+        }
+    }
+    None
+}
+
+fn parts(path: &Path) -> VecDeque<OsString> {
+    let all = path.components().filter_map(|c| match c {
+        Component::Normal(p) => Some(p.to_owned()),
+        Component::ParentDir => Some(OsString::from("..")),
+        _ => None,
+    });
+    all.collect()
+}
+
+/// Whether `at` is `dir` or in it. A Mac's disk takes `desktop` for `Desktop`.
+fn is_under(at: &Path, dir: &Path) -> bool {
+    let same = |a: &OsStr, b: &OsStr| a.eq_ignore_ascii_case(b);
+    let mut at = at.components();
+    dir.components().all(|d| {
+        at.next()
+            .is_some_and(|a| same(a.as_os_str(), d.as_os_str()))
+    })
 }
 
 /// Whether the daemon of `stack`, whose record is in the state folder `dir`, may be started.
@@ -167,9 +236,51 @@ mod tests {
                 Some("iCloud Drive"),
             ),
             ("/Volumes/usb/shop/doze.hcl", Some("disk")),
+            ("/Users/me/desktop/shop/doze.hcl", Some("Desktop folder")),
+            (
+                "/System/Volumes/Data/Users/me/Documents/doze.hcl",
+                Some("Documents folder"),
+            ),
         ] {
             assert_eq!(asked_about(doze, person, Path::new(config)), asks);
             assert_eq!(asked_about(app, person, Path::new(config)), None);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_does_not_get_past_it() {
+        use std::os::unix::fs::symlink;
+        let person = std::env::temp_dir().join(format!("dz-asked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&person);
+        let person = person.as_path();
+        let code = person.join("code");
+        for dir in [&person.join("Documents/shop"), &code.join("own")] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        symlink(person.join("Documents/shop"), code.join("whole")).unwrap();
+        symlink("../Documents", code.join("part")).unwrap();
+        symlink("own", code.join("fine")).unwrap();
+        symlink("whole", code.join("twice")).unwrap();
+        symlink("circle", code.join("circle")).unwrap();
+        // One that leads out again is not known, for what is in the folder is not looked at.
+        symlink(&code, person.join("Documents/out")).unwrap();
+        for (config, asks) in [
+            ("code/own/doze.hcl", None),
+            ("code/fine/doze.hcl", None),
+            ("code/circle/doze.hcl", None),
+            ("code/whole/doze.hcl", Some("Documents folder")),
+            ("code/twice/doze.hcl", Some("Documents folder")),
+            ("code/part/shop/doze.hcl", Some("Documents folder")),
+            ("Documents/out/own/doze.hcl", Some("Documents folder")),
+        ] {
+            let doze = Path::new("/opt/homebrew/bin/doze");
+            assert_eq!(
+                asked_about(doze, person, &person.join(config)),
+                asks,
+                "{config}"
+            );
+        }
+        std::fs::remove_dir_all(person).unwrap();
     }
 }

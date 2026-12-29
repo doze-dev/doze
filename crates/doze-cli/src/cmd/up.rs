@@ -138,7 +138,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let run = (&stack, cfg);
     let done = boot(ctx, mode, run, conn, (&closure, a.follow), lock)?;
     no_volume::once(&stack.run_dir(), cfg, notices);
-    crate::after_restart::item::at_up(ctx, notices);
+    crate::after_restart::item::at_up(ctx, &dir, notices);
     Ok(done)
 }
 
@@ -177,14 +177,22 @@ fn as_it_runs(notices: &mut Notices, (stack, cfg): (&Stack, &Config)) -> Option<
     Some(now)
 }
 
-/// How the running stack, as `snap` has it, differs from doze.hcl and from where its shared containers are reached now.
+/// How the running stack, as `snap` has it, differs from doze.hcl, from where its shared containers are reached now, and from
+/// one that a person started.
 fn drift(
     ctx: &Ctx<'_>,
     (stack, cfg): (&Stack, &Config),
     (conn, snap): (&Connection, Option<&Snapshot>),
 ) -> Drift {
     let now = snap.map_or(&[][..], |s| &s.instances);
-    Drift::of(stack, cfg, conn).with_moved(shares::moved(ctx, cfg, now))
+    let awake = now.iter().any(|v| crate::cmd::status::awake(&v.state));
+    // The app has an environment of its own, which is no terminal's.
+    let by_app = ctx.var(doze_os::shell_env::NOTE_ENV).is_some();
+    let no_terminal =
+        snap.is_some() && !awake && !by_app && crate::after_restart::runs_asleep(stack.key.dir());
+    Drift::of(stack, cfg, conn)
+        .with_moved(shares::moved(ctx, cfg, now))
+        .with_terminal(no_terminal)
 }
 
 /// Asks about the data that a start would take from another project, or leave behind; `Some`: the answer was no.

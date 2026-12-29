@@ -192,7 +192,21 @@ impl On<'_> {
         }
         drop(TcpStream::connect(("127.0.0.1", self.port)).expect("nothing answers"));
         until("a connection wakes web", || self.ran("web"));
-        assert!(!self.ran("worker") && !self.ran("seed"));
+        // It ran before too, and nothing else would wake it.
+        until("worker wakes with it", || self.ran("worker"));
+        assert!(!self.ran("seed"));
+    }
+
+    fn pid(&self) -> Option<u32> {
+        doze_daemon::state_folder::identify(self.record().dir())
+    }
+
+    /// What the status shows of `block`.
+    fn is(&self, block: &str, state: &str) -> bool {
+        let status = self.doze(&["status"]).said;
+        status
+            .lines()
+            .any(|l| l.contains(block) && l.contains(state))
     }
 }
 
@@ -206,8 +220,233 @@ fn a_power_loss_brings_it_back_asleep_and_the_next_one_too() {
         c.restarts();
         p.is_back_asleep();
     }
-    let status = p.doze(&["status"]);
-    assert!(status.said.contains("doze wake worker"), "{}", status.said);
+}
+
+/// A queue would fill for a worker that nobody sees asleep. To look at the project is no use of it.
+#[test]
+fn a_worker_wakes_with_the_first_use_and_not_with_a_look() {
+    let c = Computer::new("worker");
+    let p = c.project("shop");
+    p.up();
+    p.power_loss();
+    c.restarts();
+    let status = p.doze(&["status"]).said;
+    let waits = "worker wakes with the first use of the project";
+    assert!(status.contains(waits), "{status}");
+    assert!(!status.contains("doze wake worker"), "{status}");
+    p.doze(&["--json", "status"]);
+    p.doze(&["logs", "web"]);
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(!p.ran("web") && !p.ran("worker"));
+    assert!(p.doze(&["wake", "web"]).ok);
+    until("worker ran", || p.ran("worker"));
+    until("it is said no more", || {
+        !p.doze(&["status"]).said.contains(waits)
+    });
+}
+
+#[test]
+fn what_was_off_or_pinned_is_so_again() {
+    let c = Computer::new("kept");
+    let p = c.project("shop");
+    p.write("\napp \"jobs\" {\n  run = \"echo up > jobs.ran && exec sleep 600\"\n}\n");
+    p.up();
+    assert!(p.doze(&["off", "jobs"]).ok && p.doze(&["pin", "web"]).ok);
+    p.power_loss();
+    let _ = std::fs::remove_file(p.dir.join("jobs.ran"));
+    c.restarts();
+    assert!(p.is("jobs", "off"));
+    p.is_back_asleep();
+    assert!(p.doze(&["status"]).said.contains("pinned"));
+    assert!(p.is("jobs", "off") && !p.ran("jobs"));
+    // A person's own start begins anew, as ever.
+    assert!(p.doze(&["down"]).ok);
+    p.up();
+    assert!(!p.is("jobs", "off"));
+}
+
+const CANARY: &str = "canary-5b1f";
+
+/// Every file under `dir` that has [`CANARY`] in it.
+fn with_canary(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for at in std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()) {
+        if at.is_dir() {
+            out.extend(with_canary(&at));
+        } else if at.is_file() {
+            let all = std::fs::read(&at).unwrap_or_default();
+            let has = all.windows(CANARY.len()).any(|w| w == CANARY.as_bytes());
+            out.extend(has.then_some(at));
+        }
+    }
+    out
+}
+
+/// The person's shell sets `line`, whichever shell it is.
+fn shell(c: &Computer, line: &str) {
+    for file in [".zshrc", ".profile"] {
+        std::fs::write(c.root.join(file), format!("{line}\n")).unwrap();
+    }
+}
+
+/// A project whose app writes down what it was given.
+fn with_key<'a>(c: &'a Computer) -> On<'a> {
+    let p = c.project("shop");
+    let hcl = format!(
+        "app \"web\" {{\n  run  = \"echo \\\"$MYKEY.$TERMKEY\\\" > key; echo up | tee web.ran && exec sleep 600\"\n  port = {}\n  ready = log(\"up\")\n}}\n",
+        p.port
+    );
+    std::fs::write(p.dir.join("doze.hcl"), hcl).unwrap();
+    p
+}
+
+#[test]
+fn an_app_gets_what_the_persons_shell_sets_and_it_is_written_nowhere() {
+    let c = Computer::new("shell");
+    shell(&c, &format!("export MYKEY={CANARY}"));
+    let p = with_key(&c);
+    p.up();
+    p.power_loss();
+    // As on Ubuntu, where everything has this from the start.
+    c.env
+        .replace(vec![("PATH", "/usr/bin:/bin:/usr/games:/snap/bin")]);
+    c.restarts();
+    drop(TcpStream::connect(("127.0.0.1", p.port)).unwrap());
+    until("web ran", || p.ran("web"));
+    let key = std::fs::read_to_string(p.dir.join("key")).unwrap();
+    assert_eq!(key.trim(), format!("{CANARY}."));
+    let mut said = String::new();
+    for command in [&["status"][..], &["doctor", "--look", "-v"], &["bug"]] {
+        said.push_str(&p.doze(command).said);
+    }
+    assert!(!said.contains(CANARY), "{said}");
+    let mut own = with_canary(&c.root);
+    own.retain(|f| ![".zshrc", ".profile", "key"].iter().any(|n| f.ends_with(n)));
+    assert!(own.is_empty(), "{own:?}");
+}
+
+#[test]
+fn an_up_gives_it_the_terminals_environment_while_nothing_is_awake() {
+    let c = Computer::new("term");
+    let p = with_key(&c);
+    p.up();
+    p.power_loss();
+    c.restarts();
+    let back = p.pid();
+    c.env.replace(vec![("TERMKEY", "here")]);
+    let plan = p.doze(&["up", "--dry-run"]).said;
+    let why = "without the environment of this terminal";
+    assert!(plan.contains(why), "{plan}");
+    assert_eq!(p.pid(), back);
+    let said = p.up().said;
+    assert!(said.contains(why), "{said}");
+    let key = std::fs::read_to_string(p.dir.join("key")).unwrap();
+    assert_eq!(key.trim(), ".here");
+    let mine = p.pid();
+    assert!(mine.is_some() && mine != back);
+    p.doze(&["sleep"]);
+    p.doze(&["up"]);
+    assert_eq!(p.pid(), mine, "a person had started it");
+
+    // One that is in use is not stopped for it.
+    p.power_loss();
+    c.restarts();
+    let back = p.pid();
+    drop(TcpStream::connect(("127.0.0.1", p.port)).unwrap());
+    until("web ran", || p.ran("web"));
+    p.doze(&["up"]);
+    assert_eq!(p.pid(), back);
+}
+
+#[test]
+fn a_shell_that_fails_is_said_and_the_project_is_back() {
+    let c = Computer::new("nosh");
+    let p = c.project("shop");
+    p.up();
+    p.power_loss();
+    shell(&c, "exit 3");
+    c.restarts();
+    let why = "without the environment of your shell";
+    for command in [&["status"][..], &["doctor", "--look"]] {
+        let said = p.doze(command).said;
+        assert!(said.contains(why), "{command:?}: {said}");
+    }
+    p.is_back_asleep();
+}
+
+#[test]
+fn an_item_that_did_not_run_is_said_with_where_to_look() {
+    let c = Computer::new("missed");
+    let p = c.project("shop");
+    p.up();
+    p.power_loss();
+    c.boot.borrow_mut().push('+');
+    let look = if cfg!(target_os = "macos") {
+        "System Settings, General, Login Items"
+    } else {
+        "systemctl --user status"
+    };
+    for command in [&["status"][..], &["doctor", "--look"], &["settings"]] {
+        let said = p.doze(command).said;
+        assert!(said.contains(look), "{command:?}: {said}");
+    }
+    // The person may have wanted that: an up writes no item.
+    let [item] = c.items().try_into().unwrap();
+    let written = std::fs::metadata(item.file()).unwrap().modified().unwrap();
+    p.up();
+    let now = std::fs::metadata(item.file()).unwrap().modified().unwrap();
+    assert_eq!(now, written);
+    assert!(!p.doze(&["settings"]).said.contains(look));
+}
+
+#[test]
+fn a_project_with_its_data_elsewhere_is_said_not_to_come_back() {
+    let c = Computer::new("else");
+    let p = c.project("shop");
+    p.write(&format!(
+        "\ndata_dir = \"{}\"\n",
+        c.root.join("elsewhere").display()
+    ));
+    let ran = p.doze(&["up"]);
+    assert!(ran.ok, "{}", ran.said);
+    let end = || p.doze(&["down"]);
+    let said = ran.said.contains("does not come back by itself");
+    let promised = ran.said.contains("your projects come back");
+    assert!(end().ok);
+    assert!(said && !promised, "{}", ran.said);
+}
+
+#[test]
+fn settings_that_cannot_be_read_and_an_item_that_leads_nowhere_are_said() {
+    let c = Computer::new("settings");
+    let p = c.project("shop");
+    p.up();
+    let [item] = c.items().try_into().unwrap();
+    item.put(&c.root.join("moved/doze")).unwrap();
+    let said = p.doze(&["settings"]).said;
+    assert!(said.contains("moved/doze, which is gone"), "{said}");
+    std::fs::write(c.home().join("settings.json"), "{").unwrap();
+    let said = p.doze(&["settings"]).said;
+    assert!(said.contains("settings.json cannot be read"), "{said}");
+}
+
+#[test]
+fn a_deleted_project_is_said_once_and_then_forgotten() {
+    let c = Computer::new("deleted");
+    let p = c.project("shop");
+    p.up();
+    p.power_loss();
+    std::fs::remove_dir_all(&p.dir).unwrap();
+    c.restarts();
+    let doctor = || c.doze_in(&c.root, &["doctor", "--look"]).said;
+    let said = doctor();
+    assert!(said.contains("if you deleted it"), "{said}");
+    assert!(!said.contains("starts it"), "{said}");
+    c.restarts();
+    assert!(!doctor().contains("after the restart"));
+    // It stays forgotten.
+    c.restarts();
+    assert!(!doctor().contains("after the restart"));
 }
 
 #[test]
@@ -425,6 +664,7 @@ fn containers_come_back_without_their_engine() {
     // No engine is there, so its containers do not start. The project runs all the same.
     p.doze(&["up"]);
     assert!(p.runs());
+    assert!(p.doze(&["off", "db"]).ok);
     p.power_loss();
     let shared = doze_projects::shared::key(&c.home());
     let its = || doze_daemon::state_folder::identify(shared.dir());
@@ -442,12 +682,7 @@ fn containers_come_back_without_their_engine() {
     docker.set_nonblocking(true).unwrap();
     c.restarts();
     p.is_back_asleep();
-    let status = p.doze(&["status"]).said;
-    let asleep = |name: &str| {
-        let mut lines = status.lines();
-        lines.any(|l| l.contains(name) && l.contains("asleep"))
-    };
-    assert!(asleep("db") && asleep("cache"), "{status}");
+    assert!(p.is("db", "off") && p.is("cache", "asleep"));
     if let Some(pid) = its() {
         doze_os::process::kill(pid).unwrap();
     }

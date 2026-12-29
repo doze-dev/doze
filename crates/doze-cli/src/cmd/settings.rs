@@ -24,6 +24,9 @@ pub struct Listing {
     /// Why nothing does although it is on; empty otherwise.
     #[serde(skip_serializing_if = "str::is_empty")]
     not_here: &'static str,
+    /// What is wrong with it, for a person; empty otherwise.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    problem: String,
 }
 
 impl Listing {
@@ -36,6 +39,7 @@ impl Listing {
                 .map(|i| i.file().display().to_string())
                 .unwrap_or_default(),
             not_here: item::wanted(ctx).err().filter(|_| on).unwrap_or_default(),
+            problem: problem(ctx, on).unwrap_or_default(),
         }
     }
 
@@ -60,8 +64,28 @@ impl Listing {
         } else if !self.login_item.is_empty() {
             out.push_str(&format!("  by the login item {}\n", self.login_item));
         }
+        if !self.problem.is_empty() {
+            out.push_str(&format!("  {}\n", p.warn(&self.problem)));
+        }
         out
     }
+}
+
+/// What a person would not see otherwise: the settings cannot be read, or the item does not do its work.
+fn problem(ctx: &Ctx<'_>, on: bool) -> Option<String> {
+    if !on {
+        return settings::broken(&ctx.home);
+    }
+    let there = item::all(ctx);
+    let runs = there.first()?.program();
+    if !runs.is_some_and(|p| p.is_file()) {
+        return Some(doze_os::after_restart::did_not_run(&there));
+    }
+    let all = doze_projects::list(&ctx.home);
+    let why = all
+        .iter()
+        .find_map(|p| crate::after_restart::missed(ctx, p));
+    why.map(|why| format!("at the last login {why}"))
 }
 
 pub(crate) fn run(ctx: &Ctx<'_>, a: &Settings, notices: &mut Notices) -> Outcome {

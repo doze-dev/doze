@@ -35,6 +35,8 @@ pub(crate) struct Drift {
     same_text: bool,
     /// The daemon is another doze's, and its record cannot say what was edited: who started it, in words.
     another: Option<String>,
+    /// The login item started it, so it has not what this terminal's environment has ([`Self::with_terminal`]).
+    no_terminal: bool,
     /// Which blocks differ is not known: there is no record of them, or it is another doze's.
     unnamed: bool,
     since: Since,
@@ -138,6 +140,14 @@ impl Drift {
         Drift { moved, ..self }
     }
 
+    /// With `no_terminal`: the daemon came back after a restart, nothing of it is awake, and a person is at a terminal.
+    pub(crate) fn with_terminal(self, no_terminal: bool) -> Drift {
+        Drift {
+            no_terminal,
+            ..self
+        }
+    }
+
     fn between(
         then: &std::collections::BTreeMap<String, doze_config::BlockPrint>,
         now: &std::collections::BTreeMap<String, doze_config::BlockPrint>,
@@ -165,7 +175,12 @@ impl Drift {
     /// Why a running daemon must be restarted to read doze.hcl again, said in a line (`search is new in doze.hcl`);
     /// `None` when nothing that takes a restart differs ([`Self::urls`] does not).
     pub(crate) fn reason(&self) -> Option<String> {
-        let all: Vec<String> = self.another.iter().cloned().chain(self.edits()).collect();
+        let mut all: Vec<String> = self.another.iter().cloned().chain(self.edits()).collect();
+        if self.no_terminal {
+            all.push(
+                "it came back after the restart, without the environment of this terminal".into(),
+            );
+        }
         (!all.is_empty()).then(|| all.join("; "))
     }
 
@@ -445,13 +460,13 @@ fn was(are: &str) -> &'static str {
     }
 }
 
-/// The modules, as doze.lock names them, that the blocks of `cfg` that `of` picks run. A pin that no block has stays in
-/// doze.lock, and nothing runs it.
 /// The sources of the modules `cfg` uses.
 pub(crate) fn module_sources(cfg: &doze_config::Config) -> Vec<String> {
     pinned_by(cfg, |_| true)
 }
 
+/// The modules, as doze.lock names them, that the blocks of `cfg` that `of` picks run. A pin that no block has stays in
+/// doze.lock, and nothing runs it.
 fn pinned_by(
     cfg: &doze_config::Config,
     of: impl Fn(&doze_config::Instance) -> bool,
