@@ -81,7 +81,7 @@ pub fn write(text: &str, name: &str) -> Result<Written, No> {
     })
 }
 
-/// `text`, in which [`write`] wrote `name`, with what was there `before`, or without what was `added`; `None`: it says
+/// `text`, in which [`write()`] wrote `name`, with what was there `before`, or without what was `added`; `None`: it says
 /// another name by now, or none, and that is a person's.
 ///
 /// # Errors

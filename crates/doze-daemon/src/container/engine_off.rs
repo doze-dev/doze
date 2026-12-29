@@ -19,6 +19,30 @@ pub struct Prepared {
     pub private: super::request::Private,
 }
 
+/// A connection to the engine: there is never one here.
+#[derive(Debug)]
+pub enum Client {}
+
+impl Client {
+    /// Nothing is asked, so nothing is given up.
+    pub fn give_up_at(&mut self, _at: std::time::Instant) {
+        match *self {}
+    }
+}
+
+/// Refused: no engine answers here.
+pub fn connect_within(_socket: &Path, _limit: std::time::Duration) -> Result<Client, String> {
+    Err(NOT_HERE.into())
+}
+
+/// The same.
+pub fn inspect(
+    _c: &mut Client,
+    _name: &str,
+) -> Result<Option<doze_containers_proto::control::ContainerView>, String> {
+    Err(NOT_HERE.into())
+}
+
 /// No container ever ran here.
 pub(crate) fn find(
     _socket: &Path,

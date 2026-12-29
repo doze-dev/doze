@@ -1,12 +1,12 @@
 //! What a load was made of: the files' text and the value of each variable it asked for, as prints. The prints of what came
-//! out of it ([`crate::fingerprint`]) hold good within one build of doze alone. These are of what people edit, and every
+//! out of it (`crate::fingerprint`) hold good within one build of doze alone. These are of what people edit, and every
 //! build makes them alike, so they tell an edit from another reading of the same file, and a variable from the file.
 
 use crate::files::Files;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
-/// By what each is of: [`FILES`], `env NAME` and `var NAME`.
+/// By what each is of: `FILES`, `env NAME` and `var NAME`.
 pub type Inputs = BTreeMap<String, String>;
 
 /// The text of all files.

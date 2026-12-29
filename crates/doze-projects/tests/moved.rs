@@ -6,9 +6,9 @@
     clippy::panic
 )]
 
-use doze_projects::moved::{
-    Here, How, all_before, is_anothers_now, left, note_folder, note_left, ran_here,
-};
+#[cfg(unix)]
+use doze_projects::moved::is_anothers_now;
+use doze_projects::moved::{Here, How, all_before, left, note_folder, note_left, ran_here};
 use doze_projects::{StackKey, update};
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
