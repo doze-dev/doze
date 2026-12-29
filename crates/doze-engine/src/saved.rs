@@ -24,7 +24,7 @@ use crate::own_files::{Next, Own, What};
 use crate::saved_since::{Moves, Read};
 use crate::stack::{Kind, Service, When};
 use crate::state::State;
-use crate::watch::{Moved, React, Set, Watching};
+use crate::watch::{Moved, One, React, Set, Watching};
 use doze_module_proto::msg::health::{Condition, Level};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -63,11 +63,12 @@ pub(crate) struct Saves {
 }
 
 impl Saves {
-    /// `path` moved, first `at` this time since the program was started.
-    fn moved(&mut self, path: PathBuf, at: Option<Instant>) {
-        let moves = self.again.entry(path).or_default();
+    /// `one` moved, or is to be looked at again.
+    fn moved(&mut self, one: One) {
+        let moves = self.again.entry(one.path).or_default();
         moves.times += 1;
-        let at = at.filter(|at| self.own.is_since_the_start(*at));
+        moves.place = moves.place.take().or(one.place);
+        let at = one.first.filter(|at| self.own.is_since_the_start(*at));
         moves.first = moves.first.or(at);
     }
 
@@ -181,12 +182,21 @@ pub(crate) fn start_is_over(e: &Engine, name: &str) {
         if let Some(file) = env_file.filter(|_| saves.given.0.is_some())
             && !saves.again.contains_key(&file)
         {
-            saves.moved(file, Some(Instant::now()));
+            saves.moved(now(file));
         }
         (!saves.busy && !saves.again.is_empty()).then_some(())
     });
     if some.is_some() {
         doze_os::task::spawn(saved(e.clone(), name.to_owned(), Vec::new()));
+    }
+}
+
+/// `path`, to be looked at now.
+fn now(path: PathBuf) -> One {
+    One {
+        path,
+        first: Some(Instant::now()),
+        place: None,
     }
 }
 
@@ -226,9 +236,7 @@ async fn saved(e: Engine, name: String, paths: Moved) {
         if saves.watching.is_none() {
             return false;
         }
-        for (path, at) in paths {
-            saves.moved(path, at);
-        }
+        paths.into_iter().for_each(|one| saves.moved(one));
         if saves.busy || starting {
             return false;
         }
@@ -351,7 +359,7 @@ fn hold(e: &Engine, name: &str, files: Vec<(PathBuf, Option<(Duration, u64)>)>) 
                 Some(own.wait_is_over(&path, turn))
             });
             if due == Some(true) {
-                saved(e, name, vec![(path, Some(Instant::now()))]).await;
+                saved(e, name, vec![now(path)]).await;
             }
         });
     }

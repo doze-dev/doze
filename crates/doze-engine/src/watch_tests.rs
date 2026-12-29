@@ -25,6 +25,7 @@ fn snap(files: &[(&str, u64)]) -> Snapshot {
             size: *n,
             modified: None,
             changed: None,
+            born: None,
             folder: false,
         };
         (PathBuf::from(p), print)
@@ -44,7 +45,7 @@ fn a_file_that_never_settles_is_not_reported_with_a_save_beside_it() {
         assert!(track.look(snap(&[("a.ts", 1), ("app.log", size)]), now));
         reported.extend(track.settled(false, now).into_iter().flatten());
     }
-    let paths = |of: Moved| -> Vec<PathBuf> { of.into_iter().map(|m| m.0).collect() };
+    let paths = |of: Moved| -> Vec<PathBuf> { of.into_iter().map(|m| m.path).collect() };
     assert_eq!(paths(reported), [PathBuf::from("a.ts")]);
     let last = track.settled(true, now).unwrap();
     assert_eq!(paths(last), [PathBuf::from("app.log")]);

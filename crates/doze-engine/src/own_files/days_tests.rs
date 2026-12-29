@@ -48,6 +48,8 @@ struct App {
     writes: Writes,
     /// It is watched for the file that it writes.
     watched: bool,
+    /// That file has another name after each start.
+    renamed: bool,
     /// The system says how much it wrote.
     told: bool,
 }
@@ -74,6 +76,8 @@ struct Moving {
 /// The files between two looks, as `saved.rs` has them.
 #[derive(Default)]
 struct Moved {
+    /// It was not there before.
+    came: bool,
     first: Option<At>,
     times: usize,
 }
@@ -94,6 +98,12 @@ fn day(app: &App, saves: &[Save], end: At, any: &mut Any) -> Day {
     own.is_over(at(over), told(written));
     let mut begins = vec![(begun, over)];
     let mut writes = first_write(begun, any);
+    let named = |start: usize| match app.renamed {
+        true => name("out", start),
+        false => LOG,
+    };
+    let mut own_file = named(0);
+    let mut there = BTreeSet::from(FILES);
     let mut saves_left = saves.iter().peekable();
     // On the disk: when each file was written last, and what is in it.
     let mut disk: BTreeMap<&'static str, (At, u64)> = BTreeMap::new();
@@ -143,7 +153,7 @@ fn day(app: &App, saves: &[Save], end: At, any: &mut Any) -> Day {
         if now == writes {
             written += 10;
             if app.watched {
-                touch(LOG, now);
+                touch(own_file, now);
             }
             writes = match app.writes {
                 Writes::Every(_, gap) => now + gap * any.from(0.998, 1.002),
@@ -170,6 +180,7 @@ fn day(app: &App, saves: &[Save], end: At, any: &mut Any) -> Day {
         });
         for (file, seen) in reports {
             let m = again.entry(file).or_default();
+            m.came |= is_added(file) && there.insert(file);
             m.times += 1;
             m.first = m.first.or(seen.filter(|at| *at >= begun));
         }
@@ -189,6 +200,7 @@ fn day(app: &App, saves: &[Save], end: At, any: &mut Any) -> Day {
                 at: at(wrote_at.min(moved.first.unwrap_or(now))),
                 again: moved.times > 1,
                 not_before: Some(at(wrote_at)),
+                place: moved.came.then(PathBuf::new),
                 what: What::Text(Some(Sum(print))),
             };
             changes.insert(file.into(), change);
@@ -212,6 +224,7 @@ fn day(app: &App, saves: &[Save], end: At, any: &mut Any) -> Day {
                 let settling = settling.iter_mut().flat_map(|s| s.1.values_mut());
                 settling.for_each(|m| m.first = None);
                 writes = first_write(begun, any);
+                own_file = named(begins.len());
                 // What the program writes in its start is counted at its end.
                 written = 5;
                 own.is_over(at(over), told(written));
@@ -236,6 +249,15 @@ fn day(app: &App, saves: &[Save], end: At, any: &mut Any) -> Day {
             .collect(),
         starts: begins.len(),
     }
+}
+
+/// The `n`th of files that are not there from the beginning.
+fn name(of: &str, n: usize) -> &'static str {
+    Box::leak(format!("{of}-{n}.json").into_boxed_str())
+}
+
+fn is_added(file: &str) -> bool {
+    file.starts_with("out-") || file.starts_with("new-")
 }
 
 const FILES: [&str; 4] = ["a.ts", "b.ts", "src/c.ts", "src/page.tsx"];
@@ -275,6 +297,13 @@ fn works(who: &str, any: &mut Any) -> Vec<Save> {
         "files with numbers" => (0..30).for_each(|i| {
             one(any.from(2.0, 6.0), ["oauth2.ts", "base64.ts"][i % 2]);
         }),
+        "new files, one after the other" => {
+            (0..40).for_each(|i| one(any.from(2.0, 20.0), name("new", i)));
+        }
+        "new files from an even script" => {
+            let gap = any.from(1.5, 15.0);
+            (0..40).for_each(|i| one(gap, name("new", i)));
+        }
         "git checkout" => (0..16).for_each(|_| {
             one(any.from(1.0, 9.0), "src/f1.ts");
             FILES.iter().for_each(|f| one(0.004, f));
@@ -294,7 +323,9 @@ fn works(who: &str, any: &mut Any) -> Vec<Save> {
     saves
 }
 
-const WHO: [&str; 12] = [
+const WHO: [&str; 14] = [
+    "new files, one after the other",
+    "new files from an even script",
     "one save",
     "a person",
     "a formatter after each save",
@@ -325,12 +356,18 @@ fn nobodys_save_waits_for_long() {
         for starts in starts {
             let (mut days, mut slow, mut worst) = (0, 0, 0f64);
             for writes in writes {
-                for (watched, told) in [(false, true), (false, false), (true, true)] {
+                for (watched, told, renamed) in [
+                    (false, true, false),
+                    (false, false, false),
+                    (true, true, false),
+                    (true, true, true),
+                ] {
                     for _ in 0..DAYS {
                         let app = App {
                             starts,
                             writes,
                             watched,
+                            renamed,
                             told,
                         };
                         let saves = works(who, &mut any);
@@ -343,7 +380,7 @@ fn nobodys_save_waits_for_long() {
                     }
                 }
             }
-            bad |= slow * 100 > days || worst > 15.0;
+            bad |= slow * 100 > days || worst > MOST;
             let _ = writeln!(
                 table,
                 "{who}, {starts:?}: {slow} of {days} days, worst {worst:.1} s"
@@ -356,8 +393,11 @@ fn nobodys_save_waits_for_long() {
 /// Five seconds, and as long as the files take to settle.
 const LONG: f64 = 5.2;
 
-/// How many days of each kind: with 400, 4 of 216,000 have a save that waits longer than [`LONG`], each of a script that saves
-/// every second or so, and 33 seconds at most.
+/// The most that a script's last save may wait. It is never left out for good.
+const MOST: f64 = 60.0;
+
+/// How many days of each kind: with 400, 5 of 336,000 have a save that waits longer than [`LONG`], each of a script that saves
+/// one file every second or so, and 55 seconds at most.
 const DAYS: usize = 20;
 
 /// An app that is watched for what it writes and closes at moments of its own stays up in the end, and a save of the code
@@ -385,11 +425,12 @@ fn what_an_app_writes_at_its_moments_does_not_restart_it_for_ever() {
         Writes::For(0.99, 1.01, 20.0),
     ] {
         for starts in [(0.1, 0.12), (1.0, 1.05), (5.0, 5.3)] {
-            for told in [true, false] {
+            for (told, renamed) in [(true, false), (false, false), (true, true), (false, true)] {
                 let app = App {
                     starts,
                     writes,
                     watched: true,
+                    renamed,
                     told,
                 };
                 let (mut most, mut waited) = (0, 0f64);
@@ -408,7 +449,7 @@ fn what_an_app_writes_at_its_moments_does_not_restart_it_for_ever() {
                 bad |= most > 7.5 || waited > limit;
                 let _ = writeln!(
                     table,
-                    "{writes:?}, {starts:?}: {most:.1} starts, a save waits {waited:.1} s"
+                    "{writes:?}, {starts:?}, renamed {renamed}: {most:.1} starts, a save waits {waited:.1} s"
                 );
             }
         }

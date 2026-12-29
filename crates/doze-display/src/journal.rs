@@ -97,6 +97,8 @@ impl Cause {
     pub fn from_folder(self, dir: &std::path::Path) -> Self {
         match self {
             Self::Watch(path) => match std::path::Path::new(&path).strip_prefix(dir) {
+                // The folder itself has no name beside it.
+                Ok(near) if near.as_os_str().is_empty() => Self::Watch(path),
                 Ok(near) => Self::Watch(near.display().to_string()),
                 Err(_) => Self::Watch(path),
             },

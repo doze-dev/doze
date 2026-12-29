@@ -62,7 +62,8 @@ impl Set {
     }
 
     /// Whether `path` is a file of this set.
-    pub(crate) fn has(&self, path: &Path) -> bool {
+    #[must_use]
+    pub fn has(&self, path: &Path) -> bool {
         let rel = self.within(path);
         let matches = |rel: &String| {
             let mut globs = self.looked_for().map(|g| inputs::slashed(g));
@@ -98,7 +99,9 @@ struct Print {
     /// When it, or its name, last changed ([`crate::saved_since::changed_at`]). It is no part of the comparison, for that is also when
     /// somebody only made it readable, say.
     changed: Option<SystemTime>,
-    /// It says one thing only: that something was put there or removed before the first look.
+    /// When it was made, where the disk says so.
+    born: Option<SystemTime>,
+    /// It is no file that changes, but where files come to.
     folder: bool,
 }
 
@@ -119,8 +122,18 @@ fn changed(prev: &Snapshot, cur: &Snapshot) -> BTreeSet<PathBuf> {
     files.map(|(p, _)| p.clone()).collect()
 }
 
-/// The files of a settled change, in order, each with when it was first written since the program was started; `None`: only before.
-pub(crate) type Moved = Vec<(PathBuf, Option<std::time::Instant>)>;
+/// A file of a settled change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct One {
+    pub(crate) path: PathBuf,
+    /// When it was first written since the program was started; `None`: only before.
+    pub(crate) first: Option<std::time::Instant>,
+    /// It was not there before, or is gone: the nearest folder above it that was there and still is.
+    pub(crate) place: Option<PathBuf>,
+}
+
+/// The files of a settled change, in order.
+pub(crate) type Moved = Vec<One>;
 
 /// A file of a change that still settles.
 #[derive(Debug)]
@@ -128,17 +141,27 @@ struct Moving {
     first: Option<std::time::Instant>,
     /// When it was last seen to have moved.
     last: tokio::time::Instant,
+    /// It was there before it moved.
+    was: bool,
+    place: PathBuf,
 }
 
-/// The files of a first look that were written, or put there, from `begun` on, and the folders that one was removed from:
-/// those that changed though nothing in them is new. A time that is still to come says nothing.
+/// The nearest folder above `path` that `stays`, else the one it is in.
+fn place(path: &Path, stays: impl Fn(&PathBuf) -> bool) -> PathBuf {
+    let mut above = path.ancestors().skip(1).map(Path::to_path_buf);
+    let near = above.find(stays);
+    near.unwrap_or_else(|| path.parent().unwrap_or(path).to_path_buf())
+}
+
+/// The files of a first look that were written, or put there, from `begun` on. A time that is still to come says nothing. One
+/// that was removed since is not known: that its folder changed can be for a file that no glob matches.
 fn written_since(begun: SystemTime, cur: &Snapshot) -> BTreeSet<PathBuf> {
     let now = SystemTime::now();
     let since = |print: &Print| print.changed.is_some_and(|t| t > begun && t <= now);
-    let mut new: BTreeMap<_, _> = cur.iter().filter(|(_, print)| since(print)).collect();
-    let has_new: BTreeSet<_> = new.keys().filter_map(|p| p.parent()).collect();
-    new.retain(|p, print| !print.folder || !has_new.contains(p.as_path()));
-    new.into_keys().cloned().collect()
+    let new = cur
+        .iter()
+        .filter(|(_, print)| !print.folder && since(print));
+    new.map(|(p, _)| p.clone()).collect()
 }
 
 /// One watcher's memory between looks: what it saw last, the files of a change still settling, and since when it does, when the
@@ -192,9 +215,13 @@ impl Tracker {
         }
         for p in moved {
             let at = self.since_the_start(cur.get(&p), now);
+            let was = self.was(&p, &cur);
+            let place = place(&p, |f| cur.contains_key(f) && self.was(f, &cur));
             let new = Moving {
                 first: None,
                 last: now,
+                was,
+                place,
             };
             let moving = self.pending.entry(p).or_insert(new);
             (moving.first, moving.last) = (moving.first.or(at), now);
@@ -202,6 +229,17 @@ impl Tracker {
         self.prev = Some(cur);
         self.last_change = now;
         true
+    }
+
+    /// Whether `path` was there at the last look, or, at the first one, when the watching began.
+    fn was(&self, path: &Path, cur: &Snapshot) -> bool {
+        match &self.prev {
+            Some(prev) => prev.contains_key(path),
+            None => {
+                let born = cur.get(path).and_then(|print| print.born);
+                born.is_none_or(|born| born <= self.begun)
+            }
+        }
     }
 
     /// When the file was written that a look found like this at `now`; `None`: before the program was started. A log goes on, so
@@ -236,7 +274,14 @@ impl Tracker {
         }
         let has = |_: &PathBuf, m: &mut Moving| quiet || m.last + SETTLE <= now;
         let settled = self.pending.extract_if(.., has);
-        let settled: Moved = settled.map(|(p, m)| (p, m.first)).collect();
+        let settled: Vec<_> = settled.collect();
+        let is = |p: &PathBuf| self.prev.as_ref().is_some_and(|now| now.contains_key(p));
+        let one = |(path, m): (PathBuf, Moving)| One {
+            place: (!m.was || !is(&path)).then_some(m.place),
+            first: m.first,
+            path,
+        };
+        let settled: Moved = settled.into_iter().map(one).collect();
         self.since = now;
         (!settled.is_empty()).then_some(settled)
     }

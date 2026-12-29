@@ -9,9 +9,11 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 /// How often a file was seen to change, and when first since the program was started.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Moves {
     pub(crate) first: Option<Instant>,
+    /// It came, or went ([`crate::watch::One::place`]).
+    pub(crate) place: Option<PathBuf>,
     pub(crate) times: usize,
 }
 
@@ -106,6 +108,7 @@ pub(crate) fn change(path: &Path, moves: Moves, what: What) -> Change {
         at: exact.map_or(at, |then| then.min(at)),
         again: moves.times > 1,
         not_before,
+        place: moves.place,
         what,
     }
 }

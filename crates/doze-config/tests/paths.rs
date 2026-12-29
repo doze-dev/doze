@@ -496,3 +496,37 @@ app "off" {
     // Not in the warnings of a load, which every command makes.
     assert!(!cfg.warnings.iter().any(|w| w.contains("matches no file")));
 }
+
+/// A `watch` that nothing is left of has one line, and so has a pattern that can leave nothing out.
+#[test]
+fn a_watch_that_leaves_everything_out_is_said() {
+    let said = |watch: &str| {
+        let src = format!("app \"web\" {{\n  run = \"x\"\n  watch = {watch}\n}}\n");
+        let p = Project::new("allout", &[("doze.hcl", &src), ("src/gen/a.ts", "")]);
+        doze_config::lint_globs::warnings(&p.load().unwrap())
+    };
+    for all in [
+        r#"["src/**/*", "!src"]"#,
+        r#"["!src/gen"]"#,
+        r#"["**/*.ts", "!**/*.ts"]"#,
+    ] {
+        let said = said(all);
+        let one =
+            said.len() == 1 && said[0].contains("the patterns of watch together match no file");
+        assert!(one, "{all}: {said:?}");
+    }
+    for none in ["!", "!/", "!!src/gen", "! src/gen", "!/src/gen"] {
+        let said = said(&format!("[\"src/**/*\", {none:?}]"));
+        let one =
+            said.len() == 1 && said[0].contains(&format!("watch {none:?} leaves nothing out"));
+        assert!(one, "{none}: {said:?}");
+    }
+    for good in [r#"["**/*", "!dist/**", "!**/app.log"]"#, r#"["src/**/*"]"#] {
+        assert_eq!(said(good), Vec::<String>::new(), "{good}");
+    }
+    let misspelt = said(r#"["scr/**", "!scr/gen"]"#);
+    assert!(
+        misspelt.len() == 1 && misspelt[0].contains("matches no file"),
+        "{misspelt:?}"
+    );
+}

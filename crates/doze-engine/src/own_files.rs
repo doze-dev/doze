@@ -7,7 +7,8 @@
 //!
 //! - A watched file that a program of the app has open for writing is its own ([`doze_os::meters::writes_to`]), and so is the
 //!   journal of such a file. Its changes are none.
-//! - One that it writes and closes shows by when it changes, over a row of starts ([`moments`]).
+//! - One that it writes and closes shows by when it changes, over a row of starts ([`moments`]). Those that come or go have one row
+//!   for each folder and ending, for they may have another name each time.
 //! - An `env_file` is saved so seldom that every change of its variables may be its own ([`count`]).
 //! - Nothing that was saved after the program ended is, and no watched file while none of its programs wrote anything.
 //!
@@ -68,6 +69,8 @@ pub(crate) struct Change {
     pub(crate) again: bool,
     /// What the disk says of when it was written last, which may keep whole seconds only; `None`: nothing.
     pub(crate) not_before: Option<Instant>,
+    /// It was not there before, or is gone: the folder it came to or went from.
+    pub(crate) place: Option<PathBuf>,
     pub(crate) what: What,
 }
 
@@ -151,6 +154,8 @@ pub(crate) struct Own {
     turns: u64,
     /// The files that changed since the start and that its programs have open for writing.
     open: BTreeSet<PathBuf>,
+    /// The files that came or went since the start, each with the name that it is counted under.
+    came: BTreeMap<PathBuf, PathBuf>,
 }
 
 /// What is to be done about changes.
@@ -193,7 +198,26 @@ fn counted_as(path: &Path) -> PathBuf {
     }
 }
 
+/// The name for all files with the ending of `path` that come to `place` or go from there. A program may make one with
+/// another name at each start (`out-1798580376.json`, `build-19f3a.js`), and no part of the name says that it is made so. Once such a
+/// file was there when a program started, it is itself. The first after a start is told apart from the `others`: what somebody
+/// adds beside the one that the program makes has nothing to do with its moments.
+fn that_came(place: &Path, path: &Path, others: bool) -> PathBuf {
+    let ending = path.extension().unwrap_or_default().to_string_lossy();
+    let which = if others { "others" } else { "first" };
+    place.join(format!("*.{ending}/{which}"))
+}
+
+/// A change to hold: its path, the name that it is counted under, what it is and for how long.
+type ToHold<'a> = (&'a PathBuf, PathBuf, &'a What, When);
+
 impl Own {
+    /// The name that the changes of `path` are counted under.
+    fn counted(&self, path: &Path) -> PathBuf {
+        let came = self.came.get(path).cloned();
+        came.unwrap_or_else(|| counted_as(path))
+    }
+
     /// A start begins, or its program is started.
     pub(crate) fn starts(&mut self, now: Instant) {
         self.start += 1;
@@ -211,6 +235,7 @@ impl Own {
             }
         }
         self.open.clear();
+        self.came.clear();
         (self.began, self.over, self.ended) = (Some(now), None, None);
         self.wrote = Some(0);
     }
@@ -238,7 +263,7 @@ impl Own {
 
     /// The wait `turn` of `path` is over; whether it was still its latest.
     pub(crate) fn wait_is_over(&mut self, path: &Path, turn: u64) -> bool {
-        let file = counted_as(path);
+        let file = self.counted(path);
         let f = self.files.get_mut(&file);
         let f = f.filter(|f| f.turn == Some(turn));
         f.map(|f| f.due = true).is_some()
@@ -247,7 +272,7 @@ impl Own {
     /// The program that runs has read `path` as it is, which may be otherwise than when it was followed.
     pub(crate) fn has_read(&mut self, path: &Path) {
         self.changed_before_the_start(path);
-        let file = counted_as(path);
+        let file = self.counted(path);
         if let Some(f) = self.files.get_mut(&file) {
             f.read();
         }
@@ -266,7 +291,7 @@ impl Own {
 
     /// `path` changed after it was followed and before the program was started: that has read something else than was followed.
     pub(crate) fn changed_before_the_start(&mut self, path: &Path) {
-        let file = counted_as(path);
+        let file = self.counted(path);
         if let Some(f) = self.files.get_mut(&file) {
             f.was = None;
         }
@@ -283,8 +308,7 @@ impl Own {
     fn verdict(&mut self, counted: &Path, change: &Change, wrote: Option<u64>) -> Verdict {
         let (at, start) = (change.at, self.start);
         let after_its_end = self.after_its_end(change.not_before);
-        let since =
-            |of: Option<Instant>| of.map_or(Duration::ZERO, |of| at.saturating_duration_since(of));
+        let since = |of: Option<Instant>| of.map_or(Duration::ZERO, |of| at.duration_since(of));
         let after = After {
             at,
             last: change.not_before.map_or(at, |last| last.max(at)),
@@ -296,6 +320,7 @@ impl Own {
         let before = if starting { Some(0) } else { self.wrote };
         let nothing_written = before.zip(wrote).is_some_and(|(b, now)| now <= b);
         let over = self.over;
+        let came = self.came.values().any(|c| c == counted);
         let new = || File::new(&change.what);
         let f = self.files.entry(counted.to_owned()).or_insert_with(new);
         let first = std::mem::replace(&mut f.start, start) < start;
@@ -314,11 +339,13 @@ impl Own {
                 if !another && !due {
                     return Verdict::None;
                 }
-                let same = print.is_some() && f.was == *print;
+                // Another file with the same in it is another one.
+                let print = print.filter(|_| !came);
+                let same = print.is_some() && f.was == print;
                 if same && first && !change.again && after.over < AT_START {
                     return Verdict::None;
                 }
-                f.was = *print;
+                f.was = print;
                 if another && (after_its_end || nothing_written) {
                     m.forgive();
                 } else if another && waits {
@@ -356,13 +383,26 @@ impl Own {
         }
     }
 
+    /// Where `path` came or went, it is counted with the others that do.
+    fn comes_or_goes(&mut self, path: &Path, change: &Change) {
+        if let (Some(place), What::Text(_)) = (&change.place, &change.what)
+            && counted_as(path) == path
+        {
+            let first = that_came(place, path, false);
+            let others = self.came.values().any(|c| *c == first);
+            let name = || that_came(place, path, others);
+            self.came.entry(path.to_owned()).or_insert_with(name);
+        }
+    }
+
     /// What `changes` come to, now that the programs `wrote` so much; `None`: that is not known.
     pub(crate) fn next(&mut self, changes: &Changes, wrote: Option<u64>) -> Next {
         let (mut follow, mut held) = (None, Vec::new());
         let (mut counted, mut by_a_person) = (BTreeSet::new(), false);
         let (mut followed, mut waited) = (BTreeSet::new(), None);
         for (path, change) in changes {
-            let file = counted_as(path);
+            self.comes_or_goes(path, change);
+            let file = self.counted(path);
             // Two logs of one name: what the first comes to is for both, unless it was no change at all.
             if counted.contains(&file) {
                 continue;
@@ -406,6 +446,11 @@ impl Own {
         if held.is_empty() {
             return Next::Nothing;
         }
+        Next::Held(self.hold(held))
+    }
+
+    /// Holds these changes: each with how long it waits, and its turn.
+    fn hold(&mut self, held: Vec<ToHold<'_>>) -> Vec<(PathBuf, Option<(Duration, u64)>)> {
         let mut waits = Vec::new();
         for (path, file, what, when) in held {
             self.turns += 1;
@@ -413,6 +458,7 @@ impl Own {
                 f.turn = Some(self.turns);
                 f.behind = Some(Held {
                     path: path.clone(),
+                    came: self.came.contains_key(path),
                     variables: match what {
                         What::Text(_) => None,
                         What::Variables(names, _) => Some(names.clone()),
@@ -426,7 +472,7 @@ impl Own {
             };
             waits.push((path.clone(), wait));
         }
-        Next::Held(waits)
+        waits
     }
 
     /// What the instance `name` says of the files that are held, whose latest text the program that runs has not read: one

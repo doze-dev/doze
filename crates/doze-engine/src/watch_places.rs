@@ -43,6 +43,7 @@ impl Place {
                     size: m.len(),
                     modified: m.modified().ok(),
                     changed: crate::saved_since::changed_at(&m),
+                    born: m.created().ok(),
                     folder: false,
                 };
                 files.insert(p, print);
@@ -53,7 +54,8 @@ impl Place {
             let print = Print {
                 size: 0,
                 modified: None,
-                changed: m.and_then(|m| crate::saved_since::changed_at(&m)),
+                changed: None,
+                born: m.and_then(|m| m.created().ok()),
                 folder: true,
             };
             files.insert(at.clone(), print);

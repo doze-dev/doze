@@ -19,6 +19,8 @@ pub(super) enum When {
 #[derive(Debug, Clone)]
 pub(super) struct Held {
     pub(super) path: PathBuf,
+    /// It came or went, and stands for all that do so there.
+    pub(super) came: bool,
     /// The names of the variables, of an `env_file`.
     pub(super) variables: Option<String>,
     pub(super) when: When,
@@ -35,7 +37,11 @@ impl Held {
             return ITS_ENV_FILE.into();
         }
         let file = self.path.file_name().unwrap_or(self.path.as_os_str());
-        file.to_string_lossy().into_owned()
+        let file = file.to_string_lossy();
+        match self.came {
+            true => format!("a file such as {file}"),
+            false => file.into_owned(),
+        }
     }
 
     /// The same of the instance `name` that runs.
@@ -61,6 +67,9 @@ impl Held {
             level: Some(Level::Warn),
             title: format!("runs with older {older}: {what}"),
             detail: match &self.variables {
+                None if self.came => format!(
+                    "{path}: if the program makes such files itself, leave them out with one more pattern in watch that begins with \"!\""
+                ),
                 None => format!(
                     "{path}: if the program writes it itself, leave it out with one more pattern in watch: \"!**/{file}\""
                 ),
@@ -74,6 +83,7 @@ impl Held {
     /// The same of one that failed, whose program has none of its files.
     pub(super) fn besides(&self) -> String {
         let file = match self.variables {
+            None if self.came => format!("{ITS_FILE}s: {}", self.called()),
             None => format!("{ITS_FILE} {}", self.called()),
             Some(_) => ITS_ENV_FILE.into(),
         };

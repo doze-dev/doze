@@ -22,7 +22,7 @@ type Noted = Arc<Mutex<Vec<PathBuf>>>;
 
 fn noting(seen: &Noted) -> React {
     let seen = seen.clone();
-    Box::new(move |paths| lock(&seen).extend(paths.into_iter().next().map(|p| p.0)))
+    Box::new(move |paths| lock(&seen).extend(paths.into_iter().next().map(|p| p.path)))
 }
 
 fn count(seen: &Noted) -> usize {
@@ -316,9 +316,9 @@ async fn a_save_before_the_first_look_is_a_change() {
     assert_eq!(count(&seen), 1);
 }
 
-/// So is a file that is removed until then, which no look ever sees.
+/// What came and went until then beside the files that matter is none, though the folder changed.
 #[tokio::test]
-async fn a_file_removed_before_the_first_look_is_a_change() {
+async fn what_no_glob_matches_is_no_change_before_the_first_look() {
     let (_t, file, seen, sets) = watched();
     let hub = Hub::that_asks(false);
     hub.lock().running = true;
@@ -327,13 +327,52 @@ async fn a_file_removed_before_the_first_look_is_a_change() {
     std::thread::sleep(tick);
     let _a = hub.watch(sets, noting(&seen));
     std::thread::sleep(tick);
-    std::fs::remove_file(&file).unwrap();
-    // What is put there or removed later is seen itself, and is no change of the folder.
-    for _ in 0..2 {
+    let other = file.with_extension("tmp");
+    for _ in 0..3 {
+        write(&other, "");
+        std::fs::remove_file(&other).unwrap();
         hub.take(&looked(), Seen::OnTimer);
-        write(&file.with_extension("log"), "");
     }
-    assert_eq!(*lock(&seen), [file.parent().unwrap()]);
+    assert_eq!(count(&seen), 0);
+}
+
+/// A file that came or went is told apart from one that changed, with the folder above it that stays; one that is replaced is
+/// there as before.
+#[tokio::test]
+async fn what_came_or_went_is_told_with_where() {
+    let (t, file, _, _) = watched();
+    let seen: Arc<Mutex<Vec<crate::watch::One>>> = Arc::default();
+    let hub = Hub::that_asks(false);
+    hub.lock().running = true;
+    let all = seen.clone();
+    let sets = set(t.path(), &["**/*.go"]);
+    let _a = hub.watch(sets, Box::new(move |of| lock(&all).extend(of)));
+    let look = || {
+        hub.take(
+            &look(&hub.wanted().unwrap(), None, &hub.stir).0,
+            Seen::OnTimer,
+        )
+    };
+    let told = || {
+        look();
+        look();
+        let all = std::mem::take(&mut *lock(&seen));
+        all.into_iter()
+            .map(|one| (one.path, one.place))
+            .collect::<Vec<_>>()
+    };
+    told();
+    let (top, new) = (t.path().to_path_buf(), t.path().join("run-7/deep/out.go"));
+    write(&new, "");
+    assert_eq!(told(), [(new.clone(), Some(top.clone()))]);
+    write(&new, "more");
+    assert_eq!(told(), [(new.clone(), None)], "it was there");
+    std::fs::remove_dir_all(t.path().join("run-7")).unwrap();
+    assert_eq!(told(), [(new, Some(top))]);
+    std::fs::remove_file(&file).unwrap();
+    look();
+    write(&file, "package other");
+    assert_eq!(told(), [(file, None)]);
 }
 
 /// A pattern that begins with `!` leaves out the files that it matches, and a folder with all that is in it, for the watcher

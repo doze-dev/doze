@@ -325,8 +325,8 @@ that watches there is no watcher at all.
 - A change counts once nothing has happened to the files for 120 ms. Two writes, a new file renamed over the old one, or
   a branch switch over hundreds of files are one change.
 - Where something is written all the time, each app's own files are asked: they have settled when two looks at least
-  120 ms apart find them the same. A save beside a file that never settles is followed after five seconds at most. The file
-  itself is not a save for as long as it goes on.
+  120 ms apart find them the same. A save beside a file that never settles is followed all the same, but later: after 1.7 to
+  7.9 seconds when it was measured. The file itself is not a save for as long as it goes on.
 - A save made while the app is built, stopped or started counts too. When the app is ready it is restarted once more,
   unless its program was started after that save and so has read it. The last save is always the one that runs in the end.
 - A file counts when it is written and closed. One that a program holds open and goes on writing is not noticed.
@@ -363,6 +363,10 @@ The evidence, for each file by itself (`crates/doze-engine/src/own_files.rs`):
   along with its starts, and what somebody saves does not, however evenly they save. A change that came at its moment after
   six starts in a row is the app's and is not followed. One at any other moment is, at once.
 
+An app may make a file with another name at each start: `out-1798580376.json`, `build-19f3a.js`. Files that come or go are
+therefore counted together, for each folder and ending, until the next start: the first after a start, and the others. From then on such a file is there and counts by
+itself. A file that somebody adds or deletes at another moment than the app does is followed at once.
+
 A wait is never longer because the file is saved again meanwhile, and a save of another file ends it. A file that went on
 changing during the waits, every two seconds or faster, may be one that somebody saves without a pause. So it is followed once
 more when it was left alone for ten seconds. If it then changes at its moment again, it is the app's. No row counts what was
@@ -374,6 +378,7 @@ say why it failed add it.
 
 What this gets wrong:
 
+- A file that is deleted between the start of an app and the first look at its folder, a moment later, restarts nothing.
 - An app that writes and closes a file at ever other moments after its start is restarted for it each time.
 - A save of a file that the app has open for writing is not followed. `doze why` says so, and `doze restart` does it.
 - A script that saves one file about once a second for a minute may be taken for the app. How often depends on how long the

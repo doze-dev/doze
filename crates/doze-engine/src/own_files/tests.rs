@@ -17,7 +17,16 @@ fn text(at: Instant, print: Print) -> Change {
         at,
         again: false,
         not_before: Some(at),
+        place: None,
         what: What::Text(print),
+    }
+}
+
+/// A file that was not there before is written `at`.
+fn came(at: Instant) -> Change {
+    Change {
+        place: Some(PathBuf::from("src")),
+        ..text(at, None)
     }
 }
 
@@ -117,6 +126,66 @@ fn a_file_the_app_writes_after_each_start_does_not_restart_it_for_ever() {
         assert!(app.restarts(after + 1_500, LOG));
         app.proves(after + 1_500, LOG);
     }
+}
+
+/// An app that makes a file with another name at each start, and goes on writing it, is not restarted for ever; somebody's new
+/// file is followed at any other moment, and is itself from the next start on.
+#[test]
+fn files_with_ever_other_names_are_counted_together() {
+    for after in [0, 1_500] {
+        let mut app = App::new();
+        let out = |n: usize| PathBuf::from(format!("src/out-{n}.json"));
+        let mut n = 0;
+        while n < 20 {
+            app.now += ms(after);
+            match app.act(&[(out(n), came(app.now))].into()) {
+                Next::Restart(_) => {}
+                Next::Held(of) => {
+                    let Some((wait, turn)) = of[0].1 else { break };
+                    let change = text(app.now, None);
+                    app.now += wait;
+                    assert!(app.own.wait_is_over(&out(n), turn));
+                    let next = app.act(&[(out(n), change)].into());
+                    assert_eq!(next, Next::Restart(out(n)));
+                }
+                Next::Nothing => panic!("{n}"),
+            }
+            n += 1;
+        }
+        assert_eq!((n, app.restarts), (5, 5), "{after}");
+        let said = &app.own.behind("api")[0].title;
+        assert!(
+            said.contains("a file such as out-5.json changes after each"),
+            "{said}"
+        );
+        // It is written again in step, and is still the app's.
+        let again = |app: &mut App, file: PathBuf, change: fn(Instant) -> Change| {
+            app.now += ms(4_700);
+            matches!(app.act(&[(file, change(app.now))].into()), Next::Restart(_))
+        };
+        assert!(again(&mut app, "src/mine.json".into(), came));
+        assert!(app.own.came.is_empty(), "it is there now");
+        assert!(again(&mut app, "src/mine.json".into(), |at| text(at, None)));
+    }
+}
+
+/// One that makes a file with another name every five seconds is left alone in the end as well.
+#[test]
+fn a_new_name_every_few_seconds_does_not_restart_for_ever() {
+    let mut app = App::new();
+    for n in 0..200 {
+        app.now += ms(5_000);
+        let out = PathBuf::from(format!("src/log-{n}.json"));
+        let change = text(app.now, None);
+        if let Next::Held(of) = app.act(&[(out.clone(), came(app.now))].into())
+            && let Some((wait, turn)) = of[0].1
+        {
+            app.now += wait;
+            assert!(app.own.wait_is_over(&out, turn));
+            app.act(&[(out, change)].into());
+        }
+    }
+    assert!(app.restarts <= 12, "{}", app.restarts);
 }
 
 /// A wait is as long as it was, whatever happens to the file; a save of another ends it, and it is known still.
