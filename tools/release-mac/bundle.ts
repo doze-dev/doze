@@ -1,9 +1,9 @@
 // An app and its disk image: how the two files of a release that hold it are made, and what is in them. Only a recipe
 // that names an `app` uses this; the ticket Apple gives both is ticket.ts's.
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Run, words } from "./apple";
+import { patience, type Patience, type Run, words } from "./apple";
 import { sha256 } from "./manifest";
 import type { App } from "./rules";
 
@@ -12,14 +12,37 @@ function must(run: Run, cmd: string[]) {
   if (r.code !== 0) throw new Error(`\`${cmd.slice(0, 2).join(" ")}\` failed:\n${words(r)}`);
 }
 
-/** A temporary folder for as long as `use` runs. */
+/** A temporary folder for as long as `use` runs. One that cannot be taken away is said, and is never the error: that is what
+ * `use` threw. */
 export function within<T>(name: string, use: (dir: string) => T): T {
   const dir = mkdtempSync(join(tmpdir(), name));
   try {
     return use(dir);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch (e) {
+      console.log(`${dir} could not be taken away: ${(e as Error).message}`);
+    }
   }
+}
+
+/** Unmounts the image at `there`. Something else on the Mac may look into a new volume for a moment (Spotlight, a scanner), and
+ * then it is busy: it is asked again, and at last by force, which loses nothing since it is mounted read-only. It never throws. */
+function unmount(run: Run, there: string, pause: Patience["pause"]) {
+  let said = "";
+  for (let tries = 1; tries <= 6; tries++) {
+    try {
+      const r = run(["hdiutil", "detach", "-quiet", ...(tries > 4 ? ["-force"] : []), there]);
+      if (r.code === 0) return;
+      said = words(r);
+      if (tries < 6) pause(2_000);
+    } catch (e) {
+      // A Ctrl-C, while this is the clean-up of an earlier one.
+      said = (e as Error).message;
+    }
+  }
+  console.log(`${there} is still mounted (hdiutil detach -force ${there} unmounts it):\n${said}`);
 }
 
 /** The app at `path` as a zip. ditto keeps the links and the signature as they are. */
@@ -59,12 +82,14 @@ export function listing(path: string, at = ""): string[] {
 
 /** Why the image does not hold what it should: the very app of the zip, the link, and nothing else. Mounted read-only in a
  * temporary folder, and not shown in Finder. */
-export function imageHolds(run: Run, dir: string, app: App): string[] {
+export function imageHolds(run: Run, dir: string, app: App, pause: Patience["pause"] = patience.pause): string[] {
   return within("mounted.", (work) => {
     const there = join(work, "volume");
     mkdirSync(there);
-    must(run, ["hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", there, join(dir, app.image)]);
+    let mounted = false;
     try {
+      must(run, ["hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", there, join(dir, app.image)]);
+      mounted = true;
       const names = readdirSync(there).filter((n) => !n.startsWith(".")).sort();
       const out: string[] = [];
       if (names.join() !== ["Applications", app.name].sort().join()) out.push(`${app.image} holds ${names.join(", ") || "nothing"}, not ${app.name} and the link to /Applications`);
@@ -76,7 +101,8 @@ export function imageHolds(run: Run, dir: string, app: App): string[] {
       }
       return out;
     } finally {
-      must(run, ["hdiutil", "detach", "-quiet", there]);
+      // An attach that was stopped half way may have mounted it.
+      if (mounted || statSync(there).dev !== statSync(work).dev) unmount(run, there, pause);
     }
   });
 }

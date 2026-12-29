@@ -11,24 +11,38 @@
 //
 // A program on its own, or in a .tar.gz, cannot carry Apple's ticket as an app does (ticket.ts). Apple is sent the programs in a zip,
 // keeps the answer by their hashes, and a Mac asks for it online.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { imageHolds, unpack } from "./bundle";
-import { type MacBuild, write } from "./manifest";
+import { imageHolds, unpack, within } from "./bundle";
+import { type MacBuild, sha256, write } from "./manifest";
 import type { App, Program } from "./rules";
 import { withoutTicket } from "./ticket";
 
 export type Answer = { code: number; out: string; err: string };
-/** Runs one of Apple's commands. `show`: what it prints goes to the terminal as it comes. */
-export type Run = (cmd: string[], show?: boolean) => Answer;
+/** Runs one of Apple's commands. `show`: what it prints goes to the terminal as it comes. `to`: a file that the command itself
+ * writes what it prints into, so that it is there even if this program ends first. */
+export type Run = (cmd: string[], show?: boolean, to?: string) => Answer;
+
+/** The person pressed Ctrl-C. */
+export class Stopped extends Error {
+  constructor() {
+    super("stopped. The same command goes on from the last step it finished");
+  }
+}
+
+/** From here on a Ctrl-C ends what runs, and this program cleans up before it ends. Most of its time it waits for one of
+ * Apple's commands, and hears of the key only from how that ended (`asOwner`); the listener is there so that it is not killed before. */
+export const stoppable = () => void process.on("SIGINT", () => process.exit(130));
 
 /** The real one. Nothing of the owner's shell but who they are and where their home is. */
-export const asOwner: Run = (cmd, show = false) => {
+export const asOwner: Run = (cmd, show = false, to) => {
   const env: Record<string, string> = { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", LANG: "en_US.UTF-8" };
   for (const k of ["HOME", "USER", "LOGNAME", "TMPDIR"]) if (process.env[k]) env[k] = process.env[k] as string;
-  const r = Bun.spawnSync(cmd, { env, stdin: "ignore", stdout: show ? "inherit" : "pipe", stderr: show ? "inherit" : "pipe" });
-  return { code: r.exitCode, out: r.stdout?.toString() ?? "", err: r.stderr?.toString() ?? "" };
+  const file = to === undefined ? undefined : openSync(to, "w");
+  const r = Bun.spawnSync(cmd, { env, stdin: "ignore", stdout: file ?? (show ? "inherit" : "pipe"), stderr: show ? "inherit" : "pipe" });
+  if (file !== undefined) closeSync(file);
+  if (r.signalCode === "SIGINT") throw new Stopped();
+  return { code: r.exitCode ?? 1, out: to === undefined ? (r.stdout?.toString() ?? "") : readFileSync(to, "utf8"), err: r.stderr?.toString() ?? "" };
 };
 
 /** A certificate by its SHA-1, which names one and says nothing about a person, and its team. */
@@ -80,7 +94,8 @@ export type Signer = { team?: string; sign(program: string, identifier: string, 
 /** How the signer waits and asks: the tests' own there. */
 export type Patience = { pause(ms: number): void; again(): boolean };
 export const patience: Patience = {
-  pause: (ms) => Bun.sleepSync(ms),
+  // A command, so that a Ctrl-C ends it like any other.
+  pause: (ms) => void asOwner(["sleep", String(ms / 1000)]),
   // Without a terminal nobody can answer, so nobody is asked.
   again: () => process.stdin.isTTY === true && confirm("The build is still here. Try to sign again?"),
 };
@@ -100,7 +115,7 @@ export const signer = (run: Run, who?: Identity, { pause, again }: Patience = pa
         continue;
       }
       console.log(why);
-      if (!who || !again()) throw new Error(`${why}\nThe build was not kept. If macOS asked for the key, it needs "Allow"; the keychain has to be unlocked, and the Mac online.`);
+      if (!who || !again()) throw new Error(`${why}\nIf macOS asked for the key, it needs "Allow"; the keychain has to be unlocked, and the Mac online.`);
       tries = 0;
     }
   };
@@ -166,8 +181,7 @@ export function parts(run: Run, { dir, programs, app }: Contents, into: string):
 /** Why the programs may not be uploaded as signed by `team` and notarised; empty when they may. It asks about these very
  * bytes, on this Mac and online at Apple: mac-build.json beside them is not signed yet, so what it says of an earlier run proves nothing. */
 export function doubts(run: Run, contents: Contents, team: string, pause: Patience["pause"] = patience.pause): string[] {
-  const work = mkdtempSync(join(tmpdir(), "notarised."));
-  try {
+  return within("notarised.", (work) => {
     const { dir, app } = contents;
     const all = parts(run, contents, work);
     if (app) all.push({ what: { name: app.image, identifier: app.imageIdentifier }, path: join(dir, app.image) });
@@ -183,17 +197,29 @@ export function doubts(run: Run, contents: Contents, team: string, pause: Patien
       }
     });
     if (!app || wrong.length) return wrong;
-    return [...withoutTicket(run, [join(work, app.name), join(dir, app.image)]), ...imageHolds(run, dir, app)];
-  } finally {
-    rmSync(work, { recursive: true, force: true });
+    return [...withoutTicket(run, [join(work, app.name), join(dir, app.image)]), ...imageHolds(run, dir, app, pause)];
+  });
+}
+
+/** Where Apple's receipt for the files `names` of `dir` is written, by what is in them: other files have another. */
+export const receipt = (dir: string, m: MacBuild, names: string[]) => join(dir, `.sent-${sha256(m.files.filter((f) => names.includes(f.name)).map((f) => f.sha256).join("\n")).slice(0, 16)}.json`);
+
+/** The submission a receipt names. Only a whole one counts: before the last byte has arrived Apple would never answer. */
+function received(path: string): string | undefined {
+  try {
+    const { id, message } = JSON.parse(readFileSync(path, "utf8")) as { id?: string; message?: string };
+    return /^Successfully uploaded/.test(message ?? "") ? id : undefined;
+  } catch {
+    return undefined;
   }
 }
 
 /** Apple's yes to one file, or an error when it is a no, or not yet. `note` writes the submission down as soon as Apple has
  * it, and that there is none after a no, so a run that was cut short at any point goes on from there. `file` is asked for the file only
- * when nothing was sent before. */
-export function accepted(run: Run, profile: string, what: string, submission: string | undefined, file: (send: (path: string) => void) => void, note: (submission?: string) => void): { submission: string; accepted: string } {
-  const tool = (args: string[], show?: boolean) => run(["xcrun", "notarytool", ...args, "--keychain-profile", profile], show);
+ * when nothing was sent before. `receipt`: the file notarytool writes its answer to a submission into, so that one whose number
+ * was not noted is found again. */
+export function accepted(run: Run, profile: string, what: string, submission: string | undefined, file: (send: (path: string) => void) => void, note: (submission?: string) => void, receipt: string): { submission: string; accepted: string } {
+  const tool = (args: string[], show?: boolean, to?: string) => run(["xcrun", "notarytool", ...args, "--keychain-profile", profile], show, to);
   const json = (r: Answer) => {
     try {
       return JSON.parse(r.out) as { id?: string; status?: string };
@@ -202,12 +228,14 @@ export function accepted(run: Run, profile: string, what: string, submission: st
     }
   };
   const again = "the same command goes on from here, without building or sending anything twice";
-  let id = submission;
+  let id = submission ?? received(receipt);
+  if (id && !submission) note(id);
   if (!id) {
     console.log(`\nsending ${what} to Apple's notary service`);
     file((path) => {
-      const sent = tool(["submit", path, "--output-format", "json"]);
+      const sent = tool(["submit", path, "--output-format", "json"], false, receipt);
       id = json(sent).id;
+      if (sent.code !== 0 || !id) rmSync(receipt, { force: true });
       if (sent.code !== 0 || !id) throw new Error(`Apple did not take ${what}. Nothing was uploaded; ${again}. It said:\n${words(sent)}`);
     });
     if (!id) throw new Error(`${what}: nothing was sent to Apple`);
@@ -221,6 +249,8 @@ export function accepted(run: Run, profile: string, what: string, submission: st
   if (status === "Accepted") return { submission: id, accepted: new Date().toISOString().replace(/\.\d+Z$/, "Z") };
   if (status === "Invalid" || status === "Rejected") {
     const log = tool(["log", id]);
+    // The receipt first: the note alone still says what was refused.
+    rmSync(receipt, { force: true });
     note();
     throw new Error(`Apple refused ${what} (${status}). Nothing was uploaded. Its log:\n${log.out.trim() || words(log)}\nA mistake in the programs needs a new release. If it was something else, the same command asks Apple again, without building.`);
   }
@@ -236,17 +266,14 @@ export function notarise(run: Run, dir: string, m: MacBuild, programs: () => Pro
   }
   const { team } = m.apple;
   const now = (apple: MacBuild["apple"]) => write(dir, { ...m, apple });
-  const zipped = (send: (path: string) => void) => {
-    const work = mkdtempSync(join(tmpdir(), "notary."));
-    try {
+  const zipped = (send: (path: string) => void) =>
+    within("notary.", (work) => {
       parts(run, { dir, programs: programs(), app }, join(work, "programs"));
       const zip = join(work, `${m.tag.replaceAll("/", "-")}.zip`);
       const made = run(["ditto", "-c", "-k", join(work, "programs"), zip]);
       if (made.code !== 0) throw new Error(`ditto could not make the zip for Apple:\n${words(made)}`);
       send(zip);
-    } finally {
-      rmSync(work, { recursive: true, force: true });
-    }
-  };
-  return now({ team, ...accepted(run, profile, "the programs", m.apple.submission, zipped, (submission) => now({ team, ...(submission && { submission }) })) });
+    });
+  const note = (submission?: string) => void now({ team, ...(submission && { submission }) });
+  return now({ team, ...accepted(run, profile, "the programs", m.apple.submission, zipped, note, receipt(dir, m, m.files.map((f) => f.name))) });
 }

@@ -105,13 +105,21 @@ export class FakeApple {
   unknown = 0;
   /** How often a ticket is not there yet. */
   late = 0;
+  /** How often an image is in use when it is to be unmounted. */
+  busy = 0;
   /** The programs of each submission; an image is its own. */
   sent: string[][] = [];
 
   /** The commands of one tool, without its name. */
   asked = (tool: string) => this.log.filter((c) => c.includes(tool)).map((c) => c.slice(c.indexOf(tool) + 1));
 
-  run: Command = (cmd) => {
+  run: Command = (cmd, _show, to) => {
+    const r = this.answer(cmd);
+    if (to) writeFileSync(to, r.out);
+    return r;
+  };
+
+  private answer(cmd: string[]): Answer {
     this.log.push(cmd);
     const [tool, ...a] = cmd[0] === "xcrun" ? cmd.slice(1) : cmd;
     const after = (flag: string) => (a.includes(flag) ? a[a.indexOf(flag) + 1] : undefined);
@@ -128,6 +136,7 @@ export class FakeApple {
     }
     if (tool === "hdiutil") {
       if (a[0] === "create") tar("-C", after("-srcfolder") as string, "-cf", a.at(-1) as string, ".");
+      if (a[0] === "detach" && this.busy-- > 0) return no("hdiutil: couldn't unmount \"disk9\" - Resource busy");
       if (a[0] === "attach") tar("-C", after("-mountpoint") as string, "-xf", a.at(-1) as string);
       return ok();
     }
@@ -141,7 +150,7 @@ export class FakeApple {
     if (!a[1]?.startsWith(id)) return no("Submission does not exist or does not belong to your team.");
     if (a[0] === "log") return ok('{"status": "Invalid", "issues": [{"message": "The signature does not include a secure timestamp."}]}');
     return ok(a[0] === "info" ? JSON.stringify({ id: a[1], status: this.answered ? this.verdict : "In Progress" }) : "");
-  };
+  }
 
   /** What a file for the notary holds, by the names at its top. */
   private names(path: string): string[] {

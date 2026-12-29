@@ -4,7 +4,7 @@
 // This folder is the same in doze, doze-containers, doze-cloud and doze-broker, apart from recipe.ts, its test and the
 // justfile line that runs it. Change it in one, then copy it to the others.
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const MANIFEST = "mac-build.json";
@@ -46,10 +46,34 @@ export function entry(dir: string, name: string): Entry {
   return { name, bytes: statSync(path).size, sha256: sha256(readFileSync(path)) };
 }
 
-/** Writes the manifest into `dir`, and gives it back. */
-export function write(dir: string, m: MacBuild): MacBuild {
-  writeFileSync(join(dir, MANIFEST), `${JSON.stringify(m, null, 2)}\n`);
+/** Writes the manifest into `dir`, whole or not at all, and gives it back. */
+export function write(dir: string, m: MacBuild, name = MANIFEST): MacBuild {
+  const half = join(dir, `.${name}.half`);
+  writeFileSync(half, `${JSON.stringify(m, null, 2)}\n`);
+  renameSync(half, join(dir, name));
   return m;
+}
+
+/** The manifest of files that are about to take the place of others. While it is there, they are all beside it, whole. */
+const NEXT = ".mac-build.next.json";
+const waiting = (dir: string, name: string) => join(dir, `.${name}.new`);
+
+/** Puts the files `made` in place of those of the same names in `dir`, with a manifest `m` that says so. Several files cannot be
+ * renamed at once: a run that is stopped in the middle is finished by `settle`. */
+export function replace(dir: string, m: MacBuild, made: { name: string; path: string }[]): MacBuild {
+  for (const { name, path } of made) copyFileSync(path, waiting(dir, name));
+  const entries = made.map(({ name, path }) => ({ name, bytes: statSync(path).size, sha256: sha256(readFileSync(path)) }));
+  const next = { ...m, files: m.files.map((f) => entries.find((e) => e.name === f.name) ?? f) };
+  write(dir, next, NEXT);
+  settle(dir);
+  return next;
+}
+
+/** Finishes a `replace` that was stopped once all its files were there. */
+export function settle(dir: string) {
+  if (!existsSync(join(dir, NEXT))) return;
+  for (const { name } of parse(readFileSync(join(dir, NEXT), "utf8")).files) if (existsSync(waiting(dir, name))) renameSync(waiting(dir, name), join(dir, name));
+  renameSync(join(dir, NEXT), join(dir, MANIFEST));
 }
 
 const record = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

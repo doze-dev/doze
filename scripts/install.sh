@@ -36,6 +36,9 @@ Installs doze from https://github.com/doze-dev/doze/releases.
   --beta            install the latest of all, betas too (or DOZE_BETA=1)
   --dir PATH        install into PATH (default: ~/.local/bin; or DOZE_INSTALL_DIR)
   -h, --help        this help
+
+On a Mac it also puts the containers engine beside PATH, in PATH/../libexec/doze-containers
+(default: ~/.local/libexec/doze-containers), where doze looks for it.
 EOF
 }
 

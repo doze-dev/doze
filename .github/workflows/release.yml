@@ -385,6 +385,7 @@ jobs:
           gh release view "$tag" -R doze-dev/doze --json url,assets --jq '.url, (.assets[] | "\(.name) \(.size)")'
 
   # The formulae and casks, as a pull request on doze-dev/homebrew-tap (merged by a maintainer, never pushed to main here).
+  # After a failure, `gh run rerun --failed` does it again (tools/release/tap.sh).
   tap:
     needs: [plan, publish]
     if: needs.plan.outputs.dry_run != 'true'
@@ -410,17 +411,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
-          branch="doze-$VERSION"
-          gh repo clone doze-dev/homebrew-tap tap -- --depth 1
-          # A name in the tap never goes back to an older version.
-          bun tools/release/homebrew.ts --version "$VERSION" --from homebrew --tap tap
-          cd tap
-          git config user.name "doze-release-bot"
-          git config user.email "hello@doze-dev.com"
-          git switch -c "$branch"
-          git add Formula Casks
-          git commit -m "doze $VERSION"
-          gh auth setup-git
-          git push origin "$branch"
-          gh pr create -R doze-dev/homebrew-tap --base main --head "$branch" --title "doze $VERSION" \
-            --body "The formulae and casks for doze $VERSION, rendered by doze's release workflow (${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})."
+          tools/release/tap.sh "$VERSION" homebrew \
+            "The formulae and casks for doze $VERSION, rendered by doze's release workflow (${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})."

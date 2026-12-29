@@ -7,7 +7,7 @@
 //   just release-mac --dry-run --sign           the same of HEAD, to try the certificate and the notary login
 //
 //   --key FILE   the release key (default: $DOZE_RELEASE_KEY, else ~/.ssh/doze-release)
-//   --rebuild    build again, though target/release-mac has this tag's files already
+//   --rebuild    build again, though target/release-mac has this tag's files already, or an unfinished build of them
 //
 // Once recipe.ts names the owner's Apple team, --upload signs the programs with their Developer ID and has Apple notarise
 // them before anything is uploaded (apple.ts). Only --sign and --upload ever sign with it or ask Apple
@@ -15,25 +15,27 @@
 //
 // It refuses unless the tree is clean, HEAD is the commit the tag names (here and on GitHub), and that commit is on
 // origin/main; to upload, `cargo xtask mac-check --all` must have passed on that tree in this checkout. It builds in a fresh clone in a temporary folder, with a cargo home, a home and a target dir of its own
-// and a listed environment (preflight.ts, `buildEnv`), and takes the folder away after. The results stay in
+// and a listed environment (preflight.ts, `buildEnv`), and takes the folder away after, unless it stopped with programs already
+// signed: then the same command goes on in it (unfinished.ts). The results stay in
 // target/release-mac/<tag>: the files, and mac-build.json, which names the tag, the commit, the tools, the checks that
 // passed, and each file's size and sha256.
 //
 // It never publishes: the release workflow does, after check.ts has looked at what is here. Nor does it change a
 // published release, or a version a module's index already has.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { constants, getPriority, setPriority } from "node:os";
 import { join, resolve } from "node:path";
-import { asOwner, doubts, faults, type Identity, notarise, parts, signer, signing } from "./apple";
+import { asOwner, doubts, faults, type Identity, notarise, parts, signer, signing, Stopped, stoppable } from "./apple";
 import { imageHolds } from "./bundle";
 import { github, type Hub, put, type Release } from "./github";
 import { unfit } from "./macho";
-import { BUILT_ON, differences, entry, MANIFEST, type MacBuild, mismatches, parse, SIGNATURE, TARGET, write } from "./manifest";
+import { BUILT_ON, differences, entry, MANIFEST, type MacBuild, mismatches, parse, settle, SIGNATURE, TARGET, write } from "./manifest";
 import { buildEnv, gather, git, refusals } from "./preflight";
 import { recipe } from "./recipe";
 import { Build, type Rules } from "./rules";
 import { hasSigner, refused, sign, SIGNERS, unlocked } from "./signature";
 import { ticketed } from "./ticket";
+import { forget, keep, newWork, remembering, resume } from "./unfinished";
 
 const repo = resolve(import.meta.dir, "../..");
 
@@ -134,12 +136,26 @@ async function checked(b: Build, version: string, home: string, who?: Identity) 
   });
 }
 
+/** A fresh clone at `commit` in `src`. */
+function clone(src: string, commit: string) {
+  for (const cmd of [
+    ["git", "clone", "--quiet", "--shared", "--no-checkout", repo, src],
+    ["git", "-C", src, "checkout", "--quiet", "--detach", commit],
+  ]) if (Bun.spawnSync(cmd, { stdout: "inherit", stderr: "inherit" }).exitCode !== 0) throw new Error(`${cmd.join(" ")} failed`);
+}
+
 async function build(tag: string, version: string, commit: string, dryRun: boolean, out: string, who?: Identity): Promise<MacBuild> {
   const parent = process.env;
-  const work = realpathSync(mkdtempSync(join(parent.TMPDIR ?? "/tmp", "dzr.")));
+  const whose = who && { tag, commit, team: who.team };
+  const before = whose && resume(out, whose);
+  const work = before ?? mkdtempSync(newWork());
+  if (before) console.log(`going on in ${work}, where a run before this one stopped: what it built and signed is used again (--rebuild begins afresh)`);
   const beside = `${out}.work`;
+  let done = false;
   const clean = () => {
-    for (const d of [work, beside]) rmSync(d, { recursive: true, force: true });
+    rmSync(beside, { recursive: true, force: true });
+    if (!done && whose && keep(out, work, whose)) console.log(`what was built and signed is kept in ${work}: the same command goes on from there, and --rebuild begins afresh`);
+    else rmSync(work, { recursive: true, force: true });
   };
   const stop = () => {
     clean();
@@ -147,13 +163,10 @@ async function build(tag: string, version: string, commit: string, dryRun: boole
   };
   process.once("SIGINT", stop).once("SIGTERM", stop);
   try {
-    for (const d of ["home", "cargo", "files"]) mkdirSync(join(work, d));
+    for (const d of ["home", "cargo", "files"]) mkdirSync(join(work, d), { recursive: true });
     const src = join(work, "src");
-    for (const cmd of [
-      ["git", "clone", "--quiet", "--shared", "--no-checkout", repo, src],
-      ["git", "-C", src, "checkout", "--quiet", "--detach", commit],
-    ]) if (Bun.spawnSync(cmd, { stdout: "inherit", stderr: "inherit" }).exitCode !== 0) throw new Error(`${cmd.join(" ")} failed`);
-    const b = new Build(src, work, beside, join(work, "files"), version, commit, tag, buildEnv(parent, work, recipe.env), signer(asOwner, who));
+    if (!before) clone(src, commit);
+    const b = new Build(src, work, beside, join(work, "files"), version, commit, tag, buildEnv(parent, work, recipe.env), who ? remembering(asOwner, signer(asOwner, who), work) : signer(asOwner));
     const installed = b.read(["rustup", "target", "list", "--installed"]).split("\n");
     for (const t of recipe.targets) if (!installed.includes(t)) throw new Error(`the Rust target ${t} is not installed: in ${repo}, run \`rustup target add ${t}\``);
     const used = tools(b);
@@ -186,7 +199,9 @@ async function build(tag: string, version: string, commit: string, dryRun: boole
     rmSync(out, { recursive: true, force: true });
     mkdirSync(out, { recursive: true });
     for (const f of m.files) writeFileSync(join(out, f.name), readFileSync(join(b.out, f.name)), { mode: 0o755 });
-    return write(out, m);
+    write(out, m);
+    done = true;
+    return m;
   } finally {
     process.off("SIGINT", stop).off("SIGTERM", stop);
     clean();
@@ -198,7 +213,14 @@ const expected = (tag: string, version: string, commit: string) => ({ repository
 /** This tag's files from an earlier run, if they are whole and this commit's; a dry run's only for a dry run. */
 export function kept(out: string, want: ReturnType<typeof expected>, dryRun = false): MacBuild | undefined {
   if (!existsSync(join(out, MANIFEST))) return undefined;
-  const m = parse(readFileSync(join(out, MANIFEST), "utf8"));
+  let m: MacBuild;
+  try {
+    settle(out);
+    m = parse(readFileSync(join(out, MANIFEST), "utf8"));
+  } catch (e) {
+    console.log(`${out} has files that cannot be used, so they are built again: ${(e as Error).message}`);
+    return undefined;
+  }
   if (m.dryRun !== dryRun) return undefined;
   return mismatches({ ...m, dryRun: false }, want).length || differences(m, out).length ? undefined : m;
 }
@@ -229,6 +251,7 @@ async function main() {
   }
   const out = join(repo, "target/release-mac", `${tag.replaceAll("/", "-")}${a.dryRun ? "-dry-run" : ""}`);
   // A dry run builds each time, but for one whose files wait for Apple's answer.
+  if (a.rebuild) forget(out);
   const earlier = a.rebuild || (a.dryRun && !a.sign) ? undefined : kept(out, expected(tag, version, head), a.dryRun);
   const profile = process.env.DOZE_RELEASE_NOTARY_PROFILE;
   const app = recipe.app?.(version);
@@ -244,6 +267,8 @@ async function main() {
   if (a.upload && !apple.who && !before?.apple) console.log("recipe.ts names no Apple team, so what is uploaded is signed ad hoc and not notarised, also where --sign made signed files before. To upload signed ones: --sign --upload");
   if (before) console.log(`${out} has this tag's files, built ${before.builtAt} (--rebuild builds them again)`);
   let m = before ?? (await build(tag, version, head, a.dryRun, out, apple.who));
+  // Not before: the build has its own end for a Ctrl-C.
+  stoppable();
   if (m.apple && (a.sign || a.upload)) {
     m = notarise(asOwner, out, m, () => recipe.programs(out, version), profile ?? "", app);
     if (app) m = ticketed(asOwner, out, m, app, profile ?? "", apple.who);
@@ -274,5 +299,5 @@ async function main() {
 if (import.meta.main)
   await main().catch((e) => {
     console.error(`release-mac: ${(e as Error).message}`);
-    process.exit(1);
+    process.exit(e instanceof Stopped ? 130 : 1);
   });

@@ -163,6 +163,20 @@ describe("the upload", () => {
     await upload(hub, rules, "engine/v1.2.3", "1.2.3", dir);
     expect(hub.names("engine/v1.2.3")).toEqual([MANIFEST, SIGNATURE, "thing-1.2.3.bin"]);
   });
+  test("stops when the release is published meanwhile, before the delete and before the send", async () => {
+    for (const [at, log] of [[2, []], [3, ["delete thing-1.2.3.bin"]]] as const) {
+      const hub = new FakeHub();
+      const r = hub.add("engine/v1.2.3", true, { "thing-1.2.3.bin": "old" });
+      const list = hub.releases;
+      let looks = 0;
+      hub.releases = async (tag) => {
+        if (++looks === at) r.draft = false;
+        return list(tag);
+      };
+      await expect(upload(hub, rules, "engine/v1.2.3", "1.2.3", dir)).rejects.toThrow("is published: nothing in it is changed");
+      expect(hub.log).toEqual([...log]);
+    }
+  });
   test("never touches a published release", async () => {
     const hub = new FakeHub();
     hub.add("engine/v1.2.3", false, { "thing-1.2.3.bin": "released" });

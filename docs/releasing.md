@@ -9,7 +9,13 @@ There has been no release yet.
 
 ## Steps
 
-What a Mac and the repository need once is [below](#what-it-needs-once). In every line, `X.Y.Z` may be `X.Y.Z-beta.N`.
+What a Mac and the repository need once is [below](#what-it-needs-once). Two more things have to be on `main` before step 1:
+
+- `packaging/containers-engine.pin` names an engine that is signed with the Developer ID
+  ([how to move it](#the-container-engine-inside)). Steps 3 and 5 refuse any other.
+- `team` in `tools/release-mac/recipe.ts` names that Developer ID's team.
+
+In every line, `X.Y.Z` may be `X.Y.Z-beta.N`. If something is wrong, see [the way back](#the-way-back).
 
 ```sh
 # 1. main is green, and on a Mac everything passes. CI has no macOS job.
@@ -24,8 +30,9 @@ just release-mac --dry-run --sign
 # 4. Tag the commit of step 1. This starts the real one.
 git tag vX.Y.Z <commit> && git push origin vX.Y.Z
 
-# 5. On the Mac: build from the tag, sign, notarise, and send the files to the draft release.
+# 5. On the Mac: build from the tag, sign, notarise, and send the files to the draft release. Then go back to main.
 git switch --detach vX.Y.Z && just release-mac vX.Y.Z --upload
+git switch main
 
 # 6. The workflow has stopped at its job `mac-files` if it got there first. Step 5 prints this line with the run's number.
 gh run rerun <run> --failed -R doze-dev/doze
@@ -37,14 +44,34 @@ gh pr merge doze-X.Y.Z --squash -R doze-dev/homebrew-tap
 gh workflow run announce.yml -R doze-dev/doze-registry -f version=X.Y.Z -f news="What is new, in one line"
 ```
 
-Nothing is public before step 6 has run to its end. It works for 30 days after step 4.
+Nothing is public before step 6 has run to its end.
 
-Step 5 can be stopped and given again at any point. It keeps what it has built, and what it has sent to Apple. Apple is asked
+Step 5 can be stopped and given again at any point. Once it has signed a program it keeps what it has built, and what it has
+sent to Apple. After its upload, do not give it again while step 6 is running: the workflow may be publishing those files.
+A release that is out is refused. Apple is asked
 twice, first about the programs and the app, then about the disk image: the image has to hold the app with Apple's ticket
 already in it, so it is made after the first answer. An answer takes minutes as a rule.
 
 Step 8 signs a small file in the registry. `doze update`, the line in the terminal and the app all learn of a new version
 from it, so nobody is told before that.
+
+### The way back
+
+| When | What to do |
+|---|---|
+| Steps 1 to 3 fail | Nothing has left the Mac. Fix it on `main` and begin again. |
+| A fault is found after the tag (step 4), and nothing is published | Give that number up. Cancel the run (`gh run cancel <run> -R doze-dev/doze`), delete the draft if there is one, fix the fault on `main`, and tag a higher number. Leave the old tag where it is. |
+| Step 5 stops or fails | Give the same command again. `--rebuild` begins afresh. If Apple refused the programs, its log is printed, and that number is given up as above. |
+| A job of the workflow fails | Give step 6 again. It repeats only what failed, the pull request on the tap too. |
+| Step 6 comes more than 30 days after step 4 | `gh workflow run release -R doze-dev/doze --ref vX.Y.Z -f version=X.Y.Z -f dry_run=false` builds the Linux files again and takes the draft's macOS files. |
+| The release is out, and bad | Replace nothing and delete nothing. Do not do step 7 or 8. Release a higher number. If step 7 or 8 is done already, the higher number is what `brew upgrade` and `doze update` offer next. |
+
+To find a draft and delete it. Look first: the second line works on a published release too, and that must never be deleted.
+
+```sh
+gh release view vX.Y.Z -R doze-dev/doze --json isDraft,url
+gh release delete vX.Y.Z -R doze-dev/doze
+```
 
 A pull request that changes the release itself is tried with the label `release-dry-run`. Put the label `ci` on last,
 since any other label makes the required check red. Never push a `v*` tag to try something.
@@ -106,8 +133,8 @@ The names of these files are fixed: `install.sh`, the Homebrew files and `doze u
 `release-mac` refuses to start unless the tree is clean and the commit is the tag's and on `main`. It builds in a fresh clone
 in a temporary folder. It checks that the programs run and say their version, that they need no newer macOS than 11 (the
 command) and 14 (the app), that no path of your home folder is inside, that the app's engine answers, and that the disk
-image holds the very app of the zip. `--dry-run` does all of it for any clean commit and signs ad hoc; with `--sign` it signs with the Developer ID and asks
-Apple. GitHub does not see that build. The signature is a maintainer's word for it, and the run's summary says so.
+image holds the very app of the zip. `--dry-run` does all of it for any clean commit and signs ad hoc; with
+`--sign` it signs with the Developer ID and asks Apple. GitHub does not see that build. The signature is a maintainer's word for it, and the run's summary says so.
 
 ## The container engine inside
 
