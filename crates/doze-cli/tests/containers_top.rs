@@ -191,7 +191,7 @@ fn frame(top: &Top, name: &str) {
 fn walk_the_screens(top: &mut Top, engine: &FakeEngine) {
     top.press(b"d");
     until("d opens the details", || {
-        top.shows("localhost:5432 no .doze name") && top.shows("7 times since created")
+        top.shows("localhost:5432 · no .doze name") && top.shows("7 times since created")
     });
     frame(top, "details");
     top.press(b"\x1b");
@@ -247,10 +247,12 @@ fn follows_from_where_it_read(engine: &FakeEngine) {
 fn act(top: &mut Top, engine: &FakeEngine) {
     top.press(b"?");
     until("? opens the sheet of keys", || {
-        top.shows("the same in every view") && top.shows("sleep the engine")
+        top.shows("open, wake, start") && top.shows("sleep the engine")
     });
     frame(top, "keys");
-    top.press(b" L");
+    top.press(b"\x1b");
+    std::thread::sleep(Duration::from_millis(300));
+    top.press(b"L");
     until("L reads the engine's log from its file", || {
         top.shows("engine › log") && top.shows("boot: kernel loaded")
     });
