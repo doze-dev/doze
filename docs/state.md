@@ -7,7 +7,7 @@ says who writes what, and which rules keep it from being lost.
 
 | | |
 |---|---|
-| `doze.hcl`, `*.doze.hcl` | the project. doze changes them only in `doze init` and `doze fmt` |
+| `doze.hcl`, `*.doze.hcl` | the project. doze changes them only in `doze init`, `doze fmt` and for a `stack` line that a take-over writes: replaced whole, and never one that was saved since doze read it |
 | `doze.lock` | the version and checksums of each module and download. To be committed |
 | `.doze/state.json` | which tasks ran, with what result. doze ignores it for git |
 

@@ -838,6 +838,7 @@ mod tests {
         let key = Edited {
             files: false,
             variables: vec!["KEY".into()],
+            ..Edited::default()
         };
         let changed = |dotenv: bool| Drift {
             changes: vec![("db".into(), Kind::Container, "changed")],
