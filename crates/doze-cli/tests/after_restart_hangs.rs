@@ -277,10 +277,11 @@ fn apps(c: &Computer) -> Cli {
     use std::os::unix::fs::PermissionsExt as _;
     let program = c.root.join("app-doze");
     let text = format!(
-        "#!/bin/sh\nexport HOME='{0}' DOZE_TEST_LOGIN='{0}' DOZE_TEST_BOOT='{1}' DOZE_ZONE=off DOCKER_HOST=unix:///nowhere\nunset CI DOZE_REAL_MACHINE\nexec '{2}' \"$@\"\n",
+        "#!/bin/sh\nexport {3}=1 HOME='{0}' DOZE_TEST_LOGIN='{0}' DOZE_TEST_BOOT='{1}' DOZE_ZONE=off DOCKER_HOST=unix:///nowhere\nunset CI DOZE_REAL_MACHINE\nexec '{2}' \"$@\"\n",
         c.root.display(),
         c.boot.borrow(),
-        env!("CARGO_BIN_EXE_doze")
+        program::BUILT,
+        doze_os::guard::UNDER_TEST
     );
     std::fs::write(&program, text).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
