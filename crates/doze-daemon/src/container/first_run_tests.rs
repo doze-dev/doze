@@ -213,3 +213,15 @@ fn a_stop_ends_the_wait() {
     assert!(begun.elapsed() < LEFT_WAITS / 4);
     assert_eq!(mark(&p).missed, ALONE);
 }
+
+/// Who started this daemon takes ten seconds without a word for its end.
+#[test]
+fn the_wait_is_said_again_and_again() {
+    let s = Scratch::new("fr-again-said");
+    let p = began(&s);
+    let _fake = engine_with(&s, &its("running", FIRST, Some("starting")));
+    let mut said = Vec::new();
+    let within = SAY_EVERY + LOOKS * 4;
+    p.watched_again(within, &|| false, &mut |l| said.push(l));
+    assert_eq!(said.len(), 2, "{said:?}");
+}
