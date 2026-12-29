@@ -9,9 +9,21 @@ use std::path::Path;
 /// at once, and a daemon starting at that instant tries again.
 #[must_use]
 pub fn daemon_runs(socket: &Path) -> bool {
+    is_held(socket, crate::dirs::DAEMON_LOCK)
+}
+
+/// Whether the virtual machine of the engine at `socket` runs. It outlives an engine that was killed, with the containers in
+/// it. Asked while no engine runs, which alone starts one. A system without a virtual machine has none.
+#[must_use]
+pub fn machine_runs(socket: &Path) -> bool {
+    is_held(socket, crate::dirs::MACHINE_LOCK)
+}
+
+/// Whether somebody has the lock `name` beside `socket`.
+fn is_held(socket: &Path, name: &str) -> bool {
     let Some(file) = socket
         .parent()
-        .and_then(|run| std::fs::File::open(run.join(crate::dirs::DAEMON_LOCK)).ok())
+        .and_then(|run| std::fs::File::open(run.join(name)).ok())
     else {
         return false;
     };

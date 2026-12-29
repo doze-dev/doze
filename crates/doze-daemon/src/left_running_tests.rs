@@ -238,13 +238,83 @@ fn an_engine_that_does_not_say_is_said_and_asked_no_more() {
         else {
             panic!("{tag}: it was said to have stopped");
         };
+        let none = ["shop-db", "shop-api", "shop-web", "shop-alone"].join(", ");
         assert!(
-            why.contains("does not say which containers are up"),
+            why.contains(&format!("whether {none} still run is not known: ")),
             "{why}"
         );
         assert_eq!(done, Done::default());
         assert!(asked(&c.fake, "container.stop").is_empty());
     }
+}
+
+/// What a daemon wrote down that it could not stop is stopped, whether doze.hcl names it or does not even load: a container
+/// by its id, those of a module instance by their label. Once all is down the note is gone.
+#[test]
+fn what_a_daemon_could_not_stop_is_stopped_with_no_doze_hcl() {
+    use crate::not_stopped::{MayRun, names, note};
+    let its = made(OURS, "shop-old", &json!({}));
+    let mut owned = made("0e1", "k8s", &json!({"dev.doze.owner": "kube/dev.shop"}));
+    owned["ok"]["container"]["phase"] = json!("running");
+    let mut old = its;
+    old["ok"]["container"]["phase"] = json!("asleep");
+    let listed = json!({"ok": {"containers": [owned["ok"]["container"]]}});
+    let lines = [
+        json!({"on": "container.inspect", "when": {"container": OURS}, "repeat": true, "frames": [old]}).to_string(),
+        json!({"on": "container.inspect", "when": {"container": "shop-old"}, "repeat": true, "frames": [old]}).to_string(),
+        json!({"on": "container.inspect", "when": {"container": "k8s"}, "repeat": true, "frames": [owned]}).to_string(),
+        always("container.list", &listed),
+        always("container.stop", &done()),
+    ];
+    let c = with("lr-note", HCL, &lines);
+    let data = c.dir.0.join("data");
+    let run = data.join("run");
+    let left = [
+        MayRun::Container {
+            name: "shop-old".into(),
+            id: OURS.into(),
+        },
+        MayRun::Of("kube/dev.shop".into()),
+    ];
+    note(&run, c.fake.socket(), &[], left.to_vec()).unwrap();
+    assert_eq!(look(&data, None).containers.len(), 2);
+    let did = stop(&data, None, Pace::InOrder, &mut |_| {}).unwrap();
+    assert!(did.ended && did.said[0].contains("shop-old"), "{did:?}");
+    assert_eq!(asked(&c.fake, "container.stop").len(), 2);
+    assert!(names(&run).is_empty(), "it is done");
+    // An engine that says nothing leaves it as it is, for the next.
+    note(&run, c.fake.socket(), &[], left.to_vec()).unwrap();
+    c.fake.hold("container.inspect");
+    let Err(NotStopped::Containers { why, .. }) = stop(&data, None, Pace::Now, &mut |_| {}) else {
+        panic!("it was said to have stopped");
+    };
+    assert!(why.contains("shop-old"), "{why}");
+    assert_eq!(names(&run).len(), 2);
+}
+
+/// An engine that was killed leaves its virtual machine and the containers in it: they are not said to be stopped, and only
+/// a stop connects, which starts the engine where the system does that.
+#[test]
+fn containers_of_an_engine_that_was_killed_are_not_said_to_be_stopped() {
+    let c = case("lr-killed", ("running", &ours()), &done());
+    let data = c.dir.0.join("data");
+    let run = c.fake.socket().parent().unwrap().to_owned();
+    drop(c.fake);
+    let _ = std::fs::remove_file(run.join("daemon.lock"));
+    let machine = std::fs::File::create(run.join("vmm.lock")).unwrap();
+    machine.lock().unwrap();
+    let left = look(&data, Some(&c.cfg));
+    assert!(left.unknown.unwrap().contains("its virtual machine does"));
+    let Err(NotStopped::Containers { why, .. }) =
+        stop(&data, Some(&c.cfg), Pace::InOrder, &mut |_| {})
+    else {
+        panic!("it was said to have stopped");
+    };
+    assert!(why.contains("shop-db"), "{why}");
+    // The machine is gone too, and with it all that ran.
+    drop(machine);
+    assert_eq!(look(&data, Some(&c.cfg)), super::Left::default());
+    stop(&data, Some(&c.cfg), Pace::InOrder, &mut |_| {}).unwrap();
 }
 
 /// Another folder has the same stack name and block, and nothing says which of the two made it.

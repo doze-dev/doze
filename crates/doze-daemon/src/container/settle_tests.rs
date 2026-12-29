@@ -147,3 +147,27 @@ fn one_up_is_stopped_and_only_once() {
     stop_if_up(fake.socket(), NAME).unwrap();
     assert_eq!(fake.ops(), ["container.inspect"]);
 }
+
+/// What the engine refuses to stop at the daemon's end is written down for the next `up` or `down`, and what it stopped is
+/// not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_does_not_stop_is_handed_over() {
+    use super::truth_run_tests::{Scratch, always, two};
+    let s = Scratch::new("hand-over");
+    let (fake, all) = two(&s);
+    let frame = |line: &str| serde_json::from_str::<serde_json::Value>(line).unwrap();
+    let refuses = [frame(&err("internal", "the VM is busy"))];
+    fake.answer(&always("container.stop", NAME, &refuses))
+        .unwrap();
+    let stops = [frame(&view("exited"))];
+    fake.answer(&always("container.stop", "post-push", &stops))
+        .unwrap();
+    let run = s.0.join("data/run");
+    std::fs::create_dir_all(&run).unwrap();
+    // Those of a module instance that nobody stops here.
+    let up = super::StillUp::of(&all, vec!["kube/dev.post".to_owned()]);
+    let stop = super::stop_all_left(&all, &up);
+    up.handed_over(&run, fake.socket(), stop).await;
+    let left = crate::not_stopped::names(&run);
+    assert_eq!(left, [NAME, "the containers of kube/dev.post"]);
+}

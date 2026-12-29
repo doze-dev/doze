@@ -43,6 +43,8 @@ mod late_main_port_tests;
 pub mod latest;
 pub mod let_go;
 mod list;
+#[cfg(unix)]
+mod look_again;
 #[cfg_attr(not(unix), allow(dead_code))]
 mod made_for;
 #[cfg(unix)]
@@ -150,7 +152,7 @@ pub use namesake::Holder;
 pub(crate) use request::volume_of;
 pub use request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, TRUST_LABEL, Want, name_of};
 pub(crate) use reset::AT_WORK;
-pub use settle::{keep_off_stopped, stop_all_left};
+pub use settle::{StillUp, keep_off_stopped, stop_all_left};
 pub use truth::{Asked, Seen};
 #[cfg(unix)]
 pub use truth_run::{after_verb, align, follow as follow_engine};
@@ -398,10 +400,7 @@ impl ContainerPlanner {
         let Some(p) = self.prepared() else {
             return Ok(None);
         };
-        if engine::is_gone(&self.socket, &p.id) {
-            return Ok(None);
-        }
-        engine::just_said_nothing(&self.socket).map_or(Ok(Some(p)), Err)
+        Ok((!engine::is_gone(&self.socket, &p.id)?).then_some(p))
     }
 
     /// The container gone from the engine, its volumes left for the next one, and which they are (blocking). It waits for one
@@ -694,13 +693,11 @@ pub fn unseen_by(cfg: &Config) -> (Vec<(String, GoesAway)>, Option<String>) {
 /// started for it.
 #[must_use]
 pub fn silent_engine(home: &std::path::Path) -> Option<String> {
-    /// A person waits for a list.
-    const GREETS_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
     let socket = engine_socket(home);
     if !doze_containers_client::daemon_runs(&socket) {
         return None;
     }
-    engine::silent(&socket, GREETS_WITHIN)
+    engine::silent(&socket, doze_containers_client::patience::HELLO_WITHIN)
 }
 
 impl crate::Daemon {

@@ -11,15 +11,18 @@
 //! | another project's, or not doze's       | left                                                                         |
 //! | one that may be another project's      | left, and said                                                               |
 //!
+//! A container that a daemon said it could not stop (`not_stopped.rs`) is one of the stack's, in doze.hcl or not.
+//!
 //! They end in the order a daemon ends them in: what needs another before that (`doze_engine::graph::Holds`), its process
 //! and then its container. An engine that does not run has nothing up, and is not started to be asked; one that runs and
 //! does not answer is said, for then nobody knows, and all the processes are stopped at once.
 
 use crate::container::{ContainerPlanner, Made, engine};
 use crate::ctl::RunDir;
+use crate::not_stopped::{self, MayRun};
 use crate::{LockHolder, stopping};
 use doze_config::Config;
-use doze_containers_proto::control::ContainerPhase;
+use doze_containers_proto::control::{ContainerPhase, ContainerView};
 use doze_engine::graph::Holds;
 use doze_engine::leftovers::{self, Sweep};
 use doze_order::Order as _;
@@ -29,7 +32,9 @@ use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 /// How long the engine may take to say what runs, of all the containers together: a person waits for a list.
-const LOOKS_WITHIN: Duration = Duration::from_secs(3);
+const LOOKS_WITHIN: Duration = doze_containers_client::patience::HELLO_WITHIN;
+/// And before a stop, which a pause of the engine is not to decide.
+const STOPS_WITHIN: Duration = Duration::from_secs(10);
 
 /// What runs for a stack without a daemon.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -93,11 +98,12 @@ pub fn look(data_dir: &Path, cfg: Option<&Config>) -> Left {
         LockHolder::Unknown if crate::held_by_down(data_dir) => true,
         LockHolder::Unknown => return Left::default(),
     };
-    let (run, up) = (RunDir::of(data_dir), cfg.map(up).unwrap_or_default());
+    let run = RunDir::of(data_dir);
+    let up = up(run.path(), cfg, Asks::Look);
     let processes = leftovers::would_stop(run.path());
     let mut unproven = leftovers::still_there(run.path());
     unproven.retain(|left| !processes.contains(left));
-    let containers: Vec<LeftContainer> = up.known.into_iter().map(|(_, left)| left).collect();
+    let containers = up.known;
     let waits = || {
         let blocks = processes.iter().map(|(block, _)| block);
         let all = blocks.chain(containers.iter().map(|c| &c.block));
@@ -110,7 +116,7 @@ pub fn look(data_dir: &Path, cfg: Option<&Config>) -> Left {
         containers,
         unproven,
         unsure: up.unsure,
-        unknown: up.unknown,
+        unknown: up.unknown.map(|why| not_said(&why)),
     }
 }
 
@@ -141,9 +147,15 @@ pub fn stop(
     say: &mut dyn FnMut(String),
 ) -> Result<Done, NotStopped> {
     let _held = crate::hold_to_stop(data_dir).map_err(NotStopped::Held)?;
-    let mut up = cfg.map(up).unwrap_or_default();
+    let run = RunDir::of(data_dir);
+    // One that hung for the daemon just now is not waited for as long again.
+    let looks = match pace == Pace::Now || !not_stopped::names(run.path()).is_empty() {
+        true => LOOKS_WITHIN,
+        false => STOPS_WITHIN,
+    };
+    let mut up = up(run.path(), cfg, Asks::Stop(looks));
     let mut holds = cfg.map(|c| up.holds(c)).unwrap_or_default();
-    let mut sweep = Sweep::begin(RunDir::of(data_dir).path());
+    let mut sweep = Sweep::begin(run.path());
     let patience = match pace {
         Pace::InOrder => None,
         Pace::Now => {
@@ -152,10 +164,10 @@ pub fn stop(
             Some(ASKED_WITHIN)
         }
     };
-    let (mut names, mut failed, mut goes_on) = (Vec::new(), Vec::new(), Vec::new());
+    let mut stops = Stops::default();
     loop {
         let mut left = sweep.left();
-        left.extend(up.known.iter().map(|(_, c)| c.block.clone()));
+        left.extend(up.known.iter().map(|c| c.block.clone()));
         if left.is_empty() {
             break;
         }
@@ -164,20 +176,31 @@ pub fn stop(
         sweep.stop(&next, say);
         let (now, later) = std::mem::take(&mut up.known)
             .into_iter()
-            .partition(|(_, c)| next.contains(&c.block));
+            .partition(|c| next.contains(&c.block));
         up.known = later;
-        let stops = stopped(now, patience, say);
-        names.extend(stops.ended);
-        failed.extend(stops.failed);
-        goes_on.extend(stops.asked);
+        stops.and(stopped(&up.socket, now, patience, say));
     }
-    let swept = sweep.end(say);
+    let done = said(&sweep.end(say), &stops, &up);
+    let failed = still_up(stops, up);
+    if failed.is_empty() {
+        let _ = not_stopped::forget(run.path());
+        return Ok(done);
+    }
+    Err(NotStopped::Containers {
+        why: in_one(&failed),
+        done,
+    })
+}
+
+/// What was stopped, for a person, and what is not this stack's to stop.
+fn said(swept: &[doze_engine::pidfile::Swept], stops: &Stops, up: &Up) -> Done {
+    let names = &stops.ended;
     let mut done = Done {
-        ended: !swept.is_empty() || !names.is_empty() || !goes_on.is_empty(),
+        ended: !swept.is_empty() || !names.is_empty(),
         said: Vec::new(),
     };
     if !swept.is_empty() {
-        done.said.push(crate::entry::leftovers_said(&swept));
+        done.said.push(crate::entry::leftovers_said(swept));
     }
     if !names.is_empty() {
         let what = match names.len() {
@@ -189,23 +212,52 @@ pub fn stop(
             "stopped the {what} {names} that ran on without doze"
         ));
     }
-    if !goes_on.is_empty() {
-        done.said.push(format!(
-            "the containers engine still stops {}, which has its own stop time: doze containers ps shows when it is down",
-            goes_on.join(", ")
-        ));
-    }
-    let not = up.unsure.into_iter();
+    let not = up.unsure.iter();
     done.said
         .extend(not.map(|(_, why)| format!("not stopped: {why}")));
-    failed.extend(up.unknown);
-    match failed.is_empty() {
-        true => Ok(done),
-        false => Err(NotStopped::Containers {
-            why: failed.join("; "),
-            done,
-        }),
+    done
+}
+
+/// Why each container that is not known to be down is not: what the engine said ends with its own way out, so it is last.
+fn still_up(stops: Stops, up: Up) -> Vec<String> {
+    let mut failed = stops.failed;
+    if !stops.asked.is_empty() {
+        failed.push(format!(
+            "the containers engine was asked to stop {} and has not said yet that it did: a container has its own stop time, and doze containers ps shows when it is down",
+            stops.asked.join(", ")
+        ));
     }
+    failed.extend(up.unknown.map(|why| {
+        let run = if up.not_said.len() == 1 {
+            "runs"
+        } else {
+            "run"
+        };
+        format!(
+            "whether {} still {run} is not known: {why}",
+            up.not_said.join(", ")
+        )
+    }));
+    failed
+}
+
+/// All of `failed` as one text: a way out that the engine's words end with is there once, at the end.
+fn in_one(failed: &[String]) -> String {
+    let parts = failed.iter().map(|why| match why.split_once(FIX) {
+        Some((why, fix)) => (why, Some(fix)),
+        None => (why.as_str(), None),
+    });
+    let (said, fixes): (Vec<&str>, Vec<Option<&str>>) = parts.unzip();
+    let fix = fixes.into_iter().flatten().last();
+    let fix = fix.map(|fix| format!("{FIX}{fix}")).unwrap_or_default();
+    format!("{}{fix}", said.join("; "))
+}
+
+/// Before the way out, in what the engine's side says.
+const FIX: &str = "\nfix: ";
+
+fn not_said(why: &str) -> String {
+    format!("the containers engine does not say which containers are up: {why}")
 }
 
 /// Whether containers may be up that nobody can name, for doze.hcl does not load: an engine runs for the doze home that
@@ -221,16 +273,20 @@ pub(crate) fn order(run_dir: &Path, cfg: &Config) -> (Holds, Option<String>) {
     if leftovers::would_stop(run_dir).is_empty() {
         return (Holds::default(), None);
     }
-    let up = up(cfg);
-    (up.holds(cfg), up.unknown)
+    let up = up(run_dir, Some(cfg), Asks::Look);
+    (up.holds(cfg), up.unknown.map(|why| not_said(&why)))
 }
 
 /// What the engine says of the containers of a stack.
 #[derive(Default)]
 struct Up {
-    known: Vec<(ContainerPlanner, LeftContainer)>,
+    /// Where the engine answers.
+    socket: PathBuf,
+    known: Vec<LeftContainer>,
     unsure: Vec<(String, String)>,
     unknown: Option<String>,
+    /// The containers of which the engine did not say it, by their names.
+    not_said: Vec<String>,
 }
 
 impl Up {
@@ -244,58 +300,109 @@ impl Up {
     }
 }
 
-/// The containers of `cfg` that are up. The first that the engine does not say in time ends the asking.
-fn up(cfg: &Config) -> Up {
+/// Who asks the engine what is up.
+#[derive(Clone, Copy)]
+enum Asks {
+    /// Somebody who only looks: that starts no engine.
+    Look,
+    /// Somebody who stops it, and gives an engine that runs so long.
+    Stop(Duration),
+}
+
+/// An engine that was killed leaves its virtual machine, and nobody can look into that.
+const NO_ENGINE: &str = "the containers engine does not run, but its virtual machine does\nfix: doze down starts the engine and stops them; doze up goes on with them";
+
+/// The containers of `cfg` that are up, and those that a daemon with the run folder `run` could not stop. The first that the
+/// engine does not say in time ends the asking.
+fn up(run: &Path, cfg: Option<&Config>, asks: Asks) -> Up {
     let mut up = Up::default();
-    let own = cfg.instances.iter().filter(|i| i.shared().is_none());
-    let all: Vec<ContainerPlanner> = own
-        .filter_map(|i| ContainerPlanner::new(cfg, i, PathBuf::new()))
-        .collect();
-    let Some(socket) = all.first().map(|p| p.socket().to_owned()) else {
-        return up;
+    let own = cfg.into_iter().flat_map(|cfg| {
+        let own = cfg.instances.iter().filter(|i| i.shared().is_none());
+        own.filter_map(|i| ContainerPlanner::new(cfg, i, PathBuf::new()))
+    });
+    let own: Vec<ContainerPlanner> = own.collect();
+    let (there, mut others) = not_stopped::read(run).unwrap_or_default();
+    others.retain(|c| own.iter().all(|p| p.want().container != c.name()));
+    up.socket = match own.first() {
+        Some(p) => p.socket().to_owned(),
+        None if others.is_empty() => return up,
+        None => there,
     };
-    if !doze_containers_client::daemon_runs(&socket) {
+    let runs = doze_containers_client::daemon_runs(&up.socket);
+    if !runs && !doze_containers_client::machine_runs(&up.socket) {
         return up;
     }
-    if let Err(why) = ask(&socket, all, &mut up) {
-        up.unknown = Some(format!(
-            "the containers engine does not say which containers are up ({why})"
-        ));
-    }
+    let names = own.iter().map(|p| p.want().container.clone());
+    up.not_said = names.chain(others.iter().map(MayRun::name)).collect();
+    let within = match asks {
+        Asks::Look if !runs => {
+            up.unknown = Some(NO_ENGINE.to_owned());
+            return up;
+        }
+        Asks::Look => LOOKS_WITHIN,
+        Asks::Stop(within) => doze_containers_client::patience::hello_within(&up.socket, within),
+    };
+    up.unknown = ask(within, (own, others), &mut up).err();
     up
 }
 
-fn ask(socket: &Path, all: Vec<ContainerPlanner>, up: &mut Up) -> Result<(), String> {
-    let until = Instant::now() + LOOKS_WITHIN;
-    let mut c = engine::connect_within(socket, LOOKS_WITHIN)?;
+fn ask(
+    within: Duration,
+    (own, others): (Vec<ContainerPlanner>, Vec<MayRun>),
+    up: &mut Up,
+) -> Result<(), String> {
+    let until = Instant::now() + within;
+    let mut c = engine::connect_within(&up.socket, within)?;
     c.give_up_at(until);
-    for p in all {
-        let Some(v) = engine::inspect(&mut c, &p.want().container)? else {
-            continue;
-        };
-        if matches!(v.phase, ContainerPhase::Created | ContainerPhase::Exited) {
-            continue;
+    for p in own {
+        let name = &p.want().container;
+        let there = engine::inspect(&mut c, name)?;
+        up.not_said.retain(|n| n != name);
+        if let Some(v) = there.filter(engine::is_up) {
+            up.is_there(&p, &v);
         }
-        let (block, container) = (p.want().block.clone(), p.want().container.clone());
-        match p.maker(&v) {
-            Made::Here => {
-                let left = LeftContainer {
-                    block,
-                    container,
-                    asleep: v.phase == ContainerPhase::Asleep,
-                };
-                up.known.push((p, left));
-            }
+    }
+    for its in others {
+        let mut there = match &its {
+            MayRun::Container { id, .. } => Vec::from_iter(engine::inspect(&mut c, id)?),
+            MayRun::Of(owner) => crate::container::for_modules::owned(&mut c, owner)?,
+        };
+        up.not_said.retain(|n| *n != its.name());
+        there.retain(|v| match &its {
+            MayRun::Container { name, .. } => engine::is_up(v) && v.name == *name,
+            MayRun::Of(_) => engine::is_up(v),
+        });
+        up.known
+            .extend(there.iter().map(|v| LeftContainer::of(its.name(), v)));
+    }
+    Ok(())
+}
+
+impl Up {
+    /// The container `v` is up, and has the name of the one of `p`.
+    fn is_there(&mut self, p: &ContainerPlanner, v: &ContainerView) {
+        let (block, container) = (p.want().block.clone(), &v.name);
+        match p.maker(v) {
+            Made::Here => self.known.push(LeftContainer::of(block, v)),
             Made::Elsewhere => {}
             Made::Unsure(why) => {
                 let why = format!(
                     "the container {container} is up and may be another project's: {why}. If it is this one's: doze containers stop {container}"
                 );
-                up.unsure.push((block, why));
+                self.unsure.push((block, why));
             }
         }
     }
-    Ok(())
+}
+
+impl LeftContainer {
+    fn of(block: String, v: &ContainerView) -> LeftContainer {
+        LeftContainer {
+            block,
+            container: v.name.clone(),
+            asleep: v.phase == ContainerPhase::Asleep,
+        }
+    }
 }
 
 /// How the stop of some containers went, by their names.
@@ -308,20 +415,29 @@ struct Stops {
     asked: Vec<String>,
 }
 
+impl Stops {
+    fn and(&mut self, more: Stops) {
+        self.ended.extend(more.ended);
+        self.failed.extend(more.failed);
+        self.asked.extend(more.asked);
+    }
+}
+
 /// Stops them side by side, each in its own stop time, which its engine keeps, and waits for them, no longer than
 /// `patience` when there is one.
 fn stopped(
-    up: Vec<(ContainerPlanner, LeftContainer)>,
+    socket: &Path,
+    up: Vec<LeftContainer>,
     patience: Option<Duration>,
     say: &mut dyn FnMut(String),
 ) -> Stops {
     let (tx, rx) = channel();
     let mut waits: Vec<String> = Vec::new();
-    for (p, left) in up {
+    for left in up {
         waits.push(left.container.clone());
-        let tx = tx.clone();
+        let (tx, socket) = (tx.clone(), socket.to_owned());
         std::thread::spawn(move || {
-            let done = engine::stop_if_up(p.socket(), &left.container);
+            let done = engine::stop_if_up(&socket, &left.container);
             let _ = tx.send((left.container, done));
         });
     }

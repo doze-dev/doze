@@ -93,7 +93,14 @@ the process that is proven to hold the project's daemon lock at that moment (`st
 stopped as [below](#when-the-daemon-was-killed), still with two seconds each. It waits five seconds for another `doze up`
 or `doze down` that has the project's lock, and then goes on without it. It
 needs nothing of the project's folder: one that does not answer within five seconds, or is gone, is found by its name in
-what doze wrote down (`cmd/folder_away.rs`), and its containers are then not looked at. A `doze.hcl` that no longer loads does not keep the project from stopping.
+what doze wrote down (`cmd/folder_away.rs`), and its containers are then not looked at. Before the kill the lock's second
+line is compared too: a daemon that says it is another project's is left alone. A `doze.hcl` that no longer loads does not keep the project from stopping.
+
+"Stopped" is said only of what was seen to be stopped. The daemon ends also when the containers engine hangs or refuses, so
+`doze down` then looks at the containers itself. When one still runs, or nobody can say, it names them, says what to do and
+ends with exit code 1. What the daemon could not stop it writes to `run/doze.not-stopped` (`not_stopped.rs`): a container by
+its id, those of a module by their label. The next `doze down` stops them once the engine is back, also when `doze.hcl` does
+not name them any more, and so does the next `doze up` with those of its blocks.
 
 At the shutdown of a Mac the desktop app makes macOS wait for this: [restart.md](restart.md).
 
@@ -106,7 +113,7 @@ A program must not stay behind with nobody to stop it, and must never be killed 
 - On Linux the kernel ends a program when its daemon dies, on Windows a job object does. On a Mac it goes on running.
   The next `doze up` or `doze down` stops what was left in the usual order, each with its own time. It is stopped and
   never taken over: its output went with the old daemon, and so did the port it was told.
-- If the container engine does not say within 3 seconds what runs, everything is asked to stop at once, so the wait is
+- If the container engine does not say within 5 seconds what runs, everything is asked to stop at once, so the wait is
   one stop time and not one for each level. The process beside a container gives the engine 10 seconds to say hello and
   no limit after that, so a database's own stop time is never cut short by it.
 - `doze status` shows what still runs as `left running` or `stopping`, and says `unknown` where it cannot tell. `doze
@@ -174,8 +181,10 @@ changes its own `env_file` at each start is restarted three times; then doze say
 said, only the file and the names (`crates/doze-engine/src/env_file.rs`).
 
 An `env_file` can be a named pipe, as some password managers offer one. Each start of an app, a service or a task reads it
-once, and nothing else opens it (`crates/doze-engine/src/env_at_start.rs`). A container refuses one, for its variables are
-compared each time it is looked at.
+once, and nothing else opens it (`crates/doze-engine/src/env_at_start.rs`). A container refuses one, shared or not, for its
+variables are compared each time it is looked at. It is not started either with a file that is there and cannot be read: a
+database would set itself up without its password, and keep that. A file that is not there gives it no variables, which
+`doze lint` says. `/dev/null` is an empty file.
 
 ## What is written down
 

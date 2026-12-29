@@ -114,11 +114,19 @@ impl Silent {
         }
     }
 
-    /// What a person can do about it. The virtual machine is a process of its own, so the containers do not end with the
+    /// What a person can do about it: wait first, for a pause ends by itself, and one who waited for a moment only is told
+    /// nothing else. The virtual machine is a process of its own, so the containers do not end with the
     /// engine (docs/decisions.md of doze-containers). A service is killed too, not restarted: systemd waits 90 seconds
     /// for one that hangs before it ends it.
     #[must_use]
     pub fn fix(&self) -> String {
+        match self.waited < HELLO_WITHIN {
+            true => "try again in a moment".to_owned(),
+            false => format!("try again in a moment; if it stays so, {}", self.way_out()),
+        }
+    }
+
+    fn way_out(&self) -> String {
         let (sudo, then) = match self.kept {
             Kept::AsNeeded => ("", "it starts again when it is next needed"),
             Kept::Service => ("sudo ", "systemd starts it again"),
@@ -181,7 +189,9 @@ mod tests {
     fn the_way_out_is_the_one_that_works_for_this_engine() {
         let fix = |pid, kept| {
             let waited = HELLO_WITHIN;
-            Silent { pid, kept, waited }.fix()
+            let fix = Silent { pid, kept, waited }.fix();
+            let out = fix.strip_prefix("try again in a moment; if it stays so, ");
+            out.unwrap().to_owned()
         };
         let ends = "kill -9 7 ends it, and not its containers;";
         for (kept, want) in [
@@ -206,6 +216,12 @@ mod tests {
         }
         assert!(fix(None, Kept::Service).starts_with("sudo systemctl restart doze-containers "));
         assert!(!fix(None, Kept::AsNeeded).contains("systemctl"));
+        let short = Silent {
+            pid: Some(7),
+            kept: Kept::AsNeeded,
+            waited: Duration::from_secs(2),
+        };
+        assert_eq!(short.fix(), "try again in a moment");
     }
 
     /// The engine of this test is one that a person started: `systemctl` would do nothing for it.
@@ -218,7 +234,7 @@ mod tests {
         let me = std::process::id();
         assert_eq!(silent.pid, Some(me));
         let fix = silent.fix();
-        assert!(fix.starts_with(&format!("kill -9 {me} ")), "{fix}");
+        assert!(fix.contains(&format!(" so, kill -9 {me} ends")), "{fix}");
     }
 
     #[test]
