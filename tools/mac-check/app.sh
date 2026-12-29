@@ -36,16 +36,16 @@ cargo clippy -p doze-os --features ui --all-targets -- -D warnings
 cargo test -p doze-app --features capture
 if [ "${1:-}" = lint ]; then exit 0; fi
 
-# The binary at most 22,900,000 B, and at most 760 packages with the CLI, its live view and the core inside. It may grow to
-# 30 MB, for features (docs/size.md); raise the line here and say why. It is 22,803,264 B with nothing in the app waiting for
-# what hangs: slow work on threads of its own, a start that can be ended, who does not answer and since when. No new library.
+# The binary at most 23,000,000 B, and at most 760 packages with the CLI, its live view and the core inside. It may grow to
+# 30 MB, for features (docs/size.md); raise the line here and say why. It is 22,919,888 B with projects that come
+# back after a restart, what a saved .env changes, and nothing in the app waiting for what hangs. No new library.
 # The release-app build has no capture.
 step "the app's weight line"
 cargo build --profile release-app -p doze-app
 size=$(stat -f %z "$target/release-app/doze-app")
 crates=$(cargo tree -p doze-app --prefix none --edges normal --target aarch64-apple-darwin | sort -u | wc -l | tr -d ' ')
 echo "doze-app: $size bytes, $crates packages"
-[ "$size" -le 22900000 ] || { echo "doze-app over its line, 22,900,000 B (docs/size.md; ceiling 30 MB)"; exit 1; }
+[ "$size" -le 23000000 ] || { echo "doze-app over its line, 23,000,000 B (docs/size.md; ceiling 30 MB)"; exit 1; }
 [ "$crates" -le 760 ] || { echo "doze-app over 760 packages (docs/size.md)"; exit 1; }
 
 step "Doze.app, and the containers engine inside it"
