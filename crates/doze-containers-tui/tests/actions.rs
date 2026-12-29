@@ -265,7 +265,7 @@ fn board_13_not_answering() {
     // It tries again by itself, and that is all it asks: a key that can do nothing says why.
     run.after(60 * MIN).keys("x\x7fZ\n");
     assert!(
-        run.asked.iter().all(|c| matches!(c, Cmd::Reconnect(_))),
+        run.asked.iter().all(|c| matches!(c, Cmd::Reconnect)),
         "nothing else is asked of an engine that does not answer: {:?}",
         run.asked
     );
@@ -280,7 +280,7 @@ fn board_13_not_answering() {
     run.keys("L");
     assert_eq!(run.asked, [Cmd::EngineLog]);
     run.keys("\x1br");
-    assert_eq!(run.asked.last(), Some(&Cmd::Reconnect(Some(2))));
+    assert_eq!(run.asked.last(), Some(&Cmd::Reconnect));
 }
 
 /// Board tui-14: the sheet of keys leads with the screen's own; any key that does not move in it closes it and does

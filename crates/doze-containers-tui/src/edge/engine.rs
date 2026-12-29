@@ -89,21 +89,18 @@ impl Reach {
         self.round.load(Ordering::Relaxed) == round
     }
 
-    /// The `events` stream, the stock's with it, from where the model left (`next`, the event it expects) or from
-    /// the engine read whole (`Msg::Snapshot`) when it has nothing yet or the engine no longer holds that far back
-    /// (`Client::follow`), until it ends: the end is what tells the loop the engine has gone.
-    fn events(&self, (round, patient): (u64, bool), next: Option<u64>) {
+    /// The `events` stream, the stock's with it, from the engine read whole (`Msg::Snapshot`), until it ends: the end is
+    /// what tells the loop the engine has gone. A new connection may be to another engine, whose numbers say nothing of
+    /// the events before: nothing is resumed.
+    fn events(&self, (round, patient): (u64, bool)) {
         let ended = self.greet(patient).and_then(|mut c| {
-            if next.is_some() {
-                let _ = self.tx.send(Msg::Resumed);
-            }
             let read = |c: &mut Client| {
                 let s = Snapshot::read(|op| c.call(op))?;
                 let since = s.engine.seq;
                 let _ = self.tx.send(Msg::Snapshot(Box::new(s)));
                 Ok(since)
             };
-            c.follow(next, read, |e| {
+            c.follow(None, read, |e| {
                 self.current(round) && self.tx.send(Msg::Event(e)).is_ok()
             })
             .map_err(|f| f.message)
@@ -165,10 +162,10 @@ impl Reach {
         }
     }
 
-    fn streams(&self, next: Option<u64>, patient: bool) {
+    fn streams(&self, patient: bool) {
         let round = (self.round.fetch_add(1, Ordering::Relaxed) + 1, patient);
         let (a, b) = (self.clone(), self.clone());
-        std::thread::spawn(move || a.events(round, next));
+        std::thread::spawn(move || a.events(round));
         std::thread::spawn(move || b.stats(round));
     }
 }
@@ -271,7 +268,7 @@ fn hand_off(reach: &Reach, reading: &Reading, cmd: &Cmd, under_way: &Arc<()>) {
             std::thread::spawn(move || reach.tell());
         }
         // A new connection reads what the engine keeps once more, and follows it from there.
-        Cmd::Reconnect(next) => reach.streams(*next, false),
+        Cmd::Reconnect => reach.streams(false),
         Cmd::Status => apart(|reach, _| reach.status(false)),
         Cmd::Knock => apart(|reach, _| reach.status(true)),
         // The loop copies and hands the terminal over itself (it owns the terminal).
@@ -489,7 +486,7 @@ impl Engine {
             status: Arc::default(),
         };
         let (asks, asked) = mpsc::channel();
-        reach.streams(None, true);
+        reach.streams(true);
         let worker = reach.clone();
         std::thread::spawn(move || work(&worker, &asked));
         let under_way = Arc::new(());

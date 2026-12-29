@@ -197,15 +197,20 @@ impl Run {
     /// Opened on `engine` holding `containers`.
     pub(crate) fn opened(engine: EngineView, containers: Vec<ContainerView>) -> Run {
         let mut run = Run::new();
-        run.send(Msg::Snapshot(Box::new(Snapshot {
+        run.send(Self::snapshot(engine, containers));
+        run
+    }
+
+    /// The engine read whole.
+    pub(crate) fn snapshot(engine: EngineView, containers: Vec<ContainerView>) -> Msg {
+        Msg::Snapshot(Box::new(Snapshot {
             engine,
             containers,
             images: Vec::new(),
             volumes: Vec::new(),
             disk: Some(disk()),
             reclaimable: None,
-        })));
-        run
+        }))
     }
 
     pub(crate) fn send(&mut self, msg: Msg) -> &mut Run {

@@ -455,18 +455,14 @@ fn the_view_follows_the_engines_events() {
     run.after(999);
     assert_eq!(run.asked, []);
     run.after(1);
-    assert_eq!(run.asked, [Cmd::Reconnect(Some(2))]);
+    assert_eq!(run.asked, [Cmd::Reconnect]);
     run.after(1999);
     assert_eq!(run.asked.len(), 1);
     run.after(60_000).keys("w\n");
     assert!(run.asked.iter().all(|c| !c.wakes()), "{:?}", run.asked);
     run.asked.clear();
     run.keys("r");
-    assert_eq!(
-        run.asked,
-        [Cmd::Reconnect(Some(2))],
-        "from the event after the last one folded"
-    );
+    assert_eq!(run.asked, [Cmd::Reconnect]);
     run.send(Msg::Snapshot(Box::new(Snapshot {
         engine: asleep(),
         containers: vec![db(MIN)],

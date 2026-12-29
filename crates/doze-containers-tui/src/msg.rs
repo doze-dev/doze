@@ -46,11 +46,8 @@ pub enum Msg {
     Resize,
     /// Time passed (the edge sends one when [`crate::Model::tick_after_ms`] runs out).
     Tick,
-    /// The stored state, read whole at opening, and after a reconnect that could not resume: none of it wakes
-    /// anything.
+    /// The stored state, read whole at opening and on every new connection: none of it wakes anything.
     Snapshot(Box<Snapshot>),
-    /// A reconnect resumed: the engine answers again, and its events follow from where the model left.
-    Resumed,
     /// `engine.status`, asked while the engine wakes to read the step it is at.
     Status(EngineView),
     /// The engine answered a [`Cmd::Knock`].
@@ -298,9 +295,8 @@ pub enum Cmd {
     TurnOff { id: String, ask: Routed },
     /// Enter on a sleeping one of a stack: turned on if it was off, then woken, by its stack.
     TurnOn { ask: Routed },
-    /// Connect again, the person pressed `r` while nothing answered: follow from the event the model expects next
-    /// (its `next`), or read the stored state when it has none or the engine no longer holds that far back.
-    Reconnect(Option<u64>),
+    /// Connect again and read the stored state: nothing answered, and what does now may be another engine.
+    Reconnect,
 }
 
 impl Cmd {
@@ -319,7 +315,7 @@ impl Cmd {
                 | Cmd::LogsStop
                 | Cmd::SaveLog { .. }
                 | Cmd::EngineLog
-                | Cmd::Reconnect(_)
+                | Cmd::Reconnect
         )
     }
 

@@ -40,7 +40,7 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
         }
         Msg::Pasted(_) | Msg::Resize | Msg::Asked | Msg::Answered => {}
         Msg::Tick => on_tick(&mut m, &mut cmds),
-        Msg::Snapshot(_) | Msg::Resumed | Msg::Lost(_) => on_link(&mut m, msg, &mut cmds),
+        Msg::Snapshot(_) | Msg::Lost(_) => on_link(&mut m, msg, &mut cmds),
         Msg::Status(engine) => set_engine(&mut m, engine),
         Msg::Event(event) => on_event(&mut m, event, &mut cmds),
         Msg::Told(told) => take_told(&mut m, told),
@@ -110,7 +110,6 @@ fn heard(m: &mut Model, msg: &Msg) {
         Msg::Asked => m.waiting = m.waiting.or(Some(m.now_ms)),
         Msg::Lost(_) => m.waiting = None,
         Msg::Snapshot(_)
-        | Msg::Resumed
         | Msg::Status(_)
         | Msg::Answered
         | Msg::Event(_)
@@ -187,7 +186,11 @@ fn drop_the_headers_own(m: &mut Model) {
 fn on_link(m: &mut Model, msg: Msg, cmds: &mut Vec<Cmd>) {
     match msg {
         Msg::Snapshot(s) => {
-            m.link = Link::Up;
+            // What answers after a loss may be another engine: a question and a pull were the other's.
+            if std::mem::replace(&mut m.link, Link::Up) != Link::Up {
+                m.ask = None;
+                m.known.pull = None;
+            }
             m.retried = (0, 0);
             m.stats.clear();
             let now = m.now_ms;
@@ -202,11 +205,6 @@ fn on_link(m: &mut Model, msg: Msg, cmds: &mut Vec<Cmd>) {
             }
             settled(m, false);
             keep_shelf_row(m);
-            crate::stack::reconnected(m);
-        }
-        Msg::Resumed => {
-            m.link = Link::Up;
-            m.retried = (0, 0);
             crate::stack::reconnected(m);
         }
         Msg::Lost(why) => {
@@ -245,7 +243,7 @@ fn on_key_while_down(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     // On every screen, not only the list.
     if key == Key::Char('r') && !typing_text(m) && m.sheet.is_none() && m.ask.is_none() {
         m.retried.1 = m.now_ms;
-        cmds.push(Cmd::Reconnect(m.next));
+        cmds.push(Cmd::Reconnect);
         return;
     }
     let before = m.clone();
@@ -272,7 +270,7 @@ fn on_tick(m: &mut Model, cmds: &mut Vec<Cmd>) {
     let (tries, last) = m.retried;
     if matches!(m.link, Link::Down(_)) && now.saturating_sub(last) >= retry_after_ms(tries) {
         m.retried = (tries.saturating_add(1), now);
-        cmds.push(Cmd::Reconnect(m.next));
+        cmds.push(Cmd::Reconnect);
     }
     if m.woke
         .as_ref()
@@ -673,7 +671,7 @@ fn on_table_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         // Waking is a person's choice: `w` while it sleeps, `r` after a wake failed. Nothing wakes by itself.
         Key::Char('w') if m.vm() == Some(VmPhase::Asleep) => cmds.push(Cmd::WakeEngine),
         Key::Char('r') if m.vm() == Some(VmPhase::Failed) => cmds.push(Cmd::WakeEngine),
-        Key::Char('r') if matches!(m.link, Link::Down(_)) => cmds.push(Cmd::Reconnect(m.next)),
+        Key::Char('r') if matches!(m.link, Link::Down(_)) => cmds.push(Cmd::Reconnect),
         Key::Char(d) => {
             if let Some(column) = Column::of_key(d) {
                 m.sort = m.sort.pressed(column);
