@@ -150,6 +150,46 @@ fn one_awake_by_its_check_is_finished_when_its_port_opens() {
     assert_eq!(p.first_start_said(), None);
 }
 
+/// The whole wait: its check passes, its port stays shut for its time, its check passes still. Awake, and not finished.
+#[tokio::test]
+async fn a_wait_that_its_check_ends_alone_does_not_finish_it() {
+    use doze_engine::ready::Readiness;
+    let s = Scratch::new("fp-wait");
+    let p = began(&s, CHECK, true);
+    let passes = its("running", 5, "ready", Some(&[]));
+    let labels = json!({"dev.doze.stack": "shop", "dev.doze.block": "db", VOLUME_LABEL: "v1"});
+    let _fake = start(
+        &s.0,
+        &[
+            on("container.ready", &passes),
+            on(
+                "container.ready",
+                &its("running", 5, "not-ready", Some(&[])),
+            ),
+            always("container.ready", &passes),
+            always("container.inspect", &passes),
+            always("volume.list", &volumes(&[volume(NAME, labels, &[OURS])])),
+        ],
+    );
+    assert!(p.wait().await.is_ok());
+    assert!(!mark(&p).settled);
+    assert_eq!(mark(&p).missed, SHUT);
+}
+
+/// It ended between the look before a start and the start: what it left is looked into, and not begun on again.
+#[test]
+fn one_that_ended_just_before_its_start_is_looked_into() {
+    let s = Scratch::new("fp-between");
+    let p = began(&s, CHECK, true);
+    {
+        let _fake = engine_with(&s, &its("running", 5, "starting", Some(&[])));
+        assert_eq!(p.unfinished(), None, "it is at work");
+    }
+    let _fake = engine_with(&s, &its("asleep", 5, "", Some(&[])));
+    let why = p.first_begins().unwrap_err();
+    assert!(super::super::unfinished::is_refusal(&why), "{why}");
+}
+
 /// Stopped before anybody looked: the engine keeps which ports were open.
 #[test]
 fn what_its_next_start_makes_of_one_awake_by_its_check() {
@@ -234,6 +274,7 @@ fn one_whose_port_was_open_may_be_whole() {
 /// What a backup makes of one that runs and is not known to be finished.
 #[test]
 fn one_that_may_be_whole_is_copied_while_it_runs() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
     for (ready, open, does) in [
         ("starting", Some(PORT), Copies::Waits),
         ("not-ready", Some(&[][..]), Copies::Waits),
@@ -250,7 +291,8 @@ fn one_that_may_be_whole_is_copied_while_it_runs() {
         assert_eq!(said.is_some(), now == Copies::Named);
         let whole = said.is_some_and(|u| super::super::unfinished::may_be_whole(&u.happened()));
         assert_eq!(whole, now == Copies::Named);
-        p.is_copied();
+        let held = rt.block_on(crate::hold::sets_up(std::slice::from_ref(&p)));
+        assert_eq!(held.is_ok(), now == Copies::Named, "{ready} {open:?}");
         drop(fake);
         // Stopped, it is asked about, but for the start that ends the copy.
         assert!(next(&s, &p, open).is_some());

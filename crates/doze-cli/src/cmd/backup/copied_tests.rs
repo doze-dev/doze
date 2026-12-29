@@ -183,8 +183,12 @@ mod against_a_daemon {
 #[test]
 fn a_first_start_that_is_not_finished_is_left_out_of_a_whole_copy_and_said() {
     const HOW: &str = "the first start of db was not finished: it was stopped before it was ready";
+    // It can hold a person's data.
+    const WHOLE: &str =
+        "the first start of db was not seen to finish: its ready check did not pass in time";
     let table = [
         (false, "", "", None),
+        (false, WHOLE, "", None),
         (true, "", "", Some("once it is, back it up again")),
         (
             false,

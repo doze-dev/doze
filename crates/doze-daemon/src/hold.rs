@@ -462,7 +462,7 @@ async fn woken(d: &Daemon, name: &str) -> Result<(), doze_engine::Error> {
 }
 
 /// Refuses while the first start of one of them runs: a stop would cut it, and a copy of a part is of no use.
-async fn sets_up(all: &[Arc<ContainerPlanner>]) -> Result<(), String> {
+pub(crate) async fn sets_up(all: &[Arc<ContainerPlanner>]) -> Result<(), String> {
     let all = all.to_vec();
     let look = move || {
         let busy = all.iter().find(|c| c.sets_up());
