@@ -73,7 +73,7 @@ fn a_name_that_may_be_a_secret_is_not_said() {
         c.env.insert("MORE".into(), "1".into());
     });
     let said = plain().differs(&other);
-    assert_eq!(said, ["MORE", "a line that is not NAME=value"]);
+    assert_eq!(said, ["MORE", doze_os::dotenv::UNSAID]);
     assert!(!format!("{other:?}").to_lowercase().contains("hunter"));
     let broken = with(|_, c| drop(c.env.insert("hunter\0".into(), String::new())));
     assert!(!broken.check().unwrap_err().contains("hunter"));

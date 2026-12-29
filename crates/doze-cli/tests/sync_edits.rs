@@ -326,8 +326,9 @@ fn a_secret_on_a_line_of_its_own_is_nowhere() {
     let w = World::new();
     let project = w.sb.project();
     let save = |n: u32| {
-        let text =
-            format!("A={n}\npostgres://admin:{BARE}{n}@db/app?sslmode=require\n{BARE}Key{n}==\n");
+        let text = format!(
+            "A={n}\npostgres://admin:{BARE}{n}@db/app?sslmode=require\n{BARE}Key{n}==\nFERNET=\n{BARE}_0x{n}=\n{BARE}K{n}==\";\n"
+        );
         for file in ["db.env", "web.env"] {
             std::fs::write(project.join(file), &text).unwrap();
         }
@@ -346,10 +347,13 @@ fn a_secret_on_a_line_of_its_own_is_nowhere() {
         ran.stdout + &ran.stderr
     };
     save(2);
-    let line = "db.env changed (db: A, lines 2 and 3, which are not NAME=value)";
+    let line = "db.env changed (db: A, lines 2, 3, 4, 5 and 6, which may be parts of a secret)";
     assert!(run(&["status"]).contains(line));
     let sync = run(&["sync"]);
-    assert!(sync.replace('\n', " ").contains("lines 2 and 3"), "{sync}");
+    assert!(
+        sync.replace('\n', " ").contains("lines 2, 3, 4, 5 and 6"),
+        "{sync}"
+    );
     run(&["--json", "status"]);
     run(&["--json", "sync"]);
     run(&["lint"]);
@@ -370,18 +374,20 @@ fn a_secret_on_a_line_of_its_own_is_nowhere() {
     let record = std::fs::read_to_string(w.at("inputs.prints")).unwrap();
     assert!(record.contains(" env_file db =\n"), "{record}");
     let old = format!(
-        "00000000 env_file db postgres://admin:{BARE}1@db/app?sslmode\n00000000 env_file db {BARE}Key1\n"
+        "read env_file db\n00000000 env_file db postgres://admin:{BARE}1@db/app?sslmode\n00000000 env_file db {BARE}Key1\n"
     );
     let kept: String = record
         .lines()
-        .filter(|l| !l.ends_with(" ="))
+        .filter(|l| !l.ends_with(" =") && !l.ends_with(" env_file db"))
         .map(|l| format!("{l}\n"))
         .collect();
     std::fs::write(w.at("inputs.prints"), kept + &old).unwrap();
     run(&["status"]);
     run(&["sync"]);
-    let up = run(&["up", "web"]);
-    assert!(up.contains("restarted the doze daemon"), "{up}");
+    run(&["up", "web"]);
+    // A start writes its own.
+    run(&["down"]);
+    run(&["up", "web"]);
     run(&["bug"]);
     assert!(!said.contains(BARE), "{said}");
     let mut found = Vec::new();

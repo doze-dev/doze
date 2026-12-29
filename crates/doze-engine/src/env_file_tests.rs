@@ -123,7 +123,7 @@ fn a_wait_that_is_no_longer_the_latest_does_nothing() {
 #[test]
 fn no_secret_is_in_what_is_said() {
     let mut given = Given::default();
-    let text = "KEY=hunter1\npostgres://admin:hunter2@db/app?sslmode=require\nhUnter3Zz==\n";
+    let text = "KEY=hunter1\npostgres://admin:hunter2@db/app?sslmode=require\nhUnter3Zz==\nhunter_4=\nHUNTER5==\";\n";
     let then = doze_os::dotenv::parse(text);
     given.given(then.clone());
     let empty = BTreeMap::new();
@@ -132,5 +132,5 @@ fn no_secret_is_in_what_is_said() {
     let new = doze_os::dotenv::said(new.differing(&then), text);
     let said = format!("{given:?} {gone} {new}");
     assert!(!said.to_lowercase().contains("hunter"), "{said}");
-    assert!(said.contains("KEY, lines 2 and 3, which"), "{said}");
+    assert!(said.contains("KEY, lines 2, 3, 4 and 5, which"), "{said}");
 }

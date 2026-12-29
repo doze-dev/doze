@@ -100,17 +100,14 @@ impl Given {
         self.due
     }
 
-    /// Those whose value is another in `now`, or that are in one of the two only: each with the value it has there. One that
-    /// is gone has none: what it was may be a secret whole ([`may_be_said`](doze_os::dotenv::may_be_said)).
+    /// Those whose value is another in `now`, or that are in one of the two only: each with the value it has there, or had.
     fn differing<'a>(&'a self, now: &'a BTreeMap<String, String>) -> Vec<(&'a str, &'a str)> {
         static NONE: BTreeMap<String, String> = BTreeMap::new();
         let then = self.vars.as_ref().unwrap_or(&NONE);
-        let gone = then.keys().filter(|name| !now.contains_key(*name));
+        let gone = then.iter().filter(|(name, _)| !now.contains_key(*name));
         let other = now.iter().filter(|(name, v)| then.get(*name) != Some(v));
-        other
-            .map(|(name, v)| (name.as_str(), v.as_str()))
-            .chain(gone.map(|name| (name.as_str(), "")))
-            .collect()
+        let all = other.chain(gone);
+        all.map(|(name, v)| (name.as_str(), v.as_str())).collect()
     }
 
     /// What a change that is there `now` comes to.

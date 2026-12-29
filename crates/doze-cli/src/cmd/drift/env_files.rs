@@ -1,5 +1,5 @@
 //! The containers whose `env_file` was saved with other variables: a container gets its variables when it is made, so the
-//! save waits for `doze up`. The names are said, never a value, nor a line that is no variable (`doze_os::dotenv::said`).
+//! save waits for `doze up`. The names are said, never a value, nor a line that may be part of a secret (`doze_os::dotenv::said`).
 
 use super::Drift;
 
@@ -25,7 +25,8 @@ impl Drift {
             }
             // It is there, for it was read just now; and only what is a file is opened.
             let text = doze_os::fs::read_regular(file).unwrap_or_default();
-            let said = doze_os::dotenv::said(variables.iter().map(|n| (n.as_str(), "_")), &text);
+            // Each was looked at when it was noted, with its value; what stands for the other lines is no name.
+            let said = doze_os::dotenv::said(variables.iter().map(|n| (n.as_str(), "set")), &text);
             let near = near.display().to_string();
             self.env_files.push((name, near, said));
         }

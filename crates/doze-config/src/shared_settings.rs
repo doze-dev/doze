@@ -217,7 +217,7 @@ impl SharedSettings {
         let (names, others): (Vec<_>, Vec<_>) = changed.partition(|n| may(n));
         out.extend(names.into_iter().cloned());
         // Never what such a line says, which may be a secret.
-        out.extend((!others.is_empty()).then(|| "a line that is not NAME=value".to_owned()));
+        out.extend((!others.is_empty()).then(|| doze_os::dotenv::UNSAID.to_owned()));
         out
     }
 

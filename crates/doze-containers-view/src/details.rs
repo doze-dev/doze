@@ -4,7 +4,7 @@
 //! token, a key) and the password in an address (`postgres://app:…@db`) are hidden until the person asks to see them.
 
 use crate::Container;
-use doze_os::dotenv::may_be_said;
+use doze_os::dotenv::{UNSAID, may_be_said};
 use doze_runspec::{Mount, NetworkMode, RestartPolicy};
 
 /// One variable of its environment.
@@ -91,9 +91,9 @@ fn mask_userinfo(value: &str) -> String {
 
 fn env(line: &str) -> Env {
     match line.split_once('=') {
-        // A line of an env file that is no variable, whose text may be a secret. An image may have `discovery.type`.
+        // A line of an env file whose text may be part of a secret. An image may have `discovery.type`.
         Some((name, value)) if !may_be_said(&name.replace(['.', '-'], "_"), value) => Env {
-            name: "a line that is not NAME=value".to_owned(),
+            name: UNSAID.to_owned(),
             value: line.to_owned(),
             masked: MASK.to_owned(),
         },

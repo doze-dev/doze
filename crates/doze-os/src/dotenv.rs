@@ -35,23 +35,26 @@ fn lines(text: &str) -> Vec<(usize, &str, String)> {
     out
 }
 
+/// In the place of a name that is not said ([`may_be_said`]).
+pub const UNSAID: &str = "a line that may be part of a secret";
+
 /// Whether `name`, which a file gives `value`, may be said and written down. A file may have a line that is none of
-/// `NAME=value`, and has an `=` all the same: a bare `postgres://admin:secret@db/app?sslmode=require`, or the end of a key in
-/// base64 whose other lines have none. What stands before the `=` is then a secret, or a part of one.
+/// `NAME=value`, and has an `=` all the same: a bare `postgres://admin:secret@db/app?sslmode=require`, or the last line of a
+/// key, which ends in an `=` or two and in what stood after the key where it was copied (a quote, a comma, a `;`). What stands
+/// before the `=` is then a secret, or a part of one. So the value has to have a letter or a digit, and not begin with a sign
+/// that ends a text; a variable that is set to nothing is not said either, for it looks the same.
 #[must_use]
 pub fn may_be_said(name: &str, value: &str) -> bool {
     let starts = name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
     let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
-    let as_base64_ends = match value {
-        "=" => true,
-        "" => !name.contains('_') && name.contains(|c: char| c.is_ascii_lowercase()),
-        _ => false,
-    };
-    starts && name.chars().all(word) && !as_base64_ends
+    let ends_a_text = |c: char| "=\"'`,;\\)]}>#".contains(c) || c.is_control();
+    let is_a_value =
+        value.contains(|c: char| c.is_ascii_alphanumeric()) && !value.starts_with(ends_a_text);
+    starts && name.chars().all(word) && is_a_value
 }
 
-/// The names of `vars`, names with their values, as they are said of a file that has `text` now; of a line that is no
-/// `NAME=value` ([`may_be_said`]) where it is, and never what it says. The one place that puts such names into words.
+/// The names of `vars`, names with their values, as they are said of a file that has `text` now; of a line that may
+/// be part of a secret ([`may_be_said`]) where it is, and never what it says. The one place that puts such names into words.
 #[must_use]
 pub fn said<'a>(vars: impl IntoIterator<Item = (&'a str, &'a str)>, text: &str) -> String {
     let (names, others): (Vec<_>, Vec<_>) = vars
@@ -64,10 +67,10 @@ pub fn said<'a>(vars: impl IntoIterator<Item = (&'a str, &'a str)>, text: &str) 
             .filter(|(_, name, value)| !may_be_said(name, value));
         let at: Vec<String> = odd.map(|(at, ..)| at.to_string()).collect();
         all.push(match at.as_slice() {
-            [] => "a line that is not NAME=value".to_owned(),
-            [one] => format!("line {one}, which is not NAME=value"),
+            [] => UNSAID.to_owned(),
+            [one] => format!("line {one}, which may be part of a secret"),
             [many @ .., last] => format!(
-                "lines {} and {last}, which are not NAME=value",
+                "lines {} and {last}, which may be parts of a secret",
                 many.join(", ")
             ),
         });
@@ -143,20 +146,20 @@ mod tests {
         let words = said(all.clone(), text);
         assert_eq!(
             words,
-            "A, KEY, LAST, lines 5, 8 and 9, which are not NAME=value"
+            "A, KEY, lines 5, 8, 9 and 10, which may be parts of a secret"
         );
         // The file has another text by now.
         let gone = said(all, "A=1\n");
-        assert_eq!(gone, "A, KEY, LAST, a line that is not NAME=value");
+        assert_eq!(gone, "A, KEY, a line that may be part of a secret");
         assert_eq!(
             said([("x:y", "1")], "x:y=1"),
-            "line 1, which is not NAME=value"
+            "line 1, which may be part of a secret"
         );
     }
 
     #[test]
     fn which_names_may_be_said() {
-        for (name, value) in [("A", ""), ("_a9", "x"), ("apiKey", "x"), ("next_url", "")] {
+        for (name, value) in [("A", "-1"), ("_a9", "x"), ("apiKey", "/x"), ("A", " x")] {
             assert!(may_be_said(name, value), "{name}");
         }
         for (name, value) in [
@@ -167,8 +170,87 @@ mod tests {
             ("ß", "x"),
             ("QUJD", "="),
             ("Zm9v", ""),
+            ("LAST", ""),
+            ("a_b", "\";"),
+            ("a_b", "-"),
+            ("ab", "=\\n\","),
+            ("ab", "\", \"next\": 1"),
+            ("ab", "\nB="),
         ] {
-            assert!(!may_be_said(name, value), "{name}");
+            assert!(!may_be_said(name, value), "{name}={value}");
+        }
+    }
+
+    /// A pasted secret, wherever its lines end and whatever stands around it: no piece of it is said.
+    #[test]
+    fn no_piece_of_a_pasted_secret_is_said() {
+        const BASE64: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        const BASE64_URL: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        const BASE32: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        const HEADS: [&str; 7] = [
+            "",
+            "KEY=",
+            "KEY=\n",
+            "KEY=\"",
+            "export KEY='\n",
+            "  ",
+            "\u{feff}",
+        ];
+        const TAILS: [&str; 15] = [
+            "",
+            "\"",
+            "'",
+            "`",
+            "\";",
+            "\",",
+            "'),",
+            ",",
+            ";",
+            "\\",
+            "\\n\"",
+            "\\n\" +",
+            "  # the key",
+            "\"}",
+            "\", \"b\": 1}",
+        ];
+        const ENDS: [&str; 3] = ["\n", "\r\n", "\\\n"];
+        // The same ones each time (xorshift).
+        let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut any = move |below: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            usize::try_from(state >> 33).unwrap() % below
+        };
+        for round in 0..30_000 {
+            // How many signs go together, and how many of the last ones only fill up.
+            let (signs, group, fills) = [
+                (BASE64, 4, &[0, 1, 2][..]),
+                (BASE64_URL, 4, &[0, 1, 2]),
+                (BASE32, 8, &[0, 1, 3, 4, 6]),
+            ][round % 3];
+            let fill = fills[any(fills.len())];
+            let length = group * (1 + any(24)) - fill;
+            let sign = |n: usize| char::from(signs.as_bytes()[n]);
+            let secret: String = (0..length).map(|_| sign(any(signs.len()))).collect();
+            let whole = format!("{secret}{}", "=".repeat(fill));
+            let width = [whole.len(), 64, 76, 1 + any(whole.len())][any(4)];
+            let lines: Vec<&str> = (0..whole.len())
+                .step_by(width)
+                .map(|at| &whole[at..whole.len().min(at + width)])
+                .collect();
+            let (head, tail, end) = (HEADS[any(7)], TAILS[any(15)], ENDS[any(3)]);
+            let after = ["", "\n", "\nB=\"1\"\n", "\n\nC=\n"][any(4)];
+            let text = format!("{head}{}{tail}{after}", lines.join(end));
+            let vars = parse(&text);
+            let all = vars.iter().map(|(k, v)| (k.as_str(), v.as_str()));
+            for now in [text.as_str(), ""] {
+                let words = said(all.clone(), now);
+                let piece = (0..(length + 1).saturating_sub(6))
+                    .map(|at| &secret[at..at + 6])
+                    .find(|p| words.contains(p));
+                assert_eq!(piece, None, "{text:?} is said as {words:?}");
+            }
         }
     }
 

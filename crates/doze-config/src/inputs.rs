@@ -19,9 +19,12 @@ const FILES: &str = "files";
 const ENV: &str = "env ";
 const VAR: &str = "var ";
 const ENV_FILE: &str = "env_file ";
-/// In the place of a variable's name: all lines of the `env_file` together that are no `NAME=value`, whose text may be a
-/// secret ([`may_be_said`]). No variable can be called so.
+/// In the place of a variable's name: all lines of the `env_file` together whose text may be part of a secret
+/// ([`may_be_said`]). No variable can be called so.
 pub const NO_NAMES: &str = "=";
+/// Under `env_file BLOCK`: it was read, and which names are written down was decided by [`may_be_said`] as it is now. When
+/// that gets stricter, this is another one: what an older doze wrote down as a name is then not said.
+const READ: &str = "read-2";
 
 /// Long enough to see that it is another one. It does not hide a value that can be guessed: who has the print can try each
 /// guess, and a short one only makes a wrong guess likelier to pass. So the file with them is its owner's alone.
@@ -63,7 +66,11 @@ pub(crate) fn of_env_file(i: &Instance) -> Option<Inputs> {
         Spec::Shared(s) => vars.retain(|name, value| s.settings.env().get(name) == Some(value)),
         _ => vars.retain(|name, _| i.container().is_none_or(|c| !c.env.contains_key(name))),
     }
-    let block = &i.name;
+    Some(noted(&i.name, &vars))
+}
+
+/// What is noted of the variables `vars` that `block` gets of its `env_file`.
+fn noted(block: &str, vars: &BTreeMap<String, String>) -> Inputs {
     let one = |(name, value): (&String, &String)| {
         let of = format!("{ENV_FILE}{block} {name}");
         (of, print_of(&format!("{name}={value}")))
@@ -78,13 +85,13 @@ pub(crate) fn of_env_file(i: &Instance) -> Option<Inputs> {
             print_of(&format!("{others:?}")),
         );
     }
-    all.insert(format!("{ENV_FILE}{block}"), "read".to_owned());
-    Some(all)
+    all.insert(format!("{ENV_FILE}{block}"), READ.to_owned());
+    all
 }
 
 /// The names of the variables that each container gets otherwise of its `env_file`, by the container. Only of those that
-/// have one in both: where the line is new or gone, doze.hcl was edited; and an older doze noted none. One noted lines that
-/// are no variable by what they say: nothing is said of those, nor of whether they are others now.
+/// have one in both: where the line is new or gone, doze.hcl was edited; and an older doze noted none, or by another
+/// rule ([`READ`]). So each name here was one that may be said, of a line that is gone too.
 fn env_files(then: &Inputs, now: &Inputs) -> BTreeMap<String, Vec<String>> {
     let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let differ = crate::fingerprint::differing(then, now);
@@ -93,18 +100,10 @@ fn env_files(then: &Inputs, now: &Inputs) -> BTreeMap<String, Vec<String>> {
             continue;
         };
         let read = format!("{ENV_FILE}{block}");
-        let odd = |k: &String| {
-            let name = k.strip_prefix(&read).and_then(|k| k.strip_prefix(' '));
-            name.is_some_and(|n| n != NO_NAMES && !may_be_said(n, "_"))
-        };
-        if odd(&format!("{read} {name}")) || name == NO_NAMES && then.keys().any(odd) {
-            continue;
-        }
-        if then.contains_key(&read) && now.contains_key(&read) {
+        let by_this_rule = |of: &Inputs| of.get(&read).is_some_and(|how| how == READ);
+        if by_this_rule(then) && by_this_rule(now) {
             let names = out.entry(block.to_owned()).or_default();
-            let gone = !now.contains_key(&format!("{read} {name}"));
-            let say = !gone || may_be_said(name, "");
-            names.push(if say { name } else { NO_NAMES }.to_owned());
+            names.push(name.to_owned());
         }
     }
     out
@@ -118,7 +117,7 @@ pub struct Edited {
     /// The variables that have another value, by name.
     pub variables: Vec<String>,
     /// The variables that a container gets otherwise of its `env_file`, by the container's name; [`NO_NAMES`] among them for
-    /// lines that are none.
+    /// lines that are not said.
     pub env_files: BTreeMap<String, Vec<String>>,
 }
 
@@ -155,7 +154,7 @@ mod tests {
 
     fn read(of: &[(&str, &str)]) -> Inputs {
         let of = of.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned()));
-        of.chain([("env_file db".to_owned(), "read".to_owned())])
+        of.chain([("env_file db".to_owned(), READ.to_owned())])
             .keyed()
     }
 
@@ -164,21 +163,29 @@ mod tests {
         edited.env_files.into_values().flatten().collect()
     }
 
-    /// An earlier build wrote such a line down as a name: neither it, nor that it is gone, is said.
+    /// An earlier build wrote more of the lines down as names: neither they, nor that they are gone, are said.
     #[test]
     fn a_line_that_an_older_doze_took_for_a_name_is_not_said() {
-        let then = read(&[
-            ("env_file db A", "1"),
-            ("env_file db postgres://admin:hunter2@db/app?sslmode", "2"),
-        ]);
         let now = read(&[("env_file db A", "1"), ("env_file db =", "3")]);
+        let mut then = read(&[("env_file db A", "4"), ("env_file db hUnter2Zz", "2")]);
+        then.insert("env_file db".to_owned(), "read".to_owned());
         assert_eq!(Edited::between(&then, &now), Edited::default());
-        let now = read(&[("env_file db A", "4"), ("env_file db =", "3")]);
-        assert_eq!(said(&then, &now), ["A"]);
-        let other = read(&[("env_file db A", "4"), ("env_file db =", "5")]);
-        assert_eq!(said(&now, &other), [NO_NAMES]);
-        // One that is like a name, and gone.
-        let then = read(&[("env_file db hUnter2Zz", "2")]);
-        assert_eq!(said(&then, &read(&[])), [NO_NAMES]);
+        let other = read(&[("env_file db =", "5")]);
+        assert_eq!(said(&now, &other), [NO_NAMES, "A"], "one is gone");
+    }
+
+    /// The record is a file: no key of it has a piece of a pasted secret.
+    #[test]
+    fn what_is_written_down_has_no_piece_of_a_secret() {
+        for last in ["hunter2Zz", "hUnter_2Zz", "HUNTER2"] {
+            for tail in [
+                "=", "==", "===", "=\"", "==\";", "=\",", "=,", "==\\", "=\\n\"", "= # it",
+            ] {
+                let text = format!("A=1\nFERNET=\n{last}{tail}\n");
+                let said = format!("{:?}", noted("db", &doze_os::dotenv::parse(&text)));
+                assert!(!said.to_lowercase().contains("hunter"), "{said}");
+                assert!(said.contains("env_file db A") && said.contains("env_file db ="));
+            }
+        }
     }
 }
