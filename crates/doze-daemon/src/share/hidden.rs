@@ -425,6 +425,8 @@ impl Hidden {
             exe: &self.exe,
             config: &self.config,
             vars: &[],
+            asleep: crate::asleep::is(),
+            in_its_place: false,
         };
         ctl::start_apart(&self.run, &start, &self.home, &mut |line| say(line))
             .map(drop)

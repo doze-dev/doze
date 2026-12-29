@@ -116,6 +116,12 @@ impl Connection {
         self.call(Request::share_stop(build)).map(drop)
     }
 
+    /// Asks a daemon that brought its project back after a restart to end, if nothing of the project is awake (`give_way`).
+    /// `Ok`: it ends, and nobody is let in any more. An error with the code `in_use` changed nothing.
+    pub fn give_way(&self) -> Result<(), Error> {
+        self.call(Request::op(Op::GiveWay)).map(drop)
+    }
+
     /// Follows instance-state transitions (`events`): each arrives as an instances frame.
     pub fn events(&self) -> Result<Stream, Error> {
         self.stream(Request::op(Op::Events))

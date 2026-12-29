@@ -3,8 +3,8 @@
 //! contracts the transcript tests pin. `data` is each result serialised in its own field order, as Go's structs are.
 
 use crate::cmd::{
-    backup, bug, docs, doctor, down, format, init, lint, logs, modules, report, restore, setup,
-    status, task, update, upgrade, verify, version, why,
+    backup, bug, docs, doctor, down, format, init, lint, logs, modules, report, restore, settings,
+    setup, status, task, update, upgrade, verify, version, why,
 };
 use crate::paint::Paint;
 use crate::plan::Plan;
@@ -25,6 +25,7 @@ pub enum View {
     /// The address of a page that was opened in the browser; with `--json` nothing opens it.
     Web(String),
     Version(version::Info),
+    Settings(settings::Listing),
     Plan(Plan),
     Docs(Box<docs::Page>),
     Modules(modules::Listing),
@@ -71,6 +72,7 @@ impl View {
             View::Url(u) => format!("{}\n", u.url),
             View::Outputs(o) => o.human(p),
             View::Version(v) => v.human(),
+            View::Settings(l) => l.human(p),
             View::Plan(plan) => plan.render(p),
             View::Docs(page) => page.human(p),
             View::Modules(l) => l.human(p),
@@ -136,6 +138,7 @@ impl Serialize for View {
             View::Url(u) => u.serialize(s),
             View::Outputs(o) => o.serialize(s),
             View::Version(v) => v.serialize(s),
+            View::Settings(l) => l.serialize(s),
             View::Plan(plan) => DryRun {
                 dry_run: true,
                 applies_with: &plan.applies_with,

@@ -390,7 +390,7 @@ fn the_json_says_the_same() {
     let read = |ran: &Ran| -> serde_json::Value { serde_json::from_str(&ran.stdout).unwrap() };
     let v = read(&w.doze(NONE, &["--json", "uninstall", "--dry-run"]));
     assert_eq!(v["data"]["did"], "dry_run");
-    assert_eq!(v["data"]["goes"].as_array().unwrap().len(), 9, "{v}");
+    assert_eq!(v["data"]["goes"].as_array().unwrap().len(), 10, "{v}");
     assert!(
         v["data"]["root_script"]
             .as_str()

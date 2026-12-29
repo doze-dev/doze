@@ -33,6 +33,11 @@ pub(crate) fn boot_secs() -> Option<u64> {
         .ok()
 }
 
+pub(crate) fn boot_id() -> Option<String> {
+    let id = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+    Some(id.trim().to_owned()).filter(|id| !id.is_empty())
+}
+
 pub(crate) fn group_members(pgid: u32) -> std::io::Result<Vec<u32>> {
     let mut out = Vec::new();
     for e in std::fs::read_dir("/proc")?.flatten() {

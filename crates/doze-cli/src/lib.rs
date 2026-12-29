@@ -6,6 +6,7 @@
 //! A run is [`run`] over a [`Ctx`]: everything it touches outside itself is passed in, so the tests run it in-process
 //! with buffers, a temporary doze home and a registry on disk, and `main` runs it on the real process.
 
+mod after_restart;
 pub mod cli;
 pub mod clock;
 mod cmd;
@@ -238,7 +239,7 @@ fn clap_error(ctx: &mut Ctx<'_>, e: &clap::Error, typed: &str, json: bool) -> Ex
 /// The words [`process::main`] takes before the command line is parsed, which no person types: the network daemon
 /// dns-setup installs, its repair helper (launchd starts both as a copy of the program that ran setup) and the word that
 /// asks it, the stack's daemon (`ctl::start` runs `<this program> __daemon`) and the daemon's download child
-/// (`__fetch`). Every word [`process::main`] takes is here: one left out is an unknown flag to the app. A program that embeds the CLI runs them through [`process::main`] and so hosts its own daemon.
+/// (`__fetch`), and what the login item runs (`__after-restart`). Every word [`process::main`] takes is here: one left out is an unknown flag to the app. A program that embeds the CLI runs them through [`process::main`] and so hosts its own daemon.
 pub const HIDDEN_WORDS: &[&str] = &[
     doze_names::HELPER_ARG,
     doze_names::fixd::ARG,
@@ -246,6 +247,7 @@ pub const HIDDEN_WORDS: &[&str] = &[
     doze_daemon::ctl::ARG,
     doze_daemon::container::ARG,
     fetch_child::ARG,
+    after_restart::ARG,
 ];
 
 /// Whether `word` names a doze command (or one of its aliases, hidden ones included, and [`HIDDEN_WORDS`]): what a

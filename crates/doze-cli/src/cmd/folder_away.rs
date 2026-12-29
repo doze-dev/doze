@@ -1,4 +1,4 @@
-//! The project of a `doze down --now` whose folder does not answer (a network disk that is gone) or is not there any more:
+//! The project of a `doze down` whose folder does not answer (a network disk that is gone) or is not there any more:
 //! found in what doze wrote down in its own home, by the name of the folder alone. That command has to end a daemon
 //! whatever state its project is in, so nothing here reads the folder twice.
 
@@ -81,7 +81,7 @@ fn nowhere(names: &[PathBuf]) -> Diagnostic {
         crate::diag::ids::NO_CONFIG,
         format!("the disk of {at} does not answer, and doze has no record of a project there"),
     )
-    .fix("doze down --now -c <the project's folder>")
+    .fix("doze down -c <the project's folder>")
 }
 
 /// The doze.hcl files that may be meant, the nearest first, by name alone.

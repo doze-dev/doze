@@ -15,8 +15,10 @@
 pub mod address;
 mod admin;
 pub mod after_stop;
+pub mod asleep;
 mod blocks;
 mod ca_env;
+pub mod came_back;
 pub mod catalog;
 mod client;
 mod console;
@@ -342,6 +344,8 @@ pub(crate) struct Inner {
     pub(crate) door: door::Door,
     /// Who holds the port each failed start could not have, beside the words it wrote (`held`): views' `held_by`.
     pub(crate) held: Arc<held::Said>,
+    /// What it keeps for the daemon that brings the project back after a restart; `None` in a test's.
+    pub(crate) kept: Option<Arc<came_back::Kept>>,
 }
 
 /// A running server; dropping it does not stop it, [`Serving::stop`] does.
@@ -395,6 +399,7 @@ impl Daemon {
             host: None,
             door: door::Door::default(),
             held: Arc::default(),
+            kept: None,
         };
         Daemon {
             inner: Arc::new(inner),
@@ -434,6 +439,15 @@ impl Daemon {
     pub(crate) fn with_uses(mut self, uses: share::Uses) -> Daemon {
         if let Some(inner) = Arc::get_mut(&mut self.inner) {
             inner.uses = uses;
+        }
+        self
+    }
+
+    /// What it keeps for the one after a restart. Before [`Daemon::serve`] and before it is cloned.
+    #[must_use]
+    pub(crate) fn with_kept(mut self, kept: Arc<came_back::Kept>) -> Daemon {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.kept = Some(kept);
         }
         self
     }

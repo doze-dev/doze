@@ -49,6 +49,16 @@ pub fn is_asked(dir: &Path, pid: u32) -> bool {
     waits_for(dir, pid).is_some() || who(pid).is_some_and(|who| asked() == Some(who))
 }
 
+/// Whether the daemon that had the number `pid`, and is gone, was asked to stop: it did not get to take these files with it.
+pub(crate) fn was_asked(dir: &Path, pid: u32) -> bool {
+    let run = RunDir::of(dir);
+    let its = |file: &str| {
+        let text = std::fs::read_to_string(run.path().join(file)).unwrap_or_default();
+        text.split(' ').next() == Some(&pid.to_string())
+    };
+    its(SAID) || its(ASKED)
+}
+
 /// Asks the daemon `pid` of the state folder `dir` to stop, unless somebody did: whoever asks, asks here.
 ///
 /// # Errors

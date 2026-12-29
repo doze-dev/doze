@@ -24,6 +24,7 @@ const META: &[&str] = &[
     "update",
     "bug",
     "uninstall",
+    "settings",
     // The containers engine's noun group: its verbs are held to the engine's ops by `engine_ops` below.
     "containers",
 ];

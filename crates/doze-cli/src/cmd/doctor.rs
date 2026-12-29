@@ -10,7 +10,7 @@ use crate::output::{Done, Mode, Outcome};
 use crate::paint::{Paint, pad};
 use crate::registry::{FetchError, signed};
 use crate::view::View;
-use crate::{lock, machine, platform, project};
+use crate::{after_restart, lock, machine, platform, project};
 use doze_doctor::{Check, State};
 use serde::Serialize;
 
@@ -100,6 +100,8 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool, repair: bool) -
     checks.extend(crate::cmd::clashes::checks(&ctx.home));
     checks.extend(doze_doctor::leftovers::checks(m.home()));
     checks.extend(orphaned_state(&ctx.home));
+    checks.extend(after_restart::item::check(ctx));
+    checks.extend(after_restart::not_back(ctx));
     checks.extend(set_aside(&ctx.home));
     if verbose {
         checks.extend(history(m.home()));

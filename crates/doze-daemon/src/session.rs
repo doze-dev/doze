@@ -136,6 +136,7 @@ pub(crate) async fn serve(
     mut leaves: watch::Receiver<bool>,
 ) {
     let limits = d.limits;
+    let why = crate::share::leaving(&d);
     let (tx, rx) = Writer::new(limits.outbox_bytes);
     let writer = doze_os::task::spawn(write_out(w, rx, Arc::clone(&tx.bytes)));
     let mut reader = Reader {
@@ -146,7 +147,7 @@ pub(crate) async fn serve(
     let hello = greet(&tx, &mut reader, &d.inner.info.build);
     let greeted = tokio::select! {
         g = tokio::time::timeout(limits.hello, hello) => g.unwrap_or(false),
-        () = stop_asked(&mut leaves) => return say_leaving(&tx, writer).await,
+        () = stop_asked(&mut leaves) => return say_leaving(&tx, writer, why).await,
     };
     if greeted {
         let (asked, mut answered) = mpsc::channel(1);
@@ -170,7 +171,7 @@ pub(crate) async fn serve(
             // Ends when the last request that holds a copy has queued its answer.
             drop(asked);
             let _ = answered.recv().await;
-            say_leaving(&w, writer).await;
+            say_leaving(&w, writer, why).await;
         }
         // The client went away, or is told to: the streams it started end with it (unary requests run on, holding its slot).
         for end in lock(&streams).values() {
@@ -183,8 +184,8 @@ pub(crate) async fn serve(
 }
 
 /// The last frame to this client, written before this comes back.
-async fn say_leaving(w: &Writer, writer: tokio::task::JoinHandle<()>) {
-    if let Ok(line) = codec::encode(&Frame::leaving(crate::share::LEAVING)) {
+async fn say_leaving(w: &Writer, writer: tokio::task::JoinHandle<()>, why: &str) {
+    if let Ok(line) = codec::encode(&Frame::leaving(why)) {
         let _ = w.tx.send(Out::Last(line)).await;
         let _ = writer.await;
     }

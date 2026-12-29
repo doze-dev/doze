@@ -105,13 +105,16 @@ pub(super) fn watch(
     )
 }
 
-/// The stack's containers made ready in the background, and followed while the daemon runs: those its stack takes out
-/// of the run stopped, and its picture of each held to the engine's (`crate::container::truth`).
+/// The stack's containers made ready in the background, unless nobody asked for this daemon (`crate::asleep`), and followed
+/// while it runs: those its stack takes out of the run stopped, and its picture of each held to the engine's
+/// (`crate::container::truth`).
 pub(super) fn start_containers(
     engine: &doze_engine::Engine,
     containers: &crate::container::Containers,
 ) -> [tokio::task::JoinHandle<()>; 3] {
-    crate::container::prepare_all(&containers.now());
+    if !crate::asleep::is() {
+        crate::container::prepare_all(&containers.now());
+    }
     [
         crate::container::pulling::tell_of_images(engine, containers),
         crate::container::keep_off_stopped(engine, containers),

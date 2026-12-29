@@ -50,6 +50,10 @@ pub struct StackView {
     /// From the project record, for a stopped stack.
     pub last_up: Option<SystemTime>,
     pub last_down: Option<SystemTime>,
+    /// The computer's restart ended it, not a crash of its own.
+    pub ended_by_restart: bool,
+    /// Why it did not come back by itself after that restart, though it was to; empty otherwise.
+    pub not_back: String,
     /// What `doze up` started last time, from the project record; empty means everything.
     pub last_set: Vec<String>,
     /// When this stack's daemon started (when it read doze.hcl), or when the hub first saw it: "up 14m".
@@ -93,6 +97,8 @@ impl StackView {
             logs_added: 0,
             last_up: None,
             last_down: None,
+            ended_by_restart: false,
+            not_back: String::new(),
             last_set: Vec::new(),
             since: None,
             acting: false,

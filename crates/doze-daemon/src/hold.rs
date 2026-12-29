@@ -155,7 +155,7 @@ impl Drop for WhileOpen {
 /// The `hold` op's stream.
 pub(crate) async fn hold(d: &Daemon, w: &Writer, req: &Request) -> Result<(), String> {
     let Some(inside) = d.inner.door.enter() else {
-        return Err(crate::share::LEAVING.into());
+        return Err(crate::share::leaving(d).into());
     };
     let (go, mut goes) = watch::channel(End::Stays);
     let (tell, done) = watch::channel(None);

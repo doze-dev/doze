@@ -365,7 +365,7 @@ async fn added(d: &Daemon, host: &Host, shares: &Shares, name: &str) -> Result<(
         crate::resets_owed::finish_one(d, c).await;
     }
     // Its image pulled and the container made, while its first project still starts.
-    if let Some(c) = container {
+    if let Some(c) = container.filter(|_| !crate::asleep::is()) {
         crate::container::prepare_all(&[c]);
     }
     Ok(())

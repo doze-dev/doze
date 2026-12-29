@@ -2,9 +2,9 @@
 //! One lock counts them in and shuts the door, so a daemon that ends because nobody uses it cuts nobody off: a
 //! connection is counted before anything is done for it, or finds the door shut and is never served.
 //!
-//! Only the daemon of the containers projects share is ever shut this way: a newer doze takes its place (`share.stop`),
-//! nobody used them for a while, or it is told to stop, whoever is inside. What is asked of it later did nothing, and is
-//! asked of the next daemon.
+//! The daemon of the containers projects share is shut this way: a newer doze takes its place (`share.stop`), nobody used
+//! them for a while, or it is told to stop, whoever is inside. What is asked of it later did nothing, and is asked of the
+//! next daemon. A project's own is shut in one case, before anything of it woke (`give_way`, `crate::came_back`).
 
 use std::sync::{Arc, Mutex};
 use tokio::sync::watch;

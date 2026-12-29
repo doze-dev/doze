@@ -374,6 +374,27 @@ fn a_stack_that_ended_unasked_is_red() {
     assert!(stack_items(&st, &StackFacts::default(), t0()).is_empty());
 }
 
+#[test]
+fn a_restart_of_the_computer_is_no_crash_and_what_did_not_come_back_says_why() {
+    let mut st = StackView::new(StackKey::new("k"));
+    (st.name, st.dir) = ("shop".into(), "/code/shop".into());
+    st.last_up = Some(t0() - Duration::from_secs(13 * 60));
+    st.ended_by_restart = true;
+    assert!(stack_items(&st, &StackFacts::default(), t0()).is_empty());
+    st.not_back = "doze.hcl was edited since it ran".into();
+    // The app's stop at the shutdown came after it was up.
+    st.last_down = Some(t0() - Duration::from_secs(60));
+    let items = stack_items(&st, &StackFacts::default(), t0());
+    let said: Vec<_> = items
+        .iter()
+        .map(|i| (i.title.as_str(), i.detail.as_str(), i.red))
+        .collect();
+    let title = "shop did not come back after the restart";
+    assert_eq!(said, [(title, "doze.hcl was edited since it ran", false)]);
+    st.running = true;
+    assert!(stack_items(&st, &StackFacts::default(), t0()).is_empty());
+}
+
 /// Builds the list as the app does at `now`.
 fn build(
     s: &mut Steady,

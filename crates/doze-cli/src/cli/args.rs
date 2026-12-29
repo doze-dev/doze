@@ -19,6 +19,9 @@ pub struct Down {
     /// Do not wait: kill what has not stopped within 2 seconds, and doze itself after 15. What a database had not saved yet may be lost
     #[arg(long)]
     pub now: bool,
+    /// The app says this when the computer shuts down: the stack comes back after the restart
+    #[arg(long, hide = true)]
+    pub for_shutdown: bool,
     #[command(flatten)]
     pub dry: DryRun,
 }

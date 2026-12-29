@@ -24,7 +24,8 @@ impl Hub {
         // A socket that outlived its daemon (it was killed, or the machine restarted) is left out: the stack is
         // stopped, not "not answering".
         let running = doze_projects::running(&home);
-        let records = doze_projects::list(&home);
+        let mut records = doze_projects::list(&home);
+        super::missed::look(&home, &mut records);
         let seen: BTreeSet<StackKey> = running.iter().map(|r| r.key.clone()).collect();
         let mut changes = Vec::new();
         let mut list = self.read_record(seen.contains(&doze_projects::shared::key(&home)));
@@ -75,7 +76,7 @@ impl Hub {
                 }
             }
         }
-        list |= !inner.refreshed || !same_keys(&stopped, &inner.stopped);
+        list |= !inner.refreshed || !same(&stopped, &inner.stopped);
         inner.stopped = stopped;
         inner.refreshed = true;
         drop(inner);
@@ -208,8 +209,15 @@ pub(super) fn wanted(inner: &Inner, key: &StackKey) -> Wanted {
     }
 }
 
-fn same_keys(a: &BTreeMap<StackKey, Project>, b: &BTreeMap<StackKey, Project>) -> bool {
-    a.len() == b.len() && a.keys().zip(b.keys()).all(|(x, y)| x == y)
+/// The same projects, down for the same reasons.
+fn same(a: &BTreeMap<StackKey, Project>, b: &BTreeMap<StackKey, Project>) -> bool {
+    let shown = |m: &BTreeMap<StackKey, Project>| -> Vec<_> {
+        let all = m
+            .iter()
+            .map(|(k, p)| (k.clone(), p.not_back().map(str::to_owned)));
+        all.collect()
+    };
+    a.len() == b.len() && shown(a) == shown(b)
 }
 
 #[cfg(test)]

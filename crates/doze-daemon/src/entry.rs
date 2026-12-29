@@ -28,6 +28,8 @@ pub const LINT_ARG: &str = "--lint";
 /// Runs the daemon for `args` (what follows `__daemon`) as `build`, the doze it says it runs; its exit code.
 pub fn main(args: &[String], build: &doze_control::Build) -> ExitCode {
     let version = build.version.as_str();
+    crate::asleep::told(args);
+    crate::came_back::told(args);
     let config = args
         .iter()
         .position(|a| a == "--config")
@@ -330,12 +332,21 @@ fn say_line(line: String) {
     crate::say::say(format_args!("{line}"));
 }
 
-/// Waits until the daemon is asked to stop, or ends by itself (who decided that says why); which it is, for its log.
-async fn until_asked(stop: &mut doze_os::signal::Stop, daemon: &Daemon) -> String {
-    tokio::select! {
+/// Waits until the daemon is asked to stop, or ends by itself (who decided that says why). From then on it says that it stops.
+async fn until_asked(
+    stop: &mut doze_os::signal::Stop,
+    daemon: &Daemon,
+    run: &RunDir,
+) -> crate::stopping::Stopping {
+    let why = tokio::select! {
         asked = stop.next() => asked.map_or_else(|e| format!(" ({e})"), |()| " (asked to)".into()),
         () = daemon.left() => String::new(),
+    };
+    if let Some(kept) = &daemon.inner.kept {
+        kept.close();
     }
+    let mut say = || crate::say::say(format_args!("stopping{why}"));
+    crate::stopping::Stopping::begin(daemon.engine(), run, &mut say)
 }
 
 async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
@@ -371,7 +382,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     catalog.attach(&engine);
     // Loading took a while: one started meanwhile still wins.
     refuse_if_running(&run)?;
-    let info = info_of(&cfg, build);
+    let kept = crate::came_back::Kept::start(&run, &engine).await;
     // The idle reaper and the health prober (Go's `RunReaper`, `RunHealthProber`), and the module pool's own.
     let background = engine.background();
     let modules = doze_os::task::spawn(running::reap_modules(catalog.clone()));
@@ -382,11 +393,12 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
         BTreeMap::new(),
         front.clone(),
     );
-    let daemon = Daemon::new(engine.clone(), labels, info)
+    let daemon = Daemon::new(engine.clone(), labels, info_of(&cfg, build))
         .with_modules(instances)
         .with_containers(containers.clone())
         .with_uses(uses)
         .with_live(live)
+        .with_kept(kept)
         .sharing_if(&cfg, crate::entry::this_program());
     crate::resets_owed::hold(&daemon, resets);
     daemon.answer_front_of(&front, tls, cfg.stack(), PathBuf::from(&cfg.dir));
@@ -395,9 +407,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     let (stack, socket) = (cfg.stack(), run.socket());
     let serving = serve(&daemon, &run)?;
     crate::say::say(format_args!("serving {stack} on {}", socket.display()));
-    let why = until_asked(&mut stop, &daemon).await;
-    let mut say = || crate::say::say(format_args!("stopping{why}"));
-    let stopping = crate::stopping::Stopping::begin(&engine, &run, &mut say);
+    let stopping = until_asked(&mut stop, &daemon, &run).await;
     daemon.closes();
     serving.stop();
     crate::admin::let_work_end(&daemon, WORK_WAIT, stopping.told_now(), &mut say_line).await;

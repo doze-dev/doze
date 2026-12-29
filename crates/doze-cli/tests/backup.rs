@@ -571,6 +571,12 @@ fn a_restore_that_is_stopped_where_it_stands_is_named() {
         .args(["-STOP", &pid.to_string()])
         .status();
     assert!(stop.unwrap().success());
+    // The signal is sent by then; one that is busy with the disk stops a moment later.
+    let from = std::time::Instant::now();
+    while !doze_os::identity::stopped(pid) {
+        assert!(from.elapsed() < Duration::from_secs(20), "it never stopped");
+        std::thread::sleep(Duration::from_millis(5));
+    }
     let named = |r: &fixture::Ran| {
         let ways = format!("`fg` in its terminal continues it, or `kill -9 {pid}` ends it");
         let who = format!("pid {pid}, which is stopped (Ctrl-Z)");

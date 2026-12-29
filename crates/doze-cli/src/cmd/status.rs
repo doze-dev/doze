@@ -66,6 +66,11 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, notices: &mut Noti
             r.strangers(ctx.host, &cfg.stack());
             r.module_ports = declared::module_ports(&cfg);
             r.written = declared::written(&cfg);
+            let had = doze_projects::load(stack.key.dir()).ok().flatten();
+            r.not_back = had.and_then(|p| {
+                let why = crate::after_restart::missed(ctx, &p);
+                why.or_else(|| p.not_back().map(str::to_owned))
+            });
             (r, Some(cfg))
         }
     };
@@ -73,6 +78,13 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, notices: &mut Noti
         // One line when names, or https:// for them, are not set up here: a refused https says nothing at the client.
         report.hint =
             cfg.and_then(|cfg| crate::cmd::trust_hint::status_line(&cfg, &ctx.home, mode.out()));
+        if let Some(why) = crate::after_restart::without_shell(&ctx.home, stack.key.dir()) {
+            let line = mode.out().warn(&format!("it {why}")).into_owned();
+            report.hint = Some(match report.hint.take() {
+                Some(hint) => format!("{line}\n{hint}"),
+                None => line,
+            });
+        }
     }
     Ok(Done::ok(if a.graph {
         View::Graph(Box::new(report))
@@ -123,6 +135,8 @@ pub struct Report {
     /// What a daemon that died left running, by block.
     pub(crate) left: std::collections::BTreeMap<String, String>,
     pub(crate) gone: stopped::Gone,
+    /// Why it did not come back after the computer restarted, though it ran before.
+    pub(crate) not_back: Option<String>,
 }
 
 impl Report {
@@ -140,6 +154,7 @@ impl Report {
             crashed: Vec::new(),
             left: std::collections::BTreeMap::new(),
             gone: stopped::Gone::default(),
+            not_back: None,
         }
     }
 
@@ -158,6 +173,7 @@ impl Report {
             crashed: Vec::new(),
             left: std::collections::BTreeMap::new(),
             gone: stopped::Gone::default(),
+            not_back: None,
         }
     }
 
@@ -247,9 +263,14 @@ impl Report {
             .filter(|v| v.state == doze_display::State::Reaped)
             .map(|v| v.name.as_str())
             .collect();
-        let mut hand = doze_display::left_asleep(&snap);
+        let mut hand = doze_display::by_hand(&snap);
         hand.retain(|n| names.contains(n));
-        doze_display::wake_by_hand(&hand)
+        let lines = [
+            doze_display::at_first_use(&snap),
+            doze_display::wake_by_hand(&hand),
+        ];
+        let lines: Vec<String> = lines.into_iter().flatten().collect();
+        (!lines.is_empty()).then(|| lines.join("\n"))
     }
 
     fn cells(&self, v: &InstanceView, p: Paint) -> Vec<String> {
@@ -320,6 +341,7 @@ impl Report {
                 running: self.running,
                 skew: self.skew(),
                 unapplied: self.unapplied.as_ref().map(unapplied::Unapplied::why),
+                not_back: self.not_back.as_deref(),
             },
             services: self
                 .views
@@ -457,6 +479,9 @@ pub(crate) struct Json<'a> {
 #[derive(Debug, Serialize)]
 struct Daemon<'a> {
     running: bool,
+    /// Why it did not come back after a restart of the computer; absent when it was not to, or did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    not_back: Option<&'a str>,
     /// Set when it runs an older doze than this one (its hello said which), with the fix.
     #[serde(skip_serializing_if = "Option::is_none")]
     skew: Option<doze_control::skew::Skew>,

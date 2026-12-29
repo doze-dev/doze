@@ -115,6 +115,10 @@ names! {
         /// place. It decides under the lock that lets connections in: nobody is connected and nothing is being done for
         /// a project, and it ends; or it says why not, and nothing changes.
         ShareStop = "share.stop",
+        /// Rust daemon, additive: a daemon that brought its project back after a restart ends, so that a person's `doze up`
+        /// can start one with their environment. It decides under the lock that lets connections in: nothing is awake and
+        /// nobody is being served, and it ends; or it says `in_use`, and nothing changes.
+        GiveWay = "give_way",
         Subscribe = "subscribe",
         Events = "events",
         Cancel = "cancel",

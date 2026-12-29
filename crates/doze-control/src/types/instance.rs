@@ -43,7 +43,8 @@ pub struct InstanceView {
     #[serde(skip_serializing_if = "is_false")]
     pub always_on: bool,
     /// Rust daemon, additive: why it never sleeps: `told` (`sleep = "never"`), `no_port` or `own_port` (it holds its
-    /// port itself). Empty when it does sleep, and from a daemon that does not say.
+    /// port itself). `first_use`: it is one of the last two, ran before a restart of the computer, and wakes with the first
+    /// use of the project. Empty when it does sleep, and from a daemon that does not say.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub stays: String,
     /// Resident bytes of the backend, 0 when reaped.

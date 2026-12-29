@@ -20,7 +20,7 @@ use crate::cmd::shares::{self, Agreed};
 use crate::cmd::taken_data::Decided;
 use crate::cmd::{
     dry, let_go, logs, moved_folder, moving, no_volume, old_name, remember, reread, stub,
-    taken_data, twin, verbs,
+    taken_data, this_terminal, turned_off, twin, verbs,
 };
 use crate::config::whole;
 use crate::ctx::Ctx;
@@ -99,11 +99,9 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     };
     let closure = starts(&cfg, &targets);
     if a.dry.dry_run {
-        let snap = snap.unwrap_or_else(|| not_running(&cfg));
-        let (what, starts) = ((&targets[..], &asked[..]), conn.is_none());
-        let plan = dry::wake_as(&moved_folder::command(a), &snap, &closure, what, starts);
-        let known = (&drift, given.as_ref(), &closure[..], &old_data);
-        return planned(ctx, notices, plan, run, known);
+        let known = (&drift, given.as_ref(), closure, &old_data);
+        let (it, named) = ((a, snap, conn.is_none()), (&targets[..], &asked[..]));
+        return planned(ctx, notices, it, run, named, known);
     }
     let agreed = shares::agree(ctx, mode, notices, &cfg, given, shares::UNTOUCHED)?;
     if agreed == Agreed::No {
@@ -123,6 +121,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     // Held while the daemon starts and the stack boots, so a `down` never stops it half-way; taken after the question
     // and the image of a shared container that changes, so a `down` elsewhere waits for neither.
     let lock = stack::lock(ctx, &stack)?;
+    let (conn, snap, drift) = now(ctx, mode, run, conn)?;
     remember::remember_up(ctx, notices, (&cfg, &dir), &targets, snap.as_ref());
     let (conn, again, lock) = match conn {
         Some(c) => converge(ctx, mode, run, c, &drift).map(|(c, again)| (c, again, lock))?,
@@ -131,13 +130,54 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
             None => return Ok(shares::declined(ctx, mode)),
         },
     };
-    let now = as_it_runs(notices, run);
-    let cfg = now.as_ref().unwrap_or(&cfg);
-    let closure = with(cfg, targets, again).unwrap_or(closure);
-    let run = (&stack, cfg);
-    let done = boot(ctx, mode, run, conn, (&closure, a.follow), lock)?;
+    remember::remember_started(ctx, &dir);
+    let what = (targets, again, closure);
+    let done = wakes(ctx, mode, notices, (a, run), (conn, lock), what)?;
+    crate::after_restart::item::at_up(ctx, &dir, notices);
+    Ok(done)
+}
+
+/// Wakes `closure` in the daemon that runs now, with what a restart put to sleep (`again`), and without what is off when
+/// nothing was named.
+fn wakes(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    notices: &mut Notices,
+    (a, (stack, cfg)): (&Up, (&Stack, &Config)),
+    (conn, lock): (Connection, StackLock),
+    (targets, again, closure): (Vec<String>, Vec<String>, Vec<String>),
+) -> Outcome {
+    let now = as_it_runs(notices, (stack, cfg));
+    let cfg = now.as_ref().unwrap_or(cfg);
+    let mut closure = with(cfg, targets, again).unwrap_or(closure);
+    this_terminal::not_taken(ctx, notices, stack);
+    let plain = a.services.is_empty();
+    if let Some(snap) = stack::snapshot(&conn).ok().filter(|_| plain) {
+        closure = turned_off::without(&ctx.home, notices, (cfg, &snap), closure);
+    }
+    let done = boot(ctx, mode, (stack, cfg), conn, (&closure, a.follow), lock)?;
     no_volume::once(&stack.run_dir(), cfg, notices);
     Ok(done)
+}
+
+/// The daemon that `conn` was to as it is now, under the stack lock: while this one asked, or waited for the lock, another
+/// `doze up` may have put another daemon there, a `doze down` none, and somebody may use the project.
+fn now(
+    ctx: &Ctx<'_>,
+    mode: &Mode,
+    run: (&Stack, &Config),
+    conn: Option<Connection>,
+) -> Result<(Option<Connection>, Option<Snapshot>, Drift), Diagnostic> {
+    if conn.is_none() {
+        return Ok((None, None, Drift::default()));
+    }
+    drop(conn);
+    let Some(conn) = run.0.open(mode.timeout)? else {
+        return Ok((None, None, Drift::default()));
+    };
+    let snap = stack::snapshot(&conn).ok();
+    let drift = drift(ctx, run, (&conn, snap.as_ref()));
+    Ok((Some(conn), snap, drift))
 }
 
 /// The yes that each flag is, before anything is asked.
@@ -175,14 +215,22 @@ fn as_it_runs(notices: &mut Notices, (stack, cfg): (&Stack, &Config)) -> Option<
     Some(now)
 }
 
-/// How the running stack, as `snap` has it, differs from doze.hcl and from where its shared containers are reached now.
+/// How the running stack, as `snap` has it, differs from doze.hcl, from where its shared containers are reached now, and from
+/// one that a person started.
 fn drift(
     ctx: &Ctx<'_>,
     (stack, cfg): (&Stack, &Config),
     (conn, snap): (&Connection, Option<&Snapshot>),
 ) -> Drift {
     let now = snap.map_or(&[][..], |s| &s.instances);
-    Drift::of(stack, cfg, conn).with_moved(shares::moved(ctx, cfg, now))
+    let awake = now.iter().any(|v| crate::cmd::status::awake(&v.state));
+    // The app has an environment of its own, which is no terminal's.
+    let by_app = ctx.var(doze_os::shell_env::NOTE_ENV).is_some();
+    let no_terminal =
+        snap.is_some() && !awake && !by_app && crate::after_restart::runs_asleep(stack.key.dir());
+    Drift::of(stack, cfg, conn)
+        .with_moved(shares::moved(ctx, cfg, now))
+        .with_terminal(no_terminal)
 }
 
 /// Asks about the data that a start would take from another project, or leave behind; `Some`: the answer was no.
@@ -246,6 +294,11 @@ fn warn(
     }
 }
 
+/// Whether what is off stays so when `doze up` has brought the daemon to doze.hcl: a restart of a person's own forgets it.
+fn keeps_off(stack: &Stack, drift: &Drift) -> bool {
+    drift.differs().is_none() || crate::after_restart::runs_asleep(stack.key.dir())
+}
+
 /// What comes up when a restart put `again` to sleep: that comes up with what was asked, if doze.hcl still declares it.
 /// `None` when it put nothing to sleep.
 fn with(cfg: &Config, targets: Vec<String>, again: Vec<String>) -> Option<Vec<String>> {
@@ -277,19 +330,26 @@ fn not_running(cfg: &Config) -> Snapshot {
     }
 }
 
-/// `--dry-run`: what comes before anything wakes, in front of `plan`.
+/// `--dry-run`: what wakes, with what comes before that in front. `snap`: the stack as it runs; `starts`: it does not.
 fn planned(
     ctx: &Ctx<'_>,
     notices: &mut Notices,
-    mut plan: Plan,
+    (a, snap, starts): (&Up, Option<Snapshot>, bool),
     (stack, cfg): (&Stack, &Config),
-    (drift, given, closure, old_data): (&Drift, Option<&Yes>, &[String], &Decided),
+    (targets, asked): (&[String], &[String]),
+    (drift, given, mut closure, old_data): (&Drift, Option<&Yes>, Vec<String>, &Decided),
 ) -> Outcome {
+    let snap = snap.unwrap_or_else(|| not_running(cfg));
+    if asked.is_empty() && keeps_off(stack, drift) {
+        closure = turned_off::without(&ctx.home, notices, (cfg, &snap), closure);
+    }
+    let command = moved_folder::command(a);
+    let mut plan = dry::wake_as(&command, &snap, &closure, (targets, asked), starts);
     reread_step(&mut plan, drift);
     shares::steps(ctx, &mut plan, notices, cfg, given)?;
     moving::steps(&mut plan, stack, &old_data.starts_with(cfg))?;
     moved_folder::steps(ctx, &mut plan, cfg, old_data);
-    let_go::steps(&mut plan, cfg, closure);
+    let_go::steps(&mut plan, cfg, &closure);
     Ok(Done::ok(View::Plan(plan)))
 }
 
@@ -314,7 +374,22 @@ fn converge(
     conn: Connection,
     drift: &Drift,
 ) -> Result<(Connection, Vec<String>), Diagnostic> {
-    let why = match (drift.reason(), drift.urls_reason()) {
+    let differs = drift.differs();
+    let conn = match drift.terminal().filter(|_| differs.is_none()) {
+        None => conn,
+        Some(why) => {
+            let (conn, new) = reread::in_its_place(ctx, mode, stack, conn)?;
+            if !new {
+                return Ok((conn, Vec::new()));
+            }
+            if !mode.quiet {
+                let line = reread::said(&why, &[]);
+                let _ = writeln!(ctx.err, "{}", mode.err().dim(&line));
+            }
+            return Ok((conn, Vec::new()));
+        }
+    };
+    let why = match (differs, drift.urls_reason()) {
         (Some(why), _) => why,
         (None, None) => return Ok((conn, Vec::new())),
         (None, Some(_)) if reread::urls(stack, cfg, &conn) => {
@@ -347,7 +422,7 @@ fn first(
     (stack, cfg): (&Stack, &Config),
     (asks, lock): (bool, StackLock),
 ) -> Result<Option<(Connection, StackLock)>, Diagnostic> {
-    let conn = start(ctx, mode, stack)?;
+    let conn = start(ctx, mode, stack, How::Person)?;
     if !asks {
         return Ok(Some((conn, lock)));
     }
@@ -360,18 +435,45 @@ fn first(
     Ok(Some((conn, stack::lock(ctx, stack)?)))
 }
 
+/// How a daemon is started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum How {
+    /// By a person.
+    Person,
+    /// By a person, in the place of one that brought the project back after a restart: what was off and pinned stays so.
+    InItsPlace,
+    /// With nobody there, after a restart.
+    Asleep,
+}
+
 /// Starts the stack's daemon (Go `startDaemon`), the caller holding the stack lock ([`stack::lock`]), unless another
 /// `up` started it while this one waited for the lock, and connects to it.
 pub(crate) fn start(
     ctx: &mut Ctx<'_>,
     mode: &Mode,
     stack: &Stack,
+    how: How,
 ) -> Result<Connection, Diagnostic> {
-    spawn(ctx, mode, stack).map(|(c, _)| c)
+    spawn(ctx, mode, stack, how).map(|(c, _)| c)
 }
 
-/// [`start`], and whether this call spawned the daemon (false: another doze had started it).
-fn spawn(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack) -> Result<(Connection, bool), Diagnostic> {
+/// Starts the stack's daemon with nobody there (`crate::after_restart`), the caller holding the stack lock.
+pub(crate) fn start_asleep(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    stack: &Stack,
+) -> Result<(), Diagnostic> {
+    spawn(ctx, mode, stack, How::Asleep).map(drop)
+}
+
+/// [`start`] or [`start_asleep`], and whether this call spawned the daemon (false: another doze had started
+/// it).
+fn spawn(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    stack: &Stack,
+    how: How,
+) -> Result<(Connection, bool), Diagnostic> {
     let run = stack.run_dir();
     // No local control socket on this system yet (Windows: the named pipe): said, nothing started.
     if let Err(e) = doze_os::local::LocalStream::connect(&run.socket())
@@ -394,7 +496,10 @@ fn spawn(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack) -> Result<(Connection, b
     moved_folder::refuse(ctx, mode, &cfg)?;
     twin::refuse(&ctx.home, stack, &cfg)?;
     // What the daemon would refuse to start with is said at its line here, not from its log.
-    whole::starts(ctx, &stack.loader, &stack.project)?;
+    // Nobody reads that of one that starts asleep, and it costs a load of every module.
+    if how != How::Asleep {
+        whole::starts(ctx, &stack.loader, &stack.project)?;
+    }
     taken_data::remember_folder(ctx, &cfg);
     let exe = ctx.host.daemon_exe().ok_or_else(|| {
         refused("could not find this doze program to start the daemon with".into())
@@ -411,6 +516,8 @@ fn spawn(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack) -> Result<(Connection, b
         exe: &exe,
         config: &config,
         vars: &vars,
+        asleep: how == How::Asleep,
+        in_its_place: how == How::InItsPlace,
     };
     // A first start on a fresh doze home fetches the stack's modules before the daemon serves: what it says of that
     // is relayed as `up` relays a waking service's downloads, so the wait has a reason on screen.
@@ -477,7 +584,10 @@ pub(crate) fn start_for_spawned(
         return Err(stays.refusal());
     }
     let _lock = stack::lock(ctx, stack)?;
-    let (c, spawned) = spawn(ctx, mode, stack)?;
+    let (c, spawned) = spawn(ctx, mode, stack, How::Person)?;
+    if spawned {
+        remember::remember_started(ctx, stack.key.dir());
+    }
     if spawned && !mode.quiet {
         let line = format!("started the doze daemon for {what}");
         let _ = writeln!(ctx.err, "{}", mode.err().dim(&line));

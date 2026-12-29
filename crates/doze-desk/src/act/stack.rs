@@ -345,6 +345,8 @@ pub struct Ran {
     pub without: Vec<String>,
     /// It was ended on the way ([`Halt`]).
     pub halted: bool,
+    /// Why a setting that was turned on does nothing here (`doze settings`).
+    pub not_here: String,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -358,6 +360,8 @@ struct Envelope {
     ok: bool,
     #[serde(default)]
     error: Option<EnvelopeError>,
+    #[serde(default)]
+    data: serde_json::Value,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -446,6 +450,13 @@ impl Cli {
         self.stack_until(action, stack, without, &Halt::default())
     }
 
+    /// Stops the stack `key` of the folder `dir` because the computer goes off: a `down` that says so, for the stack comes
+    /// back after it. Whether it is known to be all down.
+    pub(crate) fn down_for_shutdown(&self, (dir, key): (&Path, &StackKey)) -> bool {
+        let args = line(&["down", "--for-shutdown"]);
+        self.run_until((dir, Some(key)), &args, &Halt::default()).ok
+    }
+
     fn command<A: AsRef<std::ffi::OsStr>>(&self, args: &[A], at: &Path) -> Command {
         crate::drawing::not_here("a command is made to be run");
         let mut cmd = Command::new(&self.program);
@@ -491,9 +502,6 @@ impl Cli {
         without: &mut Vec<String>,
         halt: &Halt,
     ) -> Result<(), Failure> {
-        if *action == StackAction::Down && !super::unread::reads(dir) {
-            return super::unread::stop(stack, key, halt);
-        }
         let mut done = |args: &[String], tell: bool| {
             let ran = self.run_until((dir, Some(key)), args, halt);
             if tell {
@@ -565,10 +573,12 @@ pub fn read_ran(exit_ok: bool, stdout: &str, stderr: &str) -> Ran {
             without.push(w);
         }
     }
+    let not_here = env.data.get("not_here").and_then(|v| v.as_str());
     Ran {
         ok: exit_ok && env.ok,
         printed,
         without,
+        not_here: not_here.unwrap_or_default().to_owned(),
         differs: error.differs,
         leaves: error.data_asks,
         old_folder: error.old_folder,

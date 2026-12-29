@@ -18,7 +18,6 @@ mod preflight;
 mod remove;
 mod stack;
 pub(crate) mod starting;
-mod unread;
 
 pub use asks::{action_dialog, forget_dialog, stop_dialog, stop_now_dialog};
 pub use choose::{Choosing, Pressed};

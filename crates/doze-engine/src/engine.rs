@@ -178,6 +178,7 @@ impl Engine {
             if matches!(s.kind, crate::stack::Kind::Task(_)) {
                 m.declare_task(&s.name);
             }
+            m.rests(&s.name, crate::process::declared_policy(s));
         }
         // The channel starts at the table's version, so the first update after a subscribe is not a change.
         let version = m.table().version();

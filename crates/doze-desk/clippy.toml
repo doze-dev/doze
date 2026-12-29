@@ -42,6 +42,7 @@ disallowed-methods = [
   { path = "doze_projects::list", reason = "reads doze's home: not on the thread that draws" },
   { path = "doze_projects::running", reason = "reads doze's home: not on the thread that draws" },
   { path = "doze_projects::load", reason = "reads doze's home: not on the thread that draws" },
+  { path = "doze_projects::settings::after_restart", reason = "reads doze's home: not on the thread that draws" },
   { path = "doze_names::peek", reason = "reads doze's home: not on the thread that draws" },
   { path = "doze_control::Client::dial", reason = "waits for a daemon: not on the thread that draws" },
 ]

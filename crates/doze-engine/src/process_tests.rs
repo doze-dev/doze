@@ -303,7 +303,8 @@ fn what_stays_up_says_which_of_the_three_reasons_it_is() {
         stays(&i, &crate::Service::process("x", spec).sleep(sleep))
     };
     assert_eq!(of(Some(80), false, Sleep::Never), Some(Stays::Told));
-    assert_eq!(of(None, false, Sleep::Never), Some(Stays::Told));
+    assert_eq!(of(None, false, Sleep::Never), Some(Stays::NoPort));
+    assert_eq!(of(Some(80), true, Sleep::Never), Some(Stays::OwnPort));
     assert_eq!(of(None, false, Sleep::Default), Some(Stays::NoPort));
     assert_eq!(of(Some(80), true, Sleep::Default), Some(Stays::OwnPort));
     assert_eq!(of(Some(80), false, Sleep::Default), None);

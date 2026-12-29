@@ -3,6 +3,7 @@
 
 use super::Machine;
 use crate::error::Error;
+use std::time::Duration;
 
 impl Machine {
     /// Makes `name` known: reaped, nothing held, nothing in flight; `task` when it is a task.
@@ -14,6 +15,13 @@ impl Machine {
             self.tasks.insert(name.into());
         }
         self.table.declare(name);
+    }
+
+    /// How the reaper will treat `name` once it runs, as far as its declaration says. One that is not run here has none.
+    pub(crate) fn rests(&mut self, name: &str, (always_on, after): (bool, Option<Duration>)) {
+        if self.declared.contains(name) {
+            self.table.set_idle_policy(name, always_on, after);
+        }
     }
 
     /// Forgets `name`. Refused while it runs, is being started or stopped, or holds or is held by another instance:

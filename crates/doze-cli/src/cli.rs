@@ -156,6 +156,9 @@ pub enum Cmd {
     /// Set this machine up for the stack's own domains: routes and https (one sudo)
     #[command(after_help = examples::TRUST)]
     Trust(Trust),
+    /// What you set for doze on this computer, for every project: whether they come back after a restart
+    #[command(after_help = examples::SETTINGS)]
+    Settings(Settings),
 
     // The app
     /// Open the doze app at this project, or a module's web console (--console)

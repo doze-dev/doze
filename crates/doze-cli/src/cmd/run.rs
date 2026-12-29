@@ -25,7 +25,9 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Run) -> Outcome {
         Some(c) => c,
         None => {
             let _lock = crate::stack::lock(ctx, &stack)?; // held while it starts, not while the command runs
-            up::start(ctx, mode, &stack)?
+            let conn = up::start(ctx, mode, &stack, up::How::Person)?;
+            crate::cmd::remember::remember_started(ctx, stack.key.dir());
+            conn
         }
     };
     // Asked without `--env` too: the program has the stack's addresses written down somewhere, which is why it is run so.

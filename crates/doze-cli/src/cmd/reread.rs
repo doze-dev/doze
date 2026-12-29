@@ -67,7 +67,8 @@ pub(crate) fn restart(
         .filter(|v| v.declared && crate::cmd::status::awake(&v.state))
         .map(|v| v.name.clone())
         .collect();
-    let lost = lost(&snap);
+    let back = crate::after_restart::runs_asleep(stack.key.dir());
+    let lost = lost(&snap, back);
     drop(conn);
     let fix = format!("doze down && doze up, then {then}");
     let pid = down::identify(&stack.key).ok_or_else(|| {
@@ -86,21 +87,59 @@ pub(crate) fn restart(
         .fix(&fix));
     }
     down::clear(&down::leftovers(&stack.key));
-    let conn = up::start(ctx, mode, stack).map_err(|d| {
-        d.note("the old daemon was stopped: the stack is down now")
-            .fix("doze up")
-    })?;
+    let conn = again(ctx, mode, stack, back)?;
     Ok(Restarted { conn, awake, lost })
 }
 
+fn again(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    stack: &Stack,
+    back: bool,
+) -> Result<Connection, Diagnostic> {
+    let how = match back {
+        true => up::How::InItsPlace,
+        false => up::How::Person,
+    };
+    up::start(ctx, mode, stack, how).map_err(|d| {
+        d.note("the old daemon was stopped: the stack is down now")
+            .fix("doze up")
+    })
+}
+
+/// Puts a daemon with this terminal's environment in the place of the one that brought the project back after a restart,
+/// unless anything is awake or somebody is being served: the daemon itself decides that, so nobody is cut off. The
+/// connection to the one that runs then, and whether it is a new one. The caller holds the stack lock.
+pub(crate) fn in_its_place(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    stack: &Stack,
+    conn: Connection,
+) -> Result<(Connection, bool), Diagnostic> {
+    judge(ctx, stack)?;
+    let pid = down::identify(&stack.key);
+    let stays = conn.give_way().is_err();
+    drop(conn);
+    // It is in use, or could not say: where it runs on, it is left alone.
+    if stays && let Some(conn) = stack.open(mode.timeout)? {
+        return Ok((conn, false));
+    }
+    if let Some(pid) = pid {
+        down::stop(&stack.key, pid, &mut down::on(ctx))?;
+    }
+    down::clear(&down::leftovers(&stack.key));
+    again(ctx, mode, stack, true).map(|conn| (conn, true))
+}
+
 /// What a restart loses, as the warning names it: what an older daemon had added while it ran, pins, and what `doze off`
-/// turned off (its
-/// look is off: the daemon holds that, not doze.hcl).
-pub(crate) fn lost(snap: &doze_control::Snapshot) -> Vec<String> {
+/// turned off (its look is off: the daemon holds that, not doze.hcl). `back`: the daemon had brought the project back after a
+/// restart, and the new one has its pins and what was off.
+pub(crate) fn lost(snap: &doze_control::Snapshot, back: bool) -> Vec<String> {
     snap.instances
         .iter()
         .filter_map(|v| match () {
             () if !v.declared => Some(format!("{} (not in doze.hcl)", v.name)),
+            () if back => None,
             () if v.keep_awake => Some(format!("{}'s pin", v.name)),
             () if doze_control::words::look(v) == doze_display::Look::Off => {
                 Some(format!("{} being off", v.name))

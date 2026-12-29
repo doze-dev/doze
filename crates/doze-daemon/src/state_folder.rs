@@ -7,6 +7,7 @@
 
 use crate::ctl::{RunDir, StackLock};
 use crate::{LockHolder, entry, lock_holder, stop_leftovers, stopping};
+use doze_projects::after_restart::Ended;
 use doze_projects::{StackKey, deleted, shared};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -47,6 +48,21 @@ pub fn runs(dir: &Path) -> Runs {
     match (identify(dir), mark) {
         (Some(pid), Some(mark)) => Runs::Daemon { pid, mark },
         _ => Runs::Somebody,
+    }
+}
+
+/// How the last daemon of the state folder `dir` ended, by what it left there.
+#[must_use]
+pub fn ended(dir: &Path) -> Ended {
+    if runs(dir) != Runs::Nothing {
+        return Ended::Runs;
+    }
+    let Some(pid) = doze_projects::daemon_pid(&StackKey::new(dir)).map(|p| p.pid) else {
+        return Ended::InOrder;
+    };
+    match crate::stopping::was_asked(dir, pid) {
+        true => Ended::MidStop,
+        false => Ended::Killed,
     }
 }
 

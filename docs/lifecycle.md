@@ -92,10 +92,12 @@ seconds each, and says what that may cost. A container keeps its own stop time: 
 is not seen to be down is named, with exit code 1. The command always ends. A daemon that is not gone after 15 seconds is killed, but only
 the process that is proven to hold the project's daemon lock at that moment (`state_folder::kill`), and what it left is
 stopped as [below](#when-the-daemon-was-killed), still with two seconds each. It waits five seconds for another `doze up`
-or `doze down` that has the project's lock, and then goes on without it. It
-needs nothing of the project's folder: one that does not answer within five seconds, or is gone, is found by its name in
-what doze wrote down (`cmd/folder_away.rs`), and its containers are then not looked at. Before the kill the lock's second
-line is compared too: a daemon that says it is another project's is left alone. A `doze.hcl` that no longer loads does not keep the project from stopping.
+or `doze down` that has the project's lock, and then goes on without it. Before the kill the lock's second line is compared
+too: a daemon that says it is another project's is left alone.
+
+A `doze.hcl` that no longer loads does not keep the project from stopping. Neither does a folder that is gone or does not
+answer within five seconds: the project is found by its name in what doze wrote down (`cmd/folder_away.rs`), and its
+containers are then not looked at. No data is deleted.
 
 "Stopped" is said only of what was seen to be stopped. The daemon ends also when the containers engine hangs or refuses, so
 `doze down` then looks at the containers itself. When one still runs, or nobody can say, it names them, says what to do and
@@ -122,8 +124,7 @@ waits for are there. No `blocks` at all: doze cannot say it of any.
 
 In the desktop app a start can be ended on the way: Stop starting, or the switch, ends the `doze up` that runs and then
 runs `doze down`. A stop that has taken ten seconds offers Stop it now, which asks first and runs `doze down --now`. The
-app never runs either in the project's folder, whose disk may be what hangs. For `doze down` it first sees whether the
-folder answers, for two seconds; if not, it asks the daemon itself to stop.
+app never runs either in the project's folder, whose disk may be what hangs.
 
 After a stop that does not end well the app asks `doze --json status`, for at most five seconds, how each block is. The
 project is shown as not all stopped, with Stop it again, until the next action on it, and a block is "unknown" only when

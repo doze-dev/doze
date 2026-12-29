@@ -577,6 +577,10 @@ impl Planner for ContainerPlanner {
         self.pulls().is_some()
     }
 
+    fn supervised(&self) -> bool {
+        self.want.port.is_none()
+    }
+
     #[cfg(unix)]
     fn readiness(&self) -> Option<&dyn doze_engine::ready::Readiness> {
         Some(self)

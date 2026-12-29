@@ -16,6 +16,16 @@ pub struct Init {
     pub dry: DryRun,
 }
 
+#[derive(Debug, Args)]
+pub struct Settings {
+    /// The setting; without one, all of them
+    #[arg(add = clap_complete::ArgValueCandidates::new(|| crate::cmd::settings::NAMES.map(clap_complete::CompletionCandidate::new).into()))]
+    pub name: Option<String>,
+    /// What it becomes: on or off
+    #[arg(requires = "name")]
+    pub value: Option<String>,
+}
+
 /// `doze add …`: gone. What it took is still read, so that whoever types it is told that and not of a flag.
 #[derive(Debug, Args)]
 pub struct AddWord {

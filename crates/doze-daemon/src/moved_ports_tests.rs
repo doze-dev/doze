@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
 use super::*;
+use std::io::BufRead;
 use std::net::TcpListener;
 
 /// A look can start a program, which has what this process holds until it runs: a daemon's lock that a test lets go of too.
@@ -119,7 +120,9 @@ fn a_port_that_is_listened_at_is_someones() {
         for protocol in [Transport::Tcp, Transport::Both] {
             assert!(has(Listens::now(), port, protocol), "{at}");
             let whole = !cfg!(target_os = "macos") || at.ip().is_loopback();
-            assert!(!whole || someone_has(port, protocol), "{at}");
+            // One not in that list is asked, and has 200 ms to answer: too little when the machine stands still just then.
+            let looks = || (0..3).any(|_| someone_has(port, protocol));
+            assert!(!whole || looks(), "{at}");
         }
         drop(held);
         free += u8::from(!someone_has(port, Transport::Tcp));
@@ -130,13 +133,34 @@ fn a_port_that_is_listened_at_is_someones() {
     assert!(someone_has(port, Transport::Udp));
 }
 
+/// The port of [`a_program_that_starts`], which is a test only in the process that has this.
+const STARTS_AT: &str = "DOZE_TEST_STARTS_AT";
+
+/// Listens at one port again and again, from the line it writes until its input ends.
+#[test]
+fn a_program_that_starts() {
+    let Ok(port) = std::env::var(STARTS_AT) else {
+        return;
+    };
+    let port: u16 = port.parse().unwrap();
+    let over = std::thread::spawn(|| std::io::stdin().read_line(&mut String::new()));
+    println!("\n{STARTS_AT}");
+    let mut starts = 0;
+    while !over.is_finished() {
+        let held = TcpListener::bind((doze_bind::LOOPBACK, port));
+        assert!(held.is_ok(), "start {starts} could not have it: {held:?}");
+        starts += 1;
+    }
+}
+
 /// Two that look at one port, and a program that starts there, are not in each other's way.
+///
+/// The program is a process of its own. Were it a thread of this one, a look that starts `netstat` or `lsof` would hand
+/// that the listener until it runs, and the next start would find the port in use by its own last one.
 #[test]
 fn to_look_at_a_port_is_in_nobodys_way() {
     let _turn = crate::lock(&TURN);
-    // None that the system gives to the other end of somebody's connection.
-    let free = |p: &u16| TcpListener::bind((doze_bind::LOOPBACK, *p)).is_ok();
-    let port = (20_000..30_000).find(free).unwrap();
+    let port = doze_engine::ports::free_port().unwrap();
     let looks = || (0..20).any(|_| someone_has(port, Transport::Tcp));
     let seen = std::thread::scope(|s| {
         let all: Vec<_> = (0..8).map(|_| s.spawn(looks)).collect();
@@ -149,13 +173,28 @@ fn to_look_at_a_port_is_in_nobodys_way() {
         // This system says nothing at all, so the looks have the port for some microseconds each.
         return;
     }
-    let starts = std::thread::scope(|s| {
-        (0..8).for_each(|_| drop(s.spawn(looks)));
-        (0..200)
-            .filter(|_| TcpListener::bind((doze_bind::LOOPBACK, port)).is_err())
-            .count()
+    let mut program = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "moved_ports::tests::a_program_that_starts"])
+        .arg("--nocapture")
+        .env(STARTS_AT, port.to_string())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut said = std::io::BufReader::new(program.stdout.take().unwrap()).lines();
+    assert!(said.any(|l| l.unwrap() == STARTS_AT), "it never started");
+    std::thread::scope(|s| {
+        for _ in 0..8 {
+            s.spawn(|| {
+                (0..20).for_each(|_| {
+                    let _ = has(Listens::lately(), port, Transport::Tcp);
+                });
+            });
+        }
     });
-    assert_eq!(starts, 0, "a program could not start");
+    drop(program.stdin.take());
+    let rest: Vec<_> = said.map(|l| l.unwrap()).collect();
+    assert!(program.wait().unwrap().success(), "{rest:#?}");
 }
 
 /// One that is there for a moment is nobody.

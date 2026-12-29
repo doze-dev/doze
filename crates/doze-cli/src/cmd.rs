@@ -17,7 +17,7 @@ pub(crate) mod docs;
 mod docs_view;
 pub(crate) mod doctor;
 pub(crate) mod down;
-mod drift;
+pub(crate) mod drift;
 mod dry;
 pub(crate) mod env;
 pub(crate) mod fetch;
@@ -51,6 +51,7 @@ mod reread;
 mod reset;
 pub(crate) mod restore;
 mod run;
+pub(crate) mod settings;
 pub(crate) mod setup;
 mod shares;
 mod stack_line;
@@ -60,14 +61,16 @@ pub(crate) mod stub;
 mod sync;
 pub(crate) mod taken_data;
 pub(crate) mod task;
+mod this_terminal;
 mod told;
 mod trust;
 mod trust_hint;
 mod trust_settle;
+mod turned_off;
 mod twin;
 mod unapplied;
 pub(crate) mod uninstall;
-mod up;
+pub(crate) mod up;
 pub(crate) mod update;
 pub(crate) mod upgrade;
 mod verbs;
@@ -97,6 +100,7 @@ pub(crate) fn dispatch(
         Cmd::Containers(c) => Ok(containers::run(ctx, mode, &c)),
         Cmd::Engine(w) => containers::engine_word(&w),
         Cmd::Version => version::run(),
+        Cmd::Settings(s) => settings::run(ctx, &s, notices),
         Cmd::Completion(c) => Ok(Done::ok(View::Raw(crate::complete::registration(c.shell)))),
         Cmd::Doctor(d) if d.dry_run && !d.fix && !d.print_fix => Err(crate::diag::Diagnostic::new(
             crate::diag::ids::USAGE,

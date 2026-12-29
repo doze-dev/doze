@@ -2,17 +2,33 @@
 //! the doze home, the official registry) and gives the exit code. Both programs that carry the CLI call it: the `doze`
 //! binary (`src/main.rs`) and the desktop app, where `doze-app <command>` is the CLI.
 
-use crate::ctx::Refused;
+use crate::after_restart;
+use crate::ctx::{LoginItems, Refused};
 use crate::diag::{Diagnostic, ids};
 use crate::registry::{self, signed};
 use crate::{Ctx, Host, Terminals};
 use doze_names::setup::Plan;
+use doze_os::after_restart::Session;
 use doze_os::interrupt::Interrupt;
 use std::ffi::OsString;
 use std::io::{self, BufWriter, IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::SystemTime;
+
+/// Which start of the computer a test plays, and the folder it has for login items. Neither is read outside of one.
+const TEST_BOOT: &str = "DOZE_TEST_BOOT";
+const TEST_LOGIN: &str = "DOZE_TEST_LOGIN";
+
+impl Process {
+    /// The folder a test gave this run for a person's own, never outside of a test.
+    fn test_login(&self) -> Option<PathBuf> {
+        let folder = self.var(TEST_LOGIN).filter(|v| !v.is_empty());
+        folder
+            .filter(|_| doze_os::guard::kept_from_the_machine())
+            .map(PathBuf::from)
+    }
+}
 
 /// The real machine.
 #[derive(Debug)]
@@ -52,6 +68,40 @@ impl Host for Process {
         std::env::current_exe()
             .ok()
             .and_then(|p| p.canonicalize().ok())
+    }
+
+    fn person_home(&self) -> Option<PathBuf> {
+        match self.test_login() {
+            Some(home) => Some(home.join(".doze")),
+            None => doze_names::known_homes::person_home(),
+        }
+    }
+
+    fn boot_id(&self) -> Option<String> {
+        // A test says which start of the computer it plays: nobody restarts one for it.
+        let played = self
+            .var(TEST_BOOT)
+            .filter(|_| doze_os::guard::kept_from_the_machine());
+        played.or_else(doze_os::identity::boot_id)
+    }
+
+    fn login_items(&self) -> Option<LoginItems> {
+        let folder = |name| self.var(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+        if doze_os::guard::kept_from_the_machine() {
+            return self.test_login().map(|home| LoginItems {
+                home,
+                config: None,
+                session: Session {
+                    systemd: true,
+                    desktop: false,
+                },
+            });
+        }
+        Some(LoginItems {
+            home: folder("HOME")?,
+            config: folder("XDG_CONFIG_HOME"),
+            session: Session::now(|name| self.var(name).filter(|v| !v.is_empty())),
+        })
     }
 
     fn output(&self, program: &std::path::Path, args: &[String]) -> io::Result<(i32, Vec<u8>)> {
@@ -188,6 +238,37 @@ fn fetch() -> u8 {
     })
 }
 
+/// `__after-restart`: what is due is brought back by another run of this program, in the environment of the person's login
+/// shell, whatever is on the `PATH` already: the system starts this one with next to none, and the projects' programs are to
+/// find what they find when they are started from a terminal.
+fn after_restart(argv: &[OsString]) -> u8 {
+    let Ok((home, cwd, registry)) = surroundings() else {
+        return 1;
+    };
+    if !argv.iter().any(|a| a == after_restart::GO) {
+        let boot = Process.boot_id();
+        let theirs = || doze_os::shell_env::whole(after_restart::SHELL_WITHIN);
+        after_restart::begin(&home, boot.as_deref(), theirs, &|vars| {
+            let mut go = Command::new(std::env::current_exe()?);
+            go.args([after_restart::ARG, after_restart::GO]).envs(vars);
+            go.stdin(Stdio::null()).status()
+        });
+        return 0;
+    }
+    let mut ctx = Ctx {
+        host: &Process,
+        out: &mut io::sink(),
+        err: &mut io::stderr(),
+        term: Terminals::default(),
+        home,
+        cwd,
+        registry,
+        now: SystemTime::now(),
+    };
+    after_restart::run(&mut ctx);
+    0
+}
+
 /// The commands that set this machine up for the person: they keep files under their home and ask for root themselves.
 const SETS_UP: [&str; 4] = ["dns-setup", "trust", "doctor", "uninstall"];
 
@@ -255,6 +336,9 @@ pub fn main(argv: Vec<OsString>) -> u8 {
     // One download for the daemon, in a process of its own: stdin to stdout, nothing else.
     if argv.get(1).is_some_and(|a| a == crate::fetch_child::ARG) {
         return fetch();
+    }
+    if argv.get(1).is_some_and(|a| a == after_restart::ARG) {
+        return after_restart(&argv);
     }
     let term = Terminals {
         stdin: io::stdin().is_terminal(),

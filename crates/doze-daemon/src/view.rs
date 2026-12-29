@@ -121,6 +121,8 @@ pub(crate) struct Around {
     pub(crate) kept_off: crate::work::KeptOff,
     /// Names lead nowhere on this machine, as far as it was looked at ([`crate::names::Zone::lost`]).
     pub(crate) names_lost: bool,
+    /// What of the run before a restart waits for the first use of the project.
+    pub(crate) kept: Option<std::sync::Arc<crate::came_back::Kept>>,
 }
 
 /// Every declared instance, in the engine's (name) order, and among them the shared containers that cannot be here. A
@@ -223,8 +225,12 @@ pub(crate) fn declared(
     }
 }
 
-/// Why `i` never sleeps, in the wire's word; empty when it does.
-fn stays(e: &Engine, i: &Instance) -> String {
+/// Why `i` never sleeps, in the wire's word, or that it wakes with the project's first use after a restart; empty when it
+/// does sleep.
+fn stays(e: &Engine, i: &Instance, around: &Around) -> String {
+    if around.kept.as_ref().is_some_and(|k| k.waits(&i.name)) {
+        return "first_use".into();
+    }
     let stack = e.stack();
     let why = stack
         .service(&i.name)
@@ -253,7 +259,7 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around
         idle_since: stamp(i.idle_since),
         idle_after: i.idle_after.map_or(GoDuration(0), go_duration),
         always_on: i.always_on,
-        stays: stays(e, i),
+        stays: stays(e, i, around),
         data_dir: e
             .stack()
             .cluster_dir(&i.name)

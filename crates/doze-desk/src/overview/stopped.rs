@@ -63,7 +63,9 @@ fn stopped(st: &StackView, now: SystemTime) -> Stopped {
             ),
             None => "never up".to_owned(),
         },
-        last_line: if st.last_set.is_empty() {
+        last_line: if !st.not_back.is_empty() {
+            format!("It did not come back after the restart: {}.", st.not_back)
+        } else if st.last_set.is_empty() {
             "Up starts everything, as last time.".to_owned()
         } else {
             format!(

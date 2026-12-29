@@ -105,7 +105,12 @@ fn one_that_still_boots_is_asked_itself() {
     })
     .unwrap();
     let waits = dir.join("doze");
-    std::fs::write(&waits, "#!/bin/sh\nexec sleep 8\n").unwrap();
+    let asked = dir.join("asked");
+    let script = format!(
+        "#!/bin/sh\necho \"$@\" > {}\nexec sleep 8\n",
+        asked.display()
+    );
+    std::fs::write(&waits, script).unwrap();
     std::fs::set_permissions(&waits, std::fs::Permissions::from_mode(0o700)).unwrap();
     let mut daemon = std::process::Command::new("sleep")
         .arg("60")
@@ -130,6 +135,13 @@ fn one_that_still_boots_is_asked_itself() {
     daemon.wait().unwrap();
     let took = began.elapsed();
     drop(lock);
+    // It says for what, so that the stack comes back after the restart.
+    let asked = std::fs::read_to_string(asked).unwrap();
+    let of = config.display();
+    assert_eq!(
+        asked.trim(),
+        format!("--json -y down --for-shutdown -c {of}")
+    );
     let _ = std::fs::remove_dir_all(&dir);
     assert!(
         took > Duration::from_secs(2) && took < Duration::from_secs(7),

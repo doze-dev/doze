@@ -14,7 +14,7 @@ use doze_daemon::state_folder::{self, Runs};
 use doze_daemon::stopping;
 
 use super::{Machine, Part, Stack};
-use crate::act::{Cli, StackAction};
+use crate::act::Cli;
 use crate::{Hub, StackKey};
 
 /// The stacks, the shared containers and the engine of the hub's doze home.
@@ -174,17 +174,12 @@ fn down_until_done(s: &Stack, cli: Option<&Cli>, stopping: &Stopping, over: &Ato
     kept(stopping).remove(&s.key);
 }
 
-/// `doze down` for it, which writes down what was awake before it stops anything. When that cannot be done (the
-/// folder is gone or on a disk that does not answer, a `doze up` is at work on it) its daemon is asked itself. Whether nothing of it runs any more, as far as anybody can see.
+/// `doze down` for it, which writes down what was awake, and that the computer ended it, before it stops anything. When that
+/// cannot be done (a `doze up` is at work on it) its daemon is asked itself. Whether nothing of it runs any more, as far as
+/// anybody can see.
 fn down(s: &Stack, cli: Option<&Cli>) -> bool {
     if let (Some(cli), Some(folder)) = (cli, &s.folder)
-        && cli
-            .stack(
-                &StackAction::Down,
-                (&s.name, folder, &s.key),
-                &mut Vec::new(),
-            )
-            .is_ok()
+        && cli.down_for_shutdown((folder, &s.key))
     {
         return true;
     }

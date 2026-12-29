@@ -16,6 +16,7 @@
 
 use crate::cli::args::Down;
 use crate::cmd::backup::listed;
+use crate::cmd::remember::By;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::notice::Notices;
@@ -101,12 +102,23 @@ enum Found {
     Gone(Vec<(PathBuf, &'static str)>),
 }
 
+/// The stack, also when its folder or its doze.hcl is gone. A dry run looks as every command does, and goes by the record
+/// only when that finds nothing.
+fn find(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    a: &Down,
+) -> Result<(Stack, Option<crate::cmd::old_name::Stays>), Diagnostic> {
+    match a.dry.dry_run {
+        true => Stack::find_to_change(ctx, mode, &a.dry)
+            .or_else(|_| super::folder_away::find(ctx, mode)),
+        false => super::folder_away::find(ctx, mode),
+    }
+}
+
 /// `doze down [--now] [--dry-run]`.
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Down, notices: &mut Notices) -> Outcome {
-    let (stack, stays) = match a.now && !a.dry.dry_run {
-        true => super::folder_away::find(ctx, mode)?,
-        false => Stack::find_to_change(ctx, mode, &a.dry)?,
-    };
+    let (stack, stays) = find(ctx, mode, a)?;
     if let Some(stays) = stays {
         stays.say(ctx);
     }
@@ -132,9 +144,15 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Down, notices: &mut Notice
         )?)));
     }
     let snap = what_runs(ctx, &stack, &found);
+    let by = match a.for_shutdown {
+        true => By::Shutdown,
+        false => By::Person,
+    };
     let cfg = match found {
         Found::Unknown | Found::Held(_) => None,
-        Found::Gone(_) | Found::Daemon(_) => remember(ctx, notices, &stack, snap.as_ref()),
+        // Whoever ended it before the shutdown came has said so.
+        Found::Gone(_) if by == By::Shutdown => stack.loader.shape(&stack.project).ok(),
+        Found::Gone(_) | Found::Daemon(_) => remember(ctx, notices, &stack, (snap.as_ref(), by)),
     };
     let pace = match a.now {
         true => Pace::Now,
@@ -347,12 +365,12 @@ fn unknown() -> Diagnostic {
 
 /// What was awake, remembered first so the next `up` can offer it (Go `rememberDown`). A config that does not load
 /// does not keep the stack from stopping (Go exited 5 and left running the stack the user asked to stop): a warning
-/// names the config's error, and nothing is remembered. What doze.hcl says, when it loads.
+/// names the config's error, and only that it went down is remembered. What doze.hcl says, when it loads.
 fn remember(
     ctx: &Ctx<'_>,
     notices: &mut Notices,
     stack: &Stack,
-    snap: Option<&Snapshot>,
+    (snap, by): (Option<&Snapshot>, By),
 ) -> Option<Config> {
     let cfg = match stack.loader.shape(&stack.project) {
         Ok(cfg) => cfg,
@@ -361,11 +379,12 @@ fn remember(
                 "doze.hcl does not load ({}); down goes on, and what was awake is not remembered for the next up",
                 d.message
             ));
+            crate::cmd::remember::remember_down_alone(ctx, notices, stack.key.dir(), by);
             return None;
         }
     };
     let dir = crate::cmd::remember::record_dir(&cfg, stack.key.dir());
-    crate::cmd::remember::remember_down(ctx, notices, (&cfg, &dir), snap);
+    crate::cmd::remember::remember_down(ctx, notices, (&cfg, &dir), snap, by);
     Some(cfg)
 }
 
