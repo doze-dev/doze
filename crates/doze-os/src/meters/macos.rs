@@ -79,7 +79,7 @@ impl Reader {
     }
 
     /// The pids whose parent is `pid`.
-    pub(super) fn children(&self, pid: u32) -> Vec<u32> {
+    pub(crate) fn children(&self, pid: u32) -> Vec<u32> {
         let Ok(ppid) = libc::pid_t::try_from(pid) else {
             return Vec::new();
         };

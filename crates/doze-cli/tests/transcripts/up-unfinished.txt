@@ -21,10 +21,10 @@ stderr:
 | error[DZ0703]: db: the first start of db was not finished: it was stopped before it was ready
 |   its volume shop-db-data may be only partly set up, and db would take that for all of it. Nothing was started or deleted
 |   files: the first start of files was not finished: it was stopped before it was ready
-|   `doze reset files` deletes what is there and begins again; `doze backup files` keeps a copy first, and `doze up --as-is files` uses it as it is
+|   `doze backup files` keeps a copy, and `doze up --as-is files` uses it as it is; `doze reset files` deletes what is there and begins again
 |   api was not started: it needs db
 |   front was not started: it needs db
-|   fix: `doze reset db` deletes what is there and begins again; `doze backup db` keeps a copy first, and `doze up --as-is db` uses it as it is
+|   fix: `doze backup db` keeps a copy, and `doze up --as-is db` uses it as it is; `doze reset db` deletes what is there and begins again
 json exit 1
 json:
 | {
@@ -38,11 +38,11 @@ json:
 |         "state": "awake"
 |       },
 |       {
-|         "error": "the first start of db was not finished: it was stopped before it was ready\nfix: `doze reset db` deletes what is there and begins again; `doze backup db` keeps a copy first, and `doze up --as-is db` uses it as it is\nits volume shop-db-data may be only partly set up, and db would take that for all of it. Nothing was started or deleted",
+|         "error": "the first start of db was not finished: it was stopped before it was ready\nfix: `doze backup db` keeps a copy, and `doze up --as-is db` uses it as it is; `doze reset db` deletes what is there and begins again\nits volume shop-db-data may be only partly set up, and db would take that for all of it. Nothing was started or deleted",
 |         "name": "db"
 |       },
 |       {
-|         "error": "the first start of files was not finished: it was stopped before it was ready\nfix: `doze reset files` deletes what is there and begins again; `doze backup files` keeps a copy first, and `doze up --as-is files` uses it as it is\nits volume shop-files-data may be only partly set up, and files would take that for all of it. Nothing was started or deleted",
+|         "error": "the first start of files was not finished: it was stopped before it was ready\nfix: `doze backup files` keeps a copy, and `doze up --as-is files` uses it as it is; `doze reset files` deletes what is there and begins again\nits volume shop-files-data may be only partly set up, and files would take that for all of it. Nothing was started or deleted",
 |         "name": "files"
 |       }
 |     ]
@@ -55,11 +55,11 @@ json:
 |     "notes": [
 |       "its volume shop-db-data may be only partly set up, and db would take that for all of it. Nothing was started or deleted",
 |       "files: the first start of files was not finished: it was stopped before it was ready",
-|       "`doze reset files` deletes what is there and begins again; `doze backup files` keeps a copy first, and `doze up --as-is files` uses it as it is",
+|       "`doze backup files` keeps a copy, and `doze up --as-is files` uses it as it is; `doze reset files` deletes what is there and begins again",
 |       "api was not started: it needs db",
 |       "front was not started: it needs db"
 |     ],
-|     "fix": "`doze reset db` deletes what is there and begins again; `doze backup db` keeps a copy first, and `doze up --as-is db` uses it as it is"
+|     "fix": "`doze backup db` keeps a copy, and `doze up --as-is db` uses it as it is; `doze reset db` deletes what is there and begins again"
 |   }
 | }
 json stderr:
@@ -83,10 +83,10 @@ tty stderr:
 | Which? (Enter: neither, and nothing changes) ⟨1;31merror[DZ0703]:⟨0m ⟨1mdb: the first start of db was not finished: it was stopped before it was ready⟨0m
 |   its volume shop-db-data may be only partly set up, and db would take that for all of it. Nothing was started or deleted
 |   files: the first start of files was not finished: it was stopped before it was ready
-|   `doze reset files` deletes what is there and begins again; `doze backup files` keeps a copy first, and `doze up --as-is files` uses it as it is
+|   `doze backup files` keeps a copy, and `doze up --as-is files` uses it as it is; `doze reset files` deletes what is there and begins again
 |   api was not started: it needs db
 |   front was not started: it needs db
-|   ⟨2mfix:⟨0m ⟨36m`doze reset db` deletes what is there and begins again; `doze backup db` keeps a copy first, and `doze up --as-is db` uses it as it is⟨0m
+|   ⟨2mfix:⟨0m ⟨36m`doze backup db` keeps a copy, and `doze up --as-is db` uses it as it is; `doze reset db` deletes what is there and begins again⟨0m
 tty spawned:
 | __refresh --latest
 
@@ -98,7 +98,7 @@ stderr:
 |   its volume shop-db-data may be only partly set up, and db would take that for all of it. Nothing was started or deleted
 |   api was not started: it needs db
 |   front was not started: it needs db
-|   fix: `doze reset db` deletes what is there and begins again; `doze backup db` keeps a copy first, and `doze up --as-is db` uses it as it is
+|   fix: `doze backup db` keeps a copy, and `doze up --as-is db` uses it as it is; `doze reset db` deletes what is there and begins again
 json exit 1
 json:
 | {
@@ -108,7 +108,7 @@ json:
 |   "data": {
 |     "results": [
 |       {
-|         "error": "the first start of db was not finished: it was stopped before it was ready\nfix: `doze reset db` deletes what is there and begins again; `doze backup db` keeps a copy first, and `doze up --as-is db` uses it as it is\nits volume shop-db-data may be only partly set up, and db would take that for all of it. Nothing was started or deleted",
+|         "error": "the first start of db was not finished: it was stopped before it was ready\nfix: `doze backup db` keeps a copy, and `doze up --as-is db` uses it as it is; `doze reset db` deletes what is there and begins again\nits volume shop-db-data may be only partly set up, and db would take that for all of it. Nothing was started or deleted",
 |         "name": "db"
 |       }
 |     ]
@@ -123,7 +123,7 @@ json:
 |       "api was not started: it needs db",
 |       "front was not started: it needs db"
 |     ],
-|     "fix": "`doze reset db` deletes what is there and begins again; `doze backup db` keeps a copy first, and `doze up --as-is db` uses it as it is"
+|     "fix": "`doze backup db` keeps a copy, and `doze up --as-is db` uses it as it is; `doze reset db` deletes what is there and begins again"
 |   }
 | }
 json stderr:
@@ -148,7 +148,7 @@ stderr:
 | → files waking…
 | error[DZ0703]: files: the first start of files was not finished: it was stopped before it was ready
 |   its volume shop-files-data may be only partly set up, and files would take that for all of it. Nothing was started or deleted
-|   fix: `doze reset files` deletes what is there and begins again; `doze backup files` keeps a copy first, and `doze up --as-is files` uses it as it is
+|   fix: `doze backup files` keeps a copy, and `doze up --as-is files` uses it as it is; `doze reset files` deletes what is there and begins again
 json exit 1
 json:
 | {
@@ -158,7 +158,7 @@ json:
 |   "data": {
 |     "results": [
 |       {
-|         "error": "the first start of files was not finished: it was stopped before it was ready\nfix: `doze reset files` deletes what is there and begins again; `doze backup files` keeps a copy first, and `doze up --as-is files` uses it as it is\nits volume shop-files-data may be only partly set up, and files would take that for all of it. Nothing was started or deleted",
+|         "error": "the first start of files was not finished: it was stopped before it was ready\nfix: `doze backup files` keeps a copy, and `doze up --as-is files` uses it as it is; `doze reset files` deletes what is there and begins again\nits volume shop-files-data may be only partly set up, and files would take that for all of it. Nothing was started or deleted",
 |         "name": "files"
 |       }
 |     ]
@@ -171,7 +171,7 @@ json:
 |     "notes": [
 |       "its volume shop-files-data may be only partly set up, and files would take that for all of it. Nothing was started or deleted"
 |     ],
-|     "fix": "`doze reset files` deletes what is there and begins again; `doze backup files` keeps a copy first, and `doze up --as-is files` uses it as it is"
+|     "fix": "`doze backup files` keeps a copy, and `doze up --as-is files` uses it as it is; `doze reset files` deletes what is there and begins again"
 |   }
 | }
 json stderr:

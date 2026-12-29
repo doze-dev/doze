@@ -62,6 +62,8 @@ fn old() -> Old {
     std::fs::write(key.pid_file(), format!("{pid}\n")).unwrap();
     std::thread::spawn(move || {
         let _ = daemon.wait();
+        // As when a program that it was just starting has a copy of the lock until that runs.
+        std::thread::sleep(std::time::Duration::from_millis(500));
         drop(lock);
     });
     while !sb.root.join("up").exists() {

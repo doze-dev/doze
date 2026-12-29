@@ -54,7 +54,8 @@ async fn holders_are_dependants_sorted_then_the_pin_then_connections() {
             Holder::Pin,
             Holder::Connections(2)
         ],
-        "a dependant that stopped no longer holds it"
+        "a dependant that stopped no longer holds it; the other: {:?}",
+        e.get("alpha")
     );
     e.shutdown().await;
     assert!(all_gone(&pids).await);

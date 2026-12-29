@@ -34,7 +34,13 @@ start.
 2. `setup` runs, once for each data folder.
 3. Its program starts. A program behind doze gets a free private port as `$PORT`, `$HOST=127.0.0.1`, and `$DATA`.
 4. doze waits for `ready`: the check in the block, else its port, else that it still runs after 750 ms.
-   `ready_timeout` is 60 seconds for a program. A start that fails quotes the last 200 lines the program printed.
+   `ready_timeout` is 60 seconds for a program. At a port, the answer has to come from the
+   program itself, as far as the system tells whose it is (macOS and Linux). When another program has taken the port in
+   that moment, and the block's own then ends, or moves on to another port, or the other belongs to another block, the
+   program is started again on another port; a block with `direct = true` has only its own, and fails with the other's
+   name and pid. Without any of these the other may listen for the block, as a tunnel does: the block is ready, and
+   `status`, `why` and the app say "port 24310 is answered by my-tunnel (pid 812), not by api". Of the programs that
+   publish a container's port (`docker run -p`) nothing is said. A start that fails quotes the last 200 lines the program printed.
 5. `on_ready` runs. If it fails the program keeps running, the block is `failed`, and the next wake runs only
    `on_ready` again.
 

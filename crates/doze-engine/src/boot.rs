@@ -195,6 +195,7 @@ async fn start(
         Err(err) => return Err(fail(e.explained(err).await)),
     };
     let late = started_unit.late().map(str::to_owned);
+    let answered_by = started_unit.answered_by().cloned();
     let mut unit = match crate::converge::after_ready(e, &svc, &ctx, started_unit).await {
         Ok(u) => u,
         Err(err) => {
@@ -211,6 +212,13 @@ async fn start(
     };
     let ended = running.handle.on_end();
     let generation = register(e, &svc, boot, &planned, running)?;
+    if let Some(by) = answered_by {
+        let said = by.condition(name);
+        tracing::warn!("\"{name}\": {}", said.title);
+        let from = crate::stranger::FROM;
+        let fx = e.update(|c| c.m.report(name, generation, from, vec![said]));
+        e.run(fx);
+    }
     // Before the start is over, however it went: from then on a connection goes through to one that is late, too.
     if let SvcKind::Planned(p) = &svc.kind {
         p.before_serving().await;

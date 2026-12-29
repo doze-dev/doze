@@ -49,7 +49,8 @@ const LOCK_WAIT: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(100);
 /// How often it says what it still waits for.
 const SAY_EVERY: Duration = Duration::from_secs(5);
-/// The daemon writes its pid file just after its socket accepts; a `down` in that instant waits this long for it.
+/// The daemon writes its pid file just after its socket accepts, and who it is just after it has its lock; a `down` in that
+/// instant waits this long for it.
 const PID_WAIT: Duration = Duration::from_secs(2);
 
 /// What `down` did.
@@ -315,20 +316,35 @@ fn decide(stack: &Stack) -> Result<Found, Diagnostic> {
         }
         return Ok(identify(&stack.key).map_or(Found::Unknown, Found::Daemon));
     }
-    // Nothing answers. A held lock still means a daemon: "not running" is said only when nobody holds it.
+    Ok(by_lock(&stack.key))
+}
+
+/// The same when nothing answers: a held lock still means a daemon, and "not running" is said only when nobody holds it.
+/// One that nobody can be proven to hold is looked at again for [`PID_WAIT`]: a daemon that starts has the lock a moment
+/// before it says there who it is, and of one that has ended a program that it was just starting has a copy until that runs.
+fn by_lock(key: &StackKey) -> Found {
     use doze_daemon::LockHolder as Holder;
-    Ok(match doze_daemon::lock_holder(stack.key.dir()) {
-        Holder::Nobody => Found::Gone(leftovers(&stack.key)),
-        Holder::Named { pid, .. } => {
-            Found::Held(format!("pid {pid} holds the stack's daemon lock"))
+    let from = Instant::now();
+    loop {
+        let who = match doze_daemon::lock_holder(key.dir()) {
+            Holder::Nobody => return Found::Gone(leftovers(key)),
+            Holder::Named { pid, .. } => format!("pid {pid} holds the stack's daemon lock"),
+            Holder::Unnamed => {
+                "a process that does not say who it is holds the stack's daemon lock".to_owned()
+            }
+            Holder::Unknown => {
+                "the stack's daemon lock could not be read, or another doze down holds it"
+                    .to_owned()
+            }
+        };
+        if let Some(pid) = identify(key) {
+            return Found::Daemon(pid);
         }
-        Holder::Unnamed => Found::Held(
-            "a process that does not say who it is holds the stack's daemon lock".into(),
-        ),
-        Holder::Unknown => Found::Held(
-            "the stack's daemon lock could not be read, or another doze down holds it".into(),
-        ),
-    })
+        if from.elapsed() >= PID_WAIT {
+            return Found::Held(who);
+        }
+        std::thread::sleep(POLL);
+    }
 }
 
 /// The daemon's pid, if a daemon can be proven ([`doze_daemon::state_folder::identify`]).

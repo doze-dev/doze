@@ -214,8 +214,11 @@ impl Table {
         s.idle_since = None;
         s.late = None;
         work::over(s);
+        // Of its own restart the reason of the crash stays, until it runs: it may be all there is to see for a while.
+        if s.view.state != State::Crashing {
+            s.view.last_error.clear();
+        }
         s.view.state = State::Booting;
-        s.view.last_error.clear();
     }
 
     /// Records the latest failure without changing the state.
