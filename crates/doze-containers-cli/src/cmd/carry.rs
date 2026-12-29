@@ -15,11 +15,12 @@ use crate::out::{SCHEMA, text};
 use doze_containers_view::{Line, verbs};
 use doze_os::local::LocalStream;
 use std::io::{self, Read, Write};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 /// How often the loop looks at Ctrl-C and the terminal's size while output is quiet.
-const TICK: Duration = Duration::from_millis(100);
+pub(crate) const TICK: Duration = Duration::from_millis(100);
 /// How much of the first output is kept: what an engine wrote in place of a process that could not start.
 const FIRST: usize = 512;
 /// How much of the stream is read at a time.
@@ -62,8 +63,16 @@ pub(crate) enum Over {
     ReaderGone,
 }
 
+/// What asks this run to end ([`crate::Host::signals`]). Taken over once for the whole of a run: a signal that comes twice
+/// before one of these is looked at ends the process.
+pub(crate) type Came = Box<dyn Fn() -> Option<Signal>>;
+
 /// What was carried.
 pub(crate) struct Carried {
+    /// What was taken over, for as long as something is still waited for.
+    pub came: Option<Came>,
+    /// The keys that leave a session with a terminal (ctrl-p ctrl-q) were typed: the engine ends its output then.
+    pub detached: bool,
     /// The first of the output.
     pub first: Vec<u8>,
     pub over: Over,
@@ -243,18 +252,34 @@ impl Output {
     }
 }
 
+/// Whether `typed` ends a session by ctrl-p ctrl-q; `last`: the key before it.
+fn detaches(last: &mut u8, typed: &[u8]) -> bool {
+    typed.iter().any(|key| {
+        let left = (std::mem::replace(last, *key), *key) == (0x10, 0x11);
+        left
+    })
+}
+
 /// Standard input to `stream` on a thread of its own, until it ends (then the stream's input is closed); `pressed` is told
-/// of each Ctrl-C in it.
-fn pump(x: &Run<'_, '_>, stream: &LocalStream, pressed: mpsc::Sender<()>) {
+/// of each Ctrl-C in it, and `detached` set by the keys that leave the session.
+fn pump(
+    x: &Run<'_, '_>,
+    stream: &LocalStream,
+    pressed: mpsc::Sender<()>,
+    detached: Arc<AtomicBool>,
+) {
     let (Some(mut input), Ok(mut to)) = (x.io.host.stdin(), stream.try_clone()) else {
         return;
     };
     std::thread::spawn(move || {
-        let mut chunk = [0u8; 8192];
+        let (mut chunk, mut last) = ([0u8; 8192], 0);
         while let Ok(n) = input.read(&mut chunk) {
             let typed = chunk.get(..n).unwrap_or_default();
             if ctrl_c(typed) {
                 let _ = pressed.send(());
+            }
+            if detaches(&mut last, typed) {
+                detached.store(true, Ordering::SeqCst);
             }
             if n == 0 || to.write_all(typed).is_err() {
                 break;
@@ -265,7 +290,7 @@ fn pump(x: &Run<'_, '_>, stream: &LocalStream, pressed: mpsc::Sender<()>) {
 }
 
 /// What `tick` answers, done; whether to go on.
-fn go_on(x: &mut Run<'_, '_>, next: Next) -> bool {
+pub(crate) fn go_on(x: &mut Run<'_, '_>, next: Next) -> bool {
     if let Next::Say(line) = &next
         && !x.mode.quiet
         && !x.mode.v2
@@ -274,6 +299,21 @@ fn go_on(x: &mut Run<'_, '_>, next: Next) -> bool {
         let _ = write!(x.io.err, "{said}");
     }
     !matches!(next, Next::Leave)
+}
+
+/// Tells `tick` of `came`, or that time goes by: why nothing more is waited for, if so. `keys`: Ctrl-C is typed into the
+/// container, so whatever comes from outside ends this run, as the end of its terminal always does.
+pub(crate) fn heeds(
+    x: &mut Run<'_, '_>,
+    came: Option<Signal>,
+    keys: bool,
+    tick: &mut dyn FnMut(Tick) -> Next,
+) -> Option<Over> {
+    if let Some(signal) = came.filter(|s| keys || *s == Signal::HangUp) {
+        return Some(Over::Told(signal));
+    }
+    let next = tick(came.map_or(Tick::Passing, Tick::Told));
+    (!go_on(x, next)).then_some(Over::Left)
 }
 
 /// What looks after a session.
@@ -369,10 +409,11 @@ pub(crate) fn carry(
     let keys = how.tty && how.stdin;
     // Before the terminal is changed: from here on nothing ends this run without it being put right.
     let told = (watch || keys).then(|| x.io.host.signals());
+    let detached = Arc::<AtomicBool>::default();
     let _raw = (keys && x.io.term.stdin).then(|| x.io.host.raw_terminal());
     let (pressed, presses) = mpsc::channel();
     if how.stdin {
-        pump(x, &stream, pressed);
+        pump(x, &stream, pressed, Arc::clone(&detached));
     }
     let mut after = how.answers.map(|a| match keys {
         true => After::Keys(WayOut::new(presses, a)),
@@ -396,19 +437,20 @@ pub(crate) fn carry(
             break Over::Unanswered;
         }
         let came = told.as_ref().and_then(|came| came());
-        if let Some(signal) = came.filter(|s| keys || *s == Signal::HangUp) {
-            break Over::Told(signal);
-        }
-        let next = tick(came.map_or(Tick::Passing, Tick::Told));
-        if !go_on(x, next) {
-            break Over::Left;
+        if let Some(over) = heeds(x, came, keys, tick) {
+            break over;
         }
         if how.tty {
             resized(x, &mut size, tick);
         }
     };
     let first = output.over(x);
-    Carried { first, over }
+    Carried {
+        came: told,
+        detached: detached.load(Ordering::SeqCst),
+        first,
+        over,
+    }
 }
 
 #[cfg(test)]
@@ -444,6 +486,16 @@ mod tests {
         }
         assert!(taken < 4 << 20, "{taken}");
         drop(rx);
+    }
+
+    #[test]
+    fn the_keys_that_leave_a_session_are_known_however_they_come() {
+        let seen = |typed: &[&[u8]]| {
+            let mut last = 0;
+            typed.iter().any(|t| detaches(&mut last, t))
+        };
+        assert!(seen(&[b"ls\n\x10\x11"]) && seen(&[b"\x10", b"\x11"]));
+        assert!(!seen(&[b"\x10x\x11"]) && !seen(&[b"\x11\x10"]));
     }
 
     #[test]

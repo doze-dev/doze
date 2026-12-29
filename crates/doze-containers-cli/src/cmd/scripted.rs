@@ -48,6 +48,13 @@ pub(crate) fn ended(name: &str, code: i32) -> String {
         .to_string()
 }
 
+/// The same, once the engine was asked for `op`.
+pub(crate) fn ended_after(op: &str, name: &str, code: i32) -> String {
+    let mut line: Value = serde_json::from_str(&ended(name, code)).unwrap();
+    line["after"] = op.into();
+    line.to_string()
+}
+
 /// A script's lines that inspect `c`, by its name and by its id.
 pub(crate) fn known(c: &Value) -> [String; 2] {
     ["name", "id"].map(|k| {
@@ -65,7 +72,7 @@ pub(crate) struct Scripted {
     /// When Ctrl-C is pressed, counted from the run's start.
     pub(crate) presses: Vec<Duration>,
     /// What this run is told, and when, counted from its start.
-    pub(crate) told: Option<(Duration, Signal)>,
+    pub(crate) told: Vec<(Duration, Signal)>,
     /// How often the terminal's size was asked for.
     pub(crate) sized: Cell<usize>,
     /// The terminal is in raw mode.
@@ -147,14 +154,15 @@ impl Host for Machine<'_> {
         })
     }
     fn signals(&self) -> Box<dyn Fn() -> Option<Signal>> {
-        let Some((at, signal)) = self.0.told else {
+        let told = self.0.told.clone();
+        if told.is_empty() {
             return crate::ctrl_c_alone(self.interrupt());
-        };
-        let (start, seen) = (self.1, Cell::new(false));
+        }
+        let (start, seen) = (self.1, Cell::new(0));
         Box::new(move || {
-            let due = !seen.get() && start.elapsed() >= at;
-            seen.set(seen.get() || due);
-            due.then_some(signal)
+            let (_, signal) = told.get(seen.get()).filter(|t| start.elapsed() >= t.0)?;
+            seen.set(seen.get() + 1);
+            Some(*signal)
         })
     }
     fn raw_terminal(&self) -> Option<Box<dyn Send>> {
@@ -201,7 +209,7 @@ impl Scripted {
             engine,
             term: Terminals::default(),
             presses: Vec::new(),
-            told: None,
+            told: Vec::new(),
             sized: Cell::new(0),
             raw: Arc::default(),
             gone: false,

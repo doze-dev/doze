@@ -27,6 +27,8 @@ struct Line {
     frames: Vec<Value>,
     /// A stream connection's bytes, as they are (`"raw"`).
     raw: Option<String>,
+    /// The op that has to be asked for before a Docker request has its frames.
+    after: Option<String>,
     repeat: bool,
     used: bool,
 }
@@ -92,6 +94,7 @@ fn line(l: &str) -> io::Result<Line> {
             .cloned()
             .unwrap_or_default(),
         raw: v.get("raw").and_then(Value::as_str).map(str::to_owned),
+        after: v.get("after").and_then(Value::as_str).map(str::to_owned),
         repeat: v.get("repeat").and_then(Value::as_bool).unwrap_or(false),
         used: false,
     })
@@ -319,9 +322,13 @@ fn serve(conn: LocalStream, shared: &Mutex<Shared>, hello: &str) {
     if reader.read_line(&mut text).unwrap_or(0) == 0 {
         return;
     }
-    if let Some(said) = docker(shared, &text) {
+    if let Some((head, after, body)) = docker(shared, &text) {
         // The client is answered at once; the connection stays until it leaves, as events' does.
-        let _ = out.write_all(&said);
+        let _ = out.write_all(head.as_bytes());
+        while after.as_deref().is_some_and(|op| !asked(shared, op)) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let _ = out.write_all(body.as_bytes());
         while reader.read_line(&mut text).unwrap_or(0) > 0 {}
         return;
     }
@@ -385,10 +392,17 @@ fn waits(shared: &Mutex<Shared>, op: &str) -> bool {
     !s.gone && s.held.contains(op)
 }
 
-/// The answer to a request of Docker's API, when a script line has one for its path:
+/// Whether `op` was asked for, or the engine has gone.
+fn asked(shared: &Mutex<Shared>, op: &str) -> bool {
+    let s = lock(shared);
+    let of = |l: &String| serde_json::from_str::<Value>(l).is_ok_and(|r| r["op"] == op);
+    s.gone || s.seen.iter().any(of)
+}
+
+/// The answer to a request of Docker's API: its head, and its body with the op that has to be asked for first (`"after"`), when a script line has one for its path:
 /// `{"on": "docker", "when": {"path": "/events"}, "frames": [{…}, …]}`, each frame a line of the body, for a path that has
 /// that in it.
-fn docker(shared: &Mutex<Shared>, request: &str) -> Option<Vec<u8>> {
+fn docker(shared: &Mutex<Shared>, request: &str) -> Option<(String, Option<String>, String)> {
     let path = request.split_ascii_whitespace().nth(1)?;
     let mut s = lock(shared);
     let has = |l: &Line| {
@@ -411,7 +425,7 @@ fn docker(shared: &Mutex<Shared>, request: &str) -> Option<Vec<u8>> {
         true => String::new(),
         false => format!("{:x}\r\n{body}\r\n", body.len()),
     };
-    Some(format!("{head}{body}{over}").into_bytes())
+    Some((head.to_owned(), l.after.clone(), body + over))
 }
 
 /// What a stream connection carries, when its hello names a ticket a script line has bytes for:

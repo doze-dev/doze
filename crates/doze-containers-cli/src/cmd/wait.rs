@@ -4,6 +4,8 @@
 //! past five seconds.
 
 use super::Run;
+use super::carry::Came;
+use crate::Signal;
 use doze_containers_view::Os;
 use doze_containers_view::engine;
 use doze_containers_view::problem::{Problem, codes};
@@ -13,7 +15,7 @@ use std::time::{Duration, Instant};
 /// Under this a wait is not worth a line.
 pub(crate) const NOTICEABLE: Duration = Duration::from_millis(300);
 /// A call that wakes nothing is late past this.
-const LATE: Duration = Duration::from_secs(2);
+pub(crate) const LATE: Duration = Duration::from_secs(2);
 /// How often a wait looks whether it is to be said by now.
 const LOOK: Duration = Duration::from_millis(50);
 /// Piped, a wait is said once it passes this.
@@ -63,28 +65,31 @@ pub(crate) fn said<R: Send>(
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Heard<T> {
     Said(T),
-    /// Ctrl-C.
-    Pressed,
+    /// This run was told to end.
+    Told(Signal),
     /// Nothing, in the time it had, or the engine went.
     Nothing,
 }
 
-/// Waits for `from`, for `limit` at most, saying so once that takes long.
+/// Waits for `from`, for `limit` at most, saying so once that takes long; `came`: what asks this run to end.
 pub(crate) fn heard<T>(
     x: &mut Run<'_, '_>,
     to: &str,
     from: &mpsc::Receiver<T>,
-    limit: Option<Duration>,
+    limit: Duration,
+    came: &Came,
 ) -> Heard<T> {
-    let (pressed, started) = (x.io.host.interrupt(), Instant::now());
+    let started = Instant::now();
     let mut heard = Heard::Nothing;
     let mut over = |t: Duration| {
-        let left = limit.map(|l| l.saturating_sub(started.elapsed()));
-        match from.recv_timeout(left.map_or(t, |l| l.min(t))) {
+        let left = limit.saturating_sub(started.elapsed());
+        match from.recv_timeout(left.min(t)) {
             Ok(said) => heard = Heard::Said(said),
             Err(RecvTimeoutError::Disconnected) => {}
-            Err(RecvTimeoutError::Timeout) if pressed() => heard = Heard::Pressed,
-            Err(RecvTimeoutError::Timeout) => return left.is_some_and(|l| l <= t),
+            Err(RecvTimeoutError::Timeout) => match came() {
+                Some(signal) => heard = Heard::Told(signal),
+                None => return left <= t,
+            },
         }
         true
     };

@@ -55,7 +55,9 @@ fn a_taken_port_is_read_from_either_wording() {
     assert_eq!(taken_port("no such image"), None);
 }
 
-use crate::cmd::scripted::{Scripted, always, container as scripted, ended, known, refuses};
+use crate::cmd::scripted::{
+    Scripted, always, container as scripted, ended, ended_after, known, refuses,
+};
 
 /// A run of `web`, whose record is gone once it was started, with these other lines.
 fn attached(tag: &str, more: &[String]) -> (u8, String) {
@@ -143,4 +145,116 @@ fn a_folder_that_v_makes_is_said() {
         err.contains(&said) && err.matches("was made").count() == 1,
         "{err}"
     );
+}
+
+/// A run of `web`, whose program writes to a file of its own (`exec >/log 2>&1`): its output is over at once, and it runs.
+fn writes_elsewhere(tag: &str, more: &[String]) -> Scripted {
+    let web = scripted("web", "running", json!({}));
+    let mut script = [more, &known(&web)].concat();
+    for op in ["container.create", "container.start"] {
+        script.push(always(op, json!({"container": web})));
+    }
+    script.push(always("container.signal", json!({"done": {}})));
+    script.push(always("container.attach", json!({"stream": "T1"})));
+    let none = json!({"on": "stream", "when": {"stream": "T1"}, "repeat": true, "frames": []});
+    script.push(none.to_string());
+    Scripted::new(tag, &script)
+}
+
+/// Docker's events of a container of which nothing is heard.
+fn no_end() -> String {
+    json!({"on": "docker", "when": {"path": "/events"}, "repeat": true, "frames": []}).to_string()
+}
+
+fn at(ms: u64, signal: Signal) -> (Duration, Signal) {
+    (Duration::from_millis(ms), signal)
+}
+
+fn passed_on(s: &Scripted) -> Vec<Value> {
+    let all = s.asked("container.signal").into_iter();
+    all.map(|mut r| r["signal"].take()).collect()
+}
+
+#[test]
+fn a_program_that_writes_elsewhere_gets_each_signal_and_its_code_is_the_runs() {
+    for signal in [Signal::Interrupt, Signal::Terminate] {
+        let ends = [ended_after("container.signal", "web", 5)];
+        let mut s = writes_elsewhere(&format!("else-{}", signal.number()), &ends);
+        // Later than a wait for the engine would be said.
+        s.told = vec![at(2600, signal)];
+        let (code, _, err) = s.dzc(&["run", "--rm", "alpine", "x"]);
+        assert_eq!((code, err.as_str()), (5, ""), "{signal:?}");
+        assert_eq!(passed_on(&s), [signal.name()]);
+    }
+}
+
+#[test]
+fn a_program_that_writes_elsewhere_is_told_that_the_terminal_closed_and_the_run_ends() {
+    let mut s = writes_elsewhere("else-hup", &[no_end()]);
+    s.told = vec![at(300, Signal::HangUp)];
+    let (code, _, err) = s.dzc(&["run", "--rm", "alpine", "x"]);
+    assert_eq!(code, 129, "{err}");
+    assert_eq!(err, "  web still runs. End it: dzc stop web\n");
+    assert_eq!(passed_on(&s), ["SIGHUP"]);
+}
+
+#[test]
+fn a_program_that_writes_elsewhere_and_ignores_the_signal_is_left_at_the_second() {
+    let still = "  web still runs. End it: dzc stop web\n";
+    let ignores =
+        "  web was told to end (Ctrl-C) and has not yet. Press it again to leave it running\n";
+    for (signal, said) in [
+        (Signal::Interrupt, format!("{ignores}{still}")),
+        (Signal::Terminate, still.to_owned()),
+    ] {
+        let tag = format!("else-twice-{}", signal.number());
+        let mut s = writes_elsewhere(&tag, &[no_end()]);
+        s.told = vec![at(300, signal), at(1800, signal)];
+        let (code, _, err) = s.dzc(&["run", "alpine", "x"]);
+        assert_eq!((code, err), (130, said));
+        assert_eq!(passed_on(&s), [signal.name()]);
+    }
+}
+
+/// With a terminal, output that is over is no sign that the session was left: only the keys for it are.
+#[test]
+fn a_session_is_left_by_its_keys_and_not_by_a_program_that_writes_elsewhere() {
+    let ends = [ended_after("container.inspect", "web", 5)];
+    let s = writes_elsewhere("else-tty", &ends);
+    assert_eq!(s.dzc(&["run", "-t", "alpine", "x"]).0, 5);
+    let mut s = Scripted::new("left-by-keys", &{
+        let mut script = known(&scripted("web", "running", json!({}))).to_vec();
+        for op in ["container.create", "container.start"] {
+            script.push(always(
+                op,
+                json!({"container": scripted("web", "running", json!({}))}),
+            ));
+        }
+        script.push(always("container.attach", json!({"stream": "T9"})));
+        script.push(no_end());
+        script
+    });
+    s.term.stdin = true;
+    s.typed = [16, 17]
+        .map(|key| (Duration::from_millis(100), key))
+        .to_vec();
+    let (code, _, err) = s.dzc(&["run", "-it", "alpine", "x"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(err.contains("dzc logs -f web"), "{err}");
+}
+
+/// Its program has ended as far as the engine knows, and the engine is late to say with what.
+#[test]
+fn an_engine_that_is_late_to_say_the_code_is_what_is_waited_for() {
+    let gone = refuses("container.inspect", "not_found", "No such container: web");
+    let s = writes_elsewhere("late-code", &[no_end(), gone]);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(3000));
+            s.engine.hang_up();
+        });
+        let (code, _, err) = s.dzc(&["run", "--rm", "alpine", "x"]);
+        assert_eq!(code, 126, "{err}");
+        assert!(err.contains("to say how web ended…"), "{err}");
+    });
 }

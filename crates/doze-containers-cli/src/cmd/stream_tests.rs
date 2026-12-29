@@ -170,7 +170,7 @@ fn a_session_that_is_told_to_end_leaves_its_terminal_as_it_was() {
         let mut s = quiet(&format!("told-{code}"), &[]);
         s.term.stdin = true;
         s.typed = vec![(Duration::from_secs(5), b'x')];
-        s.told = Some((Duration::from_millis(300), signal));
+        s.told = vec![(Duration::from_millis(300), signal)];
         let since = Instant::now();
         assert_eq!(s.dzc(&["exec", "-it", "web", "sh"]).0, code);
         assert!(since.elapsed() < Duration::from_secs(4), "{signal:?}");
@@ -188,7 +188,7 @@ fn a_run_passes_on_the_signal_it_was_sent() {
         always("container.signal", json!({"done": {}})),
     ];
     let mut s = quiet("passes", &more);
-    s.told = Some((Duration::from_millis(200), Signal::Terminate));
+    s.told = vec![(Duration::from_millis(200), Signal::Terminate)];
     // Nobody ends the program here: the engine that hangs up ends the run.
     std::thread::scope(|scope| {
         scope.spawn(|| {
@@ -215,7 +215,7 @@ fn a_run_whose_terminal_closes_tells_its_program() {
         let mut s = quiet(&format!("closes{flags}"), &more);
         s.term.stdin = true;
         s.typed = vec![(Duration::from_secs(5), b'x')];
-        s.told = Some((Duration::from_millis(300), Signal::HangUp));
+        s.told = vec![(Duration::from_millis(300), Signal::HangUp)];
         let (code, _, err) = s.dzc(&["run", "--rm", flags, "alpine", "sh"]);
         assert_eq!(code, 129, "{err}");
         assert!(

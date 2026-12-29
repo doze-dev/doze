@@ -3,7 +3,7 @@
 //! engine's events.
 
 use super::Run;
-use super::carry::{self, How, Next, Over, READER_GONE, Tick};
+use super::carry::{self, Came, How, Next, Over, READER_GONE, Tick};
 use super::since::Since;
 use super::verbs::find;
 use super::wait::{self, Heard};
@@ -120,6 +120,7 @@ fn exec_code(
     place: &Place,
     ticket: StreamTicket,
     limit: Duration,
+    came: &Came,
 ) -> Option<i32> {
     let mut conn = Conn::open(x, place).ok()?;
     let (tx, rx) = mpsc::channel();
@@ -134,9 +135,9 @@ fn exec_code(
             _ => true,
         });
     });
-    match wait::heard(x, "to say how the command ended", &rx, Some(limit)) {
+    match wait::heard(x, "to say how the command ended", &rx, limit, came) {
         Heard::Said(code) => Some(code),
-        Heard::Pressed => Some(i32::from(codes::INTERRUPTED.exit)),
+        Heard::Told(signal) => Some(i32::from(signal.exit())),
         Heard::Nothing => None,
     }
 }
@@ -276,7 +277,10 @@ pub(super) fn carry_to_end(
     // The engine says why a program did not start in place of its output, and then nothing of how it ended.
     let refused = shell::not_started(&not_run) || (!tty && carried.first.first() > Some(&2));
     let limit = if refused { REFUSED_WAIT } else { EXIT_WAIT };
-    Ok(match exec_code(x, place, t, limit) {
+    let came = carried
+        .came
+        .unwrap_or_else(|| crate::ctrl_c_alone(x.io.host.interrupt()));
+    Ok(match exec_code(x, place, t, limit, &came) {
         Some(code) => code_of(code),
         None if shell::is_missing(&not_run) => 127,
         None if !refused => {

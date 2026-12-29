@@ -2,20 +2,18 @@
 //! nobody who asks after. A code that is not heard is an error, never 0.
 
 use super::Run;
+use super::carry::{self, Came, Next, Over, TICK, Tick};
 use super::stream::CANNOT_RUN;
 use super::verbs::find;
-use super::wait::{self, Heard};
+use super::wait::{self, LATE};
+use crate::Signal;
 use crate::place::{Conn, Place};
 use doze_containers_client::control::ContainerPhase;
 use doze_containers_client::docker::{Docker, Ended};
 use doze_containers_view::problem::{Code, Problem};
-use doze_containers_view::{Container, container, verbs};
-use std::sync::mpsc::{self, Receiver};
-use std::time::Duration;
-
-/// How long a run with a terminal waits for its container to end after its output did, before it is looked at whether it
-/// was left running (ctrl-p ctrl-q).
-const DETACHED: Duration = Duration::from_secs(1);
+use doze_containers_view::{Container, Line, container, engine, verbs};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
 
 /// How long a container that has ended has to be gone, with `--rm`: its name is free then.
 const GONE: Duration = Duration::from_secs(10);
@@ -31,8 +29,10 @@ pub(super) enum End {
     Code(i32),
     /// Left with ctrl-p ctrl-q: the container, which runs on.
     Detached(Box<Container>),
-    /// Ctrl-C while it was waited for.
-    Pressed,
+    /// Left by a second Ctrl-C while it was waited for.
+    Left,
+    /// This run was told to end.
+    Told(Signal),
 }
 
 /// Listens for the end of the container `id`, from now on.
@@ -60,34 +60,67 @@ pub(super) fn listen(place: &Place, id: &str) -> Listening {
     }
 }
 
-/// The end of `made`, whose output is over.
+/// What goes on while the end is waited for: what asks this run to end, and what is done for the container then, the same
+/// as while its output was carried.
+pub(super) struct Meanwhile<'a> {
+    pub came: &'a Came,
+    pub tick: &'a mut dyn FnMut(Tick) -> Next,
+}
+
+/// The end of `made`, whose output is over. That may be long before: a program that writes to a file of its own has closed
+/// what it was given. `detached`: the keys that leave it running were typed.
 pub(super) fn of(
     x: &mut Run<'_, '_>,
     place: &Place,
-    (made, tty, rm): (&Container, bool, bool),
+    (made, rm, detached): (&Container, bool, bool),
     ends: &Listening,
+    mut now: Meanwhile<'_>,
 ) -> Result<End, Problem> {
-    let to = format!("to say how {} ended", made.name);
-    let soon = tty.then(|| ends.code.recv_timeout(DETACHED).ok()).flatten();
-    let code = match soon {
-        Some(code) => code,
-        None => {
-            let now = tty.then(|| kept(x, place, made)).flatten();
-            if let Some(c) = now.filter(container::is_awake) {
-                return Ok(End::Detached(Box::new(c)));
+    let runs = detached.then(|| kept(x, place, made)).flatten();
+    if let Some(c) = runs.filter(container::is_awake) {
+        return Ok(End::Detached(Box::new(c)));
+    }
+    let end = code(x, place, made, &ends.code, &mut now)?;
+    if rm && matches!(end, End::Code(_)) {
+        let to = format!("to remove {}", made.name);
+        wait::heard(x, &to, &ends.gone, GONE, now.came);
+    }
+    Ok(end)
+}
+
+/// Waits for the code, for as long as the program runs. Nothing is said of that; only of an engine that is late to say how
+/// a program ended.
+fn code(
+    x: &mut Run<'_, '_>,
+    place: &Place,
+    made: &Container,
+    from: &Receiver<i32>,
+    now: &mut Meanwhile<'_>,
+) -> Result<End, Problem> {
+    let (since, mut looked) = (Instant::now(), false);
+    loop {
+        match from.recv_timeout(TICK) {
+            Ok(code) => return Ok(End::Code(code)),
+            Err(RecvTimeoutError::Disconnected) => {
+                let code = recorded(x, place, made).ok_or_else(|| unheard(made, x))?;
+                return Ok(End::Code(code));
             }
-            match wait::heard(x, &to, &ends.code, None) {
-                Heard::Said(code) => code,
-                Heard::Pressed => return Ok(End::Pressed),
-                Heard::Nothing => recorded(x, place, made).ok_or_else(|| unheard(made, x))?,
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        match carry::heeds(x, (now.came)(), false, now.tick) {
+            None => {}
+            Some(Over::Told(signal)) => return Ok(End::Told(signal)),
+            Some(_) => return Ok(End::Left),
+        }
+        if !looked && since.elapsed() >= LATE {
+            looked = true;
+            let c = kept(x, place, made);
+            if c.is_none_or(|c| c.phase == ContainerPhase::Exited) {
+                let line = engine::late_notice(&format!("to say how {} ended", made.name));
+                carry::go_on(x, Next::Say(Line::of(line)));
             }
         }
-    };
-    if rm {
-        let to = format!("to remove {}", made.name);
-        wait::heard(x, &to, &ends.gone, Some(GONE));
     }
-    Ok(End::Code(code))
 }
 
 /// `made` as the engine has it now.

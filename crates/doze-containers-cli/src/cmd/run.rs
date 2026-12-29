@@ -5,7 +5,7 @@
 
 use super::Run;
 use super::carry::{self, How, Next, Over, READER_GONE, Tick};
-use super::ending::{self, End};
+use super::ending::{self, End, Meanwhile};
 use super::stream::{exited, not_started};
 use super::verbs::{find, pull_image};
 use super::wait::{self, NOTICEABLE, millis};
@@ -356,15 +356,29 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
         answers: Some(super::stream::answers(x, &place, session)),
         since: None,
     };
-    let carried = carry::carry(x, stream, how, true, &mut attended(conn, &made));
+    let mut tick = attended(conn, &made);
+    let carried = carry::carry(x, stream, how, true, &mut tick);
     match carried.over {
         Over::ReaderGone => left(x, &place, &made, READER_GONE),
         Over::Unanswered => Err(verbs::no_answer_left(&made.name, x.inv)),
         Over::Left => left(x, &place, &made, codes::INTERRUPTED.exit),
         Over::Told(signal) => told(x, &place, &made, signal),
         Over::Ended => {
-            let end = ending::of(x, &place, (&made, a.tty, a.rm), &ends)?;
-            Ok(ended(x, &made, end))
+            let now = Meanwhile {
+                came: &carried.came.unwrap_or_else(|| x.io.host.signals()),
+                tick: &mut tick,
+            };
+            let made_so = (&made, a.rm, carried.detached);
+            match ending::of(x, &place, made_so, &ends, now)? {
+                End::Code(code) => Ok(exited(code)),
+                End::Left => left(x, &place, &made, codes::INTERRUPTED.exit),
+                End::Told(signal) => told(x, &place, &made, signal),
+                End::Detached(c) => {
+                    let line = verbs::ran_detached(&c, x.inv);
+                    let _ = write!(x.io.err, "{}", x.mode.err().block(&[line]));
+                    Ok(exited(0))
+                }
+            }
         }
     }
 }
@@ -444,20 +458,6 @@ fn left(x: &mut Run<'_, '_>, place: &Place, made: &Container, code: u8) -> Outco
         let _ = write!(x.io.err, "{}", x.mode.err().block(&[line]));
     }
     Ok(exited(i32::from(code)))
-}
-
-/// How the run ends once its container's output has: with the program's code; or the container is left to run, and said to.
-fn ended(x: &mut Run<'_, '_>, made: &Container, end: End) -> Done {
-    let (line, code) = match end {
-        End::Code(code) => return exited(code),
-        End::Detached(c) => (verbs::ran_detached(&c, x.inv), 0),
-        End::Pressed => (
-            verbs::still_runs(&made.name, x.inv),
-            codes::INTERRUPTED.exit,
-        ),
-    };
-    let _ = write!(x.io.err, "{}", x.mode.err().block(&[line]));
-    exited(i32::from(code))
 }
 
 #[cfg(test)]
