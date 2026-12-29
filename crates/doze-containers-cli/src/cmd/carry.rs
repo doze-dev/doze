@@ -438,8 +438,8 @@ fn coming(mut from: impl Read + Send + 'static, fed: bool) -> mpsc::Receiver<io:
     rx
 }
 
-/// Tells `tick` of the terminal's size when it is another than `size`. `false`: it had one and has none any more, so the
-/// terminal has gone, which nothing else says to a run that hears no hang-up (`nohup`).
+/// Tells `tick` of the terminal's size when it is another than `size`. `false`: the terminal has gone, for it had one and has
+/// none any more, or nobody is at its other end, which nothing else says to a run that hears no hang-up (`nohup`).
 fn resized(
     x: &Run<'_, '_>,
     size: &mut Option<(u16, u16)>,
@@ -452,7 +452,8 @@ fn resized(
             tick(Tick::Resized(cols, rows));
         }
     }
-    now.is_some() || size.is_none()
+    let nobody = x.io.term.stdout && x.io.host.reader_gone();
+    !nobody && (now.is_some() || size.is_none())
 }
 
 /// Writes what comes next of a stream, waiting a [`TICK`] for it: whether something was written, or why it is over. `quits`:

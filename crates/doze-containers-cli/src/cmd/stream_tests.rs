@@ -214,9 +214,12 @@ fn a_session_ends_with_the_terminal_it_is_on() {
         let mut s = quiet(&format!("gone-{}", args[0]), &more);
         (s.term.stdout, s.size, s.sizes) = (true, Some((80, 24)), 4);
         assert_eq!(s.dzc(args).0, 129, "{args:?}");
+        // macOS goes on saying its size while its session lives.
+        (s.sizes, s.gone) = (usize::MAX, true);
+        assert_eq!(s.dzc(args).0, 129, "{args:?}");
         assert_eq!(
             s.asked("container.signal").len(),
-            usize::from(args[0] == "run")
+            2 * usize::from(args[0] == "run")
         );
         let mut s = writes(&format!("refuses-{}", args[0]));
         (s.term.stdout, s.size) = (true, Some((80, 24)));
