@@ -14,8 +14,8 @@ use crate::apart::{self, lock};
 use crate::changed::{Changed, Parts};
 use crate::conn::Conn;
 
-/// How long it may take to answer: it takes milliseconds.
-const ANSWERS_WITHIN: Duration = Duration::from_secs(5);
+/// How long it may take to answer: it takes milliseconds, but a short pause is no fault.
+const ANSWERS_WITHIN: Duration = Duration::from_secs(10);
 /// The wait before one that did not answer is asked again, doubled up to [`AGAIN_MAX`].
 const AGAIN: Duration = Duration::from_secs(10);
 const AGAIN_MAX: Duration = Duration::from_secs(60);
@@ -182,7 +182,8 @@ pub(super) fn ask_the_engine(shared: &Arc<Shared>) {
     drop(q);
     let (weak, socket) = (Arc::downgrade(shared), socket.clone());
     let asks = move || {
-        let answered = super::engine::answers(&socket);
+        // It has five seconds each time: a shorter pause than both is no fault.
+        let answered = super::engine::answers(&socket) || super::engine::answers(&socket);
         let Some(shared) = weak.upgrade() else { return };
         lock(&shared.engine_quiet).end(answered, Instant::now());
         let mut e = lock(&shared.engine);

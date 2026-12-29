@@ -251,6 +251,7 @@ pub fn banner(st: &StackView, now: SystemTime) -> Banner {
             ok: false,
             text,
             since: l.down_since.filter(|_| shown == Conn::Down),
+            ends: st.may_be_ended(now),
         },
     }
 }

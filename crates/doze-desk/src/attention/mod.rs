@@ -23,7 +23,7 @@ use std::time::SystemTime;
 use serde::Serialize;
 
 pub use health::fixes as health_fixes;
-pub use items::{StackFacts, StackFailure, stack_items};
+pub use items::{STOP_AGAIN, StackFacts, StackFailure, stack_items};
 pub use machine::{MachinePart, machine_items, to_fix};
 pub use steady::{FIXED_FOR, GRACE_FOR, StackState, Steady};
 pub use trouble::stuck_waking;

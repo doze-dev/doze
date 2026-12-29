@@ -151,7 +151,12 @@ pub fn line(o: Own, e: &EngineState, d: Option<&Docker>, now_ms: u64) -> StatusL
     StatusLine {
         own: own(o),
         engine: engine(e, now_ms),
-        running: running(e),
+        // Of one that hangs that is not known now, and the engine's words say so.
+        running: if e.is_last_word() {
+            String::new()
+        } else {
+            running(e)
+        },
         docker: d.filter(|d| answers && docker_matters(d)).map(docker),
     }
 }

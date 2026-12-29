@@ -79,15 +79,19 @@ pub fn build(stacks: &[StackView], now: SystemTime) -> Model {
             key: st.key.clone(),
             name,
             running: st.running,
-            sub: STOPPED.to_owned(),
-            trouble: false,
+            sub: if st.still_runs {
+                crate::library::NOT_ALL_STOPPED.to_owned()
+            } else {
+                STOPPED.to_owned()
+            },
+            trouble: st.still_runs,
             awake: false,
             used: None,
         };
         if st.running {
             awake += how(&mut l, st, now);
-            m.needs_you |= l.trouble;
         }
+        m.needs_you |= l.trouble;
         m.lines.push(l);
     }
     m.lines.sort_by(|a, b| a.name.cmp(&b.name));

@@ -81,7 +81,8 @@ fn stacks_seg(stacks: &[StackView], shared_awake: usize, a: &Attention, now: Sys
         (0, _) => "none yet".to_owned(),
         (_, 0) => "none up".to_owned(),
         (_, 1) if silent == 1 => "1 up · does not answer".to_owned(),
-        (_, u) if silent > 0 => format!("{u} up · {silent} not answering · {awake} awake"),
+        (_, u) if silent == 1 => format!("{u} up · 1 does not answer · {awake} awake"),
+        (_, u) if silent > 1 => format!("{u} up · {silent} do not answer · {awake} awake"),
         (_, u) => format!("{u} up · {awake} awake"),
     };
     let calm = if up.is_empty() { Tone::Dim } else { Tone::Good };

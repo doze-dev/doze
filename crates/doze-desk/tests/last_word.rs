@@ -69,6 +69,23 @@ fn the_rows_of_a_stack_that_does_not_answer_say_how_it_was() {
     assert!(!all(&lost).contains("sleeps in"), "{}", all(&lost));
 }
 
+/// A start that hangs has a name: the command, and for how long.
+#[test]
+fn a_row_says_what_its_start_is_at() {
+    let mut st = shop();
+    let since = Timestamp::from_system_time(now() - Duration::from_secs(180));
+    Arc::make_mut(&mut st.instances)[2].doing = serde_json::from_value(
+        json!({"said": "running on_ready: bun run migrate", "since": since}),
+    )
+    .unwrap();
+    let api = |st: &StackView| {
+        let h = overview::home(st, now());
+        let mut rows = h.groups.into_iter().flat_map(|g| g.rows);
+        rows.find(|r| r.name == "api").unwrap().because
+    };
+    assert_eq!(api(&st), "running on_ready: bun run migrate · 3m");
+}
+
 #[test]
 fn the_status_bar_does_not_count_what_was_awake() {
     let bar = |st: StackView| {
@@ -90,7 +107,7 @@ fn a_folder_that_does_not_answer_is_said_to_need_the_person() {
     assert_eq!(folder(&st), None);
     Arc::make_mut(&mut st.folder).silent = true;
     let it = folder(&st).unwrap();
-    assert_eq!(it.title, "shop's folder does not answer");
+    assert_eq!(it.title, "The folder of shop does not answer");
     assert!(it.detail.contains("/code/shop") && it.detail.contains("disk"));
     assert_eq!(it.beside(), "", "its title names the stack");
 }
@@ -136,4 +153,21 @@ fn the_containers_of_an_engine_that_hangs_say_how_they_were() {
             .filter_map(|g| g.project.as_ref())
             .all(|p| p.start.is_empty() && p.stop.is_empty())
     );
+}
+
+/// A pause is no reason to lose what is not saved: ending it is offered once it has lasted.
+#[test]
+fn ending_a_stack_is_offered_only_after_a_while() {
+    let offered = |secs| {
+        let mut st = silent();
+        st.link.down_since = Some(now() - Duration::from_secs(secs));
+        let items = stack_items(&st, &StackFacts::default(), now());
+        let it = items.iter().find(|i| i.kind == "daemon").unwrap();
+        let banner = overview::banner(&st, now());
+        assert!(banner.since.is_some(), "it is said to not answer");
+        assert_eq!(banner.ends, !it.fixes.is_empty());
+        banner.ends
+    };
+    assert!(!offered(9));
+    assert!(offered(10));
 }

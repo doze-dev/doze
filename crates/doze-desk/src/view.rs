@@ -57,6 +57,8 @@ pub struct StackView {
     /// This app has an action in flight on the stack (up, down, restart, a wake that starts it; [`crate::Hub::set_acting`]):
     /// its daemon starting or exiting under it is the action's own doing, not a daemon that stopped answering.
     pub acting: bool,
+    /// It is not up, and its last stop did not end well: something of it may still run ([`crate::Hub::set_still_runs`]).
+    pub still_runs: bool,
     /// The doze its daemon runs, as the daemon said in its hello on the last connect (an empty version: a daemon that
     /// predates saying it). `None` until a connect has said, and for a stopped stack.
     pub daemon: Option<doze_control::Build>,
@@ -93,6 +95,7 @@ impl StackView {
             last_set: Vec::new(),
             since: None,
             acting: false,
+            still_runs: false,
             daemon: None,
         }
     }
@@ -101,6 +104,11 @@ impl StackView {
     /// it. What Needs you, the Library's pill, the frozen rows and the menu bar all go by.
     pub fn daemon_lost(&self, now: SystemTime) -> bool {
         self.running && !self.acting && self.link.lost(now)
+    }
+
+    /// Its daemon has been lost for so long that ending it is offered.
+    pub fn may_be_ended(&self, now: SystemTime) -> bool {
+        self.daemon_lost(now) && self.link.lost_for(now, crate::OFFER_AFTER)
     }
 
     /// The connection as the pages say it: a drop that is not (yet) [`StackView::daemon_lost`] is connecting.

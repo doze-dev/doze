@@ -13,6 +13,10 @@ impl Hub {
     /// action started is dialled now, at Connecting, not at the follower's next retry after the last one's Down.
     pub fn set_acting(&self, key: &StackKey, on: bool) {
         let mut inner = lock(&self.shared.inner);
+        if on {
+            // It is asked anew; how that ends is said then.
+            inner.still_runs.remove(key);
+        }
         let changed = if on {
             inner.acting.insert(key.clone())
         } else {
@@ -33,6 +37,14 @@ impl Hub {
         }
         drop(inner);
         if changed {
+            self.changed(Changed::stack(key, Parts::CONN));
+        }
+    }
+
+    /// A stop of the stack `key` did not end well: something of it may still run, though its daemon has gone. So it is not
+    /// shown as stopped until the next action on it.
+    pub fn set_still_runs(&self, key: &StackKey) {
+        if lock(&self.shared.inner).still_runs.insert(key.clone()) {
             self.changed(Changed::stack(key, Parts::CONN));
         }
     }

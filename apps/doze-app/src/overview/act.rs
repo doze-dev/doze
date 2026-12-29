@@ -254,12 +254,21 @@ impl OverviewView {
         self.verb(&n, verb, cx);
     }
 
-    /// Try again after a failed start.
+    /// Try again after a failed start, or a stop that left something running.
     pub(crate) fn try_again(&mut self, cx: &mut Context<Self>) {
         let (_, f) = self.busy(cx);
         if f.is_some() && !self.home.running {
-            self.stack_act(StackAction::UpLast, cx);
+            let again = match self.still_runs() {
+                true => StackAction::Down,
+                false => StackAction::UpLast,
+            };
+            self.stack_act(again, cx);
         }
+    }
+
+    /// Its last stop did not end well.
+    fn still_runs(&self) -> bool {
+        self.stack.as_ref().is_some_and(|s| s.still_runs)
     }
 
     /// Asks again what the start was refused for: a shared container changed for the others too, or data left behind.
@@ -501,8 +510,12 @@ fn failure_acts(
         } else {
             Btn::Primary
         };
+        let label = match v.still_runs() {
+            true => doze_desk::attention::STOP_AGAIN,
+            false => "Try again",
+        };
         let again = Box::new(cx.listener(|this, _, _, cx| this.try_again(cx)));
-        acts = acts.child(btn(t, "fail-again", "Try again", "", kind, Some(again)));
+        acts = acts.child(btn(t, "fail-again", label, "", kind, Some(again)));
     }
     let lines = f.lines.join("\n");
     let copy = Box::new(cx.listener(move |this, _, _, cx| {

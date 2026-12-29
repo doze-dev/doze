@@ -254,6 +254,10 @@ fn down_strip(t: &Tokens, st: &Stopped, tight: bool) -> gpui::Div {
     if !st.problem.is_empty() {
         return problem_strip(t, strip_box(t, tight, false), &st.problem);
     }
+    if st.still_runs {
+        let line = "Something of it may still run: the banner says what doze found. Stop it again; Up stops what is left first, then starts anew.";
+        return state_strip(t, ("Not all stopped", ""), line, tight);
+    }
     let line = format!(
         "{} A service's own switch starts just it and what it needs. What has a port wakes on its own when something connects.",
         st.last_line

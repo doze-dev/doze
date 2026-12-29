@@ -64,7 +64,8 @@ mod tests {
         let socket = dir.path().join("engine.sock");
         let _hangs = std::os::unix::net::UnixListener::bind(&socket).unwrap();
         let began = std::time::Instant::now();
-        assert_eq!(super::answers(&socket).unwrap_err(), super::HANGS);
+        let said = super::answers(&socket).unwrap_err();
+        assert!(said.starts_with(super::HANGS), "{said}");
         assert!(began.elapsed() < std::time::Duration::from_secs(5));
     }
 
@@ -89,7 +90,7 @@ mod tests {
         assert!(!acts.is_finished(), "the engine is only busy with it");
         engine.hold("hello");
         let said = acts.join().unwrap().unwrap_err().message;
-        assert!(said.contains(super::HANGS), "{said}");
+        assert!(said.contains("does not answer"), "{said}");
         engine.let_go("hello");
         engine.let_go("container.sleep");
     }

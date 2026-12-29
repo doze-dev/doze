@@ -51,6 +51,7 @@ fn star_five(root: &Root, cx: &mut Context<Root>) {
 fn others(root: &Root, act: &str, window: &mut Window, cx: &mut Context<Root>) -> u64 {
     match act {
         "toast-not-done" | "toast-goes-on" => say_not_done(root, act == "toast-not-done", cx),
+        "still-runs" => still_runs(root, cx),
         "stops-long" | "stop-now" => stop_long(root, act == "stop-now", cx),
         "clean" => {
             root.containers.update(cx, |c, cx| c.clean(cx));
@@ -166,6 +167,23 @@ fn stop_long(root: &Root, ask: bool, cx: &mut Context<Root>) -> u64 {
         });
     }
     300
+}
+
+/// A stop that left something running; `DOZE_SHOT_SAY` is what doze said of it.
+fn still_runs(root: &Root, cx: &mut Context<Root>) -> u64 {
+    if let Some(k) = key(root, "acme") {
+        let f = doze_desk::act::Failure {
+            what: StackAction::Down.failed("acme"),
+            problem: std::env::var("DOZE_SHOT_SAY").unwrap_or_default(),
+            ..doze_desk::act::Failure::default()
+        };
+        root.acts.update(cx, |a, cx| {
+            a.hub.set_still_runs(&k);
+            a.failed.insert(k, f);
+            cx.notify();
+        });
+    }
+    500
 }
 
 /// A stack's sleep the engine did not follow, from a daemon from before doze followed the engine: the toast the app

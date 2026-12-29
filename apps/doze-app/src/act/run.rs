@@ -197,6 +197,7 @@ impl Acts {
         }
         self.busy.insert(key.clone(), action.busy());
         let (named, up) = (action.chosen(), action.busy().heading_up());
+        let stops = action.busy() == doze_desk::act::Busy::Stopping;
         self.begun
             .insert(key.clone(), (std::time::Instant::now(), named));
         // The daemon starts or exits under this action: its connection dropping is the action's own doing.
@@ -236,7 +237,11 @@ impl Acts {
             let (done, without) = job.await;
             let _ = this.update(cx, |a, cx| {
                 a.told_without(&k, up && done.is_ok(), without);
+                let badly = stops && done.as_ref().is_err_and(|f| !f.kept);
                 a.ended(&k, done, under_way, cx);
+                if badly && !a.busy.contains_key(&k) {
+                    a.hub.set_still_runs(&k);
+                }
             });
         })
         .detach();

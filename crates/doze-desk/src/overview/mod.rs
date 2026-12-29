@@ -76,9 +76,12 @@ pub struct Banner {
     pub ok: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub text: String,
-    /// The daemon does not answer: since when. The page says the clock time, and offers to end it.
+    /// The daemon does not answer: since when. The page says the clock time.
     #[serde(skip)]
     pub since: Option<std::time::SystemTime>,
+    /// It has lasted so long that ending it is offered ([`crate::OFFER_AFTER`]).
+    #[serde(skip)]
+    pub ends: bool,
 }
 
 /// Names joined as a sentence does: "api", "api and web", "api, web and db" (Go `andList`).

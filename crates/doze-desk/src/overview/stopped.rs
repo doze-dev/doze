@@ -28,6 +28,9 @@ pub struct Stopped {
     /// What was started last time; empty means everything.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub last_set: Vec<String>,
+    /// The last stop did not end well: something of it may still run.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub still_runs: bool,
     /// doze.hcl does not load, in one line.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub problem: String,
@@ -72,6 +75,7 @@ fn stopped(st: &StackView, now: SystemTime) -> Stopped {
             )
         },
         last_set: st.last_set.clone(),
+        still_runs: st.still_runs,
         ..Stopped::default()
     }
 }

@@ -67,11 +67,11 @@ pub fn stop_now_dialog(st: &StackView) -> Dialog {
         danger: true,
         rows: vec![
             ends(
-                "What has not stopped is killed, and so is doze's own process for this stack if it does not answer.",
+                "Each service has a short time to save. What has not stopped by then is killed, and so is doze's own process for this stack if it does not answer.",
             ),
             kv(
                 "Data",
-                "Nothing is deleted. What a database had not saved yet may be lost.",
+                "Nothing is deleted. What was not saved by then may be lost.",
             )
             .marked(Mark::Ends),
         ],

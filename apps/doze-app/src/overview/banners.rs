@@ -75,8 +75,9 @@ pub(super) fn stale(t: &Tokens, v: &OverviewView) -> Option<AnyElement> {
         .as_ref()
         .is_some_and(|s| s.running && s.conn_shown(v.hub.now()) == doze_desk::Conn::Connecting);
     (!b.ok && !b.text.is_empty() && !connecting).then(|| {
-        let key = v.key.clone().filter(|_| b.since.is_some());
-        stale_banner(t, &v.home.stack, &stale_words(b, &v.home.stack), key)
+        let key = v.key.clone().filter(|_| b.ends);
+        let words = stale_words(b, &v.home.stack);
+        stale_banner(t, &v.home.stack, &words, (b.since.is_some(), key))
     })
 }
 
@@ -92,21 +93,21 @@ pub(crate) fn stale_words(b: &doze_desk::overview::Banner, name: &str) -> String
 }
 
 /// The warn banner of the stack `name`, whose daemon does not answer, with its words (the stack page's and an instance
-/// page's), and for the stack `hangs` the way to end it.
+/// page's), and for one that `hangs`, what to do; `ends` is the stack that it is time to offer that for.
 pub(crate) fn stale_banner(
     t: &Tokens,
     name: &str,
     text: &str,
-    hangs: Option<doze_desk::StackKey>,
+    (hangs, ends): (bool, Option<doze_desk::StackKey>),
 ) -> AnyElement {
-    let sub = if hangs.is_some() {
+    let sub = if hangs {
         format!(
             "What you see is from then. doze keeps asking. If it stays like this, stop it now, then switch {name} on again."
         )
     } else {
         String::new()
     };
-    let stop = hangs.map(|key| {
+    let stop = ends.map(|key| {
         let press = move |_: &gpui::ClickEvent, _: &mut gpui::Window, cx: &mut gpui::App| {
             if let Some(acts) = crate::act::acts(cx) {
                 acts.update(cx, |a, cx| {

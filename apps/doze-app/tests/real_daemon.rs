@@ -347,7 +347,6 @@ fn a_daemon_that_is_suspended_is_said_not_to_answer_until_it_goes_on() {
 
 /// "Stop it now" on a daemon that hangs: it is ended, and the stack can be switched on again.
 #[test]
-#[ignore = "`doze down --now` ends a daemon that hangs from branch no-hangs on: switch this on when the two are joined"]
 fn stop_it_now_ends_a_daemon_that_is_suspended() {
     if !cfg!(unix) || !have("nc") || !have("sh") {
         eprintln!("skipped: needs a unix shell and nc");

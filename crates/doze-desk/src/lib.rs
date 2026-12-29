@@ -63,7 +63,7 @@ mod view;
 pub use changed::{Batch, Changed, Parts};
 pub use clock::Clock;
 pub use coalesce::{Coalescer, FRAME, Policy};
-pub use conn::{Conn, LOST_AFTER, Link};
+pub use conn::{Conn, LOST_AFTER, Link, OFFER_AFTER};
 pub use console::{ConsoleView, STREAM_KEPT};
 pub use error::Error;
 pub use events::{EVENTS_KEPT, Journal};

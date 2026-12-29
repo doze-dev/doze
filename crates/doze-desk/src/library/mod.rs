@@ -314,6 +314,9 @@ fn row(st: &StackView, shape: Option<&Shape>, now: SystemTime) -> LibStack {
 }
 
 fn stopped_row(row: &mut LibStack, st: &StackView, shape: Option<&Shape>, now: SystemTime) {
+    if st.still_runs {
+        row.need = NOT_ALL_STOPPED.to_owned();
+    }
     row.fig = vec![Bit {
         text: crate::overview::Look::STOPPED.word.into(),
         tone: "dim",
@@ -350,6 +353,9 @@ fn stopped_row(row: &mut LibStack, st: &StackView, shape: Option<&Shape>, now: S
         None => "never up".to_owned(),
     };
 }
+
+/// Said of a stack whose stop did not end well.
+pub const NOT_ALL_STOPPED: &str = "not all of it stopped";
 
 /// Said of a stack whose folder was asked and does not answer.
 pub(crate) const FOLDER_SILENT: &str = "folder does not answer";

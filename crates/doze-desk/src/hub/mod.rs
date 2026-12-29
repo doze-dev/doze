@@ -162,6 +162,8 @@ struct Inner {
     hidden: bool,
     /// The stacks this app has an action in flight on ([`Hub::set_acting`]).
     acting: BTreeSet<StackKey>,
+    /// Those of which something may still run: the last stop of them did not end well ([`Hub::set_still_runs`]).
+    still_runs: BTreeSet<StackKey>,
     /// When the projects' folders were last read again.
     folders_at: Option<Instant>,
     /// The key of doze's own daemon for the shared containers (`hub::shares`).
@@ -314,7 +316,7 @@ impl Hub {
                 .stopped
                 .iter()
                 .filter(|(key, _)| !inner.is_hidden(key))
-                .map(|(key, p)| self.stopped_view(key, p, acting(key))),
+                .map(|(key, p)| self.stopped_view(key, p, &inner)),
         );
         drop(inner);
         out.sort_by(|a, b| {
@@ -345,7 +347,7 @@ impl Hub {
         inner
             .stopped
             .get(key)
-            .map(|p| self.stopped_view(key, p, acting(key)))
+            .map(|p| self.stopped_view(key, p, &inner))
     }
 
     /// Reads a running stack's log ring; `None` for a stack that is not running.
@@ -390,9 +392,10 @@ impl Hub {
         v
     }
 
-    fn stopped_view(&self, key: &StackKey, p: &Project, acting: bool) -> StackView {
+    fn stopped_view(&self, key: &StackKey, p: &Project, inner: &Inner) -> StackView {
         let mut v = StackView::new(key.clone());
-        v.acting = acting;
+        v.acting = inner.acting.contains(key);
+        v.still_runs = inner.still_runs.contains(key);
         v.name.clone_from(&p.name);
         v.dir = refresh::dir_of(p);
         v.folder = self.folder(&v.dir);

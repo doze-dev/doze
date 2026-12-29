@@ -70,8 +70,9 @@ pub(crate) struct InstanceView {
     /// Which copy link says "Copied", and since when.
     pub(crate) copied: Option<(String, Instant)>,
     ticking: bool,
-    /// The stack's daemon is not answering, or has gone quiet: the banner's words, and whether it hangs.
-    stale: Option<(String, bool)>,
+    /// The stack's daemon is not answering, or has gone quiet: the banner's words, whether it hangs, and whether it is
+    /// time to offer to end it.
+    stale: Option<(String, bool, bool)>,
     /// Its stack's doze.hcl does not load: `doze.hcl does not load (line 9)` (set by the window, from the facts).
     pub(crate) broken: Option<String>,
     /// Its meters are watched, so a frame is due every second: the page reads the hub again each second.
@@ -157,6 +158,7 @@ impl InstanceView {
             (
                 crate::overview::stale_words(&b, &st.name),
                 b.since.is_some(),
+                b.ends,
             )
         });
         if stale != self.stale {
@@ -374,9 +376,9 @@ impl Render for InstanceView {
             .on_action(cx.listener(|v, _: &ShowLogs, w, cx| v.set_tab(words::TAB_LOGS, w, cx)))
             .on_action(cx.listener(|v, _: &NextTab, w, cx| v.step_tab(1, w, cx)))
             .on_action(cx.listener(|v, _: &PrevTab, w, cx| v.step_tab(-1, w, cx)))
-            .children(self.stale.as_ref().map(|(words, hangs)| {
-                let key = hangs.then(|| self.key.clone());
-                crate::overview::stale_banner(&t, &self.page.stack, words, key)
+            .children(self.stale.as_ref().map(|(words, hangs, ends)| {
+                let key = ends.then(|| self.key.clone());
+                crate::overview::stale_banner(&t, &self.page.stack, words, (*hangs, key))
             }))
             .child(
                 div()
@@ -403,7 +405,7 @@ impl Render for InstanceView {
 impl InstanceView {
     /// The stack's daemon does not answer: what the page shows is its last word.
     pub(super) fn lost(&self) -> bool {
-        self.stale.as_ref().is_some_and(|(_, hangs)| *hangs)
+        self.stale.as_ref().is_some_and(|(_, hangs, _)| *hangs)
     }
 
     fn body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {

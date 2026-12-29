@@ -129,3 +129,44 @@ fn a_start_and_a_stop_that_hang_are_ended_by_the_person(cx: &mut TestAppContext)
     let failed = b.vcx.update(|_, cx| b.acts.read(cx).failed.len());
     assert_eq!(failed, 0);
 }
+
+/// `doze down` says that something still runs, while the daemon has gone: the stack is not shown as stopped.
+#[gpui::test]
+fn a_stop_that_leaves_something_running_is_not_shown_as_stopped(cx: &mut TestAppContext) {
+    const LEAVES: &str = r#"#!/bin/sh
+echo '{"schema":"doze/v1","ok":false,"error":{"code":"still_running","message":"db (pid 71) still runs","exit":1}}'
+exit 1
+"#;
+    let src = Source::fixture("shop", None, None).unwrap();
+    doze_os::fs::write_script(&src.hub.home().join("bin/doze"), LEAVES).unwrap();
+    let (src, root, vcx) = window_from(cx, src);
+    vcx.executor().allow_parking();
+    let acme = || src.hub.stacks().into_iter().find(|s| s.name == "acme");
+    let key = acme().unwrap().key;
+    let acts = vcx.update(|_, cx| root.read(cx).acts.clone());
+    let need = |vcx: &mut VisualTestContext| {
+        vcx.run_until_parked();
+        vcx.update(|_, cx| {
+            root.update(cx, |r, cx| r.refresh(cx));
+            let l = root.read(cx).library.read(cx);
+            let card = l.pulse.cards.iter().find(|c| c.name == "acme").unwrap();
+            card.state.first().unwrap().text.clone()
+        })
+    };
+    assert_eq!(need(vcx), "stopped");
+    vcx.update(|_, cx| acts.update(cx, |a, cx| a.run_stack(&key, StackAction::Down, cx)));
+    vcx.run_until_parked();
+    assert!(acme().unwrap().still_runs);
+    assert_eq!(need(vcx), doze_desk::library::NOT_ALL_STOPPED);
+    // What to do is to stop it again, not to start it.
+    let again = vcx.update(|_, cx| {
+        let items = &root.read(cx).attn.list.items;
+        let it = items.iter().find(|i| i.kind == "failed").unwrap();
+        it.fixes.first().map(|f| (f.label.clone(), f.verb))
+    });
+    let label = doze_desk::attention::STOP_AGAIN.to_owned();
+    assert_eq!(again, Some((label, "down")));
+    // The next action on it asks anew.
+    src.hub.set_acting(&key, true);
+    assert!(!acme().unwrap().still_runs);
+}

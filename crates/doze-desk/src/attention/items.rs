@@ -90,7 +90,7 @@ pub fn stack_items(st: &StackView, f: &StackFacts<'_>, now: SystemTime) -> Vec<I
         out.push(folder_item(base_item("folder", "folder"), st, &name));
     }
     if let Some(fail) = f.failed {
-        out.push(failed_item(base_item("failed", "failed"), fail, st.running));
+        out.push(failed_item(base_item("failed", "failed"), fail, st));
     }
     out.extend(without_item(
         base_item("without", "without"),
@@ -127,7 +127,7 @@ fn folder_item(base: Item, st: &StackView, name: &str) -> Item {
     let dir = words::tilde(&st.dir, words::home().as_deref());
     Item {
         print: "silent".into(),
-        title: format!("{name}'s folder does not answer"),
+        title: format!("The folder of {name} does not answer"),
         detail: format!(
             "the disk or the network of {dir} may be away; connect it again, and doze goes on by itself"
         ),
@@ -190,17 +190,22 @@ fn daemon_item(base: Item, st: &StackView, name: &str, now: SystemTime) -> Optio
             ago(now, st.link.last_frame)
         ),
         since: st.link.down_since,
-        fixes: vec![
+        fixes: (st.may_be_ended(now).then(|| {
             Fix::new("Stop it now…", FixKind::Stack)
                 .verb("down-now")
-                .primary(),
-        ],
+                .primary()
+        }))
+        .into_iter()
+        .collect(),
         ..base
     })
 }
 
+/// For a stop that did not end well.
+pub const STOP_AGAIN: &str = "Stop it again";
+
 /// A failed stack action.
-fn failed_item(base: Item, fail: &StackFailure, running: bool) -> Item {
+fn failed_item(base: Item, fail: &StackFailure, st: &StackView) -> Item {
     let mut it = Item {
         red: true,
         title: fail.what.clone(),
@@ -227,7 +232,10 @@ fn failed_item(base: Item, fail: &StackFailure, running: bool) -> Item {
         it.detail.insert_str(0, "nothing was stopped · ");
     }
     it.print = format!("{}|{}", it.title, it.detail);
-    if !running {
+    if st.still_runs {
+        it.fixes
+            .push(Fix::new(STOP_AGAIN, FixKind::Stack).verb("down").primary());
+    } else if !st.running {
         let mut up = Fix::new("Try again", FixKind::Stack).verb("up-last");
         up.primary = fail.config.is_none();
         it.fixes.push(up);
