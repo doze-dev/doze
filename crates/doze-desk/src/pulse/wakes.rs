@@ -215,6 +215,11 @@ pub fn recent(
                     r.extend(short(&c));
                     ("woke", r, Tone::Bright)
                 }
+                EventKind::Sleep if matches!(e.cause, Cause::Watch(_)) => (
+                    "restarted",
+                    short(&e.cause).into_iter().collect(),
+                    Tone::Text,
+                ),
                 EventKind::Sleep => ("slept", short(&e.cause).into_iter().collect(), Tone::Text),
                 EventKind::Crash => (
                     "crashed",
