@@ -125,7 +125,11 @@ impl Diagnostic {
             out.push_str(&d.render(p));
         }
         if let Some(fix) = &self.fix {
-            out.push_str(&format!("  {} {}\n", p.dim("fix:"), p.cmd(fix)));
+            // Of a fix in steps each has a line, under the first.
+            for (n, step) in fix.lines().enumerate() {
+                let lead = if n == 0 { p.dim("fix:") } else { "    ".into() };
+                out.push_str(&format!("  {lead} {}\n", p.cmd(step)));
+            }
         }
         out
     }
@@ -175,4 +179,18 @@ pub(crate) struct ErrorBody<'a> {
     data_asks: &'a [String],
     #[serde(skip_serializing_if = "Option::is_none")]
     old_folder: Option<&'a OldFolder>,
+}
+
+#[cfg(test)]
+mod fix_tests {
+    use super::*;
+
+    #[test]
+    fn a_fix_in_steps_has_each_under_the_first() {
+        let d = Diagnostic::new(ids::USAGE, "no").fix("one\ntwo");
+        assert!(
+            d.render(Paint::new(false))
+                .ends_with("  fix: one\n       two\n")
+        );
+    }
 }
