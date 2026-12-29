@@ -288,7 +288,8 @@ fn kept_word(why: Why) -> Kept {
 
 pub(crate) fn install(x: &mut Run<'_, '_>, a: &InstallEngine) -> Outcome {
     let m = Mac::of(x)?;
-    let held = lock(&m.engines)?;
+    // A dry run only looks: it makes no lock file, and waits for no install.
+    let held = (!a.dry_run).then(|| lock(&m.engines)).transpose()?;
     let mut state = State::read(&m.engines);
     let in_use = m.in_use();
     if a.previous {

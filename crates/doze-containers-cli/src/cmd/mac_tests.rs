@@ -500,6 +500,8 @@ fn a_dry_run_shows_the_plan_and_the_plist_and_changes_nothing() {
     assert!(mac.plist().is_none());
     assert!(mac.copies().is_empty());
     assert_eq!(mac.calls(), Vec::<String>::new());
+    // Not even a folder with a lock in it.
+    assert!(!mac.home.join("containers").exists());
 }
 
 #[test]
