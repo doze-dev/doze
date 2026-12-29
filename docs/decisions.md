@@ -37,6 +37,12 @@ of thing. It costs 2.3 MB for each container that is awake, and saves a second s
 **Downloads happen in a child process.** The daemon stays up for days. It should not hold an HTTPS client,
 certificates and their memory for a download that comes once a month.
 
+**A connection that is handed to a module is not counted until the module wakes.** doze counts who is inside before it lets
+a daemon that came back after a restart end for a `doze up`. A module that speaks its own protocol gets the connection
+itself, and does not say when it is done looking at it. So if `doze up` runs in the same instant as the first connection
+to such a module, that connection may be closed, and the client has to connect again. Nothing is awake then, so nothing is
+lost.
+
 **The set-up of names is our own code.** Libraries for it were tried. One could not give a DNS server's port, which
 macOS and Linux both need here. One took a certificate that is present for one that is trusted. Both changed the
 machine from inside the program, where nobody can read first what will be done. doze makes one script that you can

@@ -24,6 +24,7 @@ struct Fake {
     holds: Arc<AtomicUsize>,
     slow: Duration,
     fail: AtomicBool,
+    door: Door,
 }
 
 struct Held(Arc<AtomicUsize>);
@@ -41,6 +42,9 @@ impl Backend for Fake {
             tokio::time::sleep(self.slow).await;
             (!self.fail.load(Ordering::SeqCst)).then(|| crate::lock(&self.to).clone())
         })
+    }
+    fn door(&self) -> &Door {
+        &self.door
     }
     fn hold(&self) -> Box<dyn Send> {
         self.holds.fetch_add(1, Ordering::SeqCst);
@@ -199,4 +203,30 @@ fn held_datagrams_are_bounded_by_count_and_bytes() {
     assert_eq!(s.queued.load(Ordering::SeqCst), 100);
     offer(&s, vec![0; 150], 250);
     assert_eq!(s.queued.load(Ordering::SeqCst), 250);
+}
+
+/// A daemon that ends when nobody uses it cuts no session off, and begins none once it is about to end.
+#[tokio::test]
+async fn a_session_is_inside_from_its_first_datagram_to_its_end() {
+    let f = fake(Duration::from_millis(300)).await;
+    let limits = Limits {
+        idle: Duration::from_millis(300),
+        ..Limits::default()
+    };
+    let at = front(f.clone(), limits).await;
+    let c = client(at).await;
+    c.send(b"first").await.unwrap();
+    while f.wakes.load(Ordering::SeqCst) == 0 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(!f.door.shut_if_empty(|| true), "it still wakes");
+    assert_eq!(answer(&c).await.unwrap(), b"first");
+    let from = Instant::now();
+    while !f.door.shut_if_empty(|| true) {
+        assert!(from.elapsed() < Duration::from_secs(5), "it never ends");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    c.send(b"late").await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(f.wakes.load(Ordering::SeqCst), 1);
 }
