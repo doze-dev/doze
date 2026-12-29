@@ -108,6 +108,7 @@ fn wire_instance() -> wire::InstanceView {
         }),
         kept_asleep_while: "clearing up".into(),
         waits_for: Vec::new(),
+        open_files: vec!["/p/x.db".into()],
         last_error: "panic: boom".into(),
         tainted: true,
         declared: true,
