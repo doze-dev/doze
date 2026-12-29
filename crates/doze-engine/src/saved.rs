@@ -142,9 +142,9 @@ pub(crate) fn runs(e: &Engine, name: &str) {
         if let Some(l) = c.live.get_mut(name) {
             l.saves.read.by_program = Some(SystemTime::now());
             l.saves.own.starts(Instant::now());
-            for (path, moves) in &mut l.saves.again {
+            // They stay counted: the program may have read what was there between two of them.
+            for moves in l.saves.again.values_mut() {
                 moves.first = None;
-                l.saves.own.changed_before_the_start(path);
             }
         }
     });
