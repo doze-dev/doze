@@ -419,7 +419,14 @@ fn an_env_file_that_is_a_pipe_is_not_opened() {
         while std::fs::write(&pipe, "A=1\n").is_ok() {}
     });
     let start = std::time::Instant::now();
-    for args in [&["lint"][..], &["status"], &["sync"], &["--json", "status"]] {
+    for args in [
+        &["lint"][..],
+        &["status"],
+        &["sync"],
+        &["--json", "status"],
+        &["up", "--dry-run"],
+        &["up", "web"],
+    ] {
         let ran = w.run(args);
         assert_eq!(ran.code, 0, "{args:?}: {}{}", ran.stdout, ran.stderr);
     }

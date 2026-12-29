@@ -650,7 +650,7 @@ pub fn inherited_by(cfg: &Config) -> Vec<(String, PathBuf)> {
         .iter()
         .filter(|i| i.enabled && i.shared().is_none());
     own.filter_map(|i| {
-        let from = ContainerPlanner::new(cfg, i, PathBuf::new())?.inherits()?;
+        let from = ContainerPlanner::to_look(cfg, i)?.inherits()?;
         Some((i.name.clone(), from))
     })
     .collect()
@@ -662,7 +662,7 @@ pub fn inherited_by(cfg: &Config) -> Vec<(String, PathBuf)> {
 pub fn holder(cfg: &Config, old: &std::path::Path, new: bool) -> Option<Holder> {
     let own = |i: &&Instance| i.enabled && i.shared().is_none();
     let mut own = cfg.instances.iter().filter(own);
-    own.find_map(|i| ContainerPlanner::new(cfg, i, PathBuf::new())?.in_the_way(old, new))
+    own.find_map(|i| ContainerPlanner::to_look(cfg, i)?.in_the_way(old, new))
 }
 
 /// The containers of `cfg` that lose something when they are made again as doze.hcl has them now, each as a person
