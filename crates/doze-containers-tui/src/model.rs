@@ -126,8 +126,8 @@ pub struct Model {
     pub cleaning_from: Option<u64>,
     /// The containers asked to stop and not yet said to have, by id: their rows say so, in place.
     pub stopping: Vec<String>,
-    /// The sheet of keys is open (`?`).
-    pub sheet: bool,
+    /// The sheet of keys is open (`?`), this far down.
+    pub sheet: Option<usize>,
     /// What a key did (something removed), and when, while it is said.
     pub said: Option<(String, u64)>,
     /// What the engine refused, and when, while it is said.
@@ -196,7 +196,7 @@ impl Model {
             pull_open: false,
             cleaning_from: None,
             stopping: Vec::new(),
-            sheet: false,
+            sheet: None,
             said: None,
             refused: None,
             quit: false,

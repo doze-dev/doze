@@ -25,6 +25,8 @@ pub mod details;
 pub mod disk_view;
 #[path = "top_files.rs"]
 pub mod files;
+#[path = "top_keys.rs"]
+pub mod keys;
 #[path = "top_row.rs"]
 mod row;
 #[path = "top_saving.rs"]

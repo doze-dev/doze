@@ -1,13 +1,11 @@
 //! What a person does to a container or the engine from the live view: stopping
 //! and removing a container, with the question before a removal; the line under a failed engine; sleeping the
-//! engine; the engine's own log; and the sheet of keys.
+//! engine; and the engine's own log.
 
-use super::Key;
 use crate::Container;
 use crate::container;
 use crate::engine::them;
 use crate::format::{bytes, count};
-use crate::invocation::Invocation;
 use crate::text::{Line, middle};
 use crate::verbs::stack_of;
 use doze_containers_proto::control::{ContainerPhase, EngineView, VmPhase, VolumeView};
@@ -186,99 +184,6 @@ pub fn engine_log_steps() -> [&'static str; 2] {
 #[must_use]
 pub fn no_engine_log(path: &str, why: &str) -> String {
     format!("the engine's log could not be read ({path}): {why}")
-}
-
-fn row(keys: &[(&str, &str)]) -> Line {
-    let mut l = Line::of("  ");
-    let last = keys.len().saturating_sub(1);
-    for (n, (key, does)) in keys.iter().enumerate() {
-        l = l.bright(format!("{key:<9}")).text(if n == last {
-            (*does).to_owned()
-        } else {
-            format!("{does:<20}")
-        });
-    }
-    l
-}
-
-/// Every key of the live view, three to a row.
-const KEYS: [&[(&str, &str)]; 12] = [
-    &[("↑ ↓ j k", "move"), ("/", "filter"), (":", "go to a view")],
-    &[("⏎", "open, wake, start"), ("esc", "back"), ("?", "this")],
-    &[
-        ("^k", super::search::DOES),
-        ("q", "back, or quit"),
-        ("g G", "first, last"),
-    ],
-    &[("l", "logs"), ("s", "shell"), ("d", "details")],
-    &[("x", "stop"), ("X", "clear stopped"), ("⌫", "remove")],
-    &[
-        ("c", "copy address"),
-        ("C", "copy connect line"),
-        ("[ ]", "other containers"),
-    ],
-    &[
-        ("e", "environment"),
-        ("i", "inspect"),
-        ("v", "show secrets"),
-    ],
-    &[
-        ("f", "files"),
-        ("⏎ ⌫", "in files: open, up"),
-        ("s", "in files: save a copy"),
-    ],
-    &[
-        ("⏎", "on a group: open"),
-        ("f l", "in it: file, logs"),
-        ("a z x", "in it: start, sleep, stop all"),
-    ],
-    &[
-        ("w r", "wake it, try again"),
-        ("Z", "sleep the engine"),
-        ("p", "a pull's layers"),
-    ],
-    &[
-        ("1…8", "sort by column"),
-        ("L", "the engine's log"),
-        ("c v", "on disk: clean, volumes"),
-    ],
-    &[
-        ("R", "restart"),
-        ("z", "sleep one"),
-        ("n N", "match in a log"),
-    ],
-];
-
-/// The sheet of keys (`?`): every key of the live view, the same in every view, in a window `width` wide.
-#[must_use]
-pub fn keys_sheet(inv: &Invocation, width: usize) -> Vec<Line> {
-    let mut out = vec![Line::of(" Keys").dim("     the same in every view")];
-    if width >= 84 {
-        out.extend(KEYS.iter().map(|k| row(k)));
-    } else {
-        let each = if width >= 58 { 2 } else { 1 };
-        // The one long phrase is what would be cut in a narrow window.
-        let short = |&(key, does): &(&'static str, &'static str)| {
-            (key, does.split(" (").next().unwrap_or(does))
-        };
-        let keys: Vec<(&str, &str)> = KEYS.concat().iter().map(short).collect();
-        out.extend(keys.chunks(each).map(row));
-    }
-    out.push(Line::new());
-    out.push(Line::new().dim(format!(
-        " Looking wakes nothing. In a pipe: {}",
-        inv.cmd("status -w")
-    )));
-    out
-}
-
-/// The keys under the sheet.
-#[must_use]
-pub fn sheet_legend() -> Vec<Key> {
-    vec![Key {
-        key: "esc",
-        does: "back".to_owned(),
-    }]
 }
 
 /// The tone of a row that was asked to stop: on its way.

@@ -557,8 +557,8 @@ pub fn view(m: &Model, frame: &mut Frame<'_>) {
         area,
         paint: Paint { color: m.color },
     };
-    if m.sheet {
-        crate::draw_screens::sheet(m, &mut pen);
+    if let Some(down) = m.sheet {
+        crate::sheet::draw(m, down, &mut pen);
         return;
     }
     main_view(m, &mut pen);

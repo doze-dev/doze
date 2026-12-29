@@ -148,7 +148,7 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) -> bool {
                 cmds.push(Cmd::Copy(a));
             }
         }
-        Key::Char('?') => m.sheet = true,
+        Key::Char('?') => m.sheet = Some(0),
         _ => return false,
     }
     true

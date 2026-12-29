@@ -519,7 +519,7 @@ fn everywhere(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) -> bool {
             _ => leave(m),
         },
         Key::Char(':') => m.go_to = Some(String::new()),
-        Key::Char('?') => m.sheet = true,
+        Key::Char('?') => m.sheet = Some(0),
         Key::Char('w') if m.vm() == Some(VmPhase::Asleep) => cmds.push(Cmd::WakeEngine),
         Key::Char('Z' | 'L') => {
             crate::actions::on_key(m, key, cmds);

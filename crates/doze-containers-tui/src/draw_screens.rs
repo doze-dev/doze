@@ -99,27 +99,6 @@ pub(crate) fn foot(m: &Model, keys: &[Key], pen: &mut Pen<'_>) {
     }
 }
 
-/// The sheet of keys, over whatever screen it was opened from.
-pub(crate) fn sheet(m: &Model, pen: &mut Pen<'_>) {
-    let width = usize::from(pen.area.width);
-    let mut lines = top::actions::keys_sheet(&m.inv, width);
-    // A short window loses the blank rows first, then says that it could not hold them all.
-    let room = usize::from(pen.area.height.saturating_sub(1));
-    if lines.len() > room {
-        lines.retain(|l| l.width() > 0);
-    }
-    if lines.len() > room {
-        let gone = lines.len() + 1 - room;
-        lines.truncate(room.saturating_sub(1));
-        lines.push(Line::new().dim(format!(" … {gone} more lines: a taller window shows them")));
-    }
-    for (n, line) in lines.iter().enumerate() {
-        pen.put(u16::try_from(n).unwrap_or(u16::MAX), line);
-    }
-    let keys = keys_line(&top::actions::sheet_legend(), usize::from(pen.area.width));
-    pen.put_keys(pen.area.height.saturating_sub(1), &keys);
-}
-
 /// The first row: the crumbs, and at the right what is there.
 pub(crate) fn head(m: &Model, steps: &[&str], right: &Line, pen: &mut Pen<'_>) {
     let left = crumbs(&m.inv, steps);
@@ -584,6 +563,16 @@ fn gone(m: &Model, pen: &mut Pen<'_>) {
     foot(m, &keys, pen);
 }
 
+/// How much of a text is out of sight: ` … 4 above, 105 below · j k scroll`.
+pub(crate) fn out_of_sight(above: usize, below: usize) -> Line {
+    let more: Vec<String> = [(above, "above"), (below, "below")]
+        .iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, way)| format!("{n} {way}"))
+        .collect();
+    Line::new().dim(format!(" … {} · j k scroll", more.join(", ")))
+}
+
 /// One pane of the details screen, from line `down`, saying how much is above and below.
 fn pane_body(m: &Model, c: &Container, pane: Pane, down: usize, pen: &mut Pen<'_>) {
     let lines = pane_lines(m, c, pane, usize::from(pen.area.width));
@@ -596,16 +585,8 @@ fn pane_body(m: &Model, c: &Container, pane: Pane, down: usize, pen: &mut Pen<'_
     }
     let below = lines.len().saturating_sub(down + rows);
     if down + below > 0 {
-        let more: Vec<String> = [(down, "above"), (below, "below")]
-            .iter()
-            .filter(|(n, _)| *n > 0)
-            .map(|(n, way)| format!("{n} {way}"))
-            .collect();
-        let note = format!(" … {} · j k scroll", more.join(", "));
-        pen.put(
-            top + u16::try_from(rows).unwrap_or(0),
-            &Line::new().dim(note),
-        );
+        let note = out_of_sight(down, below);
+        pen.put(top + u16::try_from(rows).unwrap_or(0), &note);
     }
 }
 

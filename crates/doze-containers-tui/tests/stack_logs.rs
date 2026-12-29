@@ -76,7 +76,7 @@ fn the_merged_log_has_a_logs_own_keys() {
  │                                                                                                                    │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
- /cart   n N match  f follow off  / search  w wrap  s save to file  g G top bottom  esc clear search",
+ /cart   n N match  f follow off  / search  w wrap  s save to file  g G top bottom  ? keys  esc clear search",
     );
     let stack = run.model.stack.as_ref().unwrap();
     assert_eq!(stack.logs.found().len(), 2);

@@ -49,7 +49,7 @@ fn board_05_logs() {
  17:20:14 GET /healthz 200 1ms
  ▏
 
- f follow off  / search  w wrap  s save to file  g G top bottom  esc back",
+ f follow off  / search  w wrap  s save to file  g G top bottom  ? keys  esc back",
     );
     // Search narrows to the lines with the text and says how many; esc clears it, esc again goes back.
     run.keys("/orders\n");
@@ -186,7 +186,7 @@ fn board_05_a_sleeping_containers_log_wakes_nothing() {
  database system is ready to accept connections
  ▏
 
- f follow off  / search  w wrap  s save to file  g G top bottom  esc back",
+ f follow off  / search  w wrap  s save to file  g G top bottom  ? keys  esc back",
     );
     run.after(60_000).after(60_000);
     assert_eq!(run.asked.len(), 1, "waiting asks for nothing");

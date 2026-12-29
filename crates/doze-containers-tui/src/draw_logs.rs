@@ -5,7 +5,7 @@ use crate::logs::Logs;
 use crate::model::Model;
 use doze_containers_view::logs::{self as words, Showing};
 use doze_containers_view::text::middle;
-use doze_containers_view::top::actions;
+use doze_containers_view::top::{Key, actions};
 use doze_containers_view::{Line, Tone};
 use ratatui_core::layout::Rect;
 
@@ -221,6 +221,16 @@ pub(crate) fn legend(logs: &Logs, pen: &mut Pen<'_>) {
     // A narrow window gives up the keys before the way out, and the search keeps its place in front of them.
     // One less: each key is followed by a space, which at the very edge would be cut with a `…`.
     let room = usize::from(pen.area.width).saturating_sub(l.width() + 1);
-    let keys = keys_line(&words::legend(logs.following, logs.wrapped, step), room);
+    let mut keys = words::legend(logs.following, logs.wrapped, step);
+    // `?` works here too, and is said where that costs no other key its place.
+    let sheet = Key {
+        key: "?",
+        does: "keys".to_owned(),
+    };
+    let every = keys_line(&keys, usize::MAX - 1).width() + 8;
+    if every <= room && !logs.search.typing {
+        keys.insert(keys.len().saturating_sub(1), sheet);
+    }
+    let keys = keys_line(&keys, room);
     pen.put(last, &l.then(keys));
 }

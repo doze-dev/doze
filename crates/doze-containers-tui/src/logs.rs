@@ -356,6 +356,7 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
                 lines: logs.lines.iter().cloned().collect(),
             });
         }
+        Took::Nothing if key == Key::Char('?') => m.sheet = Some(0),
         Took::Done | Took::Nothing => {}
     }
 }

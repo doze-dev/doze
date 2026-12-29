@@ -191,7 +191,7 @@ fn retry_after_ms(tries: u32) -> u64 {
 /// ever met with silence.
 fn on_key_while_down(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     // On every screen, not only the list.
-    if key == Key::Char('r') && !typing_text(m) && !m.sheet && m.ask.is_none() {
+    if key == Key::Char('r') && !typing_text(m) && m.sheet.is_none() && m.ask.is_none() {
         m.retried.1 = m.now_ms;
         cmds.push(Cmd::Reconnect(m.next));
         return;
@@ -508,9 +508,8 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         m.quit = true;
         return;
     }
-    if m.sheet {
-        // Any key closes the sheet of keys, and does nothing else.
-        m.sheet = false;
+    if m.sheet.is_some() {
+        crate::sheet::on_key(m, key);
         return;
     }
     if m.palette.is_some() {

@@ -205,7 +205,7 @@ fn board_13_a_failed_wake_in_the_header() {
  2026-12-06T17:00:00.000Z boot: the data disk is not APFS
  ▏
 
- f follow off  / search  w wrap  s save to file  g G top bottom  esc back",
+ f follow off  / search  w wrap  s save to file  g G top bottom  ? keys  esc back",
     );
     run.keys("\x1b");
     assert!(run.model.logs.is_none());
@@ -252,7 +252,8 @@ fn board_13_not_answering() {
     assert_eq!(run.asked.last(), Some(&Cmd::Reconnect(Some(2))));
 }
 
-/// Board tui-14: the sheet of keys, the same in every view; any key closes it and does nothing else.
+/// Board tui-14: the sheet of keys leads with the screen's own; any key that does not move in it closes it and does
+/// nothing else.
 #[test]
 fn board_14_the_keys() {
     let mut run = opened();
@@ -260,30 +261,30 @@ fn board_14_the_keys() {
     run.assert_screen(
         100,
         "
- Keys     the same in every view
-  ↑ ↓ j k  move                /        filter              :        go to a view
-  ⏎        open, wake, start   esc      back                ?        this
-  ^k       find anything       q        back, or quit       g G      first, last
-  l        logs                s        shell               d        details
-  x        stop                X        clear stopped       ⌫        remove
-  c        copy address        C        copy connect line   [ ]      other containers
-  e        environment         i        inspect             v        show secrets
-  f        files               ⏎ ⌫      in files: open, up  s        in files: save a copy
-  ⏎        on a group: open    f l      in it: file, logs   a z x    in it: start, sleep, stop all
-  w r      wake it, try again  Z        sleep the engine    p        a pull's layers
-  1…8      sort by column      L        the engine's log    c v      on disk: clean, volumes
-  R        restart             z        sleep one           n N      match in a log
+ Containers
+  ↑ ↓ j k  move                   z        sleep it               C        copy how to connect
+  g G      first, last            x        stop                   /        filter
+  ⏎        open, wake, start      R        restart                1…8      sort by a column
+  l        logs                   ⌫        remove a stopped one   p        a pull's layers
+  s        shell                  X        clear all stopped      ⏎        on a group: open it
+  d        details                c        copy its address
+
+ Everywhere
+  ^k       find anything          w        wake it                esc      back
+  :        go to a view           L        the engine's log       q        back, or quit
+  Z        sleep the engine       r        try again              ^c       quit
+
  Looking wakes nothing. In a pipe: dzc status -w
  esc back",
     );
     run.keys("x");
     assert_eq!(
         (run.model.sheet, run.asked.len()),
-        (false, 0),
+        (None, 0),
         "the key closed the sheet and stopped nothing"
     );
     run.keys(":images\n?");
-    assert!(run.model.sheet && run.text(100, 4).starts_with(" Keys"));
+    assert!(run.model.sheet.is_some() && run.text(100, 4).starts_with(" Images"));
     run.keys("q");
     assert!(!run.model.quit);
     // Z: sleeping the engine asks while containers are awake.
