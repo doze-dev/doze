@@ -6,6 +6,7 @@
 //! `-o json` writes each line as a `LogLine` document (NDJSON) in place of the bytes; `-q` writes nothing.
 
 use super::Run;
+use super::since::Since;
 use super::way_out::{Answers, Way, WayOut, ctrl_c};
 use crate::out::{SCHEMA, text};
 use doze_containers_view::{Line, verbs};
@@ -30,6 +31,8 @@ pub(crate) struct How {
     pub reads: bool,
     /// With keys that go to the container: whether the engine still answers for the session ([`super::way_out`]).
     pub answers: Option<Answers>,
+    /// Only the lines from then on (`logs --since`).
+    pub since: Option<Since>,
 }
 
 /// The exit code of a run whose reader went away before it ended: a program's that a closed pipe ended (128 + SIGPIPE),
@@ -180,17 +183,29 @@ fn write(
     to.write_all(bytes).and_then(|()| to.flush())
 }
 
+/// Whether the container has a terminal, and what is held of its output between two reads.
+type Shown<'a> = (
+    bool,
+    &'a mut Frames,
+    &'a mut Option<Lines>,
+    &'a mut Option<Since>,
+);
+
 /// `bytes` of the stream written where they go: taken out of Docker's frames unless the container has a terminal.
 fn show(
     x: &mut Run<'_, '_>,
-    (tty, frames, lines): (bool, &mut Frames, &mut Option<Lines>),
+    (tty, frames, lines, since): Shown<'_>,
     bytes: &[u8],
 ) -> io::Result<()> {
-    if tty {
-        return write(x, lines, 1, bytes);
-    }
     let mut got = Vec::new();
-    frames.feed(bytes, &mut |which, body| got.push((which, body.to_vec())));
+    let mut take = |which, body: &[u8]| {
+        let new = since.as_mut().map(|s| s.feed(which, body));
+        got.push((which, new.unwrap_or_else(|| body.to_vec())));
+    };
+    match tty {
+        true => take(1, bytes),
+        false => frames.feed(bytes, &mut take),
+    }
     got.into_iter()
         .try_for_each(|(which, body)| write(x, lines, which, &body))
 }
@@ -285,7 +300,7 @@ pub(crate) fn carry(
     };
     let (mut first, mut frames) = (Vec::new(), Frames::default());
     let mut lines = x.mode.v2.then(Lines::default);
-    let (mut size, mut over) = (None, Over::Ended);
+    let (mut size, mut over, mut since) = (None, Over::Ended, how.since);
     loop {
         let mut wrote = false;
         match rx.recv_timeout(TICK) {
@@ -294,7 +309,7 @@ pub(crate) fn carry(
                 if first.len() < FIRST {
                     first.extend_from_slice(&bytes);
                 }
-                if show(x, (how.tty, &mut frames, &mut lines), &bytes).is_err() {
+                if show(x, (how.tty, &mut frames, &mut lines, &mut since), &bytes).is_err() {
                     over = Over::ReaderGone;
                     break;
                 }
@@ -329,6 +344,9 @@ pub(crate) fn carry(
                 }
             }
         }
+    }
+    for (which, rest) in since.iter_mut().flat_map(Since::rest) {
+        let _ = write(x, &mut lines, which, &rest);
     }
     if let Some(l) = lines {
         l.finish(x);

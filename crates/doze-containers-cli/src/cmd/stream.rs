@@ -4,10 +4,11 @@
 
 use super::Run;
 use super::carry::{self, How, Next, Over, READER_GONE, Tick};
+use super::since::Since;
 use super::verbs::find;
 use super::wait::{self, Heard};
 use super::way_out::Answers;
-use crate::args::{ExecArgs, Logs};
+use crate::args::{ExecArgs, Logs, Tail};
 use crate::out::{Done, Outcome, View};
 use crate::place::{self, Conn, Place};
 use doze_containers_client::control::{Answer, ContainerPhase, EventKind, Exec, Op, VmPhase};
@@ -57,19 +58,23 @@ pub(crate) fn logs(x: &mut Run<'_, '_>, l: &Logs) -> Outcome {
         if l.follow {
             rest.push_str(" -f");
         }
-        if let Some(n) = l.tail {
+        if let Some(Tail::Last(n)) = l.tail {
             rest.push_str(&format!(" -n {n}"));
         }
         return Err(verbs::engine_verb("logs", &rest, x.inv));
     };
+    let since = since(x, l)?;
     let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let c = find(&mut conn, name, x.inv)?;
     let op = Op::ContainerLogs {
         container: c.id.clone(),
         follow: l.follow,
-        tail: l.tail.map(|n| n as u64),
-        timestamps: l.timestamps,
+        tail: match l.tail {
+            Some(Tail::Last(n)) => Some(n),
+            Some(Tail::All) | None => None,
+        },
+        timestamps: l.timestamps || since.is_some(),
     };
     let t = ticket(conn.call(op)?, "container.logs")?;
     let stream = conn
@@ -81,6 +86,7 @@ pub(crate) fn logs(x: &mut Run<'_, '_>, l: &Logs) -> Outcome {
         stdin: false,
         reads: true,
         answers: None,
+        since,
     };
     // Ctrl-C ends a follow, its last line written.
     let carried = carry::carry(x, stream, how, l.follow, &mut |tick| match tick {
@@ -91,6 +97,17 @@ pub(crate) fn logs(x: &mut Run<'_, '_>, l: &Logs) -> Outcome {
         Over::ReaderGone => i32::from(READER_GONE),
         Over::Ended | Over::Left | Over::Unanswered => 0,
     }))
+}
+
+/// The moment `--since` names.
+fn since(x: &Run<'_, '_>, l: &Logs) -> Result<Option<Since>, Problem> {
+    let Some(said) = &l.since else {
+        return Ok(None);
+    };
+    let (now, zone) = (x.now_ms(), x.io.host.utc_offset().unwrap_or(0));
+    let from = super::since::moment(said, now, zone)
+        .ok_or_else(|| verbs::not_a_time(said, &super::since::example(now)))?;
+    Ok(Some(Since::new(from, l.timestamps)))
 }
 
 /// The code `ticket`'s command ended with, from the engine's events (those it still holds, then what comes).
@@ -140,6 +157,7 @@ pub(crate) fn exec(x: &mut Run<'_, '_>, e: &ExecArgs) -> Outcome {
         stdin: e.interactive,
         reads: false,
         answers: Some(answers(x, &place, opened.1.clone())),
+        since: None,
     };
     let code = carry_to_end(x, &place, (opened, &e.container), how)?;
     Ok(exited(i32::from(code)))

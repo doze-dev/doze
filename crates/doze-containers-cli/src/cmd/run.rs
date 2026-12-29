@@ -357,6 +357,7 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
         stdin: a.interactive,
         reads: false,
         answers: Some(super::stream::answers(x, &place, session)),
+        since: None,
     };
     let id = made.id.clone();
     let (name, mut pressed, mut told) = (made.name.clone(), None::<Instant>, false);

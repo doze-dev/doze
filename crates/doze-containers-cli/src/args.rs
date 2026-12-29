@@ -7,7 +7,7 @@ mod volumes;
 use clap::{Args, Subcommand, ValueEnum};
 pub use verbs::{
     EngineCmd, ExecArgs, InspectArgs, KillArgs, Logs, Names, Ps, PullArgs, RmArgs, RmiArgs,
-    RunArgs, Shared, SleepArgs, StopArgs,
+    RunArgs, Shared, SleepArgs, StopArgs, Tail,
 };
 pub use volumes::{VolumeCmd, Volumes};
 

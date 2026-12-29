@@ -314,6 +314,14 @@ pub fn ends_too_soon(name: &str, inv: &Invocation) -> Problem {
     .fix(inv.cmd(&format!("rm -f {name}")))
 }
 
+/// `logs --since` with what is no time; `example`: one that is.
+#[must_use]
+pub fn not_a_time(said: &str, example: &str) -> Problem {
+    Problem::new(codes::USAGE, format!("`{said}` is not a time")).note(format!(
+        "a time ago (10m, 1h30m), or a date or time ({example})"
+    ))
+}
+
 /// A command the engine neither ran nor said why.
 #[must_use]
 pub fn no_reason(name: &str, inv: &Invocation) -> Problem {
