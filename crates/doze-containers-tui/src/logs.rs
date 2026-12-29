@@ -19,6 +19,8 @@ pub struct Logs {
     pub id: String,
     /// The lines kept, oldest first (at most [`words::KEPT`], and `HELD` more while it is paused).
     pub lines: VecDeque<String>,
+    /// What they weigh together, in bytes.
+    weight: usize,
     /// New lines are followed: the end stays in sight.
     pub following: bool,
     /// The stream is open (the engine ends it when the container sleeps or exits).
@@ -48,6 +50,9 @@ pub struct Logs {
 /// How many lines more than [`words::KEPT`] a paused log holds. Nothing of what is being read is dropped for them:
 /// when they are full, what comes is counted and not kept, and read again when the log is followed.
 const HELD: usize = words::KEPT;
+/// The most that the lines kept weigh together, in bytes, and as much again while the log is paused: a few very long
+/// lines are as bad as many.
+pub(crate) const WEIGHT: usize = 8 << 20;
 
 impl Logs {
     /// The log of container `id`, about to be read.
@@ -56,6 +61,7 @@ impl Logs {
         Logs {
             id: id.to_owned(),
             lines: VecDeque::new(),
+            weight: 0,
             following: true,
             open: true,
             wrapped: false,
@@ -75,7 +81,7 @@ impl Logs {
     /// that was not kept, which would stand where that one belongs.
     fn room(&self) -> usize {
         match self.missed {
-            0 => (words::KEPT + HELD).saturating_sub(self.lines.len()),
+            0 if self.weight < 2 * WEIGHT => (words::KEPT + HELD).saturating_sub(self.lines.len()),
             _ => 0,
         }
     }
@@ -97,8 +103,11 @@ impl Logs {
 
     /// Drops the oldest lines over what is kept of a log that is followed.
     fn trim(&mut self) {
-        while self.following && self.lines.len() > words::KEPT {
-            self.lines.pop_front();
+        while self.following && (self.lines.len() > words::KEPT || self.weight > WEIGHT) {
+            let Some(gone) = self.lines.pop_front() else {
+                break;
+            };
+            self.weight -= gone.len();
             self.mark = self.mark.map(|at| at.saturating_sub(1));
         }
     }
@@ -213,6 +222,7 @@ impl Logs {
             .iter()
             .filter(|l| all || self.text(l).to_lowercase().contains(&want))
             .count();
+        self.weight += lines.iter().map(String::len).sum::<usize>();
         self.lines.extend(lines);
         self.trim();
         if !self.following {
@@ -381,6 +391,7 @@ impl Logs {
     /// Drops every line kept, and with them the place in them: they are about to be read again.
     pub(crate) fn forget(&mut self) {
         self.lines.clear();
+        self.weight = 0;
         self.mark = None;
         self.up = 0;
         self.came = 0;
@@ -439,6 +450,7 @@ impl Logs {
             self.came += usize::from(!self.following);
             let below = self.lines.len() - at;
             let counts = all || self.text(&line).to_lowercase().contains(&want);
+            self.weight += line.len();
             self.lines.insert(at, line);
             self.mark = self.mark.map(|m| if at <= m { m + 1 } else { m });
             // While the person reads further up, a line that lands under what they read does not move it.

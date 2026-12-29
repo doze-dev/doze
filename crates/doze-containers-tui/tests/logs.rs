@@ -442,3 +442,23 @@ fn lines_that_came_too_fast_are_counted() {
     // Following again reads the log anew, and what was let go before is of the reading before.
     assert!(run.text(60, 9).contains("paused"));
 }
+
+/// A few very long lines are as bad as many: what is kept has a limit in bytes too, followed and paused.
+#[test]
+fn what_is_kept_of_a_log_of_long_lines_has_a_limit() {
+    let mut run = Run::opened(awake(), world());
+    run.keys("gl");
+    let long = "x".repeat(30 << 10);
+    let weight = |run: &Run| {
+        let logs = run.model.logs.as_ref().unwrap();
+        logs.lines.iter().map(String::len).sum::<usize>()
+    };
+    for (key, most) in [("", 8 << 20), ("k", 17 << 20)] {
+        run.keys(key);
+        for _ in 0..20 {
+            run.send(lines("shop-api-1", &[long.as_str(); 100]));
+        }
+        let kept = weight(&run);
+        assert!((7 << 20..=most).contains(&kept), "{key:?}: {kept}");
+    }
+}

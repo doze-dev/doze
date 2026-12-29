@@ -2,6 +2,7 @@
 //! container that writes faster than its log is drawn does not fill the memory: of each log at most the lines that a
 //! log keeps wait here, the oldest are let go, and how many is said.
 
+use crate::logs::WEIGHT;
 use crate::msg::Msg;
 use doze_containers_view::logs::KEPT;
 use std::collections::VecDeque;
@@ -10,8 +11,6 @@ use std::time::{Duration, Instant};
 
 /// The least time between two frames that only new log lines ask for: more often nobody can read them.
 const PACE: Duration = Duration::from_millis(33);
-/// The most that the waiting lines of one log weigh, in bytes: a few very long lines are as bad as many.
-const WEIGHT: usize = 8 << 20;
 
 /// What waits.
 #[derive(Debug, Default)]
