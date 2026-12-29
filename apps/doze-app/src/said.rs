@@ -63,6 +63,10 @@ struct Starts {
 
 impl Starts {
     /// `up`, or `yes` to the question before it, as the stack's page does them.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "`doze-app say`, which draws nothing"
+    )]
     fn act(&self, hub: &Hub, yes: bool, name: &str) -> Result<Value, String> {
         let cli = self.cli.as_ref().ok_or("no --doze to start it with")?;
         let stacks = hub.stacks();

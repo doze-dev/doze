@@ -40,7 +40,7 @@ with `aside`, on a thread of its own. Two things find a mistake: clippy refuses 
 written reason says which thread it is (`clippy.toml` in each), and in a debug build the functions of `doze-desk` that
 read, dial or run a program panic when the thread that draws calls them (`drawing.rs`). A lock can hold it up as well:
 one that the window takes too is held for memory alone, and those same functions panic when they are called with it
-(`apart.rs`).
+(`apart::lock`); clippy refuses `Mutex::lock` itself, so that a new lock has to be argued for.
 
 A daemon speaks when something happens, so silence does not tell one that hangs from one with nothing to say. While the
 window shows, a daemon or an engine that has been silent for ten seconds is asked, once for that silence and once when

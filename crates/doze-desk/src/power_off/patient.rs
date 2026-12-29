@@ -1,5 +1,9 @@
 //! A [`Machine`] that never keeps who asks it waiting: a disk, a daemon or an engine that hangs must not use up the
 //! time that the others have to save their data.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a look runs on a thread of its own, and nothing slow is done with a lock"
+)]
 
 use std::fmt;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};

@@ -19,6 +19,7 @@ pub(crate) fn start(name: &str, work: impl FnOnce() + Send + 'static) -> bool {
 /// Locks what the drawing thread locks too, also when a thread panicked with it: each value here is whole on its own.
 /// Whoever has it only copies in and out. In a debug build, slow work that is begun while it is held panics
 /// ([`crate::drawing::not_here`]), as the window would wait for that work.
+#[allow(clippy::disallowed_methods, reason = "the one that is looked after")]
 pub(crate) fn lock<T>(m: &Mutex<T>) -> Held<'_, T> {
     let guard = m.lock().unwrap_or_else(PoisonError::into_inner);
     #[cfg(debug_assertions)]

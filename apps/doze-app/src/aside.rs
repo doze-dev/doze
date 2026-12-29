@@ -14,6 +14,10 @@ pub(crate) trait Aside {
 }
 
 impl Aside for BackgroundExecutor {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "held to put the answer in, no longer"
+    )]
     fn aside<R: Send + 'static>(&self, work: impl FnOnce() -> R + Send + 'static) -> Task<R> {
         // The caller's part is no more than this: all else is there once, whatever the work and its answer are.
         let answer = Arc::new(Mutex::new(None));
@@ -109,6 +113,10 @@ fn on_a_thread(work: Work) -> Done {
 }
 
 /// What the work put in its place once it is done.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the work is done: nobody else has it"
+)]
 async fn given<R>(answer: Arc<Mutex<Option<R>>>, done: Done) -> R {
     done.wait().await;
     let r = answer.lock().unwrap_or_else(PoisonError::into_inner).take();

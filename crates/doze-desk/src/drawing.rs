@@ -5,7 +5,7 @@
 //! and each place that is on another thread says so. And the app marks its drawing thread, so that in a debug build,
 //! which the tests and the captures are, the functions here that work on files panic when that thread calls them. A lock that
 //! it takes may be held by another thread, but not across such work: the same functions panic then too
-//! (`apart::lock`).
+//! (`apart::lock`), and clippy refuses any other way to take one (`std::sync::Mutex::lock`).
 
 use std::cell::Cell;
 
