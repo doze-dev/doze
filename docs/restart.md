@@ -83,7 +83,8 @@ What cannot come back is left down, with the reason in `doze status`, `doze doct
 the next login and not before, and `doze up` starts it at any time. The reasons:
 
 - its folder is on a disk that is not plugged in, or that does not answer within five seconds. The other projects come back
-  meanwhile;
+  meanwhile. `doze status` there says so within the same five seconds, and `doze down -c <its folder>` ends what runs of it
+  without the folder. Once the disk is there again, `doze up` starts it at once, and so does the next login;
 - its folder is gone. If you moved it, `doze up` in the new place. If it comes back, so does the project at the next login.
   doze never gives it up by itself, for it cannot tell a deleted folder from one that is away. If you deleted it,
   `doze down -c <its folder>` ends that: doze finds the project by what it wrote down, stops what may still run of it, and

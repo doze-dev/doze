@@ -31,10 +31,10 @@ fn done_within<T: Send + 'static>(
     waits.recv_timeout(most).ok()
 }
 
-/// The stack here, or at `-c`: as every command finds it, or from the records when its folder cannot say.
-pub(crate) fn find(ctx: &mut Ctx<'_>, mode: &Mode) -> Result<(Stack, Option<Stays>), Diagnostic> {
+/// What a look at the project here, or at `-c`, finds: that it can be read, that it cannot, or, for `None`, nothing in time.
+fn seen(ctx: &Ctx<'_>, mode: &Mode) -> Option<Option<()>> {
     let (cwd, flag) = (ctx.cwd.clone(), mode.config.clone());
-    let seen = within(move || {
+    within(move || {
         let found = project::find(&cwd, flag.as_deref())?;
         // A folder that `-c` names was read to see what is in it.
         found
@@ -42,7 +42,48 @@ pub(crate) fn find(ctx: &mut Ctx<'_>, mode: &Mode) -> Result<(Stack, Option<Stay
             .is_some()
             .then_some(())
             .or_else(|| std::fs::read(&found.config).ok().map(drop))
-    });
+    })
+}
+
+/// That the project's folder can be read, for a command that only looks at it.
+///
+/// # Errors
+/// It does not answer, or the project did not come back after a restart and cannot be read now either: what is known of it all
+/// the same, and the way out.
+pub(crate) fn answers(ctx: &Ctx<'_>, mode: &Mode) -> Result<(), Diagnostic> {
+    let seen = seen(ctx, mode);
+    if seen == Some(Some(())) {
+        return Ok(());
+    }
+    let names = names_of(&ctx.cwd, mode.config.as_deref());
+    let Some((config, key)) = recorded(&ctx.home, &names) else {
+        // Without a record whatever is wrong there is said as ever.
+        return seen.map(drop).ok_or_else(|| nowhere(&names));
+    };
+    let folder = config.parent().unwrap_or(&config).display();
+    let p = doze_projects::load(key.dir()).ok().flatten();
+    let not_back = p.as_ref().and_then(doze_projects::Project::not_back);
+    let what = match (seen, not_back) {
+        (Some(_), None) => return Ok(()),
+        (Some(_), Some(_)) => format!("{} cannot be read", config.display()),
+        (None, _) => format!("the folder {folder} does not answer"),
+    };
+    let d = Diagnostic::new(crate::diag::ids::NO_CONFIG, what);
+    let (d, then) = match not_back {
+        Some(why) => (
+            d.note(format!("it did not come back after the restart: {why}")),
+            "doze up starts it",
+        ),
+        None => (d, "the same command"),
+    };
+    Err(d.fix(format!(
+        "once it is there again: {then}. Until then doze down -c {folder} ends what runs of it"
+    )))
+}
+
+/// The stack here, or at `-c`: as every command finds it, or from the records when its folder cannot say.
+pub(crate) fn find(ctx: &mut Ctx<'_>, mode: &Mode) -> Result<(Stack, Option<Stays>), Diagnostic> {
+    let seen = seen(ctx, mode);
     let why = match seen {
         Some(Some(())) => return Stack::find_adopting(ctx, mode),
         Some(None) => "it cannot be read",

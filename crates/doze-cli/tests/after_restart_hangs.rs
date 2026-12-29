@@ -10,6 +10,7 @@ mod program;
 
 use computer::{Computer, On, free, until};
 use doze_containers_client::fake::FakeEngine;
+use doze_desk::act::{Cli, StackAction};
 use std::net::TcpStream;
 use std::path::Path;
 use std::process::Command;
@@ -18,6 +19,13 @@ use std::time::{Duration, Instant};
 fn signal(pid: u32, name: &str) {
     let done = Command::new("kill").args([name, &pid.to_string()]).status();
     assert!(done.unwrap().success());
+}
+
+/// Whoever opens it to read waits for ever.
+fn a_pipe_at(file: &Path) {
+    std::fs::remove_file(file).unwrap();
+    let made = Command::new("mkfifo").arg(file).status();
+    assert!(made.unwrap().success());
 }
 
 /// It did not come back, for the reason `why`.
@@ -35,22 +43,25 @@ fn a_folder_that_does_not_answer_holds_up_no_other_project() {
         p.up();
         p.power_loss();
     }
-    let file = hangs.dir.join("doze.hcl");
-    std::fs::remove_file(&file).unwrap();
-    assert!(
-        Command::new("mkfifo")
-            .arg(&file)
-            .status()
-            .unwrap()
-            .success()
-    );
+    a_pipe_at(&hangs.dir.join("doze.hcl"));
     let from = Instant::now();
     c.restarts();
     assert!(from.elapsed() < Duration::from_secs(30));
-    is_left_down(&hangs, "does not answer");
+    is_left_down(&hangs, "did not answer");
     fine.is_back_asleep();
-    // It can be taken down all the same, and is not tried again then.
     let config = hangs.record().config;
+    // While it still hangs, whoever looks is told, and does not wait with it.
+    for look in [&["status", "-c", &config][..], &["doctor", "--look"]] {
+        let from = Instant::now();
+        let said = c.doze_in(&c.root, look).said;
+        assert!(from.elapsed() < Duration::from_secs(30), "{look:?}");
+        assert!(
+            said.contains("did not come back") && said.contains("did not answer"),
+            "{look:?}: {said}"
+        );
+        assert!(said.contains("doze up"), "{look:?}: {said}");
+    }
+    // It can be taken down all the same, and is not tried again then.
     let down = c.doze_in(&c.root, &["down", "-c", &config]);
     assert!(down.ok, "{}", down.said);
     assert_eq!(hangs.record().not_back(), None);
@@ -258,5 +269,102 @@ fn what_nobody_used_goes_down_and_stays_down() {
         assert!(!p.ran("web") && !p.runs());
         c.restarts();
         assert!(!p.runs(), "{args:?}");
+    }
+}
+
+/// The `doze` that the app runs, on this computer.
+fn apps(c: &Computer) -> Cli {
+    use std::os::unix::fs::PermissionsExt as _;
+    let program = c.root.join("app-doze");
+    let text = format!(
+        "#!/bin/sh\nexport HOME='{0}' DOZE_TEST_LOGIN='{0}' DOZE_TEST_BOOT='{1}' DOZE_ZONE=off DOCKER_HOST=unix:///nowhere\nunset CI DOZE_REAL_MACHINE\nexec '{2}' \"$@\"\n",
+        c.root.display(),
+        c.boot.borrow(),
+        env!("CARGO_BIN_EXE_doze")
+    );
+    std::fs::write(&program, text).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let home = c.home();
+    Cli { program, home }
+}
+
+/// The app's own Stop of a project that came back: its folder is gone, or its disk hangs. A person said it, so it stays down
+/// when the folder is there again.
+#[test]
+fn the_apps_stop_ends_it_for_good_without_its_folder() {
+    let c = Computer::new("app");
+    for hangs in [false, true] {
+        let p = c.project(if hangs { "hangs" } else { "gone" });
+        p.up();
+        p.power_loss();
+        c.restarts();
+        assert!(p.runs(), "{:?}", p.record().not_back());
+        let (record, file) = (p.record(), p.dir.join("doze.hcl"));
+        let key = doze_projects::StackKey::new(record.dir());
+        let away = p.dir.with_extension("away");
+        match hangs {
+            true => a_pipe_at(&file),
+            false => std::fs::rename(&p.dir, &away).unwrap(),
+        }
+        let from = Instant::now();
+        let mut without = Vec::new();
+        let stack = ("shop", p.dir.as_path(), &key);
+        let done = apps(&c).stack(&StackAction::Down, stack, &mut without);
+        assert_eq!(done, Ok(()), "hangs: {hangs}");
+        assert!(from.elapsed() < Duration::from_secs(20));
+        assert_eq!(doze_daemon::state_folder::identify(record.dir()), None);
+        match hangs {
+            true => {
+                std::fs::remove_file(&file).unwrap();
+                p.write("");
+            }
+            false => std::fs::rename(&away, &p.dir).unwrap(),
+        }
+        c.restarts();
+        assert!(!p.runs(), "hangs: {hangs}: a person took it down");
+    }
+}
+
+/// The refusal of a container, on one line however it is laid out.
+fn refusal(said: &str) -> String {
+    let words: Vec<&str> = said.split_whitespace().collect();
+    let said = words.join(" ");
+    let from = said
+        .find("its env_file")
+        .unwrap_or_else(|| panic!("not said: {said}"));
+    let end = "Then run doze up";
+    let to = said[from..]
+        .find(end)
+        .unwrap_or_else(|| panic!("no way out: {said}"));
+    said[from..from + to + end.len()].to_owned()
+}
+
+/// The `env_file` of a container is a pipe, or no text: the project is there all the same, and the container says the same at
+/// `up`, at a wake and at its first use after a restart.
+#[test]
+fn a_container_whose_env_file_cannot_be_read_says_the_same_everywhere() {
+    let c = Computer::new("unread");
+    let p = c.project("shop");
+    with_env_files(&p);
+    let file = p.dir.join("db.env");
+    for pipe in [false, true] {
+        match pipe {
+            true => a_pipe_at(&file),
+            false => std::fs::write(&file, b"PASSWORD=\xff canary\n").unwrap(),
+        }
+        let up = p.doze(&["up"]);
+        assert!(!up.ok);
+        let at_up = refusal(&up.said);
+        assert!(!up.said.contains("canary"), "{}", up.said);
+        assert_eq!(refusal(&p.doze(&["wake", "db"]).said), at_up);
+        // The table has room for the reason.
+        let status = p.doze(&["status"]).said;
+        let why = at_up.split(" fix: ").next().unwrap();
+        assert!(status.contains(why), "{status}");
+        p.power_loss();
+        c.restarts();
+        assert!(p.runs(), "{:?}", p.record().not_back());
+        assert_eq!(refusal(&p.doze(&["wake", "db"]).said), at_up);
+        assert!(p.doze(&["down"]).ok);
     }
 }

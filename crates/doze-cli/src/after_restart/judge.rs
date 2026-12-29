@@ -35,7 +35,7 @@ pub(super) fn is_there(ctx: &Ctx<'_>, config: &Path, starts: &Path) -> Result<()
     let folder = config.parent().unwrap_or(&config).display().to_string();
     let look = move || is_there_for(who, &config, &starts);
     crate::cmd::folder_away::within(look)
-        .unwrap_or_else(|| Err(format!("its folder {folder} does not answer")))
+        .unwrap_or_else(|| Err(format!("its folder {folder} did not answer")))
 }
 
 fn is_there_for(

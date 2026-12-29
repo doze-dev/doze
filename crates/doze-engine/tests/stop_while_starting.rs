@@ -198,11 +198,14 @@ async fn a_step_ends_before_the_instance_is_asleep() {
             let e = e.clone();
             async move { e.stop("app", Cause::Command).await }
         });
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        let shown = e.get("app").unwrap().state;
-        assert_ne!(shown, doze_engine::State::Reaped, "setup {setup}");
+        // The first moment that it is said to be asleep.
+        let asleep = || e.get("app").unwrap().state == doze_engine::State::Reaped;
+        assert!(eventually(Duration::from_secs(30), asleep).await);
+        assert!(
+            d.file("saved").exists(),
+            "setup {setup}: it still saves, or was killed unasked"
+        );
         stopping.await.unwrap().unwrap();
-        assert!(d.file("saved").exists(), "setup {setup}: killed unasked");
         assert_eq!(d.file("order").exists(), !setup, "the app goes last");
         assert_eq!(e.get("app").unwrap().state, doze_engine::State::Reaped);
         wake.await.unwrap();

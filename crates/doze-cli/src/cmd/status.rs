@@ -32,6 +32,7 @@ use std::time::{Duration, SystemTime};
 
 /// `doze status`.
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, notices: &mut Notices) -> Outcome {
+    crate::cmd::folder_away::answers(ctx, mode)?;
     let stack = Stack::find(ctx, mode)?;
     if a.watch {
         return watch::run(ctx, mode, &stack, a.graph);
