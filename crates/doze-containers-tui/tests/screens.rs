@@ -315,7 +315,7 @@ fn details_say_why_a_container_stopped() {
     ];
     run.send(Msg::WhyLines {
         id: id("pg"),
-        lines: lines.iter().map(|l| (*l).to_owned()).collect(),
+        lines: Ok(lines.iter().map(|l| (*l).to_owned()).collect()),
     });
     let after = run.text(110, 20);
     for said in [
@@ -324,6 +324,26 @@ fn details_say_why_a_container_stopped() {
         "    -e POSTGRES_PASSWORD=password",
     ] {
         assert!(after.contains(said), "{said}\n{after}");
+    }
+}
+
+/// A log that could not be read is not an empty one, at every size.
+#[test]
+fn details_say_when_the_log_could_not_be_read() {
+    let gone = serde_json::json!({"image": "postgres:17", "exit_code": 1});
+    let mut run = Run::opened(awake(), vec![container("pg", "exited", &[], gone)]);
+    run.model.selected = Some(id("pg"));
+    run.keys("d");
+    let lines = Err("connection reset by the engine".to_owned());
+    run.send(Msg::WhyLines {
+        id: id("pg"),
+        lines,
+    });
+    for (w, h) in [(60, 20), (80, 24), (120, 40)] {
+        let said = run.text(w, h);
+        assert!(said.contains("its log could not be read"), "{said}");
+        assert!(said.contains("connection reset by the engine"), "{said}");
+        assert!(!said.contains("wrote nothing"), "{said}");
     }
 }
 

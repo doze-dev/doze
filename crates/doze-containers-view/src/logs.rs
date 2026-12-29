@@ -13,6 +13,12 @@ use doze_containers_proto::control::ContainerPhase;
 /// How many lines the live view keeps of one log.
 pub const KEPT: usize = 2000;
 
+/// Said when the reading of a log that was open failed: it did not end by itself.
+#[must_use]
+pub fn broke_off(why: &str) -> String {
+    format!("the log broke off here, there may be more of it: {why}")
+}
+
 /// `2,000`: a count with its thousands apart.
 #[must_use]
 pub fn thousands(n: usize) -> String {

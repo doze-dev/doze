@@ -397,6 +397,12 @@ impl Feed {
         }
     }
 
+    /// The line left without a line feed when the stream ends: a program that dies often leaves one.
+    pub fn rest(&mut self) -> Option<String> {
+        let line = std::mem::take(&mut self.line);
+        (!line.is_empty()).then(|| words::clean(&String::from_utf8_lossy(&line)))
+    }
+
     /// Takes the next bytes of the stream and gives the lines they complete.
     pub fn push(&mut self, bytes: &[u8]) -> Vec<String> {
         let mut out = Vec::new();

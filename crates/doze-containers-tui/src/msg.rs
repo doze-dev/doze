@@ -79,8 +79,8 @@ pub enum Msg {
     WhyLines {
         /// The container.
         id: String,
-        /// The lines, safe to draw.
-        lines: Vec<String>,
+        /// The lines, safe to draw; or why they could not be read.
+        lines: Result<Vec<String>, String>,
     },
     /// The log stream of container `id` ended: it sleeps or exited, or the screen was left.
     LogEnded {

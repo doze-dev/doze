@@ -18,8 +18,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-/// How long one read of a log that is kept whole waits for more of it.
-const BOUND: Duration = Duration::from_secs(1);
+/// How long the reading of a log that is kept whole waits for more of it.
+const BOUND: Duration = Duration::from_secs(5);
 
 /// The logs being read, if any are.
 #[derive(Debug, Clone, Default)]
@@ -103,8 +103,15 @@ impl Reading {
         let mut buf = vec![0u8; 16 << 10];
         while self.round.load(Ordering::Relaxed) == round {
             let n = match stream.read(&mut buf) {
-                Ok(0) | Err(_) => break,
+                Ok(0) => {
+                    each(feed.rest().into_iter().collect());
+                    break;
+                }
                 Ok(n) => n,
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                // The screen was left: its end was closed here.
+                Err(_) if self.round.load(Ordering::Relaxed) != round => break,
+                Err(e) => return Err(words::broke_off(&e.to_string())),
             };
             let lines = feed.push(buf.get(..n).unwrap_or_default());
             if !lines.is_empty() && !each(lines) {
@@ -165,11 +172,11 @@ impl Reading {
 }
 
 /// Reads the last lines of `id`'s kept log once (no follow: it wakes nothing), on a thread of its own, for why it
-/// stopped. A log that cannot be read is no lines: the details then say how it ended, as they do without a cause.
+/// stopped. A log that cannot be read is said to be that, never to be empty.
 pub(super) fn why(reach: &Reach, id: String, framed: bool) {
     let reach = reach.clone();
     std::thread::spawn(move || {
-        let lines = tail(&reach, &id, framed).unwrap_or_default();
+        let lines = tail(&reach, &id, framed);
         let _ = reach.tx.send(Msg::WhyLines { id, lines });
     });
 }
@@ -185,23 +192,28 @@ fn tail(reach: &Reach, id: &str, framed: bool) -> Result<Vec<String>, String> {
     let Answer::Stream(ticket) = client.call(op).map_err(|f| f.message)? else {
         return Err("container.logs answered something else".into());
     };
-    let mut stream = client.open(&ticket).map_err(|e| e.to_string())?;
-    stream
-        .set_read_timeout(Some(BOUND))
-        .map_err(|e| e.to_string())?;
+    read_out(client.open(&ticket).map_err(|e| e.to_string())?, framed)
+}
+
+/// Every line of `stream`, to its end. The wait is bounded in the read itself: a socket's own timeout cannot be set
+/// on macOS once the engine has sent everything and closed.
+fn read_out(stream: LocalStream, framed: bool) -> Result<Vec<String>, String> {
     let (mut feed, mut out, mut buf) = (Feed::new(framed), Vec::new(), vec![0u8; 16 << 10]);
-    // The stream ends when the kept log has been sent; a few quiet waits at most before giving up on it.
-    let mut waits = 0;
-    while waits < 5 {
-        match stream.read(&mut buf) {
-            Ok(0) => break,
+    loop {
+        match stream.read_within(&mut buf, Some(BOUND)) {
+            Ok(0) => {
+                out.extend(feed.rest());
+                return Ok(out);
+            }
             Ok(n) => out.extend(feed.push(buf.get(..n).unwrap_or_default())),
-            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => waits += 1,
             Err(e) if e.kind() == ErrorKind::Interrupted => {}
-            Err(_) => break,
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                let secs = BOUND.as_secs();
+                return Err(format!("the engine sent nothing more for {secs} s"));
+            }
+            Err(e) => return Err(e.to_string()),
         }
     }
-    Ok(out)
 }
 
 /// Writes `lines` to `file` in the folder the program was started in, or beside it under a number when it is

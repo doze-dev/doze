@@ -624,7 +624,8 @@ pub(crate) fn draw(m: &Model, pen: &mut Pen<'_>) {
 /// Why the container on the details screen stopped, as lines, when it failed: from the lines read of its log.
 pub(crate) fn why_lines(m: &Model, c: &Container) -> Vec<Line> {
     let read = m.why.as_ref().filter(|(id, _)| *id == c.id);
-    let lines = read.map(|(_, l)| l.as_slice()).unwrap_or_default();
+    let read = read.map(|(_, lines)| lines.as_deref());
+    let lines = read.and_then(Result::ok).unwrap_or_default();
     let facts = doze_containers_view::why::Facts {
         lines,
         notices: &m.notices,
@@ -635,7 +636,8 @@ pub(crate) fn why_lines(m: &Model, c: &Container) -> Vec<Line> {
     };
     doze_containers_view::why::why(c, &facts)
         .map(|w| match read {
-            Some(_) => w,
+            Some(Ok(_)) => w,
+            Some(Err(why)) => doze_containers_view::why::unread(w, why),
             None => doze_containers_view::why::before_the_log(w),
         })
         .map(|w| doze_containers_view::why::lines(&w))

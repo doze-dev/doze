@@ -38,3 +38,17 @@ fn saving_a_log_again_leaves_the_first_one_alone() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The engine sends a kept log and closes at once, so its end has often gone before the first read. What it sent is
+/// read to the end, a last line without a line feed too: macOS refuses a timeout on such a socket, and that refusal
+/// once passed for a container that wrote nothing.
+#[test]
+fn a_log_the_engine_has_already_closed_is_read_to_its_end() {
+    let (ours, mut engine) = UnixStream::pair().unwrap();
+    engine
+        .write_all(b"starting\nFATAL: missing DATABASE_URL")
+        .unwrap();
+    drop(engine);
+    let read = read_out(ours.into(), false);
+    assert_eq!(read.unwrap(), ["starting", "FATAL: missing DATABASE_URL"]);
+}

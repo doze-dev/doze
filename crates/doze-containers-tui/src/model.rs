@@ -96,8 +96,9 @@ pub struct Model {
     /// This machine's architecture in the engine's names (`arm64`, `amd64`): an image built for another runs
     /// translated.
     pub arch: String,
-    /// The last lines read of the container on the details screen, for why it stopped: its id and the lines.
-    pub why: Option<(String, Vec<String>)>,
+    /// The last lines read of the container on the details screen, for why it stopped: its id and the lines, or why
+    /// they could not be read.
+    pub why: Option<(String, Result<Vec<String>, String>)>,
     /// The window's columns and rows, as its owner says them: how far a pane scrolls, and whether there is a panel
     /// beside the list.
     pub size: Option<(u16, u16)>,
