@@ -56,8 +56,11 @@ container as well. One that does not (a shell with nobody at its terminal, `slee
 line on standard error names the command that ends it. `run` itself ends then; docker's client stays behind.
 
 This holds for as long as the program runs, also when it writes to a file of its own (`exec >/log 2>&1`) and nothing comes
-from it any more. A session with a terminal is left by Ctrl-P Ctrl-Q alone, never because its output is over. A terminal that has gone without a SIGHUP
-(`nohup`) ends the session all the same, as SIGHUP does.
+from it any more. A session with a terminal is left by Ctrl-P Ctrl-Q alone, never because its output is over.
+
+A signal that was ignored when the command began stays ignored: `nohup dzc run … > log &` and `nohup dzc logs -f web > log &`
+go on after the terminal closes. A session with `-t` needs its terminal, and ends with 129 when that has gone, with a SIGHUP
+or without.
 
 `exec` ends for each of these and tells its program nothing. The terminal is put right first. `logs -f` ends with 0 for
 Ctrl-C and for SIGTERM: both are how it is meant to end.

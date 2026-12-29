@@ -2,8 +2,8 @@
 //! process is not killed by them) and from then on [`Interrupt::raised`] says whether one came. A command that follows
 //! a stream (`doze logs -f`, `doze status -w`) watches, checks between frames, and ends the way a follow ends: with
 //! its last line written and exit 0. A second signal ends the process (exit 130), unless the command takes each one
-//! ([`Interrupt::take`]). Unix: SIGINT and SIGTERM. Windows:
-//! Ctrl-C and Ctrl-Break.
+//! ([`Interrupt::take`]). Unix: SIGINT and SIGTERM, but for one that was ignored when the process began, which stays so.
+//! Windows: Ctrl-C and Ctrl-Break.
 
 use std::io;
 use std::sync::Arc;
@@ -116,24 +116,36 @@ impl CtrlC {
 
 #[cfg(unix)]
 struct Waiter {
-    int: tokio::signal::unix::Signal,
-    term: tokio::signal::unix::Signal,
+    int: Option<tokio::signal::unix::Signal>,
+    term: Option<tokio::signal::unix::Signal>,
 }
 
 #[cfg(unix)]
 impl Waiter {
     fn new() -> io::Result<Waiter> {
         use tokio::signal::unix::{SignalKind, signal};
+        let unless_ignored = |kind: SignalKind| match crate::signal::ignored(kind.as_raw_value()) {
+            true => Ok(None),
+            false => signal(kind).map(Some),
+        };
         Ok(Waiter {
-            int: signal(SignalKind::interrupt())?,
-            term: signal(SignalKind::terminate())?,
+            int: unless_ignored(SignalKind::interrupt())?,
+            term: unless_ignored(SignalKind::terminate())?,
         })
     }
 
     async fn wait(&mut self) {
+        async fn next(signal: &mut Option<tokio::signal::unix::Signal>) {
+            match signal {
+                Some(signal) => {
+                    signal.recv().await;
+                }
+                None => std::future::pending().await,
+            }
+        }
         tokio::select! {
-            _ = self.int.recv() => {}
-            _ = self.term.recv() => {}
+            () = next(&mut self.int) => {}
+            () = next(&mut self.term) => {}
         }
     }
 }

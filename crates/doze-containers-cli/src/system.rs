@@ -186,7 +186,8 @@ fn interrupt_flag() -> std::sync::Arc<std::sync::atomic::AtomicBool> {
     use signal_hook::consts::{SIGINT, SIGTERM};
     use signal_hook::flag;
     let raised = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    for signal in [SIGINT, SIGTERM] {
+    let heard = |signal: &i32| !doze_os::signal::ignored(*signal);
+    for signal in [SIGINT, SIGTERM].into_iter().filter(heard) {
         // In this order: the shutdown is armed only once the flag is already up, so the first signal only raises it.
         let _ = flag::register_conditional_shutdown(signal, 130, std::sync::Arc::clone(&raised));
         let _ = flag::register(signal, std::sync::Arc::clone(&raised));
@@ -195,7 +196,8 @@ fn interrupt_flag() -> std::sync::Arc<std::sync::atomic::AtomicBool> {
 }
 
 /// What asks this process to end, taken over from now on: a session puts its terminal right first, and `run` passes it on to
-/// its program. As with Ctrl-C elsewhere, a second of a kind before the first was looked at ends the process.
+/// its program. As with Ctrl-C elsewhere, a second of a kind before the first was looked at ends the process. One that is
+/// ignored already (`nohup`, a script's `&`) stays so.
 #[cfg(unix)]
 pub fn signals() -> Box<dyn Fn() -> Option<Signal>> {
     use signal_hook::flag;
@@ -204,8 +206,10 @@ pub fn signals() -> Box<dyn Fn() -> Option<Signal>> {
     let flags = Signal::ALL.map(|signal| {
         let raised = Arc::new(AtomicBool::new(false));
         let (number, code) = (signal.number(), i32::from(signal.exit()));
-        let _ = flag::register_conditional_shutdown(number, code, Arc::clone(&raised));
-        let _ = flag::register(number, Arc::clone(&raised));
+        if !doze_os::signal::ignored(number) {
+            let _ = flag::register_conditional_shutdown(number, code, Arc::clone(&raised));
+            let _ = flag::register(number, Arc::clone(&raised));
+        }
         (signal, raised)
     });
     Box::new(move || {

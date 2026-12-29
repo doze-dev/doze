@@ -20,8 +20,11 @@ fn main() -> ExitCode {
         for (signal, times, exit) in [("TERM", 2, 130), ("HUP", 1, 129)] {
             doors::passes_on(door, signal, times, exit);
         }
+        doors::goes_on_under_nohup(door);
     }
-    println!("containers_signals: doze and dzc pass on SIGTERM and SIGHUP");
+    println!(
+        "containers_signals: doze and dzc pass on SIGTERM and SIGHUP, and what is ignored stays so"
+    );
     ExitCode::SUCCESS
 }
 
@@ -113,6 +116,49 @@ mod doors {
         }
     }
 
+    fn send(run: &Run, signal: &str) {
+        let pid = run.0.id().to_string();
+        let sent = Command::new("/bin/kill")
+            .args(["-s", signal, &pid])
+            .status();
+        assert!(sent.unwrap().success());
+    }
+
+    /// A `run` through `door` that ignores HUP and INT when it begins, as under `nohup` and by a script's `&`: they do
+    /// nothing, and TERM is passed on as ever.
+    pub(crate) fn goes_on_under_nohup(door: fn(&Path) -> Command) {
+        let dir = Dir(PathBuf::from(format!("/tmp/dz-hup-{}", std::process::id())));
+        let engine = engine(&dir.0.join("run"));
+        let real = door(&dir.0.join("home"));
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", "trap '' HUP INT; exec \"$0\" \"$@\""]);
+        cmd.arg(real.get_program()).args(real.get_args());
+        for (name, value) in real.get_envs() {
+            match value {
+                Some(value) => cmd.env(name, value),
+                None => cmd.env_remove(name),
+            };
+        }
+        cmd.args(["run", "alpine", "x"])
+            .env("DOZE_CONTAINERS_RUN", dir.0.join("run"))
+            .stdin(Stdio::null())
+            .stderr(Stdio::null());
+        let mut run = Run(cmd.spawn().unwrap());
+        until("it runs", || {
+            engine.ops().contains(&"container.start".into())
+        });
+        std::thread::sleep(Duration::from_millis(500));
+        for signal in ["HUP", "INT", "HUP"] {
+            send(&run, signal);
+            std::thread::sleep(Duration::from_millis(300));
+            assert_eq!(run.0.try_wait().unwrap(), None, "{cmd:?}: SIG{signal}");
+        }
+        assert!(passed_on(&engine).is_empty(), "{cmd:?}");
+        send(&run, "TERM");
+        until("SIGTERM is passed on", || !passed_on(&engine).is_empty());
+        assert_eq!(passed_on(&engine), ["SIGTERM"], "{cmd:?}");
+    }
+
     /// `run` through `door` is sent `signal`, `times` over: its program is told once, by that name, and the run ends with
     /// `exit`.
     pub(crate) fn passes_on(door: fn(&Path) -> Command, signal: &str, times: usize, exit: i32) {
@@ -131,11 +177,7 @@ mod doors {
         // Its signals are taken over just after the start was answered.
         std::thread::sleep(Duration::from_millis(500));
         for _ in 0..times {
-            let pid = run.0.id().to_string();
-            let sent = Command::new("/bin/kill")
-                .args(["-s", signal, &pid])
-                .status();
-            assert!(sent.unwrap().success());
+            send(&run, signal);
             let mut ended = None;
             until("the signal is passed on, or the run ended", || {
                 ended = run.0.try_wait().unwrap();
