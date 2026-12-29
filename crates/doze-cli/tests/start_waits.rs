@@ -1,0 +1,169 @@
+//! A start that hangs in something of its own: `up`, `status` and `why` say in what, by its command or its file, and since
+//! when; what has nothing to do with it goes on; and it can be ended.
+#![cfg(unix)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic
+)]
+
+#[path = "support/fixture.rs"]
+mod fixture;
+#[path = "support/setup.rs"]
+mod setup;
+
+use doze_projects::StackKey;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+const HCL: &str = r#"stack = "shop"
+
+app "web" {
+  run = "exec sleep 600"
+}
+
+app "slow" {
+  run      = "exec sleep 600"
+  on_ready = ["sleep 601"]
+}
+
+app "early" {
+  run   = "exec sleep 600"
+  setup = ["sleep 602"]
+}
+
+app "piped" {
+  run      = "exec sleep 600"
+  env_file = "env.pipe"
+}
+
+task "tasked" {
+  run      = "test \"$TOKEN\" = whole"
+  env_file = "task.pipe"
+}
+"#;
+
+struct World(fixture::Sandbox);
+
+impl Drop for World {
+    fn drop(&mut self) {
+        let key = StackKey::for_config(&self.0.home(), &self.0.project().join("doze.hcl"));
+        if doze_projects::daemon_pid(&key).is_some_and(|p| p.alive) {
+            let _ = self.command(&["down", "--now"]).output();
+        }
+    }
+}
+
+impl World {
+    fn new() -> World {
+        let sb = setup::prepare(&["project bare".to_owned()]).0;
+        std::fs::write(sb.project().join("doze.hcl"), HCL).unwrap();
+        for pipe in ["env.pipe", "task.pipe"] {
+            let made = Command::new("mkfifo").arg(sb.project().join(pipe)).status();
+            assert!(made.unwrap().success());
+        }
+        World(sb)
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut c = fixture::program::doze(&self.0.home());
+        c.args(args)
+            .current_dir(self.0.project())
+            .env("DOZE_ZONE", "off")
+            .env("DOZE_NO_UPDATE_NOTIFIER", "1")
+            .stdin(Stdio::null())
+            .env_remove("CI");
+        c
+    }
+
+    fn doze(&self, args: &[&str]) -> (Option<i32>, String, Duration) {
+        let from = Instant::now();
+        let out = self.command(args).output().unwrap();
+        let text = String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned();
+        (out.status.code(), text, from.elapsed())
+    }
+
+    fn begin(&self, args: &[&str]) -> Child {
+        let mut c = self.command(args);
+        c.stdout(Stdio::null()).stderr(Stdio::piped());
+        c.spawn().unwrap()
+    }
+
+    /// What `why` says of `name`, once it has `words` in it.
+    fn why(&self, name: &str, words: &str) -> String {
+        let from = Instant::now();
+        loop {
+            let (_, text, _) = self.doze(&["why", name]);
+            if text.contains(words) {
+                return text;
+            }
+            assert!(from.elapsed() < Duration::from_secs(15), "{text}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+#[test]
+fn a_start_that_hangs_says_in_what_and_holds_up_nobody() {
+    if !setup::sockets() {
+        return;
+    }
+    let w = World::new();
+    let waits = [
+        ("slow", "running on_ready: sleep 601"),
+        ("early", "running setup: sleep 602"),
+        ("piped", "env.pipe, which is a named pipe"),
+    ];
+    let (code, text, _) = w.doze(&["up", "web"]);
+    assert_eq!(code, Some(0), "{text}");
+    let ups: Vec<Child> = waits
+        .iter()
+        .map(|(name, _)| w.begin(&["up", name]))
+        .collect();
+    for (name, words) in waits {
+        let text = w.why(name, words);
+        assert!(text.contains("waking"), "{name}: {text}");
+    }
+    // Looking wakes nothing, and takes nothing out of the pipe.
+    let (code, status, took) = w.doze(&["status"]);
+    assert!(
+        code == Some(0) && took < Duration::from_secs(4),
+        "{took:?}: {status}"
+    );
+    for (_, words) in waits {
+        assert!(
+            status.contains(words.split(',').next().unwrap()),
+            "{words}: {status}"
+        );
+    }
+    // `up` says it, and Ctrl-C ends the wait.
+    std::thread::sleep(Duration::from_millis(1500));
+    for (up, (name, words)) in ups.into_iter().zip(waits) {
+        let ended = Command::new("kill")
+            .args(["-INT", &up.id().to_string()])
+            .status();
+        assert!(ended.unwrap().success());
+        let out = up.wait_with_output().unwrap();
+        let text = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(
+            out.status.code() == Some(130) && text.contains(words),
+            "{name}: {text}"
+        );
+    }
+    // Its writer comes late, as a person who has to allow it does.
+    let task = w.begin(&["task", "tasked"]);
+    std::thread::sleep(Duration::from_millis(500));
+    std::fs::write(w.0.project().join("task.pipe"), "TOKEN=whole\n").unwrap();
+    let out = task.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let (code, text, took) = w.doze(&["down"]);
+    assert!(
+        code == Some(0) && took < Duration::from_secs(12),
+        "{took:?}: {text}"
+    );
+}

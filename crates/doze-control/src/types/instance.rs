@@ -174,6 +174,10 @@ pub struct InstanceView {
     /// Rust daemon, additive: the image that a container's start waits for, while it is on its way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pulling: Option<PullingView>,
+    /// Rust daemon, additive: what else its start is at: a `setup` or `on_ready` command that runs, a download, an
+    /// `env_file` that is a named pipe nobody has written to yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doing: Option<PullingView>,
     /// Rust daemon, additive: a container block's phase in the containers engine, as the daemon follows it (`starting`,
     /// `awake`, `not-ready`, `asleep`, `stopped`, `gone`, `unknown`); `state` is said from it. Empty for anything else, and from a daemon
     /// that does not follow the engine (one from before doze did): what the app and the CLI tell that daemon by.
@@ -289,7 +293,7 @@ impl InstanceView {
     }
 }
 
-/// An image on its way (Rust daemon, additive).
+/// An image on its way, or what else a start is at (Rust daemon, additive).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PullingView {

@@ -78,9 +78,9 @@ pub fn mark_setup_done(data_dir: &Path, steps: &[Step]) -> std::io::Result<()> {
 }
 
 /// Runs `steps` one after another, stopping at the first failure. `ran` hears about each.
-pub async fn run(
-    moment: Moment,
-    steps: &[Step],
+pub(crate) async fn run(
+    (e, name): (&crate::Engine, &str),
+    (moment, steps): (Moment, &[Step]),
     at: &StepEnv,
     log: &RunLog,
     mut ran: impl FnMut(Ran),
@@ -90,7 +90,11 @@ pub async fn run(
             continue;
         }
         let started = Instant::now();
+        // One that stops it has its own time, which the stop says.
+        let doing = (moment != Moment::Stop)
+            .then(|| e.at(name, format!("running {}: {}", moment.as_str(), step.line)));
         let res = run_one(moment, step, at, log).await;
+        drop(doing);
         let mut detail = format!("{}: {}", moment.as_str(), step.line);
         if let Err(e) = &res {
             detail.push_str(" — ");

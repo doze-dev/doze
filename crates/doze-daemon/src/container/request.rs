@@ -77,6 +77,8 @@ pub struct Want {
     pub ready: Option<Probe>,
     /// `None`: the engine's own default.
     pub ready_timeout: Option<Duration>,
+    /// Where its `env_file` is; empty: it has none.
+    pub(super) env_file: String,
     /// What its port carries (`protocol`): the port is published for each.
     pub protocol: Transport,
     /// The volumes the stack's other blocks name, each with its block. Two blocks can spell one name (`a-b` with `c`, `a`
@@ -162,6 +164,7 @@ impl Want {
             volumes,
             ready: c.ready.clone(),
             ready_timeout: c.ready_timeout,
+            env_file: c.env_file.clone(),
             protocol: i.protocol,
         }
     }

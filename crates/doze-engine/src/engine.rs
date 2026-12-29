@@ -79,6 +79,8 @@ pub(crate) struct Live {
     pub(crate) env_file: crate::env_file::Given,
     /// Why its last stop ended in a kill, when it did.
     pub(crate) killed: Option<String>,
+    /// What its start is at.
+    pub(crate) doing: Option<crate::doing::Doing>,
     /// The step of its start that runs.
     pub(crate) cut: Arc<crate::cut_short::CutShort>,
 }

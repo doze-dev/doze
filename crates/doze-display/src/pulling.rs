@@ -1,5 +1,6 @@
 //! The image a container waits for, while it is fetched. It takes as long as the line needs, so it is said as what goes
-//! on, and since when; how far it is is the daemon's to say.
+//! on, and since when; how far it is is the daemon's to say. What else a start is at that can take long (a command of its
+//! own, a download) is said in the same places.
 
 use std::time::SystemTime;
 
@@ -8,7 +9,7 @@ use crate::gotime;
 use crate::look::{awake_now, troubled};
 use crate::model::{Instance, Snapshot};
 
-/// An image on its way.
+/// An image on its way, or what else a start is at.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Pulling {
     /// How far it is: `pulling redis:8 · 2 of 6 layers`.
@@ -19,21 +20,17 @@ pub struct Pulling {
 
 /// `pulling redis:8 · 2 of 6 layers · 4m`; `None` for one that has its image, runs on an older one, or is not to run, and for a start that failed.
 pub(crate) fn pulling(v: &Instance, now: SystemTime) -> Option<String> {
-    let p = waited_for(v)?;
-    Some(match p.since {
-        Some(_) => format!("{} · {}", p.said, ago_nanos(gotime::since(now, p.since))),
-        None => p.said.clone(),
-    })
+    Some(waited_for(v)?.so_far(now))
 }
 
 /// The image that `v` cannot run without: one that is awake runs on the image it has, and no start waits for one that is
 /// not to run.
 fn waited_for(v: &Instance) -> Option<&Pulling> {
     let waits = !(v.disabled || v.paused || awake_now(v) || troubled(v));
-    v.pulling.as_ref().filter(|_| waits)
+    v.pulling.as_ref().or(v.doing.as_ref()).filter(|_| waits)
 }
 
-/// The image that a start of `name` waits for: its own, or that of something it needs. An empty `name` is all of them.
+/// The image that a start of `name` waits for, or what else it is at: its own, or that of something it needs. An empty `name` is all of them.
 #[must_use]
 pub fn waits_for_image<'a>(snap: &'a Snapshot, name: &str) -> Option<&'a Pulling> {
     let mut seen: Vec<&str> = Vec::new();
@@ -55,6 +52,21 @@ pub fn waits_for_image<'a>(snap: &'a Snapshot, name: &str) -> Option<&'a Pulling
         next.extend(v.needs.iter().map(String::as_str));
     }
     None
+}
+
+impl Pulling {
+    /// As it is said to who waits for it: with how long it has been, for what does not say how far it is.
+    #[must_use]
+    pub fn so_far(&self, now: SystemTime) -> String {
+        match self.since {
+            Some(_) => format!(
+                "{} · {}",
+                self.said,
+                ago_nanos(gotime::since(now, self.since))
+            ),
+            None => self.said.clone(),
+        }
+    }
 }
 
 #[cfg(test)]
