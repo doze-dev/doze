@@ -1,6 +1,9 @@
 //! The text of a `.env` file, read in one way wherever doze reads one (docs/doze-hcl.md).
 
 use std::collections::BTreeMap;
+use std::fs::Metadata;
+use std::io;
+use std::path::Path;
 
 /// The names `text` sets, with their values. It never fails: a line that sets nothing is skipped.
 // fuzz:parser fuzz_dotenv
@@ -77,6 +80,48 @@ fn unquoted(value: &str) -> &str {
     let value = value.get(..end).unwrap_or(value).trim();
     let inside = |q: char| value.strip_prefix(q)?.strip_suffix(q);
     inside('"').or_else(|| inside('\'')).unwrap_or(value)
+}
+
+/// What the file at `path` sets. `/dev/null` sets nothing, by whatever name it is reached.
+///
+/// # Errors
+/// It is not there, may not be read, holds no text, or is no file: a named pipe would be waited for, and gives what is
+/// written to it once. No error says a line of it.
+pub fn read(path: &Path) -> io::Result<BTreeMap<String, String>> {
+    let there = std::fs::metadata(path)?;
+    if is_null(&there) {
+        return Ok(BTreeMap::new());
+    }
+    if !there.is_file() {
+        return Err(io::Error::other("it is not a regular file"));
+    }
+    of_bytes(std::fs::read(path)?)
+}
+
+/// What the text `all` sets.
+///
+/// # Errors
+/// It is no text.
+pub fn of_bytes(all: Vec<u8>) -> io::Result<BTreeMap<String, String>> {
+    // The error of the library would quote what it stands beside.
+    let text = String::from_utf8(all).map_err(|_| io::Error::other("it is not UTF-8 text"))?;
+    Ok(parse(&text))
+}
+
+/// Whether `it` is the system's empty file.
+#[must_use]
+pub fn is_null(it: &Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _};
+        it.file_type().is_char_device()
+            && std::fs::metadata("/dev/null").is_ok_and(|null| null.rdev() == it.rdev())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = it;
+        false
+    }
 }
 
 #[cfg(test)]

@@ -502,22 +502,9 @@ impl ContainerPlanner {
 
     fn blocked_now(&self) -> Option<String> {
         self.uninstalled()
-            .or_else(|| self.piped())
+            .or_else(|| self.want.env_unread.clone())
             .or_else(|| self.half_reset())
             .or_else(|| self.taken())
-    }
-
-    /// Its `env_file` is no file. What a container gets is part of what it is made with, which is compared each time it is
-    /// looked at: a named pipe gives its variables only once.
-    fn piped(&self) -> Option<String> {
-        let at = std::path::Path::new(&self.want.env_file);
-        let other = std::fs::metadata(at).is_ok_and(|m| !m.is_file());
-        other.then(|| {
-            format!(
-                "its env_file {} is not a regular file, and a container's variables are read more than once\nfix: name a file, or give the variables in env",
-                at.display()
-            )
-        })
     }
 
     fn planned(&self, p: &engine::Prepared) -> Planned {
@@ -615,7 +602,7 @@ impl Planner for ContainerPlanner {
 ///
 /// One whose reset is not finished is left out: that was said when the daemon started, and its next wake makes it. So is one whose `env_file` cannot be read, which a wake says.
 pub fn prepare_all(all: &[Arc<ContainerPlanner>]) {
-    let can = |p: &&Arc<ContainerPlanner>| p.half_reset().is_none() && p.piped().is_none();
+    let can = |p: &&Arc<ContainerPlanner>| p.half_reset().is_none() && p.want.env_unread.is_none();
     for p in all.iter().filter(can) {
         let p = p.clone();
         doze_os::task::spawn(async move {

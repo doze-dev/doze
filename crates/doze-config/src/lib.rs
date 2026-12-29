@@ -18,6 +18,7 @@ pub mod clash;
 pub mod command;
 pub mod console;
 pub mod container;
+pub mod container_env;
 pub mod container_ports;
 pub mod container_vm;
 mod cycles;
