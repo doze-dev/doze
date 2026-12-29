@@ -8,20 +8,51 @@
 //! | a block that no connection wakes ran (a worker, no port) | it is asleep, and wakes with the project's first use  |
 //!
 //! The first use is a connection that wakes a block, or a person's wake (`doze wake`, `doze task`, the app). To look at the
-//! project is none. Without this, a web app that is back would queue work for a worker that nobody sees asleep.
+//! project is none. Without this, a web app that is back would queue work for a worker that nobody sees asleep. A person who
+//! puts the project to sleep while they wake ends that: the rest stays asleep. One that did not start is tried again after
+//! the next restart.
 //!
 //! It is in `run/came-back`, a word and a name to a line, written when a person says it and when such a block starts or
 //! stops. What a stop of the whole daemon does to the blocks is not written: they ran until then. A daemon that a person
-//! starts takes nothing from the run before, as ever.
+//! starts takes nothing from the run before, as ever; only the one that `doze up` puts in the place of a daemon that brought
+//! the project back ([`ARG`]) has what was off and pinned from that. Such a daemon goes when it is asked to
+//! ([`give_way`]), and not when anything of the project is awake.
 
+use crate::Daemon;
 use crate::ctl::RunDir;
+use doze_control::{Response, fault};
 use doze_engine::events::Kind;
 use doze_engine::{Cause, Engine, State};
 use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::watch;
+
+/// The word on the command line of a daemon that takes the place of one that brought its project back.
+pub const ARG: &str = "--in-its-place";
+
+static IN_ITS_PLACE: AtomicBool = AtomicBool::new(false);
+
+/// This process is such a daemon when `args` say so.
+pub(crate) fn told(args: &[String]) {
+    if args.iter().any(|a| a == ARG) {
+        IN_ITS_PLACE.store(true, Ordering::Relaxed);
+    }
+}
+
+/// How a daemon comes to be, for what it takes from the one before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum How {
+    /// A person started it.
+    Person,
+    /// It brings the project back ([`crate::asleep`]).
+    Asleep,
+    /// It takes the place of such a one ([`ARG`]).
+    InItsPlace,
+}
 
 /// The file's name in the project's `run`.
 pub const FILE: &str = "came-back";
@@ -83,13 +114,23 @@ pub fn is_asleep(run: &RunDir, pid: u32) -> bool {
 pub(crate) struct Kept {
     file: PathBuf,
     now: Mutex<Now>,
+    /// A person put the project to sleep: what waits for its first use stays asleep.
+    ends: watch::Sender<bool>,
+    /// Nothing waits any more.
+    over: watch::Sender<bool>,
 }
 
 #[derive(Debug)]
 struct Now {
     said: Before,
-    /// Nobody has used the project since it came back: what `ran` waits for that.
+    /// Nobody has used the project since it came back, or what `ran` still wakes: what it waits for is not over.
     waits: bool,
+    /// The first use was, and what waited is being woken.
+    waking: bool,
+    /// What a person put to sleep meanwhile, which is not woken any more.
+    asleep: BTreeSet<String>,
+    /// What waited and did not start: it is tried again after the next restart.
+    failed: BTreeSet<String>,
     /// The daemon stops: what the blocks do from here on is its doing.
     closed: bool,
 }
@@ -97,26 +138,42 @@ struct Now {
 impl Kept {
     /// For the daemon that starts now, with what the run before had on `engine` before anybody can wake anything.
     pub(crate) async fn start(run: &RunDir, engine: &Engine) -> Arc<Kept> {
-        let kept = Arc::new(Kept::begin(run, crate::asleep::is()));
+        let how = match () {
+            () if crate::asleep::is() => How::Asleep,
+            () if IN_ITS_PLACE.load(Ordering::Relaxed) => How::InItsPlace,
+            () => How::Person,
+        };
+        let kept = Arc::new(Kept::begin(run, how));
         kept.apply(engine).await;
         kept.clone().follow(engine);
         kept
     }
 
-    /// From here on; `asleep`: this daemon brings the project back, and goes on from what the one before it wrote.
-    fn begin(run: &RunDir, asleep: bool) -> Kept {
-        let mut said = match asleep {
-            true => Before::read(run),
-            false => Before::default(),
+    /// From here on, going on from what the one before wrote as `how` says.
+    fn begin(run: &RunDir, how: How) -> Kept {
+        let asleep = how == How::Asleep;
+        let mut said = match how {
+            How::Person => Before::default(),
+            How::Asleep => Before::read(run),
+            How::InItsPlace => Before {
+                ran: BTreeSet::new(),
+                ..Before::read(run)
+            },
         };
         said.asleep = asleep.then(std::process::id);
+        let waits = asleep && !said.ran.is_empty();
         let kept = Kept {
             file: run.path().join(FILE),
             now: Mutex::new(Now {
-                waits: asleep && !said.ran.is_empty(),
+                waits,
+                waking: false,
+                asleep: BTreeSet::new(),
+                failed: BTreeSet::new(),
                 said,
                 closed: false,
             }),
+            ends: watch::Sender::new(false),
+            over: watch::Sender::new(!waits),
         };
         kept.write(&crate::lock(&kept.now).said);
         kept
@@ -159,10 +216,32 @@ impl Kept {
         self.change(|n| set(&mut n.said.pinned, name, pinned));
     }
 
-    /// Whether `name` wakes with the first use, which has not been yet.
+    /// Whether `name` wakes with the first use.
     pub(crate) fn waits(&self, name: &str) -> bool {
         let now = crate::lock(&self.now);
-        now.waits && now.said.ran.contains(name) && !now.said.off.contains(name)
+        now.waits
+            && now.said.ran.contains(name)
+            && !now.said.off.contains(name)
+            && !now.asleep.contains(name)
+    }
+
+    /// A person puts `name` to sleep, or all (`""`). Once the first use was, what they put to sleep stays so: this comes back
+    /// when nothing more of it is woken here, and what had begun is then the engine's to stop. Before the first use there
+    /// is nothing to end: it is asleep, and goes on waiting.
+    pub(crate) async fn put_to_sleep(&self, engine: &Engine, name: &str) {
+        {
+            let mut now = crate::lock(&self.now);
+            now.failed.retain(|n| !name.is_empty() && n != name);
+            if !now.waits || !(now.waking || is_awake(engine)) {
+                return;
+            }
+            if !name.is_empty() {
+                now.asleep.insert(name.to_owned());
+                return;
+            }
+        }
+        self.ends.send_replace(true);
+        let _ = self.over.subscribe().wait_for(|over| *over).await;
     }
 
     /// The daemon stops.
@@ -171,7 +250,14 @@ impl Kept {
     }
 
     async fn apply(&self, engine: &Engine) {
-        let said = crate::lock(&self.now).said.clone();
+        let said = {
+            let mut now = crate::lock(&self.now);
+            // One that is not in doze.hcl any more.
+            let is = |n: &String| engine.get(n).is_some();
+            now.said.off.retain(is);
+            now.said.pinned.retain(is);
+            now.said.clone()
+        };
         for name in &said.off {
             let _ = engine.set_off(name, true).await;
         }
@@ -189,8 +275,14 @@ impl Kept {
         let engine = engine.clone();
         doze_os::task::spawn(async move {
             if crate::lock(&self.now).waits {
-                first_use(uses).await;
+                let mut ends = self.ends.subscribe();
+                tokio::select! {
+                    () = first_use(uses) => {}
+                    _ = ends.wait_for(|ends| *ends) => {}
+                }
                 self.wake(&engine).await;
+                self.over.send_replace(true);
+                engine.nudge();
             }
             self.note(&engine, moves).await;
         });
@@ -198,21 +290,34 @@ impl Kept {
 
     /// Wakes what waits. What each needs comes first, as at any wake.
     async fn wake(&self, engine: &Engine) {
-        let ran: Vec<String> = {
-            let now = crate::lock(&self.now);
-            let ran = now.said.ran.difference(&now.said.off);
-            ran.filter(|_| !now.closed).cloned().collect()
+        let ran = {
+            let mut now = crate::lock(&self.now);
+            now.waking = true;
+            now.said.ran.clone()
         };
+        let mut ends = self.ends.subscribe();
         for name in ran.iter().filter(|n| engine.get(n).is_some()) {
+            if crate::lock(&self.now).closed || !self.waits(name) {
+                continue;
+            }
             crate::say::say(format_args!(
                 "{name} wakes with the first use of the project: it ran before the restart"
             ));
-            if let Err(e) = engine.wake(name, Cause::None).await {
+            let woken = tokio::select! {
+                biased;
+                _ = ends.wait_for(|ends| *ends) => break,
+                woken = engine.wake(name, Cause::None) => woken,
+            };
+            if let Err(e) = woken {
                 crate::say::say(format_args!("{name}: {e}"));
+                let mut now = crate::lock(&self.now);
+                if !now.asleep.contains(name) {
+                    now.failed.insert(name.clone());
+                }
             }
         }
-        crate::lock(&self.now).waits = false;
-        engine.nudge();
+        let mut now = crate::lock(&self.now);
+        (now.waits, now.waking) = (false, false);
     }
 
     async fn note(
@@ -222,19 +327,54 @@ impl Kept {
     ) {
         loop {
             let mut run = by_themselves(engine);
-            let was = crate::lock(&self.now).said.ran.clone();
+            let was = {
+                let now = crate::lock(&self.now);
+                now.said
+                    .ran
+                    .difference(&now.failed)
+                    .cloned()
+                    .collect::<BTreeSet<_>>()
+            };
             if !was.is_subset(&run) {
                 // A computer that goes off ends the blocks and this daemon in any order: that is no stop of theirs.
                 tokio::time::sleep(LEFT_FOR).await;
                 run = by_themselves(engine);
             }
-            self.change(|n| n.said.ran = run);
+            self.change(|n| {
+                n.failed
+                    .retain(|f| !run.contains(f) && !n.said.off.contains(f));
+                n.said.ran = run.union(&n.failed).cloned().collect();
+            });
             // One that was missed is in the next look.
             if let Err(RecvError::Closed) = moves.recv().await {
                 return;
             }
         }
     }
+}
+
+/// `give_way`: this daemon, which brought its project back, ends for a person's own, unless anything is awake or somebody is
+/// being served. A connection that comes later than this is not let in, so none is cut off.
+pub(crate) fn give_way(d: &Daemon) -> Response {
+    if !crate::asleep::is() {
+        return crate::unary::failed("a person started this daemon already", fault::USAGE);
+    }
+    if !d.inner.door.shut_if_empty(|| !is_awake(d.engine())) {
+        return crate::unary::failed("the project is in use", fault::IN_USE);
+    }
+    Response {
+        ok: true,
+        ..Response::default()
+    }
+}
+
+/// Whether anything of the project runs, or starts.
+fn is_awake(engine: &Engine) -> bool {
+    engine.snapshot().iter().any(|i| is_up(i.state))
+}
+
+fn is_up(state: State) -> bool {
+    state.running() || matches!(state, State::Booting | State::Crashing)
 }
 
 fn set(names: &mut BTreeSet<String>, name: &str, has: bool) {
@@ -268,8 +408,7 @@ fn by_themselves(engine: &Engine) -> BTreeSet<String> {
             let task = matches!(svc.kind, Kind::Task(_) | Kind::Outside(_));
             !task && !doze_engine::process::wakes_by_connection(svc)
         });
-        let up = i.state.running() || matches!(i.state, State::Booting | State::Crashing);
-        up && no_connection
+        is_up(i.state) && no_connection
     });
     all.into_iter().map(|i| i.name).collect()
 }
@@ -283,7 +422,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let run = RunDir::of(dir.path());
         std::fs::create_dir_all(run.path()).unwrap();
-        let first = Kept::begin(&run, false);
+        let first = Kept::begin(&run, How::Person);
         assert!(!is_asleep(&run, std::process::id()));
         first.off("db", true);
         first.off("web", true);
@@ -295,17 +434,24 @@ mod tests {
         first.off("cache", true);
         first.change(|n| n.said.ran.clear());
 
-        let back = Kept::begin(&run, true);
+        let back = Kept::begin(&run, How::Asleep);
         assert!(is_asleep(&run, std::process::id()));
         assert!(back.waits("worker") && !back.waits("db") && !back.waits("web"));
         let said = crate::lock(&back.now).said.clone();
         assert_eq!(said.off, ["db".to_owned()].into());
         assert_eq!(said.pinned, ["cache".to_owned()].into());
         // Nobody used it, and the computer restarts again.
-        let again = Kept::begin(&run, true);
+        let again = Kept::begin(&run, How::Asleep);
         assert!(again.waits("worker"));
 
-        Kept::begin(&run, false);
+        // A person's own in its place has what was off and pinned.
+        Kept::begin(&run, How::InItsPlace);
+        assert!(!is_asleep(&run, std::process::id()));
+        let now = Before::read(&run);
+        assert!(now.off.contains("db") && now.pinned.contains("cache"));
+        assert!(now.ran.is_empty());
+
+        Kept::begin(&run, How::Person);
         assert_eq!(Before::read(&run), Before::default());
     }
 }

@@ -12,6 +12,16 @@ use std::time::Duration;
 pub(crate) const LEAVING: &str =
     "the daemon of the shared containers is about to end; asked again, the next one answers";
 
+/// The same of this daemon, whichever it is.
+pub(crate) fn leaving(d: &Daemon) -> &'static str {
+    match d.inner.host.is_some() {
+        true => LEAVING,
+        false => {
+            "doze up is starting the project's daemon again; asked again, the next one answers"
+        }
+    }
+}
+
 pub(crate) fn stop(d: &Daemon, asks: Option<&Build>) -> Response {
     let own = &d.inner.info.build;
     if d.inner.host.is_none() {

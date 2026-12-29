@@ -175,12 +175,20 @@ impl Drift {
     /// Why a running daemon must be restarted to read doze.hcl again, said in a line (`search is new in doze.hcl`);
     /// `None` when nothing that takes a restart differs ([`Self::urls`] does not).
     pub(crate) fn reason(&self) -> Option<String> {
-        let mut all: Vec<String> = self.another.iter().cloned().chain(self.edits()).collect();
-        if self.no_terminal {
-            all.push(
-                "it came back after the restart, without the environment of this terminal".into(),
-            );
-        }
+        let all: Vec<String> = self.differs().into_iter().chain(self.terminal()).collect();
+        (!all.is_empty()).then(|| all.join("; "))
+    }
+
+    /// That a person's own daemon is to take the place of the one that came back, as long as nothing is awake.
+    pub(crate) fn terminal(&self) -> Option<String> {
+        self.no_terminal.then(|| {
+            "it came back after the restart, without the environment of this terminal".into()
+        })
+    }
+
+    /// [`Self::reason`], for what the daemon runs with alone: it restarts for that whatever is awake.
+    pub(crate) fn differs(&self) -> Option<String> {
+        let all: Vec<String> = self.another.iter().cloned().chain(self.edits()).collect();
         (!all.is_empty()).then(|| all.join("; "))
     }
 

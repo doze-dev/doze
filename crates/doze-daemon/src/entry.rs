@@ -29,6 +29,7 @@ pub const LINT_ARG: &str = "--lint";
 pub fn main(args: &[String], build: &doze_control::Build) -> ExitCode {
     let version = build.version.as_str();
     crate::asleep::told(args);
+    crate::came_back::told(args);
     let config = args
         .iter()
         .position(|a| a == "--config")

@@ -216,6 +216,8 @@ pub struct Start<'a> {
     pub vars: &'a [(String, String)],
     /// Nobody is there who would use it soon ([`crate::asleep`]).
     pub asleep: bool,
+    /// It takes the place of one that brought the project back after a restart ([`crate::came_back`]).
+    pub in_its_place: bool,
 }
 
 /// Starts the daemon detached and waits for its socket (Go's `Start`); its pid. On a failed start the error quotes the
@@ -306,6 +308,7 @@ fn spawn(
         .arg("--config")
         .arg(s.config)
         .args(s.asleep.then_some(crate::asleep::ARG))
+        .args(s.in_its_place.then_some(crate::came_back::ARG))
         .stdin(std::process::Stdio::null())
         .stdout(log)
         .stderr(err);
