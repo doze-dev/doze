@@ -325,7 +325,7 @@ fn pump(x: &Run<'_, '_>, stream: &LocalStream, pressed: mpsc::Sender<()>, seen: 
         let cut = loop {
             let n = match moment::again(|| input.read(&mut chunk)) {
                 Ok(n) => n,
-                Err(e) => break Some(e).filter(|_| !typed_in),
+                Err(e) => break (!typed_in).then_some(e),
             };
             let typed = chunk.get(..n).unwrap_or_default();
             if ctrl_c(typed) {
