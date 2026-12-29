@@ -8,6 +8,8 @@
 //! Stopping and removing go through the engine's API, to the containers labelled `dev.doze.owner=<owner>` and no
 //! others.
 
+use super::StillUp;
+use crate::not_stopped::MayRun;
 use doze_engine::modules::ContainerHost;
 use doze_engine::stack::BoxFuture;
 use doze_module_proto::msg::instance::Address;
@@ -140,7 +142,7 @@ mod imp {
     }
 
     /// The containers carrying the owner's label.
-    fn owned(c: &mut Client, owner: &str) -> Result<Vec<ContainerView>, String> {
+    pub(crate) fn owned(c: &mut Client, owner: &str) -> Result<Vec<ContainerView>, String> {
         match c.call(Op::ContainerList) {
             Ok(Answer::Containers(all)) => {
                 Ok(all.into_iter().filter(|v| is_owned(v, owner)).collect())
@@ -176,6 +178,18 @@ mod imp {
             Err(f) => Err(said(&format!("container {}", v.name), &f)),
         }
     }
+}
+
+#[cfg(unix)]
+pub(crate) use imp::owned;
+
+/// Where the containers engine's client does not build: there are none.
+#[cfg(not(unix))]
+pub(crate) fn owned(
+    _c: &mut super::engine::Client,
+    _owner: &str,
+) -> Result<Vec<doze_containers_proto::control::ContainerView>, String> {
+    Ok(Vec::new())
 }
 
 #[cfg(not(unix))]
@@ -224,31 +238,50 @@ pub fn stop_with_instances(d: &crate::Daemon) -> tokio::task::JoinHandle<()> {
 }
 
 /// At the daemon's end, once nothing of the stack runs: every module instance's containers are stopped.
-pub async fn stop_all(d: &crate::Daemon, watching: tokio::task::JoinHandle<()>) {
+pub async fn stop_all(d: &crate::Daemon, watching: tokio::task::JoinHandle<()>, up: &StillUp) {
     watching.abort();
     for mi in d.modules() {
-        stop_one(&mi).await;
+        stop_last(&mi, up).await;
+    }
+}
+
+/// The owners of the containers that this daemon's module instances started.
+pub(crate) fn owners(d: &crate::Daemon) -> Vec<String> {
+    let all = d.modules();
+    let of = all.iter().filter_map(|mi| mi.containers_owner());
+    of.map(str::to_owned).collect()
+}
+
+async fn stop_last(mi: &doze_engine::modules::ModuleInstance, up: &StillUp) {
+    if let Some(owner) = mi.containers_owner().map(str::to_owned)
+        && stop_one(mi).await
+    {
+        up.is_down(&MayRun::Of(owner).name());
     }
 }
 
 /// The same all at once, for a daemon that waits for none.
-pub(crate) async fn stop_all_now(d: &crate::Daemon) {
+pub(crate) async fn stop_all_now(d: &crate::Daemon, up: &StillUp) {
     let mut each = tokio::task::JoinSet::new();
     for mi in d.modules() {
-        each.spawn(doze_os::task::boxed(async move { stop_one(&mi).await }));
+        let up = up.clone();
+        each.spawn(doze_os::task::boxed(
+            async move { stop_last(&mi, &up).await },
+        ));
     }
     while each.join_next().await.is_some() {}
 }
 
-pub(crate) async fn stop_one(mi: &doze_engine::modules::ModuleInstance) {
+/// Whether none of the containers that `mi` started is up.
+pub(crate) async fn stop_one(mi: &doze_engine::modules::ModuleInstance) -> bool {
     let Some(owner) = mi.containers_owner().map(str::to_owned) else {
-        return;
+        return true;
     };
-    if let Err(e) = mi.stop_containers().await {
-        {
-            crate::say::say(format_args!("stopping the containers of {owner}: {e}"));
-        }
+    let done = mi.stop_containers().await;
+    if let Err(e) = &done {
+        crate::say::say(format_args!("stopping the containers of {owner}: {e}"));
     }
+    done.is_ok()
 }
 
 /// Its data is being removed (`reset`, a remove with its data): so are the containers it owns, on the built-in

@@ -12,12 +12,13 @@
 //! its port starts the engine and wakes it); with the engine running and no connection to it (dropped, not yet
 //! redialled) the phase is unknown, and said so. No file watch replaces the redial's look: the engine's lock is taken
 //! by a process this one cannot hear from without a kernel watch (`unsafe` here), so the look stays, and the phase is
-//! never the last one heard while it runs.
+//! never the last one heard while it runs. One that a look did not learn is looked at again (`look_again.rs`).
 
+use super::look_again::{Again, unknown};
 use super::main_port::Decides;
 use super::truth::{self, Asked, Fix, Heard, Seen};
 use super::{ContainerPlanner, Containers};
-use doze_containers_proto::control::EventKind;
+use doze_containers_proto::control::{ContainerView, EventKind};
 use doze_engine::State;
 use doze_engine::events::Cause;
 use doze_order::Distinct;
@@ -33,6 +34,8 @@ use tokio::task::JoinSet;
 const REDIAL: Duration = Duration::from_secs(1);
 /// The longest wait between looks while the engine does not run.
 const REDIAL_MAX: Duration = Duration::from_secs(30);
+/// And while it runs and does not answer: it may be back at any time.
+const REDIAL_RUNS_MAX: Duration = Duration::from_secs(8);
 
 /// Follows the engine for every container of `all` while the daemon runs, one added meanwhile too. The thread starts
 /// with the first of them: a stack without one has none.
@@ -109,6 +112,8 @@ pub(super) async fn settle_all(
     mut added: Added,
 ) {
     let mut bringing = Bringing::default();
+    let (mut again, mut moved) = (Again::default(), engine.changes());
+    again.moved(!unknown(&all).is_empty());
     loop {
         tokio::select! {
             first = rx.recv() => {
@@ -126,20 +131,36 @@ pub(super) async fn settle_all(
                 }
             }
             new = added.next() => {
-                let runs = (added.engine_runs)();
-                for p in new.iter().filter_map(|n| all.named(n)) {
-                    if runs {
-                        hear(&engine, &p).await;
-                        bringing.begin(&engine, &p);
-                    } else if p.heard(lost_seen(false)) {
-                        engine.nudge();
-                    }
-                }
+                let new: Vec<_> = new.iter().filter_map(|n| all.named(n)).collect();
+                look_at(&engine, &new, (added.engine_runs)(), &mut bringing).await;
+            }
+            // Whoever looked at one and did not learn what it is, it is looked at again from here.
+            Ok(()) = moved.changed() => again.moved(!unknown(&all).is_empty()),
+            () = again.comes() => {
+                look_at(&engine, &unknown(&all), (added.engine_runs)(), &mut bringing).await;
+                again.looked(!unknown(&all).is_empty());
             }
             Some(over) = bringing.tasks.join_next_with_id() => {
                 let id = over.map_or_else(|e| e.id(), |(id, ())| id);
                 bringing.end(&engine, id);
             }
+        }
+    }
+}
+
+/// Looks at each of `these` and has it brought together; with no engine running nobody is asked, which would start one.
+async fn look_at(
+    engine: &doze_engine::Engine,
+    these: &[Arc<ContainerPlanner>],
+    engine_runs: bool,
+    bringing: &mut Bringing,
+) {
+    for p in these {
+        if engine_runs {
+            hear(engine, p).await;
+            bringing.begin(engine, p);
+        } else if p.heard(lost_seen(false)) {
+            engine.nudge();
         }
     }
 }
@@ -190,7 +211,7 @@ fn watch(socket: &Path, all: &Containers, tx: &UnboundedSender<String>, lost: im
             runs && doze_containers_client::daemon_runs(socket),
         ));
         std::thread::sleep(wait);
-        wait = (wait * 2).min(REDIAL_MAX);
+        wait = (wait * 2).min(if runs { REDIAL_RUNS_MAX } else { REDIAL_MAX });
     }
 }
 
@@ -251,15 +272,22 @@ pub(super) fn follow_once(socket: &Path, all: &Containers, tx: &UnboundedSender<
     true
 }
 
-/// What the engine says of `p`'s container now. One that is another's (`namesake.rs`) is not there: nothing here
+/// How the engine is asked: with the patience of an act, or of a mere look.
+type Asks = fn(&Path, &super::request::Want) -> Result<Option<ContainerView>, String>;
+
+/// What the engine says of `p`'s container now, for whoever then does something to it. One that is another's (`namesake.rs`) is not there: nothing here
 /// then puts it to sleep, stops it or takes it up.
 async fn look(p: &ContainerPlanner) -> Result<Heard, String> {
+    look_by(p, super::engine::found).await
+}
+
+async fn look_by(p: &ContainerPlanner, asks: Asks) -> Result<Heard, String> {
     let p = p.clone();
     doze_os::task::apart("look", move || {
         if p.is_another_folders() {
             return Ok(Seen::Gone.into());
         }
-        let there = super::engine::found(&p.socket, &p.want)?;
+        let there = asks(&p.socket, &p.want)?;
         let its = there.filter(|v| p.want.container_elses(&v.request.labels).is_none());
         let heard = Heard::of_view(its.as_ref());
         let decides = Decides::of(&p.want);
@@ -275,7 +303,8 @@ async fn look(p: &ContainerPlanner) -> Result<Heard, String> {
 
 /// Looks at one container afresh (an event only says when), and has the stack say what it is.
 pub(super) async fn hear(engine: &doze_engine::Engine, p: &ContainerPlanner) {
-    if p.heard(look(p).await.unwrap_or_default()) {
+    let seen = look_by(p, super::engine::glimpsed).await;
+    if p.heard(seen.unwrap_or_default()) {
         engine.nudge();
     }
     super::unopened_run::begin(engine, p, super::unopened_run::GIVEN);

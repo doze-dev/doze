@@ -225,9 +225,8 @@ fn remember(
 ) {
     let config = doze_config::paths::clean(&ctx.cwd.join(&cfg.path)); // as Go's `filepath.Abs`
     let written = doze_projects::update(dir, |p| {
-        p.config = config.to_string_lossy().into_owned();
+        p.is_at(&config);
         p.name = cfg.stack();
-        doze_projects::moved::note_folder(p, &config);
         change(p);
     });
     if let Err(e) = written {

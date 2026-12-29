@@ -44,6 +44,8 @@ pub mod latest;
 pub mod let_go;
 mod list;
 #[cfg(unix)]
+mod look_again;
+#[cfg(unix)]
 mod look_into;
 #[cfg(not(unix))]
 #[path = "look_into_off.rs"]
@@ -157,7 +159,7 @@ pub use namesake::Holder;
 pub(crate) use request::volume_of;
 pub use request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, TRUST_LABEL, Want, name_of};
 pub(crate) use reset::AT_WORK;
-pub use settle::{cut_short, keep_off_stopped, stop_all_left, stop_soon};
+pub use settle::{StillUp, cut_short, keep_off_stopped, stop_all_left, stop_soon};
 pub use truth::{Asked, Seen};
 #[cfg(unix)]
 pub use truth_run::{after_verb, align, follow as follow_engine};
@@ -434,10 +436,7 @@ impl ContainerPlanner {
         let Some(p) = self.prepared() else {
             return Ok(None);
         };
-        if engine::is_gone(&self.socket, &p.id) {
-            return Ok(None);
-        }
-        engine::just_said_nothing(&self.socket).map_or(Ok(Some(p)), Err)
+        Ok((!engine::is_gone(&self.socket, &p.id)?).then_some(p))
     }
 
     /// The container gone from the engine, its volumes left for the next one, and which they are (blocking). It waits for one
@@ -538,23 +537,10 @@ impl ContainerPlanner {
 
     fn blocked_now(&self) -> Option<String> {
         self.uninstalled()
-            .or_else(|| self.piped())
+            .or_else(|| self.want.env_unread.clone())
             .or_else(|| self.half_reset())
             .or_else(|| self.taken())
             .or_else(|| Some(self.unfinished()?.refusal()))
-    }
-
-    /// Its `env_file` is no file. What a container gets is part of what it is made with, which is compared each time it is
-    /// looked at: a named pipe gives its variables only once.
-    fn piped(&self) -> Option<String> {
-        let at = std::path::Path::new(&self.want.env_file);
-        let other = std::fs::metadata(at).is_ok_and(|m| !m.is_file());
-        other.then(|| {
-            format!(
-                "its env_file {} is not a regular file, and a container's variables are read more than once\nfix: name a file, or give the variables in env",
-                at.display()
-            )
-        })
     }
 
     fn planned(&self, p: &engine::Prepared) -> Planned {
@@ -654,7 +640,7 @@ impl Planner for ContainerPlanner {
 ///
 /// One whose reset is not finished is left out: that was said when the daemon started, and its next wake makes it. So is one whose `env_file` cannot be read, which a wake says.
 pub fn prepare_all(all: &[Arc<ContainerPlanner>]) {
-    let can = |p: &&Arc<ContainerPlanner>| p.half_reset().is_none() && p.piped().is_none();
+    let can = |p: &&Arc<ContainerPlanner>| p.half_reset().is_none() && p.want.env_unread.is_none();
     for p in all.iter().filter(can) {
         let p = p.clone();
         doze_os::task::spawn(async move {
@@ -756,13 +742,11 @@ pub fn unfinished_noted(cfg: &Config) -> Vec<unfinished::Unfinished> {
 /// started for it.
 #[must_use]
 pub fn silent_engine(home: &std::path::Path) -> Option<String> {
-    /// A person waits for a list.
-    const GREETS_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
     let socket = engine_socket(home);
     if !doze_containers_client::daemon_runs(&socket) {
         return None;
     }
-    engine::silent(&socket, GREETS_WITHIN)
+    engine::silent(&socket, doze_containers_client::patience::HELLO_WITHIN)
 }
 
 impl crate::Daemon {

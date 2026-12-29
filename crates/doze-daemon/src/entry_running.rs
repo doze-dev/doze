@@ -141,11 +141,29 @@ pub(super) async fn settle_containers(
     for w in watching {
         w.abort();
     }
-    told.waits_for("what the containers engine still has up");
+    told.waits_for(crate::stopping::THE_ENGINES);
     let all = containers.now();
+    let owners = crate::container::for_modules::owners(d);
+    let up = crate::container::StillUp::of(&all, owners);
+    let run = d.inner.engine.stack().run_dir();
+    let stop = stop_containers(&all, &up, (d, owned), told);
+    up.handed_over(
+        &run,
+        &crate::container::engine_socket(&d.engine().stack().home),
+        stop,
+    )
+    .await;
+}
+
+async fn stop_containers(
+    all: &[Arc<crate::container::ContainerPlanner>],
+    up: &crate::container::StillUp,
+    (d, owned): (&crate::Daemon, tokio::task::JoinHandle<()>),
+    told: &crate::stopping::Stopping,
+) {
     let in_order = async {
-        crate::container::stop_all_left(&all).await;
-        crate::container::for_modules::stop_all(d, owned).await;
+        crate::container::stop_all_left(all, up).await;
+        crate::container::for_modules::stop_all(d, owned, up).await;
     };
     tokio::select! {
         biased;
@@ -156,11 +174,11 @@ pub(super) async fn settle_containers(
         "told to stop now: the containers engine is asked to stop what it still has up, and not waited for"
     ));
     // Another round: one whose turn had not come is asked for now, too.
-    let modules = crate::container::for_modules::stop_all_now(d);
-    let asked = async { tokio::join!(modules, crate::container::stop_all_left(&all)) };
+    let modules = crate::container::for_modules::stop_all_now(d, up);
+    let asked = async { tokio::join!(modules, crate::container::stop_all_left(all, up)) };
     // One that is still being stopped then is killed, as is every process of the stack.
     let cut = async {
-        crate::container::cut_short(&all).await;
+        crate::container::cut_short(all).await;
         std::future::pending::<()>().await;
     };
     let _ = tokio::time::timeout(ASKED_WITHIN, async {

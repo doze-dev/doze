@@ -8,6 +8,7 @@
 //! tests/fixtures holds records the Go code wrote.
 
 pub mod app;
+mod at;
 pub mod away;
 pub mod deleted;
 mod discover;
@@ -24,6 +25,7 @@ pub mod shared;
 pub mod start;
 mod write;
 
+pub use at::file_of;
 pub use discover::{DaemonPid, Running, daemon_pid, running};
 pub use paths::{StackKey, slug};
 pub use record::{Error, FILE_NAME, Project, Raw, SCHEMA, decode, decode_bytes, list, load};

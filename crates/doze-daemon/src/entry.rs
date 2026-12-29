@@ -330,13 +330,12 @@ fn say_line(line: String) {
     crate::say::say(format_args!("{line}"));
 }
 
-/// Waits until the daemon is asked to stop, or ends by itself (who decided that says why), and says so.
-async fn until_asked(stop: &mut doze_os::signal::Stop, daemon: &Daemon) {
-    let why = tokio::select! {
+/// Waits until the daemon is asked to stop, or ends by itself (who decided that says why); which it is, for its log.
+async fn until_asked(stop: &mut doze_os::signal::Stop, daemon: &Daemon) -> String {
+    tokio::select! {
         asked = stop.next() => asked.map_or_else(|e| format!(" ({e})"), |()| " (asked to)".into()),
         () = daemon.left() => String::new(),
-    };
-    crate::say::say(format_args!("stopping{why}"));
+    }
 }
 
 async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
@@ -396,8 +395,9 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     let (stack, socket) = (cfg.stack(), run.socket());
     let serving = serve(&daemon, &run)?;
     crate::say::say(format_args!("serving {stack} on {}", socket.display()));
-    until_asked(&mut stop, &daemon).await;
-    let stopping = crate::stopping::Stopping::begin(&engine, &run);
+    let why = until_asked(&mut stop, &daemon).await;
+    let mut say = || crate::say::say(format_args!("stopping{why}"));
+    let stopping = crate::stopping::Stopping::begin(&engine, &run, &mut say);
     daemon.closes();
     serving.stop();
     crate::admin::let_work_end(&daemon, WORK_WAIT, stopping.told_now(), &mut say_line).await;

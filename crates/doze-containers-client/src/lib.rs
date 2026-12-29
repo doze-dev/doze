@@ -46,7 +46,7 @@ pub use doze_containers_proto::{
 #[cfg(unix)]
 pub use doze_local::LocalStream;
 pub use error::ConnectError;
-pub use running::{daemon_pid, daemon_runs};
+pub use running::{daemon_pid, daemon_runs, machine_runs};
 
 /// The control socket in a run directory.
 #[must_use]

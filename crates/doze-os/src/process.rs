@@ -4,7 +4,7 @@
 
 use std::io;
 use std::process::ExitStatus;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Whether a process with this pid exists. On Unix a process owned by someone else counts (the signal-0 probe says
 /// `EPERM`: it exists). On Windows a process that has exited does not count even while some handle keeps its pid
@@ -20,7 +20,8 @@ pub fn alive_own(pid: u32) -> bool {
 }
 
 /// Runs `cmd` to its end and gives what it wrote, but not for longer than `most`: then it is killed. For the programs that
-/// say something of the system (`lsof`, `scutil`), which look at disks and ask services that may not answer.
+/// say something of the system (`lsof`, `scutil`), which look at disks and ask services that may not answer. One that waits
+/// for a dead disk does not even end when it is killed, and is not waited for here.
 ///
 /// # Errors
 /// It cannot be started, or took too long ([`io::ErrorKind::TimedOut`]).
@@ -32,6 +33,7 @@ pub fn output_within(cmd: &mut std::process::Command, most: Duration) -> io::Res
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()?;
+    let until = Instant::now() + most;
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     if let Some(mut out) = child.stdout.take() {
         std::thread::Builder::new()
@@ -43,10 +45,17 @@ pub fn output_within(cmd: &mut std::process::Command, most: Duration) -> io::Res
             })?;
     }
     let came = rx.recv_timeout(most);
-    if came.is_err() {
-        let _ = child.kill();
+    // It may have closed its output and go on.
+    while came.is_ok() && matches!(child.try_wait(), Ok(None)) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(1));
     }
-    let _ = child.wait();
+    if matches!(child.try_wait(), Ok(None)) {
+        let _ = child.kill();
+        let reap = move || drop(child.wait());
+        std::thread::Builder::new()
+            .name("doze-reap".into())
+            .spawn(reap)?;
+    }
     let all = came.map_err(|_| io::Error::from(io::ErrorKind::TimedOut))?;
     Ok(String::from_utf8_lossy(&all).into_owned())
 }

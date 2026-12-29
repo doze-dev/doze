@@ -223,7 +223,7 @@ async fn the_second_folder_does_nothing_to_the_container_of_the_first() {
     let r = crate::unary::off(&d, "db", false).await;
     assert!(r.is_ok(), "{r:?}");
     e.shutdown().await;
-    super::stop_all_left(std::slice::from_ref(&p)).await;
+    super::stop_all_left(std::slice::from_ref(&p), &Default::default()).await;
     only_looked(&fake, "up and down");
     assert_eq!(noted(&s), "first");
 }
@@ -427,7 +427,6 @@ fn what_another_block_made_is_not_taken_for_its_name() {
             let why = p.blocked();
             assert_eq!(why.is_some(), !whose.is_empty(), "{what} {labels}: {why:?}");
             assert_eq!(p.take().err(), why, "{what} {labels}: one rule");
-            assert_eq!(p.is_anothers(), what == "container" && why.is_some());
             only_looked(&fake, what);
             let Some(why) = why else {
                 continue;
@@ -468,7 +467,7 @@ async fn the_daemons_end_does_not_stop_another_blocks_container() {
         .await
         .unwrap();
     e.shutdown().await;
-    super::stop_all_left(std::slice::from_ref(&p)).await;
+    super::stop_all_left(std::slice::from_ref(&p), &Default::default()).await;
     only_looked(&fake, "the end");
 }
 

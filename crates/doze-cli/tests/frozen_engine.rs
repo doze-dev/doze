@@ -19,14 +19,19 @@ use doze_projects::StackKey;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+/// What the engine says of each container once it answers.
+const NONE_THERE: &str = r#"{"on": "container.inspect", "repeat": true, "frames": [{"err": {"code": "not-found", "message": "no such container"}}]}"#;
 /// More than the daemon's four blocking threads.
 const CONTAINERS: usize = 7;
 /// What has nothing to do with containers answers within this, on a machine with much to do.
 const AT_ONCE: Duration = Duration::from_secs(4);
+/// `status` asks the engine whether it answers, for as long as makes it silent.
+const ASKS_ENGINE: Duration = doze_containers_client::patience::HELLO_WITHIN;
 /// `up` asks the engine first whether a container would lose its data, for three seconds.
 const ASKS_OF_DATA: Duration = Duration::from_secs(4);
-/// What needs one says why it is not there within this: the hello's ten seconds, and the machine's own time.
-const SAYS_WITHIN: Duration = Duration::from_secs(18);
+/// What needs one says why it is not there within this: that question, a look of three seconds before the start and one
+/// after it, the start's own ten seconds, and the machine's time.
+const SAYS_WITHIN: Duration = Duration::from_secs(26);
 
 struct World {
     sb: fixture::Sandbox,
@@ -89,6 +94,7 @@ impl World {
         assert_eq!(code, Some(0), "{args:?}: {text}");
         let limit = match args {
             ["up", ..] => AT_ONCE + ASKS_OF_DATA,
+            ["status"] => AT_ONCE + ASKS_ENGINE,
             _ => AT_ONCE,
         };
         assert!(took < limit, "{args:?} took {took:?}: {text}");
@@ -107,6 +113,7 @@ fn one_that_hangs_from(op: &str, down: (&[&str], Duration)) {
     let all = ["up"].into_iter().chain(names.iter().map(String::as_str));
     let from = Instant::now();
     let waiting = w.begin(&all.collect::<Vec<_>>());
+    let waiting = std::thread::spawn(move || (waiting.wait_with_output().unwrap(), from.elapsed()));
     std::thread::sleep(Duration::from_millis(700));
     for args in [&["status"][..], &["task", "hi"], &["sleep", "web"]] {
         w.at_once(args);
@@ -115,30 +122,53 @@ fn one_that_hangs_from(op: &str, down: (&[&str], Duration)) {
         "the containers engine runs (pid {}) but does not answer",
         std::process::id()
     );
+    // This engine is the test's own process, on every system one that no service starts again.
+    let way = format!("kill -9 {} ends it", std::process::id());
     if op == "hello" {
         for args in [&["status"][..], &["why", "c0"]] {
             let (_, text, _) = w.doze(args);
-            assert!(text.contains(&said) && text.contains("kill -9"), "{text}");
+            assert!(text.contains(&said) && text.contains(&way), "{text}");
         }
     }
-    let up = waiting.wait_with_output().unwrap();
+    let (up, took) = waiting.join().unwrap();
     let text = String::from_utf8_lossy(&up.stderr).into_owned();
     assert!(!up.status.success() && text.contains(&said), "{text}");
-    assert!(from.elapsed() < SAYS_WITHIN, "{:?}: {text}", from.elapsed());
+    assert!(took < SAYS_WITHIN, "{took:?}: {text}");
     let (down, within) = down;
     let (code, text, took) = w.doze(down);
-    assert_eq!(code, Some(0), "{text}");
     assert!(took < within, "{took:?}: {text}");
+    // Nobody saw a container stop: that is no success, and they are named.
+    assert_eq!(code, Some(1), "{text}");
+    for says in ["may run on", "shop-c0", "is not known", "does not answer"] {
+        assert!(text.contains(says), "{says}: {text}");
+    }
+    assert!(!text.contains("doze stopped"), "{text}");
+    if down.contains(&"--json") {
+        let said: serde_json::Value =
+            serde_json::from_str(&text[text.find("{\n").unwrap()..]).unwrap();
+        let blocks = said["error"]["blocks"].as_array().unwrap();
+        let state = |name| blocks.iter().find(|b| b["name"] == name).unwrap()["state"].clone();
+        assert_eq!(
+            (state("c0"), state("web")),
+            ("not known".into(), "stopped".into())
+        );
+    }
+    // Once it answers again the next one knows, and there is nothing left to do.
+    w.engine.answer(NONE_THERE).unwrap();
+    w.engine.let_go(op);
+    let (code, text, _) = w.doze(&["down"]);
+    assert_eq!(code, Some(0), "{text}");
 }
 
 #[test]
 fn one_that_greets_nobody_takes_down_nothing_else() {
-    one_that_hangs_from("hello", (&["down"], SAYS_WITHIN));
+    let both = SAYS_WITHIN + Duration::from_secs(5);
+    one_that_hangs_from("hello", (&["down"], both));
 }
 
 #[test]
 fn one_that_greets_and_says_no_more_takes_down_nothing_else() {
-    // Told to stop now, it does not wait for the engine to be given up either.
-    let now = (&["down", "--now"][..], Duration::from_secs(9));
+    // Told to stop now, it does not wait for the engine to be given up either: 3 s for its stops, 5 s for a last look.
+    let now = (&["--json", "down", "--now"][..], Duration::from_secs(14));
     one_that_hangs_from("container.inspect", now);
 }

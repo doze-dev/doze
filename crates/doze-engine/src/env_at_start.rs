@@ -8,7 +8,7 @@ use crate::engine::Engine;
 use std::collections::BTreeMap;
 use std::io::{self, Read as _};
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 /// How often a pipe is looked at.
 const LOOK: Duration = Duration::from_millis(50);
@@ -29,9 +29,9 @@ pub(crate) async fn read(
     match std::fs::metadata(path) {
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(err) => return Err(not_read(err.to_string())),
-        Ok(m) if m.is_file() => {
-            let text = std::fs::read_to_string(path).map_err(|err| not_read(err.to_string()))?;
-            return Ok(Some(doze_os::dotenv::parse(&text)));
+        Ok(m) if m.is_file() || doze_os::dotenv::is_null(&m) => {
+            let read = doze_os::dotenv::read(path);
+            return read.map(Some).map_err(|err| not_read(err.to_string()));
         }
         Ok(_) => {}
     }
@@ -40,26 +40,28 @@ pub(crate) async fn read(
         "waiting for somebody to write to its env_file {}, which is a named pipe",
         path.display()
     );
+    let since = SystemTime::now();
     let come = piped(pipe);
     tokio::pin!(come);
     let limit = crate::steps::STEP_LIMIT;
     let said = async {
         tokio::time::sleep(SAID_AFTER).await;
-        let _at = e.at(name, waits);
+        let _at = e.at_since(name, waits, since);
         tokio::time::sleep(limit).await;
     };
-    let text = tokio::select! {
-        text = &mut come => text.map_err(|err| not_read(err.to_string()))?,
+    let all = tokio::select! {
+        all = &mut come => all.map_err(|err| not_read(err.to_string()))?,
         () = said => return Err(not_read(format!(
             "it is a named pipe, and nobody wrote all of it within {}",
             crate::spoken::duration(limit)
         ))),
     };
-    Ok(Some(doze_os::dotenv::parse(&text)))
+    let read = doze_os::dotenv::of_bytes(all);
+    read.map(Some).map_err(|err| not_read(err.to_string()))
 }
 
 /// All that is written to `pipe`, which does not wait by itself, until its last writer closed it.
-async fn piped(mut pipe: std::fs::File) -> io::Result<String> {
+async fn piped(mut pipe: std::fs::File) -> io::Result<Vec<u8>> {
     let mut all = Vec::new();
     let mut some = [0; 4096];
     let mut written_to = false;
@@ -85,8 +87,7 @@ async fn piped(mut pipe: std::fs::File) -> io::Result<String> {
             Err(err) => return Err(err),
         }
     }
-    // Its own words would quote what they stand beside.
-    String::from_utf8(all).map_err(|_| io::Error::other("what is written to it is not text"))
+    Ok(all)
 }
 
 #[cfg(all(test, unix))]

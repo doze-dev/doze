@@ -258,11 +258,14 @@ impl<'a> Loader<'a, '_> {
         self.refuse_args(Kind::Container, &what, &r.body)?;
         let i = self.container(cfg, r, &r.body)?;
         let env_file = i.container().map(|c| c.env_file.clone());
-        Ok(SharedSettings::of(&i).map(|settings| SharedContainer {
-            name: name.to_owned(),
-            settings,
-            env_file: env_file.unwrap_or_default(),
-        }))
+        Ok(
+            SharedSettings::of(&i).map(|(settings, unread)| SharedContainer {
+                name: name.to_owned(),
+                settings,
+                env_file: env_file.unwrap_or_default(),
+                unread,
+            }),
+        )
     }
 }
 

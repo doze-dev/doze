@@ -91,7 +91,10 @@ fn names_of(cwd: &Path, flag: Option<&Path>) -> Vec<PathBuf> {
             let at = doze_config::paths::clean(&cwd.join(flag));
             vec![at.join(CONFIG), at]
         }
-        None => cwd.ancestors().map(|dir| dir.join(CONFIG)).collect(),
+        None => cwd
+            .ancestors()
+            .flat_map(|dir| [dir.join(CONFIG), dir.to_path_buf()])
+            .collect(),
     }
 }
 
@@ -100,7 +103,12 @@ fn recorded(home: &Path, names: &[PathBuf]) -> Option<(PathBuf, StackKey)> {
     let all = doze_projects::list(home);
     names.iter().find_map(|name| {
         let its = all.iter().find(|p| same_name(Path::new(&p.config), name))?;
-        Some((PathBuf::from(&its.config), StackKey::new(its.dir())))
+        // An older doze wrote down the folder that -c named.
+        let mut config = PathBuf::from(&its.config);
+        if config.extension().is_none_or(|e| e != "hcl") {
+            config.push(CONFIG);
+        }
+        Some((config, StackKey::new(its.dir())))
     })
 }
 
@@ -132,10 +140,14 @@ mod tests {
     #[test]
     fn a_project_is_found_by_its_name_from_any_folder_in_it() {
         let home = tempfile::tempdir().unwrap();
-        for (slug, at) in [("shop-1", "/none/shop"), ("api-2", "/none/shop/api")] {
+        for (slug, at) in [
+            ("shop-1", "/none/shop/doze.hcl"),
+            ("api-2", "/none/shop/api/doze.hcl"),
+            ("old-3", "/none/old"),
+        ] {
             let dir = home.path().join("projects").join(slug);
             std::fs::create_dir_all(&dir).unwrap();
-            let record = format!("{{\"schema\": 1, \"config\": \"{at}/doze.hcl\"}}");
+            let record = format!("{{\"schema\": 1, \"config\": \"{at}\"}}");
             std::fs::write(dir.join(doze_projects::FILE_NAME), record).unwrap();
         }
         let slug = |cwd: &str, flag: Option<&str>| {
@@ -148,5 +160,11 @@ mod tests {
         let file = Some("../shop/doze.hcl");
         assert_eq!(slug("/none/other", file).as_deref(), Some("shop-1"));
         assert_eq!(slug("/none/other", None), None);
+        for (cwd, flag) in [("/none/old/src", None), ("/", Some("/none/old"))] {
+            assert_eq!(slug(cwd, flag).as_deref(), Some("old-3"));
+            let names = names_of(Path::new(cwd), flag.map(Path::new));
+            let (config, _) = recorded(home.path(), &names).unwrap();
+            assert_eq!(config, Path::new("/none/old/doze.hcl"));
+        }
     }
 }

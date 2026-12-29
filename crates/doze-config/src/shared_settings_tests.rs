@@ -56,7 +56,7 @@ fn with(edit: impl FnOnce(&mut Instance, &mut Container)) -> SharedSettings {
     let mut c = i.container().unwrap().clone();
     edit(&mut i, &mut c);
     i.spec = Spec::Container(Box::new(c));
-    SharedSettings::of(&i).unwrap()
+    SharedSettings::of(&i).unwrap().0
 }
 
 fn plain() -> SharedSettings {
@@ -171,7 +171,7 @@ fn they_come_back_from_json_and_make_the_container_they_were() {
         (Kind::Container, "postgres-18", 6000, Transport::Both, true)
     );
     assert_eq!(i.sleep.after, Duration::from_secs(60));
-    assert_eq!(SharedSettings::of(&i).unwrap(), s);
+    assert_eq!(SharedSettings::of(&i).unwrap().0, s);
     assert!(back.instance("Postgres").is_err());
     // A record from before a setting was there.
     let old: SharedSettings = serde_json::from_str("{\"container\":{\"image\":\"a\"}}").unwrap();

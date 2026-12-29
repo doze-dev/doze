@@ -19,6 +19,8 @@ pub const CONTROL_SOCKET: &str = "engine.sock";
 pub const DOCKER_SOCKET: &str = "docker.sock";
 /// The lock the engine's daemon holds in a run directory for as long as it lives ([`crate::daemon_runs`]).
 pub const DAEMON_LOCK: &str = "daemon.lock";
+/// The lock that the process of the engine's virtual machine holds in a run directory, on macOS ([`crate::machine_runs`]).
+pub const MACHINE_LOCK: &str = "vmm.lock";
 /// The longest path a Unix socket may have on macOS (`sun_path` is 104 bytes with its terminating zero).
 pub const MAX_SOCKET_PATH: usize = 103;
 /// A Linux engine's data directory.

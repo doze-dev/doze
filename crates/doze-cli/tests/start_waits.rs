@@ -117,7 +117,8 @@ fn a_pipe_of_a_container_is_refused_and_not_opened(w: &World) {
         code != Some(0) && took < Duration::from_secs(8),
         "{took:?}: {text}"
     );
-    assert!(text.contains("env.pipe is not a regular file"), "{text}");
+    let why = "env.pipe cannot be read: it is not a regular file";
+    assert!(text.contains(why), "{text}");
     // Lint does not call a pipe that is there missing.
     let (_, lint, _) = w.doze(&["lint"]);
     assert!(!lint.contains("does not exist"), "{lint}");

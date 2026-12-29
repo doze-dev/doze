@@ -170,7 +170,7 @@ fn one_that_takes_too_long_is_killed() {
         let first = answer("container.inspect", &view(phase));
         let kill = answer("container.signal", r#"{"ok": {"done": {}}}"#);
         let fake = engine(&s, &[first, kill]);
-        super::engine::kill_if_up(fake.socket(), NAME).unwrap();
+        super::engine::kill_if(fake.socket(), NAME, |_| true).unwrap();
         let mut want = vec!["container.inspect"];
         if kills {
             want.push("container.signal");
@@ -183,7 +183,7 @@ fn one_that_takes_too_long_is_killed() {
     let first = answer("container.inspect", &view("running"));
     let kill = answer("container.signal", &err("conflict", "not running"));
     let fake = engine(&s, &[first, kill]);
-    super::engine::kill_if_up(fake.socket(), NAME).unwrap();
+    super::engine::kill_if(fake.socket(), NAME, |_| true).unwrap();
 }
 
 /// `doze down --now` asks the engine for the short stop itself, and goes on although that one is not over.
@@ -210,6 +210,35 @@ async fn one_told_to_stop_now_has_two_seconds_in_the_engine() {
     fake.let_go("container.stop");
 }
 
+/// A container that has the block's name and is not doze's is neither stopped nor killed, however much of a hurry there is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_that_is_somebody_elses_is_not_cut_short() {
+    use super::reset_tests::{DB, OURS, always, done, made, planner, start};
+    let s = super::reset_tests::Scratch::new("elses-now");
+    let p = planner(&s.0, DB);
+    let mut up = made(OURS, "shop-db", &serde_json::json!({}));
+    up["ok"]["container"]["phase"] = "running".into();
+    let answers = [
+        always("container.inspect", &up),
+        always("container.stop", &done()),
+        always("container.signal", &done()),
+    ];
+    let fake = start(&s.0, &answers);
+    let all = [p];
+    super::stop_soon(&all).await;
+    super::cut_short(&all).await;
+    let ops = fake.ops();
+    assert!(
+        ops.iter().filter(|o| *o == "container.inspect").count() >= 2,
+        "{ops:?}"
+    );
+    assert!(
+        !ops.iter()
+            .any(|o| o == "container.stop" || o == "container.signal"),
+        "{ops:?}"
+    );
+}
+
 /// The stop that takes too long keeps its turn (`ends.rs`), and the kill does not wait for it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_kill_does_not_wait_for_the_stop_it_cuts_short() {
@@ -228,7 +257,8 @@ async fn the_kill_does_not_wait_for_the_stop_it_cuts_short() {
     );
     fake.hold("container.stop");
     let all = [p];
-    let stops = super::stop_all_left(&all);
+    let up_of = super::StillUp::default();
+    let stops = super::stop_all_left(&all, &up_of);
     let cut = super::cut_short(&all);
     let since = std::time::Instant::now();
     tokio::select! {
@@ -238,4 +268,28 @@ async fn the_kill_does_not_wait_for_the_stop_it_cuts_short() {
     assert!(since.elapsed() < std::time::Duration::from_secs(10));
     assert!(fake.ops().contains(&"container.signal".to_owned()));
     fake.let_go("container.stop");
+}
+
+/// What the engine refuses to stop at the daemon's end is written down for the next `up` or `down`, and what it stopped is
+/// not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_does_not_stop_is_handed_over() {
+    use super::truth_run_tests::{Scratch, always, two};
+    let s = Scratch::new("hand-over");
+    let (fake, all) = two(&s);
+    let frame = |line: &str| serde_json::from_str::<serde_json::Value>(line).unwrap();
+    let refuses = [frame(&err("internal", "the VM is busy"))];
+    fake.answer(&always("container.stop", NAME, &refuses))
+        .unwrap();
+    let stops = [frame(&view("exited"))];
+    fake.answer(&always("container.stop", "post-push", &stops))
+        .unwrap();
+    let run = s.0.join("data/run");
+    std::fs::create_dir_all(&run).unwrap();
+    // Those of a module instance that nobody stops here.
+    let up = super::StillUp::of(&all, vec!["kube/dev.post".to_owned()]);
+    let stop = super::stop_all_left(&all, &up);
+    up.handed_over(&run, fake.socket(), stop).await;
+    let left = crate::not_stopped::names(&run);
+    assert_eq!(left, [NAME, "the containers of kube/dev.post"]);
 }

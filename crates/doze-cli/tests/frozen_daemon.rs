@@ -99,6 +99,14 @@ fn a_daemon_that_does_not_react_is_ended_by_down_now() {
         "{}",
         status.stderr
     );
+    // What it costs is said before it is done, by both, though nobody knows what runs.
+    let costs = "unsaved data may be lost";
+    assert!(status.stderr.contains(costs), "{}", status.stderr);
+    let costs = "what it had not saved yet may be lost";
+    assert!(down.stderr.contains(costs), "{}", down.stderr);
+    // And nobody is told to run what they are running.
+    let again = down.stderr.contains("doze down --now ends it");
+    assert!(!again, "{}", down.stderr);
     assert_eq!(down.code, 0, "{}", down.stderr);
     assert!(took < Duration::from_secs(40), "{took:?}: {}", down.stderr);
     assert!(

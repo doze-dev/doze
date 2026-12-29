@@ -95,13 +95,13 @@ enum Stop {
     After(String),
 }
 
-/// The doze.hcl the stack's record names.
+/// The doze.hcl the stack's record names, or its folder when all of that is read.
 fn recorded(key: &StackKey) -> Result<String, Stop> {
     doze_projects::load(key.dir())
         .ok()
         .flatten()
-        .map(|p| p.config)
-        .filter(|c| !c.is_empty())
+        .filter(|p| !p.config.is_empty())
+        .map(|p| p.starts_with().to_string_lossy().into_owned())
         .ok_or_else(|| {
             Stop::Before(
                 "its record names no doze.hcl to start it with; doze down, then doze up, moves it"
@@ -162,10 +162,7 @@ fn one(key: &StackKey, exe: &Path, home: &Path) -> Result<Woke, Stop> {
     };
     // As `doze up` does it: the first that a doze from before this has of it. The start is what matters here.
     let _ = doze_projects::update(key.dir(), |p| {
-        if p.config.is_empty() {
-            p.config.clone_from(&config);
-        }
-        doze_projects::moved::note_folder(p, Path::new(&config));
+        p.is_at(Path::new(&config));
     });
     ctl::start(&run, &start).map_err(|e| {
         Stop::After(format!(
