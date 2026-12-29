@@ -19,6 +19,8 @@ use crate::stack::lock;
 use doze_projects::StackKey;
 
 mod browse;
+#[cfg(unix)]
+mod dial;
 mod power_off;
 mod settings;
 mod shell;

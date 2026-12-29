@@ -30,7 +30,7 @@ impl Hub {
             Err(doze_control::Error::Timeout(_)) if self.waits_for_image(key, verb, target) => {
                 return Ok(());
             }
-            done => done?,
+            done => done.map_err(|e| goes_on(verb, target, e))?,
         }
         self.stack_followed(key, verb, target)
             .map_err(Error::NotDone)
@@ -53,10 +53,17 @@ impl Hub {
         resource: &str,
         input: &str,
     ) -> Result<String, Error> {
-        Ok(self
+        let said = self
             .live_client(key)?
             .dial()?
-            .admin(inst, action, resource, input)?)
+            .admin(inst, action, resource, input);
+        said.map_err(|e| match e {
+            doze_control::Error::Timeout(limit) => Error::StillRunning(format!(
+                "{inst} is still at it after {} s and goes on",
+                limit.as_secs()
+            )),
+            e => e.into(),
+        })
     }
 
     /// What a reset of the container block `name` would delete and leave. A refusal (its volume mounted elsewhere,
@@ -123,10 +130,31 @@ pub(super) fn resettable(
     }
 }
 
+/// A verb the daemon did not answer in time goes on: a slow app is still starting, a long task still runs.
+pub(super) fn goes_on(verb: Verb, target: &str, e: doze_control::Error) -> Error {
+    let doze_control::Error::Timeout(limit) = e else {
+        return e.into();
+    };
+    let doing = match verb {
+        Verb::Wake | Verb::Up | Verb::On => "starting",
+        Verb::Restart => "restarting",
+        Verb::Sleep | Verb::Off => "stopping",
+        _ => "running",
+    };
+    let who = match target {
+        "" => "the stack is".to_owned(),
+        name => format!("{name} is"),
+    };
+    let secs = limit.as_secs();
+    Error::StillRunning(format!(
+        "{who} still {doing} after {secs} s; it goes on, and the page shows when it is done"
+    ))
+}
+
 /// A reset the daemon did not answer in time goes on: it did not fail, and what it deletes may be gone already.
 fn unanswered(name: &str, e: doze_control::Error) -> Error {
     match e {
-        doze_control::Error::Timeout(limit) => Error::NotDone(format!(
+        doze_control::Error::Timeout(limit) => Error::StillRunning(format!(
             "the reset of {name} is not done after {}s and goes on: {name} is back in the run when it ends; if it stays off, `doze reset {name}` finishes it",
             limit.as_secs()
         )),
@@ -139,10 +167,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_verb_that_takes_long_is_still_running_and_did_not_fail() {
+        let late = |verb, name| goes_on(verb, name, doze_control::Error::Timeout(VERB_TIMEOUT));
+        let said = late(Verb::Task, "seed");
+        assert!(
+            matches!(&said, Error::StillRunning(s) if s.starts_with("seed is still running after 30 s"))
+        );
+        let said = late(Verb::Wake, "").to_string();
+        assert!(said.starts_with("the stack is still starting"), "{said}");
+        let refused = doze_control::Error::Refused("no".into());
+        assert_eq!(goes_on(Verb::Wake, "db", refused).to_string(), "no");
+    }
+
+    #[test]
     fn a_reset_that_takes_long_is_not_said_to_have_failed() {
         let late = unanswered("db", doze_control::Error::Timeout(RESET_TIMEOUT));
         assert!(
-            matches!(&late, Error::NotDone(said) if said.contains("not done after 120s and goes on"))
+            matches!(&late, Error::StillRunning(said) if said.contains("not done after 120s and goes on"))
         );
         let refused = doze_control::Error::Refused("no".into());
         assert_eq!(unanswered("db", refused).to_string(), "no");

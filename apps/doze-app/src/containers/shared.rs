@@ -250,6 +250,7 @@ impl ContainersView {
                 match asked {
                     Ok(Some(did)) => v.say(did, cx),
                     Ok(None) => {}
+                    Err(doze_desk::Error::StillRunning(said)) => v.say(said, cx),
                     Err(e) => {
                         let name = v.row_name(&key);
                         let why = doze_display::humanise(&e.to_string()).to_owned();

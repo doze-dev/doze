@@ -101,6 +101,24 @@ fn exited(code: i32) -> Value {
     json!({ "event": e })
 }
 
+/// A shell without a prompt is open all the same: the page does not say "opening" until its first word.
+#[test]
+fn a_shell_that_says_nothing_opens() {
+    let run = run_dir("quiet");
+    let exec = line(
+        "container.exec",
+        json!({}),
+        json!([{"ok": {"stream": "T2"}}]),
+    );
+    // Nothing is scripted for T2: the engine holds it open and silent.
+    let engine = FakeEngine::start(&run, &script(&[exec], "")).unwrap();
+    let h = hub(&engine, &run);
+    until("connected", || h.engine().reach == Reach::Connected);
+    let (link, asked) = (h.container_shell("blog-api-1", (100, 30)), Instant::now());
+    assert_eq!(next(&link.from), ShellOut::Began("bash".into()));
+    assert!(asked.elapsed() > Duration::from_secs(2), "it was not quiet");
+}
+
 #[test]
 fn bash_is_tried_first_then_sh_and_the_engine_says_how_it_ended() {
     let run = run_dir("sh");

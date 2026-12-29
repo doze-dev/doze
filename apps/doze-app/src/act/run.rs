@@ -123,7 +123,7 @@ impl Acts {
                     let _after = Looks(hub.clone());
                     // What a reset deleted and left, to say when it is done.
                     let mut did = None;
-                    for t in &targets {
+                    for (i, t) in targets.iter().enumerate() {
                         let mut verbs = vec![verb];
                         if verb == Verb::On {
                             verbs.push(Verb::Wake);
@@ -138,11 +138,19 @@ impl Acts {
                             if let Err(e) = ran {
                                 // A sleep the engine did not follow says what is wrong and what to do on its own,
                                 // whole: no "sleep mail failed:" before it to push the fix out of the toast.
-                                if let doze_desk::Error::NotDone(said) = &e {
-                                    return Err(said.clone());
+                                match &e {
+                                    doze_desk::Error::NotDone(said) => {
+                                        return Err((said.clone(), true));
+                                    }
+                                    doze_desk::Error::StillRunning(said) => {
+                                        let rest = targets.get(i + 1..).unwrap_or_default();
+                                        return Err((goes_on(said, rest), false));
+                                    }
+                                    _ => {}
                                 }
                                 let what = format!("{} {t}", v.as_str());
-                                return Err(format!("{} failed: {}", what.trim_end(), said(&e, v)));
+                                let said = format!("{} failed: {}", what.trim_end(), said(&e, v));
+                                return Err((said, true));
                             }
                         }
                     }
@@ -154,7 +162,7 @@ impl Acts {
                     a.doing.remove(b);
                 }
                 match done {
-                    Err(f) => a.say(f, true, cx),
+                    Err((said, bad)) => a.say(said, bad, cx),
                     Ok(Some(did)) => a.say(did, false, cx),
                     Ok(None) => cx.notify(),
                 }
@@ -310,6 +318,9 @@ impl Acts {
                 .aside(move || match hub.admin(&k, &inst, &id, &resource, &input) {
                     Ok(out) if out.is_empty() => (format!("{label} done"), false),
                     Ok(out) => (out, false),
+                    Err(doze_desk::Error::StillRunning(said)) => {
+                        (format!("{label}: {said}"), false)
+                    }
                     Err(e) => (
                         format!("{label}: {}", words::humanise(&e.to_string())),
                         true,
@@ -380,6 +391,14 @@ impl Drop for Looks {
     fn drop(&mut self) {
         self.0.refresh();
     }
+}
+
+/// What is said of a verb that goes on, and of the others it was meant for, which wait for it in order and were not asked.
+fn goes_on(said: &str, rest: &[String]) -> String {
+    if rest.is_empty() {
+        return said.to_owned();
+    }
+    format!("{said}. Not asked yet: {}", rest.join(", "))
 }
 
 /// A verb's failure in a sentence: the daemon's refusal as Go words it, an older daemon as Go explains it.

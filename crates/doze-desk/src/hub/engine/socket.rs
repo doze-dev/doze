@@ -10,7 +10,7 @@ use doze_containers_client::control::{Answer, EventKind, Op};
 use doze_containers_client::{Client, Fault};
 use doze_containers_view::fold::Snapshot;
 
-use super::now_ms;
+use super::{dial, now_ms};
 use crate::changed::{Changed, Parts};
 use crate::coalesce::Input;
 use crate::containers::Reach;
@@ -24,20 +24,11 @@ const REDIAL_MAX: Duration = Duration::from_secs(30);
 /// How often the meters are sampled while a window shows, in milliseconds.
 const STATS_EVERY_MS: u32 = 2000;
 
-fn who() -> (&'static str, &'static str) {
-    ("app", env!("CARGO_PKG_VERSION"))
-}
-
-fn connect(socket: &Path) -> Option<Client> {
-    let (name, version) = who();
-    Client::connect_as(socket, name, version).ok()
-}
-
 /// One connection's life: from where the app's model left (`next`), or from the engine read whole when it has
 /// nothing yet or the engine no longer holds that far back, then every event until the engine goes or the hub does.
 /// A list is read on a new connection only, and only when resuming cannot be exact (`Client::follow`).
 fn follow(weak: &Weak<Shared>, socket: &Path) -> bool {
-    let Some(mut c) = connect(socket) else {
+    let Ok(mut c) = dial::follow(socket) else {
         return false;
     };
     let next = {
@@ -161,7 +152,7 @@ fn meter(weak: &Weak<Shared>, socket: &Path) {
         let watching =
             !lock(&shared.inner).hidden && lock(&shared.engine).reach == Reach::Connected;
         drop(shared);
-        if watching && let Some(mut c) = connect(socket) {
+        if watching && let Ok(mut c) = dial::follow(socket) {
             // The VM's footprint comes in each sample (a sample comes only while the VM is awake).
             let _ = c.stats(Some(STATS_EVERY_MS), |_, sample| {
                 let Some(shared) = weak.upgrade() else {
@@ -216,8 +207,7 @@ pub(super) fn start(shared: &Arc<Shared>, socket: &Path) {
 /// events (a volume removed, a clean-up's images): nothing is read again here.
 pub(super) fn ask(socket: &Path, op: Op) -> Result<Answer, String> {
     crate::drawing::not_here("the engine is asked");
-    let (name, version) = who();
-    let mut c = Client::connect_as(socket, name, version).map_err(|e| e.to_string())?;
+    let mut c = dial::act(socket)?;
     c.call(op).map_err(|f| f.message)
 }
 
@@ -228,8 +218,7 @@ pub(super) fn inspect(socket: &Path, name: &str) -> Option<doze_containers_view:
     if !daemon_runs(socket) {
         return None;
     }
-    let (who, version) = who();
-    let mut c = Client::connect_as(socket, who, version).ok()?;
+    let mut c = dial::look(socket).ok()?;
     match c.call(Op::ContainerInspect {
         container: name.to_owned(),
     }) {
@@ -251,8 +240,7 @@ pub(super) fn log(
     if !daemon_runs(socket) {
         return Err("the containers engine is not running".to_owned());
     }
-    let (name, version) = who();
-    let mut c = Client::connect_as(socket, name, version).map_err(|e| e.to_string())?;
+    let mut c = dial::look(socket)?;
     let op = Op::ContainerLogs {
         container: container.to_owned(),
         follow: false,

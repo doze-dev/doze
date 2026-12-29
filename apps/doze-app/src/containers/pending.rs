@@ -34,14 +34,14 @@ impl ContainersView {
         self.refresh(cx);
     }
 
-    /// Reads the asks against what the engine says now: done ones leave quietly, late ones through the failure path.
+    /// Reads the asks against what the engine says now: done ones leave quietly, late ones are said to go on.
     pub(super) fn settle(&mut self, state: &EngineState, cx: &mut Context<Self>) {
         if self.acts.is_empty() {
             return;
         }
         for s in self.acts.settle(&state.containers, self.hub.now_ms()) {
             if let Some(said) = s.said() {
-                self.fail(said, cx);
+                self.say(said, cx);
             }
         }
     }

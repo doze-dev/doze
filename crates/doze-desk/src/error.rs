@@ -24,6 +24,9 @@ pub enum Error {
     /// The daemon answered with an error, or the connection failed.
     #[error(transparent)]
     Control(#[from] doze_control::Error),
+    /// The daemon had not answered in time, and goes on: nothing failed. What to say.
+    #[error("{0}")]
+    StillRunning(String),
     /// The daemon said done, and the containers engine says otherwise (a stack's container still awake after its
     /// sleep or off): what to say, in doze-containers-view's words.
     #[error("{0}")]
