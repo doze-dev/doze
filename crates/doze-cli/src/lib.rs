@@ -162,23 +162,25 @@ fn wrong_word(e: &clap::Error) -> String {
 
 /// What somebody who comes from another tool means by `word` after `typed`: what does it here, and the command. The word
 /// that is spelt most like it does something else (`restore` for `stop`).
-fn meant(typed: &str, word: &str) -> Option<(&'static str, &'static str)> {
-    match (typed, word) {
-        ("doze", "stop") => Some((
+fn meant(typed: &str, word: &str) -> Option<(String, String)> {
+    if let Some(under) = typed.strip_prefix("doze containers") {
+        let inv = doze_containers_cli::Invocation::doze();
+        let e = doze_containers_cli::elsewhere(under.trim(), word, &inv)?;
+        return Some((e.what, e.fix));
+    }
+    let (what, cmd) = match (typed, word) {
+        ("doze", "stop") => (
             "doze down stops this project; doze sleep only puts it to sleep",
             "doze down",
-        )),
-        ("doze", "start") => Some(("doze up starts this project", "doze up")),
-        ("doze", "rm" | "remove" | "delete") => Some((
+        ),
+        ("doze", "start") => ("doze up starts this project", "doze up"),
+        ("doze", "rm" | "remove" | "delete") => (
             "a service goes when its block is taken out of doze.hcl; doze reset deletes the data of one, and asks first",
             "doze reset <name>",
-        )),
-        ("doze containers", "rmi") => Some((
-            "doze containers clean deletes the images that no container uses, and asks first",
-            "doze containers clean",
-        )),
-        _ => None,
-    }
+        ),
+        _ => return None,
+    };
+    Some((what.to_owned(), cmd.to_owned()))
 }
 
 /// The command under `typed` that `word` is a misspelling of.

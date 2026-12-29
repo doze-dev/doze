@@ -14,6 +14,9 @@ mod env_file;
 mod ids_tests;
 mod install;
 mod install_plan;
+mod kill;
+#[cfg(test)]
+mod kill_tests;
 mod launchd_plan;
 pub(crate) mod leaving;
 mod limits;
@@ -31,6 +34,7 @@ mod open;
 mod pin;
 mod power;
 mod request;
+mod rmi;
 mod run;
 #[cfg(test)]
 mod scripted;
@@ -175,6 +179,8 @@ fn verb(x: &mut Run<'_, '_>, c: &Containers) -> Outcome {
         Some(ContainersCmd::On(s)) => shared::only(x, SharedAct::On, s),
         Some(ContainersCmd::Reset(s)) => shared::only(x, SharedAct::Reset, s),
         Some(ContainersCmd::Rm(r)) => verbs::rm(x, r),
+        Some(ContainersCmd::Kill(k)) => kill::kill(x, k),
+        Some(ContainersCmd::Rmi(i)) => rmi::rmi(x, i),
         Some(ContainersCmd::Pull(p)) => verbs::pull(x, p),
         Some(ContainersCmd::Images) => verbs::images(x),
         Some(ContainersCmd::Volume(v)) => volumes::run(x, v),

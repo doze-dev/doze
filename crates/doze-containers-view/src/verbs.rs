@@ -36,6 +36,10 @@ pub enum Did {
     Slept,
     /// `sleep NAME` of one asleep already.
     WasAsleep,
+    /// `kill NAME`.
+    Killed,
+    /// `kill -s SIGNAL NAME` with a signal that does not end every program.
+    Signalled,
     /// `stop NAME` of a doze stack's: its stack's daemon turned it off (`doze off <block>`).
     TurnedOff,
 }
@@ -54,15 +58,19 @@ impl Did {
             Did::Removed => "removed",
             Did::Slept => "went to sleep",
             Did::WasAsleep => "was already asleep",
+            Did::Killed => "killed",
+            Did::Signalled => "was sent the signal",
             Did::TurnedOff => "turned off",
         }
     }
 
     const fn look(self) -> Look {
         match self {
-            Did::Started | Did::Woke | Did::WasRunning | Did::Restarted => Look::Awake,
+            Did::Started | Did::Woke | Did::WasRunning | Did::Restarted | Did::Signalled => {
+                Look::Awake
+            }
             Did::Stopped | Did::WasStopped | Did::Slept | Did::WasAsleep => Look::Asleep,
-            Did::Removed | Did::TurnedOff => Look::Off,
+            Did::Removed | Did::TurnedOff | Did::Killed => Look::Off,
         }
     }
 }
@@ -178,6 +186,29 @@ pub fn no_terminal(verb: &str) -> Problem {
     .fix(format!(
         "leave out -t: `{verb} -i` passes the input on as it is"
     ))
+}
+
+/// `kill NAME` refused before it is asked for (`ends`: no program goes on after the signal): there is no process, or a
+/// doze stack's daemon runs the container and would take its end for a crash.
+#[must_use]
+pub fn kill_refusal(c: &Container, ends: bool, inv: &Invocation) -> Option<Problem> {
+    let name = &c.name;
+    if c.phase == ContainerPhase::Asleep {
+        let said = format!("{name} is asleep, so nothing runs in it");
+        return Some(
+            Problem::new(codes::ENGINE_REFUSED, said)
+                .note("a connection wakes it; stop keeps it off")
+                .fix(inv.cmd(&format!("stop {name}"))),
+        );
+    }
+    if let Some((stack, _)) = stack_of(c).filter(|_| ends) {
+        let said =
+            format!("{name} belongs to the stack {stack}, which would take a kill for a crash");
+        return Some(
+            Problem::new(codes::ENGINE_REFUSED, said).fix(inv.cmd(&format!("stop {name}"))),
+        );
+    }
+    not_running(c, inv)
 }
 
 /// Something only a running container does, asked of one that is stopped (or was made and never started). `None`: it is

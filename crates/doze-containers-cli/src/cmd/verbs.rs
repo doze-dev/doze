@@ -62,7 +62,7 @@ pub(crate) fn find(conn: &mut Conn, name: &str, inv: &Invocation) -> Result<Cont
 }
 
 /// Each name in turn: what was done, the notes, and the first refusal.
-struct Each {
+pub(crate) struct Each {
     acted: Vec<Acted>,
     notes: Vec<Line>,
     problem: Option<Problem>,
@@ -71,7 +71,7 @@ struct Each {
 }
 
 impl Each {
-    fn new() -> Each {
+    pub(crate) fn new() -> Each {
         Each {
             acted: Vec::new(),
             notes: Vec::new(),
@@ -80,7 +80,7 @@ impl Each {
         }
     }
 
-    fn take(&mut self, x: &mut Run<'_, '_>, r: Result<Turned, Problem>) {
+    pub(crate) fn take(&mut self, x: &mut Run<'_, '_>, r: Result<Turned, Problem>) {
         if self.acted.is_empty() {
             self.here = super::open::here(x);
         }
@@ -98,7 +98,7 @@ impl Each {
         }
     }
 
-    fn done(self) -> Outcome {
+    pub(crate) fn done(self) -> Outcome {
         if self.acted.is_empty() {
             return Err(self
                 .problem

@@ -98,7 +98,7 @@ mod engine_ops {
             Op::ContainerCreate(_) | Op::ContainerAttach { .. } => Ok(&["containers run"]),
             Op::ContainerStart { .. } => Ok(&["containers start", "containers restart"]),
             Op::ContainerStop { .. } => Ok(&["containers stop", "containers restart"]),
-            Op::ContainerSignal { .. } => Err("Ctrl-C during `containers run`; no verb of its own"),
+            Op::ContainerSignal { .. } => Ok(&["containers kill"]),
             Op::ContainerRemove { .. } => Ok(&["containers rm"]),
             Op::ContainerInspect { .. } => Ok(&["containers inspect"]),
             Op::ContainerLogs { .. } => Ok(&["containers logs"]),
@@ -109,9 +109,7 @@ mod engine_ops {
             Op::VolumeCreate { .. } => Ok(&["containers volume create"]),
             Op::VolumeList => Ok(&["containers volume ls"]),
             Op::VolumeRemove { .. } => Ok(&["containers volume rm"]),
-            Op::ImageRemove { .. } => {
-                Err("images beyond pull and clean stay Docker's (`docker rmi`)")
-            }
+            Op::ImageRemove { .. } => Ok(&["containers rmi"]),
         }
     }
 

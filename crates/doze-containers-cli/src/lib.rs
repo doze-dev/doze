@@ -216,6 +216,7 @@ pub trait Host {
 }
 
 pub use doze_containers_view::address::here;
+pub use doze_containers_view::elsewhere::elsewhere;
 pub use doze_containers_view::shared::{
     Agreed, BRANCH, SharedAct, SharedContainer, Unwritten, put_down,
 };

@@ -37,6 +37,7 @@ pub mod details;
 pub mod disk;
 pub mod docker;
 pub mod doctor;
+pub mod elsewhere;
 pub mod ending;
 pub mod engine;
 pub mod files;

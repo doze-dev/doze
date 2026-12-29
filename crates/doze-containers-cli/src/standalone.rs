@@ -6,6 +6,7 @@ use crate::args::Containers;
 use crate::out::{self, Mode};
 use crate::{Globals, Invocation, Io};
 use clap::{CommandFactory, FromArgMatches, Parser};
+use doze_containers_view::elsewhere::elsewhere;
 use doze_containers_view::problem::{Problem, codes};
 use std::ffi::OsString;
 
@@ -58,7 +59,7 @@ fn typed_path(root: &clap::Command, argv: &[OsString], inv: &Invocation) -> Stri
 
 /// Help asked for prints it (exit 0); anything else clap refuses is a usage error (exit 2): clap's first paragraph
 /// is the message, its tips are notes, and the fix is the help of the command that was typed.
-fn clap_error(io: &mut Io<'_>, e: &clap::Error, typed: &str) -> u8 {
+fn clap_error(io: &mut Io<'_>, e: &clap::Error, typed: &str, inv: &Invocation) -> u8 {
     use clap::error::ErrorKind;
     let text = e.render().to_string();
     if matches!(e.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion) {
@@ -73,13 +74,24 @@ fn clap_error(io: &mut Io<'_>, e: &clap::Error, typed: &str) -> u8 {
         codes::USAGE,
         doze_containers_view::usage_said(first.strip_prefix("error: ").unwrap_or(&first).trim()),
     );
-    for p in paragraphs {
+    let word = match e.get(clap::error::ContextKind::InvalidSubcommand) {
+        Some(clap::error::ContextValue::String(w)) => w.as_str(),
+        _ => "",
+    };
+    let under = typed.strip_prefix(inv.program()).unwrap_or_default();
+    let elsewhere = elsewhere(under.trim(), word, inv);
+    // The word that is spelt most like one of Docker's does something else.
+    for p in paragraphs.filter(|_| elsewhere.is_none()) {
         if let Some(tip) = p.strip_prefix("tip: ") {
             d = d.note(tip.to_owned());
         }
     }
+    let d = match elsewhere {
+        Some(e) => d.note(e.what).fix(e.fix),
+        None => d.fix(format!("{typed} --help")),
+    };
     let mode = Mode::new(None, &Globals::default(), io);
-    out::finish(io, &mode, Err(d.fix(format!("{typed} --help"))))
+    out::finish(io, &mode, Err(d))
 }
 
 /// A refusal before any command is read (no home to find the engine under), said as every refusal is.
@@ -97,7 +109,7 @@ pub fn main(argv: Vec<OsString>, inv: &Invocation, io: &mut Io<'_>) -> u8 {
         .and_then(|m| Standalone::from_arg_matches(&m));
     let cli = match parsed {
         Ok(c) => c,
-        Err(e) => return clap_error(io, &e, &typed),
+        Err(e) => return clap_error(io, &e, &typed, inv),
     };
     if cli.version {
         let _ = writeln!(io.out, "{} {}", inv.program(), io.version);

@@ -193,6 +193,25 @@ pub struct RmArgs {
     pub names: Vec<String>,
 }
 
+/// `kill [-s SIGNAL] NAME…`.
+#[derive(Debug, Args)]
+pub struct KillArgs {
+    /// The signal to send in place of KILL: HUP, INT, USR1
+    #[arg(short, long, value_name = "signal", default_value = "KILL")]
+    pub signal: String,
+    /// The containers
+    #[arg(required = true, value_name = "container")]
+    pub names: Vec<String>,
+}
+
+/// `rmi IMAGE…`.
+#[derive(Debug, Args)]
+pub struct RmiArgs {
+    /// The images: names, or the starts of digests
+    #[arg(required = true, value_name = "image")]
+    pub images: Vec<String>,
+}
+
 /// `pull IMAGE`.
 #[derive(Debug, Args)]
 pub struct PullArgs {
