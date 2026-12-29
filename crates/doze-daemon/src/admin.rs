@@ -227,6 +227,8 @@ pub(crate) async fn reset(d: &Daemon, name: &str, agreed: Option<Vec<String>>) -
     let work = move |was_off| async move {
         // Its containers go with its data (`crate::container::for_modules`).
         crate::container::for_modules::remove_owned_by(owned.module(&its)).await;
+        #[cfg(test)]
+        let _turn = owned.inner.wipes.lock().await;
         // A data folder can hold many files, and the task record is a file rewritten, and the engine is asked.
         let (e, name) = (owned.engine().clone(), its.clone());
         let wiped = doze_os::task::apart("reset", move || {

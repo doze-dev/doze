@@ -35,9 +35,9 @@ pub fn main(args: &[String], build: &doze_control::Build) -> ExitCode {
         .map_or_else(|| PathBuf::from("doze.hcl"), PathBuf::from);
     // Small on purpose: a stack daemon mostly waits, and the default (a worker per core, 512 blocking threads) left it at
     // ~40 threads; the control socket runs on the two workers too. Four blocking threads take the disk and process-table
-    // work: mostly short, but the file lock waits up to 1 s for another doze, and a request's long jobs (lint, a
-    // wipe, `up`'s resolver wait) run for seconds, so those hold two at most (`Daemon::heavy`). Whatever waits for the
-    // containers engine has a thread of its own (`doze_os::task::apart`): one that hangs would take all four, and then
+    // work: mostly short, but the file lock waits up to 1 s for another doze, and a request's long jobs (lint,
+    // `up`'s resolver wait) run for seconds, so those hold two at most (`Daemon::heavy`). Whatever waits for the
+    // containers engine, a reset's wipe too, has a thread of its own (`doze_os::task::apart`): one that hangs would take all four, and then
     // the daemon serves nobody. Past four, jobs queue.
     let rt = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
