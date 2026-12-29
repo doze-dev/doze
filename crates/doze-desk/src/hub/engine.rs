@@ -14,6 +14,7 @@ use doze_containers_client::control::Op;
 use doze_containers_view::Container;
 
 use super::{Hub, Shared};
+use crate::containers::logs::LogRead;
 use crate::containers::{Ask, EngineState};
 use crate::stack::lock;
 use doze_projects::StackKey;
@@ -355,9 +356,12 @@ impl Hub {
     ///
     /// # Errors
     /// No engine, or its refusal in its own words.
-    pub fn container_log(&self, name: &str, tail: u64) -> Result<Vec<String>, String> {
+    pub fn container_log(&self, name: &str, tail: u64) -> Result<LogRead, String> {
         match &self.shared.o.engine {
-            EngineSource::Fixed(_) => Ok(crate::containers::fixtures::log(name)),
+            EngineSource::Fixed(_) => Ok(LogRead {
+                lines: crate::containers::fixtures::log(name),
+                unread: None,
+            }),
             EngineSource::Off => Err("no containers engine is connected".to_owned()),
             #[cfg(unix)]
             EngineSource::Socket(s) => {

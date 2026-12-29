@@ -1,6 +1,7 @@
 //! The engine hub's socket side (Unix: the engine's control socket is a Unix socket): following its events,
 //! sampling its meters, and one ask on a connection of its own.
 
+use std::io::{ErrorKind, Read};
 use std::path::Path;
 use std::sync::{Arc, Weak};
 use std::thread;
@@ -14,6 +15,7 @@ use super::{dial, now_ms};
 use crate::changed::{Changed, Parts};
 use crate::coalesce::Input;
 use crate::containers::Reach;
+use crate::containers::logs::LogRead;
 use crate::hub::Shared;
 use crate::stack::lock;
 
@@ -105,6 +107,11 @@ fn run(weak: &Weak<Shared>, socket: &Path) {
         if note_uninstalled(&shared, connected) {
             tell(&shared);
         }
+        // Looked at before the lock is taken, which the window takes too.
+        let stopped = match socket.exists() {
+            true => Reach::Stopped,
+            false => Reach::NoEngine,
+        };
         {
             let mut state = lock(&shared.engine);
             let before = state.reach;
@@ -112,11 +119,7 @@ fn run(weak: &Weak<Shared>, socket: &Path) {
                 state.lost();
                 wait = REDIAL;
             } else if state.reach != Reach::Lost {
-                state.reach = if socket.exists() {
-                    Reach::Stopped
-                } else {
-                    Reach::NoEngine
-                };
+                state.reach = stopped;
             }
             if state.reach != before {
                 tell(&shared);
@@ -253,8 +256,7 @@ pub(super) fn log(
     container: &str,
     tail: u64,
     framed: bool,
-) -> Result<Vec<String>, String> {
-    use std::io::Read as _;
+) -> Result<LogRead, String> {
     if !daemon_runs(socket) {
         return Err("the containers engine is not running".to_owned());
     }
@@ -269,23 +271,88 @@ pub(super) fn log(
         return Err("container.logs answered something else".to_owned());
     };
     let mut stream = c.open(&ticket).map_err(|e| e.to_string())?;
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    // macOS refuses a limit once the other side has closed, with what it wrote still to be read: such a read waits for
+    // nobody, so it needs none.
+    match stream.set_read_timeout(Some(Duration::from_secs(5))) {
+        Err(e) if e.kind() != ErrorKind::InvalidInput => return Err(not_read(&e)),
+        _ => Ok(read_log(&mut stream, framed)),
+    }
+}
+
+/// The lines of a log to its end. What came before a read that failed, or one that took too long, stays, and says that it
+/// is not all.
+fn read_log(from: &mut impl Read, framed: bool) -> LogRead {
     let mut feed = doze_containers_tui::Feed::new(framed);
     let (mut lines, mut buf) = (Vec::new(), vec![0u8; 16 << 10]);
-    while let Ok(n) = stream.read(&mut buf) {
-        if n == 0 {
-            break;
+    let unread = loop {
+        match from.read(&mut buf) {
+            Ok(0) => break None,
+            Ok(n) => lines.extend(feed.push(buf.get(..n).unwrap_or_default())),
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(e) => break Some(not_read(&e)),
         }
-        lines.extend(feed.push(buf.get(..n).unwrap_or_default()));
+    };
+    LogRead { lines, unread }
+}
+
+fn not_read(e: &std::io::Error) -> String {
+    match e.kind() {
+        ErrorKind::WouldBlock | ErrorKind::TimedOut => {
+            "the log could not be read to its end: the containers engine sent no more of it"
+                .to_owned()
+        }
+        _ => format!("the log could not be read to its end: {e}"),
     }
-    Ok(lines)
 }
 
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
+    use super::read_log;
+    use std::io::{self, Read, Write as _};
+    use std::os::unix::net::UnixStream;
+    use std::time::Duration;
+
     use crate::containers::Reach;
     use crate::hub::{EngineSource, Hub, Options};
+
+    /// The engine wrote the log and closed before the first read: on macOS the limit is refused then, and the log is there.
+    #[test]
+    fn a_log_whose_writer_has_gone_is_read_whole() {
+        let (mut theirs, mut ours) = UnixStream::pair().unwrap();
+        theirs.write_all(b"one\ntwo\n").unwrap();
+        drop(theirs);
+        let _ = ours.set_read_timeout(Some(Duration::from_secs(5)));
+        let read = read_log(&mut ours, false);
+        assert_eq!((read.lines.len(), read.unread), (2, None));
+    }
+
+    /// Neither a limit that passed nor an error is the end of the log.
+    #[test]
+    fn a_log_that_stops_coming_is_not_taken_for_all_of_it() {
+        let (mut theirs, mut ours) = UnixStream::pair().unwrap();
+        ours.set_read_timeout(Some(Duration::from_millis(50)))
+            .unwrap();
+        theirs.write_all(b"one\n").unwrap();
+        let read = read_log(&mut ours, false);
+        assert_eq!(read.lines.len(), 1);
+        assert!(read.unread.unwrap().contains("sent no more"));
+
+        struct Breaks(u8);
+        impl Read for Breaks {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                self.0 += 1;
+                Err(match self.0 {
+                    1 => io::ErrorKind::Interrupted,
+                    _ => io::ErrorKind::ConnectionReset,
+                }
+                .into())
+            }
+        }
+        let read = read_log(&mut Breaks(0), false);
+        assert!(read.lines.is_empty());
+        assert!(read.unread.unwrap().contains("could not be read"));
+    }
 
     /// With nothing answering, the hub reads the note that the engine was uninstalled on purpose (what tells "you
     /// removed it" from "not set up"); a fresh home has none.

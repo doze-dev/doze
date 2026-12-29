@@ -35,10 +35,13 @@ fn quiet(tag: &str) -> Option<(FixtureDaemon, Home, StackKey, Hub)> {
     Some((d, home, key, hub))
 }
 
-/// How often it was asked, aside from the first time, when the hub asks what the stack is.
+/// How often it was asked whether it is there. Not by its status, which waits for the containers' engine: an engine that
+/// hangs would have every stack said not to answer.
 fn asked(d: &FixtureDaemon) -> usize {
-    let status = |r: &doze_control::Request| r.op == "status";
-    d.requests().iter().filter(|r| status(r)).count() - 1
+    let all = d.requests();
+    let of = |op: Op| all.iter().filter(|r| r.known_op() == Some(op)).count();
+    assert!(of(Op::Status) <= 1, "the first time, for what the stack is");
+    of(Op::Holding)
 }
 
 #[test]

@@ -115,18 +115,23 @@ fn a_stack_action_runs_the_cli_in_the_folder_and_reads_its_failure() {
         tempfile::tempdir().unwrap(),
         tempfile::tempdir().unwrap(),
     );
+    let key = StackKey::for_config(home.path(), &work.path().join("doze.hcl"));
     let cli = Cli {
         program: fake_doze(bin.path()),
         home: home.path().to_path_buf(),
     };
     assert!(
-        cli.stack(&StackAction::Down, ("shop", work.path()), &mut Vec::new())
-            .is_ok()
+        cli.stack(
+            &StackAction::Down,
+            ("shop", work.path(), &key),
+            &mut Vec::new()
+        )
+        .is_ok()
     );
     let f = cli
         .stack(
             &StackAction::Restart,
-            ("shop", work.path()),
+            ("shop", work.path(), &key),
             &mut Vec::new(),
         )
         .unwrap_err();
@@ -134,8 +139,13 @@ fn a_stack_action_runs_the_cli_in_the_folder_and_reads_its_failure() {
     assert_eq!(f.problem, "port 5432 is taken");
     assert_eq!(f.lines, ["starting db…", "Error: port 5432 is taken"]);
     let calls = std::fs::read_to_string(home.path().join("calls")).unwrap();
+    let down = format!(
+        "--json -y down -c {}\n",
+        work.path().join("doze.hcl").display()
+    );
     assert_eq!(
-        calls, "--json -y down\n--json -y lint --to-start\n--json -y down\n--json -y up --last\n",
+        calls,
+        format!("{down}--json -y lint --to-start\n{down}--json -y up --last\n"),
         "restart asks whether doze.hcl starts, then is down, then up as last time, in the doze home the app shows"
     );
 }
@@ -227,7 +237,7 @@ fn a_restart_of_a_stack_that_would_not_start_stops_nothing() {
         let f = cli
             .stack(
                 &StackAction::Restart,
-                ("shop", work.path()),
+                ("shop", work.path(), &StackKey::new("/x/projects/shop-1")),
                 &mut Vec::new(),
             )
             .unwrap_err();
@@ -235,4 +245,29 @@ fn a_restart_of_a_stack_that_would_not_start_stops_nothing() {
         let calls = std::fs::read_to_string(home.path().join("calls")).unwrap();
         assert_eq!(calls, "--json -y lint --to-start\n", "nothing was stopped");
     }
+}
+
+/// A green dot beside "may be lost" says the opposite: only a row that says what stays has it.
+#[test]
+fn a_question_marks_what_ends_and_what_is_kept() {
+    use doze_desk::act::Mark;
+    let marks = |inst: &str, verb: &str| -> Vec<(String, Mark)> {
+        let d = act::dialog_of(&shop(), inst, verb, None);
+        d.rows.iter().map(|r| (r.k.clone(), r.mark)).collect()
+    };
+    let is = |k: &str, m: Mark| (k.to_owned(), m);
+    let now: Vec<_> = act::stop_now_dialog(&shop())
+        .rows
+        .iter()
+        .map(|r| (r.k.clone(), r.mark))
+        .collect();
+    assert_eq!(
+        marks("", "down"),
+        [is("What happens", Mark::Ends), is("Data", Mark::Kept)]
+    );
+    assert_eq!(
+        now,
+        [is("What happens", Mark::Ends), is("Data", Mark::Ends)]
+    );
+    assert!(marks("db", "restart").iter().any(|(_, m)| *m == Mark::Ends));
 }

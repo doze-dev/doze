@@ -7,7 +7,7 @@
 use crate::{MacPlatform, ns_string};
 use core_foundation::{
     date::CFAbsoluteTimeGetCurrent,
-    runloop::{CFRunLoop, CFRunLoopTimer, CFRunLoopTimerRef, kCFRunLoopCommonModes},
+    runloop::{CFRunLoop, CFRunLoopTimer, CFRunLoopTimerContext, CFRunLoopTimerRef, kCFRunLoopCommonModes},
 };
 use dispatch2::DispatchQueue;
 use objc2::{
@@ -19,7 +19,7 @@ use parking_lot::Mutex;
 use std::{
     ffi::c_void,
     ptr,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
     time::{Duration, Instant},
 };
 
@@ -32,6 +32,8 @@ const TOLD_WITHIN: Duration = Duration::from_secs(3);
 /// (another app that asks to save): a quit long after it is an ordinary one.
 const NOTICE_COUNTS: Duration = Duration::from_secs(60);
 
+/// Which quit waits, or waited last. Somebody may stop a logout, and the timers of that one must not answer the next.
+static ATTEMPT: AtomicUsize = AtomicUsize::new(0);
 /// The quit is not answered yet.
 static WAITS: AtomicBool = AtomicBool::new(false);
 static TOLD: AtomicBool = AtomicBool::new(false);
@@ -118,6 +120,7 @@ pub(crate) extern "C-unwind" fn should_terminate(
     if !platform.hears_power_off() || !asked_by_system() {
         return NSApplicationTerminateReply::TerminateNow;
     }
+    ATTEMPT.fetch_add(1, Ordering::SeqCst);
     WAITS.store(true, Ordering::SeqCst);
     TOLD.store(false, Ordering::SeqCst);
     let context = platform as *const MacPlatform as *mut c_void;
@@ -130,21 +133,33 @@ pub(crate) extern "C-unwind" fn should_terminate(
     NSApplicationTerminateReply::TerminateLater
 }
 
+/// The attempt there is now, as the word that a timer or a block of the main queue is given; it points to nothing.
+fn this_attempt() -> *mut c_void {
+    ptr::without_provenance_mut(ATTEMPT.load(Ordering::SeqCst))
+}
+
 fn after(wait: Duration, then: extern "C" fn(CFRunLoopTimerRef, *mut c_void)) {
+    let mut context = CFRunLoopTimerContext {
+        version: 0,
+        info: this_attempt(),
+        retain: None,
+        release: None,
+        copyDescription: None,
+    };
     // SAFETY: a getter of the time, and a constant of Core Foundation.
     let (now, common) = unsafe { (CFAbsoluteTimeGetCurrent(), kCFRunLoopCommonModes) };
-    let timer = CFRunLoopTimer::new(now + wait.as_secs_f64(), 0., 0, 0, then, ptr::null_mut());
+    let timer = CFRunLoopTimer::new(now + wait.as_secs_f64(), 0., 0, 0, then, &mut context);
     CFRunLoop::get_main().add_timer(&timer, common);
 }
 
-extern "C" fn unless_told(_: CFRunLoopTimerRef, _: *mut c_void) {
+extern "C" fn unless_told(_: CFRunLoopTimerRef, attempt: *mut c_void) {
     if !TOLD.load(Ordering::SeqCst) {
-        answer(ptr::null_mut());
+        answer(attempt);
     }
 }
 
-extern "C" fn at_last(_: CFRunLoopTimerRef, _: *mut c_void) {
-    answer(ptr::null_mut());
+extern "C" fn at_last(_: CFRunLoopTimerRef, attempt: *mut c_void) {
+    answer(attempt);
 }
 
 extern "C" fn tell(context: *mut c_void) {
@@ -160,12 +175,13 @@ extern "C" fn tell(context: *mut c_void) {
 /// The app is ready: the quit goes on. Nothing happens when none waits.
 pub(crate) fn go_on() {
     // Not from here: quitting closes the windows, whose callbacks borrow the app's state.
-    // SAFETY: `answer` takes no context.
-    unsafe { DispatchQueue::main().exec_async_f(ptr::null_mut(), answer) };
+    // SAFETY: `answer` reads its context as a number.
+    unsafe { DispatchQueue::main().exec_async_f(this_attempt(), answer) };
 }
 
-extern "C" fn answer(_: *mut c_void) {
-    if !WAITS.swap(false, Ordering::SeqCst) {
+/// Answers the quit that `attempt` is the number of, once.
+extern "C" fn answer(attempt: *mut c_void) {
+    if attempt != this_attempt() || !WAITS.swap(false, Ordering::SeqCst) {
         return;
     }
     // SAFETY: on the main thread, for the one `NSTerminateLater` that was answered.

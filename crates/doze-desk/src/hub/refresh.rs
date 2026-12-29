@@ -92,7 +92,6 @@ impl Hub {
         #[cfg(unix)]
         super::quiet::ask_the_engine(&self.shared);
         self.look_folders();
-        // Last: a folder of PATH may be on a disk that hangs, and it is this thread that waits.
         crate::palette::clients::look();
     }
 

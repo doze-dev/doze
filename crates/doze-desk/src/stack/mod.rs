@@ -13,7 +13,7 @@ use crate::view::StackView;
 use async_channel::Sender;
 use doze_control::{Backoff, Client};
 use doze_projects::StackKey;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 /// Which optional topics pages watch.
@@ -71,9 +71,7 @@ pub(crate) struct Stack {
     pub(crate) lost_seen: bool,
 }
 
-pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(PoisonError::into_inner)
-}
+pub(crate) use crate::apart::lock;
 
 impl Stack {
     /// Starts following the daemon `client` dials, streaming what is `wanted` and the consoles `shown`.

@@ -15,6 +15,7 @@ use serde::Deserialize;
 use super::failure::{Advice, Failure, failure_of};
 use super::halt::{Ended, Halt};
 use super::old_folder::OldFolder;
+use crate::StackKey;
 
 /// What to do to a stack.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -384,19 +385,26 @@ struct Place {
 }
 
 impl Cli {
-    /// Runs `doze <args>` in `dir` and waits.
+    /// Runs `doze <args>` for the project in `dir` and waits.
     pub fn run(&self, dir: &Path, args: &[String]) -> Ran {
         self.run_until(dir, args, &Halt::default())
     }
 
-    /// The same, for as long as `halt` lets it.
+    /// The same, for as long as `halt` lets it. A stop is told which doze.hcl it is of (its name goes on the stack's
+    /// record, so not the folder's) and runs in doze's home: a program that
+    /// is to begin in a folder whose disk hangs never begins.
     fn run_until(&self, dir: &Path, args: &[String], halt: &Halt) -> Ran {
         crate::drawing::not_here("a command is run");
         let mut cmd = Command::new(&self.program);
-        let cmd = doze_os::shell_env::give(&mut cmd)
-            .args(args)
-            .current_dir(dir)
-            .env("NO_COLOR", "1")
+        doze_os::shell_env::give(&mut cmd).args(args);
+        match args.iter().any(|a| a == "down") {
+            true => cmd
+                .arg("-c")
+                .arg(dir.join("doze.hcl"))
+                .current_dir(&self.home),
+            false => cmd.current_dir(dir),
+        };
+        cmd.env("NO_COLOR", "1")
             .env("DOZE_HOME", &self.home)
             .env_remove("DOZE_APP_CHILD");
         match halt.run(cmd) {
@@ -417,26 +425,29 @@ impl Cli {
         }
     }
 
-    /// Does `action` to the stack in `dir` named `stack`: its question, then each of its runs in turn, stopping at the
+    /// Does `action` to the stack `key` in `dir` named `stack`: its question, then each of its runs in turn, stopping at the
     /// first that fails. `without` gets the data that containers start without since: it is said once, by the run that
     /// made them again, whatever became of the rest.
     pub fn stack(
         &self,
         action: &StackAction,
-        (stack, dir): (&str, &Path),
+        stack: (&str, &Path, &StackKey),
         without: &mut Vec<String>,
     ) -> Result<(), Failure> {
-        self.stack_until(action, (stack, dir), without, &Halt::default())
+        self.stack_until(action, stack, without, &Halt::default())
     }
 
     /// The same, for as long as `halt` lets it: what was ended has not failed, and what was to come after it is not begun.
     pub fn stack_until(
         &self,
         action: &StackAction,
-        (stack, dir): (&str, &Path),
+        (stack, dir, key): (&str, &Path, &StackKey),
         without: &mut Vec<String>,
         halt: &Halt,
     ) -> Result<(), Failure> {
+        if *action == StackAction::Down && !super::unread::reads(dir) {
+            return super::unread::stop(stack, key, halt);
+        }
         let mut done = |args: &[String], tell: bool| {
             let ran = self.run_until(dir, args, halt);
             if tell {

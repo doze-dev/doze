@@ -81,7 +81,7 @@ impl Starts {
         };
         let mut without = Vec::new();
         let dir = std::path::Path::new(&st.dir);
-        let Err(f) = cli.stack(&action, (name, dir), &mut without) else {
+        let Err(f) = cli.stack(&action, (name, dir, &st.key), &mut without) else {
             return Ok(json!({ "without": without }));
         };
         let d = if let Some(old) = f.old_folder {

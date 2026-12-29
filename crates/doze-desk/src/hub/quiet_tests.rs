@@ -27,6 +27,16 @@ fn a_daemon_that_is_well_is_not_asked_regularly() {
     assert_eq!(asked(None, true), 1, "ten minutes with nothing to say");
 }
 
+/// With no thread to be had it was not asked: the next look does.
+#[test]
+fn a_question_that_could_not_be_asked_is_due_still() {
+    let (mut q, t) = (Quiet::default(), Instant::now());
+    assert!(!q.due(1, t, AFTER) && q.due(1, t + AFTER, AFTER));
+    q.begin();
+    q.not_asked();
+    assert!(q.due(1, t + AFTER, AFTER));
+}
+
 #[test]
 fn one_that_hangs_is_asked_again_ever_less_often() {
     let n = asked(None, false);

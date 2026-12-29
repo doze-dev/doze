@@ -279,3 +279,24 @@ fn a_list_that_never_comes_is_not_taken_for_nothing_running() {
     assert_eq!(m.machine().asked.lock().unwrap().len(), 2);
     assert_eq!(turns.look(LIMIT, &m), Now::Over(vec![]));
 }
+
+/// With no thread to be had a question is not under way: the list of stacks stayed unknown for good, and none was asked to
+/// stop.
+#[test]
+fn a_question_that_found_no_thread_is_asked_at_the_next_look() {
+    let machine = Patient::new(Hangs {
+        lists: true,
+        asked: std::sync::Mutex::default(),
+    });
+    crate::apart::tests::NONE.set(true);
+    let none = machine.stacks();
+    machine.ask(&stack("shop"));
+    crate::apart::tests::NONE.set(false);
+    assert!(none.is_none());
+    let asked = machine.machine().asked.lock().unwrap().clone();
+    assert_eq!(asked, ["shop"], "asked all the same");
+    let began = std::time::Instant::now();
+    while machine.stacks().is_none() {
+        assert!(began.elapsed() < Duration::from_secs(5), "never known");
+    }
+}

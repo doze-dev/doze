@@ -119,3 +119,17 @@ fn who_reads_at_once_has_the_answer_and_a_relative_folder_is_never_read() {
     f.keep(&std::collections::HashSet::new());
     assert!(f.state.lock().unwrap().kept.is_empty());
 }
+
+/// With no thread to be had a folder is not being read, so it is not said that it does not answer.
+#[test]
+fn a_folder_that_found_no_thread_is_read_at_the_next_look() {
+    let (f, told) = on(&Arc::new(Dead::default()));
+    crate::apart::tests::NONE.set(true);
+    f.look([PathBuf::from("/p/a")]);
+    std::thread::sleep(Duration::from_millis(300));
+    crate::apart::tests::NONE.set(false);
+    f.look([PathBuf::from("/p/a")]);
+    assert!(!f.last("/p/a").silent);
+    assert_eq!(told.recv_timeout(SOON).unwrap(), Path::new("/p/a"));
+    assert_eq!(f.last("/p/a").missing, "looked");
+}

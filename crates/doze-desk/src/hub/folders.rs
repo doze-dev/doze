@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::apart::{self, lock};
 use crate::on_disk::OnDisk;
-use crate::stack::lock;
 
 /// Reads one folder, given what was read of it before.
 type Read = dyn Fn(&Path, Option<&OnDisk>) -> OnDisk + Send + Sync;
@@ -167,22 +167,29 @@ impl Folders {
         for dir in first {
             // Whoever reads at once has the answer already.
             let tell = self.by.threads;
-            self.run(move |f| f.read(&dir, tell));
+            let at = dir.clone();
+            if !self.run(move |f| f.read(&dir, tell))
+                && let Some(k) = lock(&self.state).kept.get_mut(&at)
+            {
+                k.asked = None;
+            }
         }
-        if let Some(n) = round {
-            self.run(move |f| f.round(n));
+        // Its folders wait in the queue for the next look.
+        if let Some(n) = round
+            && !self.run(move |f| f.round(n))
+        {
+            lock(&self.state).rounds.remove(&n);
         }
     }
 
-    fn run(self: &Arc<Self>, work: impl FnOnce(&Folders) + Send + 'static) {
+    /// Whether there was a thread to do `work` on.
+    fn run(self: &Arc<Self>, work: impl FnOnce(&Folders) + Send + 'static) -> bool {
         if !self.by.threads {
-            return work(self);
+            crate::drawing::waited_for(|| work(self));
+            return true;
         }
         let own = Arc::clone(self);
-        // With no thread to be had, the folder stays as it was read last.
-        let _ = std::thread::Builder::new()
-            .name("doze-desk folder".into())
-            .spawn(move || work(&own));
+        apart::start("doze-desk folder", move || work(&own))
     }
 
     /// Reads what waits, one folder after the other.

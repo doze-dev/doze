@@ -76,11 +76,14 @@ impl Machine for Real {
             Part::Stack(s) => {
                 let (s, cli) = (s.clone(), self.cli.clone());
                 let key = s.key.clone();
-                apart(move || {
+                let _ = apart(move || {
                     std::thread::sleep(BEGINS_WITHIN);
                     unless_asked(&key);
                 });
-                apart(move || down(&s, cli.as_ref()));
+                let later = s.key.clone();
+                if !apart(move || down(&s, cli.as_ref())) {
+                    unless_asked(&later);
+                }
             }
             Part::Shared => {
                 let key = doze_projects::shared::key(self.hub.home());
@@ -90,7 +93,7 @@ impl Machine for Real {
             }
             Part::Engine => {
                 let (hub, done) = (self.hub.clone(), Arc::clone(&self.engine_done));
-                apart(move || {
+                let _ = apart(move || {
                     hub.engine_power_off();
                     done.store(true, Ordering::SeqCst);
                 });
@@ -121,20 +124,21 @@ impl Machine for Real {
     }
 }
 
-/// On a thread of its own: nobody waits for it, and the app may be gone before it is over.
-pub(super) fn apart(f: impl FnOnce() + Send + 'static) {
-    let _ = std::thread::Builder::new()
-        .name("power-off".into())
-        .spawn(f);
+/// On a thread of its own, when there is one to be had: nobody waits for it, and the app may be gone before it is over.
+pub(super) fn apart(f: impl FnOnce() + Send + 'static) -> bool {
+    crate::apart::start("power-off", f)
 }
 
 /// `doze down` in its folder, which writes down what was awake before it stops anything. When that cannot be done (the
 /// folder is gone or on a disk that does not answer, a `doze up` is at work on it) its daemon is asked itself.
 fn down(s: &Stack, cli: Option<&Cli>) {
     if let (Some(cli), Some(folder)) = (cli, &s.folder)
-        && folder.is_dir()
         && cli
-            .stack(&StackAction::Down, (&s.name, folder), &mut Vec::new())
+            .stack(
+                &StackAction::Down,
+                (&s.name, folder, &s.key),
+                &mut Vec::new(),
+            )
             .is_ok()
     {
         return;

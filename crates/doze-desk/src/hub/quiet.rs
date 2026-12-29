@@ -6,18 +6,26 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use doze_control::Request;
 use doze_projects::StackKey;
 
 use super::{Hub, Shared};
+use crate::apart::{self, lock};
 use crate::changed::{Changed, Parts};
 use crate::conn::Conn;
-use crate::stack::lock;
 
 /// How long it may take to answer: it takes milliseconds.
 const ANSWERS_WITHIN: Duration = Duration::from_secs(5);
 /// The wait before one that did not answer is asked again, doubled up to [`AGAIN_MAX`].
 const AGAIN: Duration = Duration::from_secs(10);
 const AGAIN_MAX: Duration = Duration::from_secs(60);
+
+/// What a daemon is asked: something it answers from memory. `status` samples the containers' engine, so with an engine that
+/// hangs every stack that has a container would be said not to answer. No word is held by nobody, and an older daemon does
+/// not know the question: either says so at once.
+fn a_question() -> Request {
+    Request::holding("")
+}
 
 /// One connection's silence.
 #[derive(Debug, Default)]
@@ -50,6 +58,11 @@ impl Quiet {
 
     fn begin(&mut self) {
         (self.asked, self.asking) = (true, true);
+    }
+
+    /// There was no thread to ask it on: it is due still.
+    fn not_asked(&mut self) {
+        (self.asked, self.asking) = (false, false);
     }
 
     /// The question is over. The wait before the next one, when it did not answer.
@@ -100,8 +113,8 @@ impl Hub {
             let client = client.with_timeout(Some(ANSWERS_WITHIN));
             let (weak, key) = (Arc::downgrade(&self.shared), key.clone());
             let asks = move || {
-                let answer = client.dial().and_then(|c| c.snapshot());
-                // A refusal is an answer.
+                let answer = client.dial().and_then(|c| c.call(a_question()));
+                // A refusal is an answer, and here the only one.
                 let hangs = answer.is_err_and(|e| {
                     e.is_unreachable() || matches!(e, doze_control::Error::Timeout(_))
                 });
@@ -109,9 +122,9 @@ impl Hub {
                     Hub { shared }.asked(&key, last, !hangs);
                 }
             };
-            let _ = std::thread::Builder::new()
-                .name("doze-desk asks".into())
-                .spawn(asks);
+            if !apart::start("doze-desk asks", asks) {
+                q.not_asked();
+            }
         }
     }
 
@@ -183,9 +196,9 @@ pub(super) fn ask_the_engine(shared: &Arc<Shared>) {
             super::engine::tell(&shared);
         }
     };
-    let _ = std::thread::Builder::new()
-        .name("doze-desk asks".into())
-        .spawn(asks);
+    if !apart::start("doze-desk asks", asks) {
+        lock(&shared.engine_quiet).not_asked();
+    }
 }
 
 #[cfg(test)]

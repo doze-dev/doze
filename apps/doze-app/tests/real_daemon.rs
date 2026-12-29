@@ -100,7 +100,11 @@ impl Stack {
         if acting && let Some(k) = &key {
             hub.set_acting(k, true);
         }
-        let done = self.cli.stack(action, ("shop", &self.dir), &mut Vec::new());
+        let done = self.cli.stack(
+            action,
+            ("shop", &self.dir, &self.own_key()),
+            &mut Vec::new(),
+        );
         if acting && let Some(k) = &key {
             hub.set_acting(k, false);
         }
@@ -115,6 +119,10 @@ impl Stack {
             .into_iter()
             .find(|s| Path::new(&s.dir) == self.dir.as_path())
             .map(|s| s.key)
+    }
+
+    fn own_key(&self) -> StackKey {
+        StackKey::for_config(&self.home, &self.dir.join("doze.hcl"))
     }
 
     fn view(&self, hub: &Hub) -> Option<StackView> {
@@ -132,9 +140,11 @@ impl Stack {
 
 impl Drop for Stack {
     fn drop(&mut self) {
-        let _ = self
-            .cli
-            .stack(&StackAction::Down, ("shop", &self.dir), &mut Vec::new());
+        let _ = self.cli.stack(
+            &StackAction::Down,
+            ("shop", &self.dir, &self.own_key()),
+            &mut Vec::new(),
+        );
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }
@@ -333,6 +343,41 @@ fn a_daemon_that_is_suspended_is_said_not_to_answer_until_it_goes_on() {
     until("live again", 30, || {
         s.view(&hub).is_some_and(|v| v.link.is_live())
     });
+}
+
+/// "Stop it now" on a daemon that hangs: it is ended, and the stack can be switched on again.
+#[test]
+#[ignore = "`doze down --now` ends a daemon that hangs from branch no-hangs on: switch this on when the two are joined"]
+fn stop_it_now_ends_a_daemon_that_is_suspended() {
+    if !cfg!(unix) || !have("nc") || !have("sh") {
+        eprintln!("skipped: needs a unix shell and nc");
+        return;
+    }
+    let s = Stack::new("n");
+    let hub = Hub::start(Options::new(&s.home));
+    s.act(&hub, &StackAction::Up(vec!["web".into()]), true);
+    let pid = s.pid().expect("the daemon's pid");
+    let signal = |s: &str| {
+        let _ = std::process::Command::new("kill")
+            .args([s, &pid.to_string()])
+            .status();
+    };
+    signal("-STOP");
+    let began = Instant::now();
+    let done = s.cli.stack(
+        &StackAction::DownNow,
+        ("shop", &s.dir, &s.own_key()),
+        &mut Vec::new(),
+    );
+    let gone = !doze_os::process::alive(pid);
+    // Before anything is asserted: a daemon that stays suspended cannot be taken down.
+    if !gone {
+        signal("-CONT");
+    }
+    assert_eq!(done, Ok(()));
+    assert!(gone, "it still hangs");
+    assert!(began.elapsed() < Duration::from_secs(60));
+    s.act(&hub, &StackAction::UpLast, true);
 }
 
 /// The app's own turns, on a real stack: a service that needs a moment to save has it, and Up as last time has the stack

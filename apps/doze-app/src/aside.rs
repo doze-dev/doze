@@ -2,11 +2,7 @@
 //! background threads are few on Linux, and a handful of long `doze up`s, or one project on a dead disk, would use them
 //! up for everything else.
 
-use std::future::{Future, poll_fn};
-use std::pin::pin;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::task::Poll;
-use std::time::Duration;
 
 use gpui::{BackgroundExecutor, Task};
 
@@ -15,13 +11,6 @@ pub(crate) trait Aside {
     /// `work`, on a thread of its own; the task ends with what it gives. Work that never ends holds up nobody but who
     /// waits for the task.
     fn aside<R: Send + 'static>(&self, work: impl FnOnce() -> R + Send + 'static) -> Task<R>;
-
-    /// The same, waited for no longer than `limit`: `None` then, while the work goes on.
-    fn aside_within<R: Send + 'static>(
-        &self,
-        limit: Duration,
-        work: impl FnOnce() -> R + Send + 'static,
-    ) -> Task<Option<R>>;
 }
 
 impl Aside for BackgroundExecutor {
@@ -40,15 +29,6 @@ impl Aside for BackgroundExecutor {
             on_a_thread(work)
         };
         self.spawn(given(answer, done))
-    }
-
-    fn aside_within<R: Send + 'static>(
-        &self,
-        limit: Duration,
-        work: impl FnOnce() -> R + Send + 'static,
-    ) -> Task<Option<R>> {
-        let (work, over) = (self.aside(work), self.timer(limit));
-        self.spawn(first(work, over))
     }
 }
 
@@ -139,22 +119,9 @@ async fn given<R>(answer: Arc<Mutex<Option<R>>>, done: Done) -> R {
     }
 }
 
-/// What `work` gives, or `None` when `over` ends first.
-async fn first<R>(work: impl Future<Output = R>, over: impl Future<Output = ()>) -> Option<R> {
-    let (mut work, mut over) = (pin!(work), pin!(over));
-    poll_fn(|cx| {
-        if let Poll::Ready(r) = work.as_mut().poll(cx) {
-            return Poll::Ready(Some(r));
-        }
-        over.as_mut().poll(cx).map(|()| None)
-    })
-    .await
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Done, first, given, on_a_thread};
-    use std::future::{pending, ready};
+    use super::{Done, given, on_a_thread};
     use std::pin::pin;
     use std::sync::{Arc, Mutex};
     use std::task::{Context, Poll, Waker};
@@ -196,14 +163,5 @@ mod tests {
                 std::thread::yield_now();
             }
         }
-    }
-
-    #[test]
-    fn a_limit_ends_the_wait() {
-        let mut cx = Context::from_waker(Waker::noop());
-        let over = pin!(first(pending::<u8>(), ready(())));
-        assert_eq!(over.poll(&mut cx), Poll::Ready(None));
-        let done = pin!(first(ready(7), ready(())));
-        assert_eq!(done.poll(&mut cx), Poll::Ready(Some(7)));
     }
 }

@@ -13,11 +13,14 @@ use std::process::Command;
 use std::time::Duration;
 
 use doze_desk::StackView;
+use doze_desk::act::Halt;
 use doze_desk::library::{Check, Doctor, parse_doctor};
 use doze_desk::on_disk::Stamp;
 use doze_desk::overview::Shape;
 use gpui::{AsyncApp, Context, WeakEntity};
 
+#[cfg(all(test, feature = "capture", unix))]
+mod doctor_tests;
 mod left;
 mod names;
 mod skew;
@@ -58,6 +61,8 @@ pub(crate) struct Facts {
     /// The window showed a page at the last look, so its coming back is seen.
     was_shown: bool,
     doctor_asked: bool,
+    /// The hand on the doctor that was asked last: a second one is not begun beside one that hangs.
+    doctor_runs_on: Halt,
     /// How many answers doctor has given: a repair waits for the next.
     doctor_seen: u64,
     /// Doctor runs started so far, and how many had started when its answer was last forgotten: an answer from a run
@@ -105,15 +110,17 @@ const DOCTOR_WITHIN: Duration = Duration::from_secs(60);
 #[allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 pub(crate) fn run(doze: &Path, dir: &Path, args: &[&str]) -> Option<String> {
     doze_desk::drawing::not_here("doze is asked");
+    String::from_utf8(command(doze, dir, args).output().ok()?.stdout).ok()
+}
+
+fn command(doze: &Path, dir: &Path, args: &[&str]) -> Command {
     let mut cmd = Command::new(doze);
-    let out = doze_os::shell_env::give(&mut cmd)
+    doze_os::shell_env::give(&mut cmd)
         .arg("--json")
         .args(args)
         .current_dir(dir)
-        .env_remove("DOZE_APP_CHILD")
-        .output()
-        .ok()?;
-    String::from_utf8(out.stdout).ok()
+        .env_remove("DOZE_APP_CHILD");
+    cmd
 }
 
 impl Facts {
@@ -124,6 +131,7 @@ impl Facts {
             doctor_old: false,
             was_shown: false,
             doctor_asked: false,
+            doctor_runs_on: Halt::default(),
             doctor_seen: 0,
             doctor_runs: 0,
             fresh_after: 0,
@@ -258,7 +266,8 @@ impl Facts {
         // Doctor reports on every stack's domains wherever it runs: with no stack to run it in, the temporary folder (no
         // doze.hcl there), so a machine with no stack up still gets its verdict.
         let dir = doctor_dir(stacks).unwrap_or_else(std::env::temp_dir);
-        if let (false, false, Some(doze)) = (fresh, self.doctor_asked, doze) {
+        let busy = self.doctor_asked || self.doctor_runs_on.is_there();
+        if let (false, false, Some(doze)) = (fresh, busy, doze) {
             self.ask_doctor(doze, dir, cx);
         }
         self.doctor.clone()
@@ -269,15 +278,32 @@ impl Facts {
         self.doctor_old = false;
         self.doctor_runs += 1;
         let started = self.doctor_runs;
-        // --look: a read in the background never repairs; a person running doctor does. The limit: one that hangs keeps
-        // no later one from being asked.
-        let ask = move || run(&doze, &dir, &["doctor", "--look"]);
-        let job = cx.background_executor().aside_within(DOCTOR_WITHIN, ask);
+        // --look: a read in the background never repairs; a person running doctor does.
+        let halt = Halt::default();
+        self.doctor_runs_on = halt.clone();
+        let ask = {
+            let halt = halt.clone();
+            move || {
+                let json = halt.output(command(&doze, &dir, &["doctor", "--look"]));
+                json.map(|j| String::from_utf8_lossy(&j).into_owned())
+            }
+        };
+        let job = cx.background_executor().aside(ask);
+        // One that hangs is ended, so that a later one can be asked.
+        let limit = cx.background_executor().timer(DOCTOR_WITHIN);
+        let limit = cx.background_executor().spawn({
+            let halt = halt.clone();
+            async move {
+                limit.await;
+                halt.end();
+            }
+        });
         cx.spawn(async move |this: WeakEntity<Facts>, cx: &mut AsyncApp| {
-            let answered = job.await;
+            let json = job.await;
+            drop(limit);
             let _ = this.update(cx, |f, cx| {
                 f.doctor_asked = false;
-                let Some(json) = answered else {
+                if json.is_none() && halt.asked() {
                     // What it said before stands; the next look asks again.
                     f.doctor_old = true;
                     return;

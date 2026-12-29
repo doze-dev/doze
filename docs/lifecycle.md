@@ -86,7 +86,9 @@ waits for, and it is safe to run twice: a second one only waits. Only `doze down
 seconds each, and says what that may cost. A `doze.hcl` that no longer loads does not keep the project from stopping.
 
 In the desktop app a start can be ended on the way: Stop starting, or the switch, ends the `doze up` that runs and then
-runs `doze down`. A stop that has taken ten seconds offers Stop it now, which asks first and runs `doze down --now`.
+runs `doze down`. A stop that has taken ten seconds offers Stop it now, which asks first and runs `doze down --now`. The
+app never runs either in the project's folder, whose disk may be what hangs. For `doze down` it first sees whether the
+folder answers, for two seconds; if not, it asks the daemon itself to stop.
 
 At the shutdown of a Mac the desktop app makes macOS wait for this: [restart.md](restart.md).
 

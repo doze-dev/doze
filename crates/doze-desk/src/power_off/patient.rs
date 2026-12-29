@@ -52,11 +52,13 @@ impl<T: Clone + Send + 'static> Asked<T> {
         let mut now = self.now.lock().unwrap_or_else(PoisonError::into_inner);
         if !std::mem::replace(&mut now.1, true) {
             let this = Arc::clone(self);
-            apart(move || {
+            let asked = apart(move || {
                 let said = question();
                 *this.now.lock().unwrap_or_else(PoisonError::into_inner) = (Some(said), false);
                 this.over.notify_all();
             });
+            // With no thread to be had nothing is asked: the next look tries again.
+            now.1 = asked;
         }
         let waited = self.over.wait_timeout_while(now, WITHIN, |n| n.1);
         waited.unwrap_or_else(PoisonError::into_inner).0.0.clone()
@@ -95,8 +97,11 @@ impl<M: Machine + Send + Sync + 'static> Machine for Patient<M> {
     }
 
     fn ask(&self, part: &Part) {
-        let (m, part) = (Arc::clone(&self.machine), part.clone());
-        apart(move || m.ask(&part));
+        let (m, p) = (Arc::clone(&self.machine), part.clone());
+        if !apart(move || m.ask(&p)) {
+            // Better to wait here than not to ask it.
+            self.machine.ask(part);
+        }
     }
 
     fn ended(&self, part: &Part) -> bool {
