@@ -138,7 +138,8 @@ pub(super) fn whole(name: &str, code: u8, cut: Option<Cut>) -> Result<u8, Proble
     let Some(cut) = cut else {
         return Ok(code);
     };
-    // The engine's own code for a command whose stream broke.
+    // 255 is the engine's own code for a command whose stream broke. A 0 may have been told before that: what broke off is
+    // believed over it, as over nothing else.
     let engines = matches!(cut, Cut::Broke(_)) && code == 255;
     let p = cut_off(name, cut);
     let exit = match code {

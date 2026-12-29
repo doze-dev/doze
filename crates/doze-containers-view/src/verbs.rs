@@ -279,9 +279,6 @@ pub fn broken_off(name: &str, why: &str) -> Problem {
     Problem::new(codes::ENGINE_MACHINE, said)
 }
 
-/// How a line of the engine's begins that it sends in the program's place when a stream breaks.
-pub const ENGINE_SAYS: &str = "doze-containers: ";
-
 /// This run's input did not all reach `name`.
 #[must_use]
 pub fn input_cut(name: &str, why: &str) -> Problem {
@@ -295,9 +292,6 @@ pub fn output_missing(name: &str) -> Problem {
     let said = format!("some of {name}'s output is missing from its log, which says where");
     Problem::new(codes::OUTPUT_MISSING, said)
 }
-
-/// The engine's sentence where output is missing from a log, which is its line's beginning and a part of it.
-pub const MISSING_HERE: (&str, &str) = ("doze: ", " of output are missing here.");
 
 /// `run --name` with a name that `c` has.
 #[must_use]

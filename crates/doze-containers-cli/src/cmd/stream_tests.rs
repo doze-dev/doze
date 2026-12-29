@@ -410,39 +410,126 @@ fn a_log_that_breaks_off_is_an_error_and_what_came_is_shown() {
     assert!(err.contains(said) && err.lines().count() == 1, "{err}");
 }
 
-/// The engine's word that a stream broke, as a frame of its own kind, as a last line on standard error, and as a last line in
-/// a terminal's output.
+const BROKE: &str =
+    "the connection to the program broke, and the rest of its output is missing here";
+
+/// `exec web x` with `code` for its end, and with `-t` if `tty`; `stream`: what a line of the script says that it writes.
+fn executed(
+    tag: &str,
+    tty: bool,
+    code: i32,
+    stream: (&str, serde_json::Value),
+) -> (u8, String, String) {
+    let mut script = known(&container("web", "running", json!({}))).to_vec();
+    script.push(always("container.exec", json!({"stream": "T1"})));
+    script.push(json!({"on": "stream", "when": {"stream": "T1"}, stream.0: stream.1}).to_string());
+    let ended =
+        json!({"seq": 1, "at_ms": 1, "event": "exec-exited", "stream": "T1", "exit_code": code});
+    script.push(
+        json!({"on": "events", "repeat": true, "frames": [{"ok": {"done": {}}}, {"event": ended}]})
+            .to_string(),
+    );
+    let args: &[&str] = match tty {
+        true => &["exec", "-t", "web", "x"],
+        false => &["exec", "web", "x"],
+    };
+    Scripted::new(tag, &script).dzc(args)
+}
+
+/// The engine's word that a stream broke: a frame of its own kind, a last sentence on standard error, or one at the end of a
+/// terminal's output. 255 is the engine's own code for it, and a 0 may have been told before.
 #[test]
-fn a_stream_that_the_engine_says_broke_is_an_error() {
-    let said = "error[DZ0411]: web was cut off: the connection broke\n";
-    let line = "doze-containers: the connection broke";
-    for (n, last) in [json!([3, line]), json!([2, format!("{line}\n")])]
-        .iter()
-        .enumerate()
-    {
-        let frames = json!([[1, "one\n"], last]);
-        let frames =
-            json!({"on": "stream", "when": {"stream": "T1"}, "repeat": true, "frames": frames});
-        let got = logged(&format!("broke-{n}"), frames.clone());
-        assert_eq!(got, (10, "one\n".to_owned(), said.to_owned()));
-        let web = container("web", "running", json!({}));
-        let mut script = known(&web).to_vec();
-        script.push(always("container.exec", json!({"stream": "T1"})));
-        script.push(frames.to_string());
-        // 255 is the engine's own code for it.
-        let code = [0, 255][n];
-        let ended = json!({"seq": 1, "at_ms": 1, "event": "exec-exited", "stream": "T1", "exit_code": code});
-        script.push(json!({"on": "events", "repeat": true, "frames": [{"ok": {"done": {}}}, {"event": ended}]}).to_string());
-        let got = Scripted::new(&format!("broke-exec-{n}"), &script).dzc(&["exec", "web", "x"]);
-        assert_eq!(got, (126, "one\n".to_owned(), said.to_owned()));
+fn a_stream_that_the_engine_says_broke_is_an_error_and_its_words_are_shown() {
+    let lost = "\r\ndoze-containers: a panic\r\ndoze: perhaps the last bytes of output are missing here.\r\n";
+    let fixed = format!("doze-containers: {BROKE}\n");
+    let shapes = [
+        (3, "doze-containers: a panic", "a panic"),
+        (2, lost, "a panic"),
+        (2, &fixed, BROKE),
+    ];
+    for (n, (kind, last, why)) in shapes.into_iter().enumerate() {
+        let said = format!("error[DZ0411]: web was cut off: {why}\n");
+        let shown = if kind == 2 { last } else { "" };
+        for (code, exit) in [(0, 126), (255, 126), (3, 3)] {
+            let frames = json!([[1, "one\n"], [kind, last]]);
+            let got = executed(
+                &format!("broke-{n}-{code}"),
+                false,
+                code,
+                ("frames", frames),
+            );
+            assert_eq!(got, (exit, "one\n".to_owned(), format!("{shown}{said}")));
+        }
+        if kind == 2 {
+            let raw = format!("one\r\n\r\n{}\r\n", last.trim());
+            let got = executed(&format!("broke-tty-{n}"), true, 0, ("raw", json!(raw)));
+            assert_eq!(got, (126, raw, said));
+        }
     }
+    let frames =
+        json!({"on": "stream", "when": {"stream": "T1"}, "frames": [[1, "one\n"], [3, "a panic"]]});
+    let said = "error[DZ0411]: web was cut off: a panic\n";
+    assert_eq!(
+        logged("broke-log", frames),
+        (10, "one\n".to_owned(), said.to_owned())
+    );
+}
+
+/// A program whose lines begin as the engine's do is a program like any other, at its end and in the middle.
+#[test]
+fn a_program_that_writes_like_the_engine_keeps_its_code_and_its_lines() {
+    for (n, own) in [
+        "doze-containers: listening on /run/x\n",
+        "doze-containers: cannot start\n  because: the disk is full\n  fix: make room\n",
+        "doze: 3 bytes of output are missing here.\n",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for (m, frames) in [json!([[1, "a\n"], [2, own]]), json!([[2, own], [1, "a\n"]])]
+            .into_iter()
+            .enumerate()
+        {
+            let expected = (0, "a\n".to_owned(), own.to_owned());
+            let got = executed(
+                &format!("own-{n}-{m}"),
+                false,
+                0,
+                ("frames", frames.clone()),
+            );
+            assert_eq!(got, expected);
+            let log = json!({"on": "stream", "when": {"stream": "T1"}, "frames": frames});
+            assert_eq!(logged(&format!("own-log-{n}-{m}"), log), expected);
+        }
+        let raw = format!("a\r\n{}", own.replace('\n', "\r\n"));
+        let got = executed(&format!("own-tty-{n}"), true, 0, ("raw", json!(raw)));
+        assert_eq!(got, (0, raw.clone(), String::new()));
+        assert_eq!(
+            logged_tty(&format!("own-tty-log-{n}"), &raw),
+            (0, raw, String::new())
+        );
+    }
+}
+
+fn logged_tty(tag: &str, raw: &str) -> (u8, String, String) {
     let web = container("web", "running", json!({"request": {"tty": true}}));
     let mut script = known(&web).to_vec();
     script.push(always("container.logs", json!({"stream": "T1"})));
-    let raw = format!("one\r\n\r\n{line}\r\n");
     script.push(json!({"on": "stream", "when": {"stream": "T1"}, "raw": raw}).to_string());
-    let (code, _, err) = Scripted::new("broke-tty", &script).dzc(&["logs", "web"]);
-    assert_eq!((code, err.as_str()), (10, said));
+    Scripted::new(tag, &script).dzc(&["logs", "web"])
+}
+
+/// A log is not told of its own break: the words for an earlier one are in it, and it is whole.
+#[test]
+fn a_log_that_ends_with_an_earlier_break_has_output_missing() {
+    let raw = "one\r\n\r\ndoze-containers: a panic\r\ndoze: perhaps the last bytes of output are missing here.\r\n";
+    let (code, out, _) = logged_tty("lost-tty-log", raw);
+    assert_eq!((code, out.as_str()), (11, raw));
+    let mut frames = vec![json!([1, "one\r\n"])];
+    let lines = raw.split_inclusive('\n').skip(1);
+    frames.extend(lines.map(|line| json!([2, line])));
+    let log = json!({"on": "stream", "when": {"stream": "T1"}, "frames": frames});
+    assert_eq!(logged("lost-log", log).0, 11);
 }
 
 #[test]
