@@ -157,6 +157,32 @@ pub fn woke_line(
 pub const WHILE_DOWN: &str =
     "the engine does not answer, so nothing can be asked of it: what is shown is as it last said";
 
+/// How long an answer of the engine may take, in milliseconds, before it is said that none comes.
+pub const SILENT_MS: u64 = 3000;
+/// How long the engine may say nothing while containers run, in milliseconds, before it is asked whether it is there.
+pub const MISSED_MS: u64 = 5000;
+
+/// Said while the engine takes what it is asked and does not answer, for `ms` by now; `known`: something of what it said
+/// before is on screen.
+#[must_use]
+pub fn silent(ms: u64, known: bool) -> Line {
+    let for_ = crate::format::span(ms);
+    let l = Line::of(" ").span(
+        Tone::Warn,
+        format!("! the engine has not answered for {for_}"),
+    );
+    match known {
+        true => l.text(": this is what it last said"),
+        false => l,
+    }
+}
+
+/// The header before the engine has said anything.
+#[must_use]
+pub fn reading(inv: &Invocation) -> Line {
+    Line::of(format!(" {}   ", inv.program())).dim("reading the engine…")
+}
+
 /// The header when nothing answers at the engine's socket: what is wrong, and under it what to type.
 #[must_use]
 pub fn not_answering(why: &str, inv: &Invocation) -> (Line, Line) {

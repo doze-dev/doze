@@ -70,9 +70,11 @@ pub(crate) fn draw(m: &Model, logs: &Logs, pen: &mut Pen<'_>) {
         pen.put(y, &Line::of(" ").bright("▏"));
     }
     // Over the top line: what failed matters more than the oldest line in sight.
-    if let Some((why, _)) = &m.refused {
+    let refused = m.refused.as_ref();
+    let refused = refused.map(|(why, _)| Line::of(" ").span(Tone::Bad, why.clone()));
+    if let Some(wrong) = refused.or_else(|| crate::draw::silent(m)) {
         pen.put(1, &Line::of(" ".repeat(usize::from(pen.area.width))));
-        pen.put(1, &Line::of(" ").span(Tone::Bad, why.clone()));
+        pen.put(1, &wrong);
     }
     legend(logs, pen);
 }

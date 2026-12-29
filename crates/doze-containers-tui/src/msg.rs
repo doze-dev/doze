@@ -53,6 +53,10 @@ pub enum Msg {
     Resumed,
     /// `engine.status`, asked while the engine wakes to read the step it is at.
     Status(EngineView),
+    /// The engine answered a [`Cmd::Knock`].
+    Answered,
+    /// Something was asked of the engine just now, and whether it answers at all along with it.
+    Asked,
     /// An event of the `events` stream.
     Event(Event),
     /// What the doze that runs each container's stack says of it, by the container's id.
@@ -167,6 +171,8 @@ pub enum Cmd {
     Tell,
     /// Ask `engine.status` (never wakes anything).
     Status,
+    /// Ask whether the engine answers at all. Wakes nothing.
+    Knock,
     /// `engine.wake`: the person pressed `w`, or `r` after a failed wake.
     WakeEngine,
     /// `container.start` of a sleeping container (its id): the person pressed ⏎ on it.
@@ -298,6 +304,25 @@ pub enum Cmd {
 }
 
 impl Cmd {
+    /// Whether it is the engine that does it.
+    #[must_use]
+    pub fn asks_engine(&self) -> bool {
+        !matches!(
+            self,
+            Cmd::Tell
+                | Cmd::Status
+                | Cmd::Knock
+                | Cmd::Open(_)
+                | Cmd::Copy(_)
+                | Cmd::Shell(_)
+                | Cmd::ReadFile(_)
+                | Cmd::LogsStop
+                | Cmd::SaveLog { .. }
+                | Cmd::EngineLog
+                | Cmd::Reconnect(_)
+        )
+    }
+
     /// Whether doing it can wake the engine or a container.
     #[must_use]
     pub fn wakes(&self) -> bool {

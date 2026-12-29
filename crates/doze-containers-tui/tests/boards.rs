@@ -42,8 +42,11 @@ fn board_01_the_live_view() {
     );
     // Opening read stored state and asked for nothing: looking never wakes the engine.
     assert_eq!(run.asked, []);
-    // Nothing moves and nothing counts in seconds: the next redraw by time alone is the next whole minute.
-    assert_eq!(run.model.tick_after_ms(), 60_000);
+    // Nothing moves and nothing counts in seconds. The engine says every other second what the running ones use, and
+    // is asked whether it is there when that stops; asleep it has nothing to say until the next whole minute.
+    assert_eq!(run.model.tick_after_ms(), 5000);
+    let mut quiet = Run::opened(asleep(), Vec::new());
+    assert_eq!(quiet.after(MIN).model.tick_after_ms(), 60_000);
 }
 
 /// Board tui-01's colours, and the row the keys act on: a band with colour, reversed without.

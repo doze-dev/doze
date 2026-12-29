@@ -12,9 +12,9 @@ use doze_containers_view::Container;
 use doze_containers_view::fold::Snapshot;
 use doze_containers_view::stack::{Routed, StackVerb};
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Who this client is in the engine's log.
@@ -39,11 +39,50 @@ pub(super) struct Reach {
     round: Arc<AtomicU64>,
     /// How many times [`Cmd::Tell`] was asked: only the last one asks the stacks' daemons.
     tells: Arc<AtomicU64>,
+    /// The connection that `engine.status` is asked on, kept between two questions; held while one waits.
+    status: Arc<Mutex<Option<Client>>>,
 }
+
+/// How long the engine may take to say that it is there: one that takes the call and never does is stopped or stuck, and
+/// a thread that waited for it would wait for ever.
+const HELLO: Duration = Duration::from_secs(10);
 
 impl Reach {
     pub(super) fn connect(&self) -> Result<Client, String> {
-        Client::connect_as(&self.socket, WHO, &self.version).map_err(|e| e.to_string())
+        Client::greeted_within(&self.socket, WHO, &self.version, HELLO).map_err(|e| e.to_string())
+    }
+
+    /// Asks `engine.status`: for the step of a wake, or (`knock`) only whether the engine is there. One at a time: a
+    /// second one would learn nothing that the first does not.
+    fn status(&self, knock: bool) {
+        let Ok(mut kept) = self.status.try_lock() else {
+            return;
+        };
+        let answer = |a| match a {
+            _ if knock => Msg::Answered,
+            Answer::Engine(e) => Msg::Status(e),
+            _ => Msg::Answered,
+        };
+        // The connection of the question before may be of an engine that has gone since: then a new one is asked.
+        if let Some(Ok(a)) = kept.as_mut().map(|c| c.call(Op::EngineStatus)) {
+            let _ = self.tx.send(answer(a));
+            return;
+        }
+        *kept = None;
+        let asked = self.connect().and_then(|mut c| {
+            let a = c.call(Op::EngineStatus).map_err(|f| f.message)?;
+            Ok((c, a))
+        });
+        let msg = match asked {
+            Ok((c, a)) => {
+                *kept = Some(c);
+                answer(a)
+            }
+            // The streams know whether it has gone; one that says nothing is asked again after a while.
+            Err(_) if knock => return,
+            Err(why) => Msg::Lost(why),
+        };
+        let _ = self.tx.send(msg);
     }
 
     fn current(&self, round: u64) -> bool {
@@ -53,8 +92,8 @@ impl Reach {
     /// The `events` stream, the stock's with it, from where the model left (`next`, the event it expects) or from
     /// the engine read whole (`Msg::Snapshot`) when it has nothing yet or the engine no longer holds that far back
     /// (`Client::follow`), until it ends: the end is what tells the loop the engine has gone.
-    fn events(&self, round: u64, next: Option<u64>) {
-        let ended = self.connect().and_then(|mut c| {
+    fn events(&self, (round, patient): (u64, bool), next: Option<u64>) {
+        let ended = self.greet(patient).and_then(|mut c| {
             if next.is_some() {
                 let _ = self.tx.send(Msg::Resumed);
             }
@@ -78,11 +117,24 @@ impl Reach {
     }
 
     /// The `stats` stream: samples while the VM is awake, nothing while it sleeps; it keeps nothing up.
-    fn stats(&self, round: u64) {
-        if let Ok(mut c) = self.connect() {
-            let _ = c.stats(Some(STATS_MS), |at_ms, sample| {
-                self.current(round) && self.tx.send(Msg::Sampled { at_ms, sample }).is_ok()
-            });
+    fn stats(&self, (round, patient): (u64, bool)) {
+        while self.current(round) {
+            if let Ok(mut c) = self.greet(patient) {
+                let _ = c.stats(Some(STATS_MS), |at_ms, sample| {
+                    self.current(round) && self.tx.send(Msg::Sampled { at_ms, sample }).is_ok()
+                });
+                return;
+            }
+            std::thread::sleep(HELLO / 10);
+        }
+    }
+
+    /// A connection for a stream. `patient`: the view has just opened, and says itself for how long nothing has
+    /// answered; otherwise it is tried again and again, and no try may stay behind.
+    fn greet(&self, patient: bool) -> Result<Client, String> {
+        match patient {
+            true => Client::connect_as(&self.socket, WHO, &self.version).map_err(|e| e.to_string()),
+            false => self.connect(),
         }
     }
 
@@ -113,8 +165,8 @@ impl Reach {
         }
     }
 
-    fn streams(&self, next: Option<u64>) {
-        let round = self.round.fetch_add(1, Ordering::Relaxed) + 1;
+    fn streams(&self, next: Option<u64>, patient: bool) {
+        let round = (self.round.fetch_add(1, Ordering::Relaxed) + 1, patient);
         let (a, b) = (self.clone(), self.clone());
         std::thread::spawn(move || a.events(round, next));
         std::thread::spawn(move || b.stats(round));
@@ -219,47 +271,19 @@ fn hand_off(reach: &Reach, reading: &Reading, cmd: &Cmd, under_way: &Arc<()>) {
             std::thread::spawn(move || reach.tell());
         }
         // A new connection reads what the engine keeps once more, and follows it from there.
-        Cmd::Reconnect(next) => reach.streams(*next),
-        // The loop copies and hands the terminal over itself (it owns the terminal); the step of a wake is the
-        // worker's own question.
-        Cmd::Copy(_) | Cmd::Shell(_) | Cmd::Status => {}
+        Cmd::Reconnect(next) => reach.streams(*next, false),
+        Cmd::Status => apart(|reach, _| reach.status(false)),
+        Cmd::Knock => apart(|reach, _| reach.status(true)),
+        // The loop copies and hands the terminal over itself (it owns the terminal).
+        Cmd::Copy(_) | Cmd::Shell(_) => {}
     }
 }
 
-/// The thread that answers what the model asks: the step of a wake on one connection kept between its questions,
-/// everything else handed off.
+/// The thread that hands on what the model asks. Nothing waits on it: what comes after would wait too.
 fn work(reach: &Reach, asked: &mpsc::Receiver<(Cmd, Arc<()>)>) {
-    let mut client: Option<Client> = None;
     let reading = Reading::default();
     for (cmd, under_way) in asked {
         hand_off(reach, &reading, &cmd, &under_way);
-        drop(under_way);
-        if matches!(cmd, Cmd::Reconnect(_)) {
-            client = None;
-        }
-        if cmd != Cmd::Status {
-            continue;
-        }
-        let c = match client.take().map_or_else(|| reach.connect(), Ok) {
-            Ok(c) => client.insert(c),
-            Err(why) => {
-                let _ = reach.tx.send(Msg::Lost(why));
-                continue;
-            }
-        };
-        let answer = c.call(Op::EngineStatus).map(|a| match a {
-            Answer::Engine(e) => Msg::Status(e),
-            _ => Msg::Resize,
-        });
-        match answer {
-            Ok(msg) => {
-                let _ = reach.tx.send(msg);
-            }
-            Err(f) => {
-                client = None;
-                let _ = reach.tx.send(Msg::Lost(f.message));
-            }
-        }
     }
 }
 
@@ -462,9 +486,10 @@ impl Engine {
             tx,
             round: Arc::new(AtomicU64::new(0)),
             tells: Arc::new(AtomicU64::new(0)),
+            status: Arc::default(),
         };
         let (asks, asked) = mpsc::channel();
-        reach.streams(None);
+        reach.streams(None, true);
         let worker = reach.clone();
         std::thread::spawn(move || work(&worker, &asked));
         let under_way = Arc::new(());
@@ -483,18 +508,20 @@ impl Engine {
         }
     }
 
-    /// A connection of the caller's own.
-    pub(super) fn connect(&self) -> Result<Client, String> {
-        self.reach.connect()
+    /// The way to the engine, for a thread of the caller's own.
+    pub(super) fn reach(&self) -> Reach {
+        self.reach.clone()
     }
 
     /// Hands the model's request to the worker.
-    pub(super) fn turn(&self, ask: &Routed) -> Result<(), String> {
-        self.reach.turn(ask)
-    }
-
     pub(super) fn ask(&self, cmd: Cmd) {
+        let knock = cmd.asks_engine();
         let _ = self.asks.send((cmd, Arc::clone(&self.under_way)));
+        if knock {
+            let _ = self.reach.tx.send(Msg::Asked);
+            let reach = self.reach.clone();
+            std::thread::spawn(move || reach.status(true));
+        }
     }
 }
 

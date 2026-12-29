@@ -147,6 +147,12 @@ pub struct Model {
     pub under_way: Vec<crate::leave::UnderWay>,
     /// The search box, while it is open.
     pub palette: Option<crate::palette::Palette>,
+    /// Since when an answer of the engine is awaited, while one is.
+    pub(crate) waiting: Option<u64>,
+    /// When the engine last said anything.
+    pub(crate) heard_ms: u64,
+    /// When it was last asked whether it is there.
+    pub(crate) knocked_ms: u64,
     /// While nothing answers: how many times the view has tried again by itself, and when it last did.
     pub(crate) retried: (u32, u64),
     /// What has been seen of each container since the view opened, by id.
@@ -217,6 +223,9 @@ impl Model {
             leaving: false,
             under_way: Vec::new(),
             palette: None,
+            waiting: Some(now_ms),
+            heard_ms: now_ms,
+            knocked_ms: now_ms,
             retried: (0, 0),
             history: std::collections::BTreeMap::new(),
         }
@@ -266,6 +275,21 @@ impl Model {
             Link::Up => self.engine.as_ref().map(|e| e.vm),
             Link::Down(_) => None,
         }
+    }
+
+    /// For how long the engine has not answered, in milliseconds, once that is worth saying. It takes the connection and
+    /// says nothing: one that is not there at all is [`Link::Down`].
+    #[must_use]
+    pub fn silent_ms(&self) -> Option<u64> {
+        let since = self.waiting.filter(|_| self.link == Link::Up)?;
+        let ms = self.now_ms.saturating_sub(since);
+        (ms >= top::SILENT_MS).then_some(ms)
+    }
+
+    /// Whether the engine should be saying something every few seconds: how much the running ones use.
+    pub(crate) fn hears(&self) -> bool {
+        let running = self.engine.as_ref().is_some_and(|e| e.running > 0);
+        running && self.vm() == Some(VmPhase::Awake)
     }
 
     /// Whether something on screen is on its way (the ring turns, a row says waking).
@@ -327,10 +351,16 @@ impl Model {
     pub fn tick_after_ms(&self) -> u64 {
         if self.moving() {
             top::RING_MS
-        } else if self.counting() || matches!(self.link, Link::Down(_)) {
+        } else if self.counting() || matches!(self.link, Link::Down(_)) || self.waiting.is_some() {
             1000
         } else {
-            60_000 - self.now_ms % 60_000
+            let minute = 60_000 - self.now_ms % 60_000;
+            // The next sample is there long before, and puts this off.
+            let missed = self.heard_ms + top::MISSED_MS;
+            match self.hears() {
+                true => minute.min(missed.saturating_sub(self.now_ms).max(1)),
+                false => minute,
+            }
         }
     }
 }

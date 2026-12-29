@@ -397,7 +397,7 @@ fn details_say_which_neighbour_keeps_a_container_awake() {
     run.model.containers[0].view.idle_since_ms = Some(NOW - 5_000);
     assert!(run.text(80, 24).contains("Sleeps in 0:10."));
     assert_eq!(run.model.tick_after_ms(), 1000);
-    run.after(12_000);
+    run.after(12_000).send(Msg::Answered);
     assert!(run.model.tick_after_ms() > 1000);
 }
 

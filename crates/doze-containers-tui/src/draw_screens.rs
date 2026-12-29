@@ -29,13 +29,17 @@ pub(crate) fn notice(m: &Model, shown: Option<(usize, usize)>, pen: &mut Pen<'_>
     let filter = &m.shelf.filter;
     // What is said takes the row whole: the line under the head may be a long one.
     let filtering = shown.is_some() && (filter.typing || !filter.text.is_empty());
-    if m.go_to.is_some() || m.refused.is_some() || m.said.is_some() || filtering {
+    let silent = crate::draw::silent(m);
+    let says = m.refused.is_some() || m.said.is_some() || silent.is_some();
+    if m.go_to.is_some() || says || filtering {
         pen.put(1, &Line::of(" ".repeat(usize::from(pen.area.width))));
     }
     let l = if let Some(typed) = &m.go_to {
         shelf_view::go_to(typed)
     } else if let Some((why, _)) = &m.refused {
         Line::of(" ").span(Tone::Bad, why.clone())
+    } else if let Some(silent) = silent {
+        silent
     } else if let Some((what, _)) = &m.said {
         Line::of(" ").good(what.clone())
     } else if let (true, Some((shown, of))) = (filter.typing || !filter.text.is_empty(), shown) {

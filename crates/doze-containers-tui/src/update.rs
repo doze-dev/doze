@@ -24,6 +24,7 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
     m.now_ms = now_ms;
     let mut cmds = Vec::new();
     let sizes = screens::sizes(&m);
+    heard(&mut m, &msg);
     match msg {
         Msg::Key(key) if m.leaving => crate::leave::on_key(&mut m, key),
         Msg::Key(key) if matches!(m.link, Link::Down(_)) => {
@@ -36,7 +37,7 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
                 on_key(&mut m, Key::Char(c), &mut cmds);
             }
         }
-        Msg::Pasted(_) | Msg::Resize => {}
+        Msg::Pasted(_) | Msg::Resize | Msg::Asked | Msg::Answered => {}
         Msg::Tick => on_tick(&mut m, &mut cmds),
         Msg::Snapshot(_) | Msg::Resumed | Msg::Lost(_) => on_link(&mut m, msg, &mut cmds),
         Msg::Status(engine) => set_engine(&mut m, engine),
@@ -50,14 +51,7 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
             }
         }
         Msg::LogLines { id, lines, skipped } => log_lines(&mut m, &id, lines, skipped),
-        // Lines read for a container the person has since moved off answer nothing on screen: kept, they would
-        // stand in for the selected one's, which would then read as having written nothing.
-        Msg::WhyLines { id, lines } => {
-            let shown = m.detailed().or(m.selected()).map(|c| c.id.as_str());
-            if shown == Some(id.as_str()) {
-                m.why = Some((id, lines));
-            }
-        }
+        Msg::WhyLines { id, lines } => why_lines(&mut m, id, lines),
         Msg::LogEnded { id } => log_ended(&mut m, &id),
         Msg::FileRead { path, answer } => crate::stack::file_read(&mut m, &path, answer),
         Msg::Settings(view) => m.prefs.view = Some(view),
@@ -98,6 +92,34 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
     screens::measure(&m, &sizes, &mut cmds);
     crate::leave::noted(&mut m, &cmds);
     (m, cmds)
+}
+
+/// Lines read for a container the person has since moved off answer nothing on screen: kept, they would stand in for
+/// the selected one's, which would then read as having written nothing.
+fn why_lines(m: &mut Model, id: String, lines: Result<Vec<String>, String>) {
+    let shown = m.detailed().or(m.selected()).map(|c| c.id.as_str());
+    if shown == Some(id.as_str()) {
+        m.why = Some((id, lines));
+    }
+}
+
+/// Keeps since when the engine owes an answer, and when it last said anything.
+fn heard(m: &mut Model, msg: &Msg) {
+    match msg {
+        Msg::Asked => m.waiting = m.waiting.or(Some(m.now_ms)),
+        Msg::Lost(_) => m.waiting = None,
+        Msg::Snapshot(_)
+        | Msg::Resumed
+        | Msg::Status(_)
+        | Msg::Answered
+        | Msg::Event(_)
+        | Msg::Stats(_)
+        | Msg::Sampled { .. } => {
+            m.waiting = None;
+            m.heard_ms = m.now_ms;
+        }
+        _ => {}
+    }
 }
 
 /// What the projects' daemons say of their containers, laid over what the engine says.
@@ -272,6 +294,15 @@ fn on_tick(m: &mut Model, cmds: &mut Vec<Cmd>) {
         .is_some_and(|(_, at)| now.saturating_sub(*at) >= REFUSAL_SHOWN_MS)
     {
         m.refused = None;
+    }
+    let owed =
+        m.waiting.is_some() || (m.hears() && now.saturating_sub(m.heard_ms) >= top::MISSED_MS);
+    if owed && m.link == Link::Up {
+        m.waiting = m.waiting.or(Some(now));
+        if now.saturating_sub(m.knocked_ms) >= top::MISSED_MS {
+            m.knocked_ms = now;
+            cmds.push(Cmd::Knock);
+        }
     }
     // While the engine wakes, and only then, its step is read with `engine.status` (which wakes nothing): the
     // stream says `boot` and not the steps after it. Once an event has told a later step, the stream is enough.
