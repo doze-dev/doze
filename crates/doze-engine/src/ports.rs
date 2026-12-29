@@ -7,7 +7,7 @@
 
 use std::collections::BTreeSet;
 use std::io;
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpListener;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, PoisonError};
 
@@ -39,7 +39,7 @@ pub fn free_port() -> io::Result<u16> {
         let Ok(port) = u16::try_from(PORTS.start + (start.wrapping_add(n)) % span) else {
             continue;
         };
-        if TcpListener::bind(("127.0.0.1", port)).is_ok() && !left_listening(port) {
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
             HANDED
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -51,15 +51,6 @@ pub fn free_port() -> io::Result<u16> {
         io::ErrorKind::AddrInUse,
         "no free loopback port between 20000 and 32000",
     ))
-}
-
-/// Whether the look at `port` that is over goes on in another program. macOS makes a socket and says only then that no program
-/// is to inherit it: one that another thread starts in between has it, and listens at the port for as long as it runs (12 of
-/// 4,545 looks beside 200 starts). Its connections are answered by nobody, and the app the port was for finds it taken. This
-/// asks with a connection, which holds no port when it is inherited itself. Windows hands down nothing unasked, and takes two
-/// seconds to refuse a connection.
-fn left_listening(port: u16) -> bool {
-    !cfg!(windows) && TcpStream::connect(("127.0.0.1", port)).is_ok()
 }
 
 /// Whether `port`, one this process handed out, is held by something else now: asked once the process given it is
