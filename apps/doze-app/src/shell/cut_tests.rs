@@ -190,10 +190,16 @@ fn a_stop_that_leaves_something_running_is_not_shown_as_stopped(cx: &mut TestApp
     });
     let label = doze_desk::attention::STOP_AGAIN.to_owned();
     assert_eq!(again, Some((label, "down")));
-    // Put away, it is still not shown as stopped.
+    // Put away, it is still not shown as stopped, and can be stopped again from the page.
     vcx.update(|_, cx| acts.update(cx, |a, cx| a.dismiss_failure(&key, cx)));
     assert!(vcx.update(|_, cx| acts.read(cx).failed.is_empty()));
     assert_eq!(need(vcx), doze_desk::library::NOT_ALL_STOPPED);
+    vcx.run_until_parked();
+    let at = vcx.debug_bounds("strip-stop-again").unwrap().center();
+    vcx.simulate_click(at, gpui::Modifiers::default());
+    vcx.run_until_parked();
+    let again = vcx.update(|_, cx| acts.read(cx).failed.contains_key(&key));
+    assert!(again, "it was stopped again, and says anew what is left");
     // The next action on it asks anew.
     src.hub.set_acting(&key, true);
     assert_eq!(acme().unwrap().still_runs, None);

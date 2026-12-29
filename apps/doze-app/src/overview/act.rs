@@ -266,6 +266,13 @@ impl OverviewView {
         }
     }
 
+    /// Stops what its last stop left running.
+    pub(super) fn stop_again(&mut self, cx: &mut Context<Self>) {
+        if self.still_runs() {
+            self.stack_act(StackAction::Down, cx);
+        }
+    }
+
     /// Its last stop did not end well.
     pub(super) fn still_runs(&self) -> bool {
         self.stack.as_ref().is_some_and(|s| s.still_runs.is_some())

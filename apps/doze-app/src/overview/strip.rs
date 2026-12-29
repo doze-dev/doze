@@ -3,7 +3,7 @@
 //! the mistake shown where it is.
 
 use doze_desk::overview::{ConfigError, Stopped, Vitals4};
-use gpui::{AnyElement, IntoElement, div, prelude::*, px, relative};
+use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px, relative};
 
 use super::{OverviewView, View};
 use crate::kit::{Btn, btn, mono, s};
@@ -11,7 +11,12 @@ use crate::theme::{Tokens, mix, ty};
 use crate::widgets::kbd_plain;
 
 /// The strip: the four figures for a running stack, the down strip for a stopped one.
-pub(super) fn strip(t: &Tokens, v: &OverviewView, width: f32, cx: &gpui::App) -> AnyElement {
+pub(super) fn strip(
+    t: &Tokens,
+    v: &OverviewView,
+    width: f32,
+    cx: &mut Context<OverviewView>,
+) -> AnyElement {
     let fit = matches!(v.view, View::Map | View::Grid);
     let tight = v.view == View::List;
     match &v.home.stopped {
@@ -22,7 +27,10 @@ pub(super) fn strip(t: &Tokens, v: &OverviewView, width: f32, cx: &gpui::App) ->
                 .flex_none()
                 .child(match v.starting(cx) {
                     Some((word, on)) => starting_strip(t, word, &on, tight).into_any_element(),
-                    None => down_strip(t, (st, v.still_runs()), tight).into_any_element(),
+                    None if st.problem.is_empty() && v.still_runs() => {
+                        left_strip(t, tight, cx).into_any_element()
+                    }
+                    None => down_strip(t, st, tight).into_any_element(),
                 });
             if let Some(c) = &st.config {
                 col = col.child(source_card(t, c));
@@ -242,19 +250,36 @@ fn states(t: &Tokens, v: &Vitals4) -> AnyElement {
 }
 
 /// The strip of a stopped stack: that it is down, and what the switches start; or that doze.hcl has a mistake.
-fn down_strip(t: &Tokens, (st, still_runs): (&Stopped, bool), tight: bool) -> gpui::Div {
+fn down_strip(t: &Tokens, st: &Stopped, tight: bool) -> gpui::Div {
     if !st.problem.is_empty() {
         return problem_strip(t, strip_box(t, tight, false), &st.problem);
-    }
-    if still_runs {
-        let line = "What still runs says so below. Switch it on, or run doze down in a terminal to stop the rest.";
-        return state_strip(t, ("Not all stopped", ""), line, tight);
     }
     let line = format!(
         "{} A service's own switch starts just it and what it needs. What has a port wakes on its own when something connects.",
         st.last_line
     );
     state_strip(t, ("Stopped", &st.when), &line, tight)
+}
+
+/// The strip of a stack of which something still runs, its notice put away: the way to stop it stays.
+fn left_strip(t: &Tokens, tight: bool, cx: &mut Context<OverviewView>) -> gpui::Div {
+    let again = cx.listener(|this, _: &gpui::ClickEvent, _, cx| this.stop_again(cx));
+    let label = doze_desk::attention::STOP_AGAIN;
+    let again = btn(
+        t,
+        "strip-stop-again",
+        label,
+        "",
+        Btn::Plain,
+        Some(Box::new(again)),
+    );
+    let line = "What still runs says so below.";
+    state_strip(t, ("Not all stopped", ""), line, tight).child(
+        div()
+            .debug_selector(|| "strip-stop-again".to_owned())
+            .flex_none()
+            .child(again),
+    )
 }
 
 /// The strip of a stack on its way up (`word`) until its services can be listed, with what doze said last of it.

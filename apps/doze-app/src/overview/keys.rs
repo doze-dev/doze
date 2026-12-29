@@ -72,14 +72,15 @@ pub(super) fn keys(
 
 /// Of a stack that is not up.
 fn not_up_keys(starting: bool, still_runs: bool) -> (Vec<(String, &'static str)>, &'static str) {
-    match starting {
-        true => starting_keys(),
-        false => stopped_keys(still_runs),
+    match starting || still_runs {
+        true => moving_keys(),
+        false => stopped_keys(),
     }
 }
 
-/// Of a stack on its way up: what it starts with is chosen; the switch and Stop starting are what there is to do.
-fn starting_keys() -> (Vec<(String, &'static str)>, &'static str) {
+/// Of a stack on its way up, or not all stopped: no start is offered. What it starts with is chosen, or what still runs is
+/// to be stopped first; the page has the button.
+fn moving_keys() -> (Vec<(String, &'static str)>, &'static str) {
     let arrows = chip_of("Service above") + &chip_of("Service below");
     let keys = vec![
         (arrows, "move"),
@@ -89,7 +90,7 @@ fn starting_keys() -> (Vec<(String, &'static str)>, &'static str) {
     (keys, "")
 }
 
-fn stopped_keys(still_runs: bool) -> (Vec<(String, &'static str)>, &'static str) {
+fn stopped_keys() -> (Vec<(String, &'static str)>, &'static str) {
     let arrows = chip_of("Service above") + &chip_of("Service below");
     let keys = vec![
         (arrows, "move"),
@@ -99,12 +100,7 @@ fn stopped_keys(still_runs: bool) -> (Vec<(String, &'static str)>, &'static str)
         (chip_of("Filter"), "filter"),
         (chip_of("Close"), "home"),
     ];
-    let note = if still_runs {
-        ""
-    } else {
-        "nothing runs while the stack is down"
-    };
-    (keys, note)
+    (keys, "nothing runs while the stack is down")
 }
 
 /// A small map's keys and note, as Go's flow has them: a click selects, ⏎ opens the selection.
@@ -170,14 +166,15 @@ fn map_keys(lit: bool, lens: bool) -> (Vec<(String, &'static str)>, &'static str
 mod tests {
     use super::not_up_keys;
 
-    /// What a start begins with is chosen when it is under way.
+    /// What a start begins with is chosen when it is under way, and what still runs is to be stopped first.
     #[test]
-    fn a_stack_that_starts_offers_no_other_start() {
-        let offers = |starting| {
-            let (keys, _) = not_up_keys(starting, false);
+    fn a_stack_that_starts_or_still_runs_offers_no_start() {
+        let offers = |starting, still_runs| {
+            let (keys, _) = not_up_keys(starting, still_runs);
             keys.iter()
                 .any(|(_, what)| *what == "start with this one" || *what == "up as last time")
         };
-        assert!(offers(false) && !offers(true));
+        assert!(offers(false, false));
+        assert!(!offers(true, false) && !offers(false, true));
     }
 }
