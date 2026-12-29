@@ -99,15 +99,13 @@ pub fn run(o: &Options) -> io::Result<()> {
 fn opened(o: &Options) -> io::Result<()> {
     let (tx, rx) = inbox::channel();
     let engine = engine::Engine::start(o, tx.clone());
-    // The screen first: a key typed before the terminal is raw is held back by it, and a reader that was there by then
-    // is told that there is something for ever, and never what.
     let screen = Screen::enter()?;
     let mut model = Model::new(o.inv, Os::here(), &o.version, o.color, now_ms());
     model.zone = o.zone;
     model.here = clip::names_here();
     model.home = std::env::var("HOME").ok();
     let mut open = Open {
-        keys: Some(read_keys(&tx)?),
+        keys: Some(read_keys(&screen, &tx)?),
         terminal: Terminal::new(CrosstermBackend::new(io::stdout()))?,
         model,
         drawn: None,
@@ -147,7 +145,9 @@ fn let_go(mut drawn_on: Terminal<CrosstermBackend<io::Stdout>>) {
     }
 }
 
-fn read_keys(tx: &Outbox) -> io::Result<keys::Keys> {
+/// Reads keys from now on. Only with the terminal taken, which `_taken` stands for: a key typed before it is raw is held
+/// back by it, and a reader that was there by then is told that there is something for ever, and never what.
+fn read_keys(_taken: &Screen, tx: &Outbox) -> io::Result<keys::Keys> {
     keys::Tty::open().and_then(|t| keys::Keys::start(t, tx.clone()))
 }
 
@@ -259,7 +259,7 @@ impl Open {
         }
         self.lent = true;
         self.fresh()?;
-        self.keys = Some(read_keys(&self.tx)?);
+        self.keys = Some(read_keys(&self.screen, &self.tx)?);
         Ok(())
     }
 }
