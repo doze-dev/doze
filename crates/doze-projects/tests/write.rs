@@ -98,13 +98,48 @@ fn the_record_is_private_and_nothing_is_left_beside_it() {
 #[test]
 fn a_record_that_cannot_be_set_aside_is_an_error_and_nothing_is_written() {
     let home = tempfile::tempdir().unwrap();
-    // A folder where the record should be: unreadable as a file; set aside it is, so make the rename fail by
-    // occupying `.bad` with a folder that is not empty.
+    // Every name it could be set aside under is taken.
+    let dir = home.path().join("p");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(FILE_NAME), "{").unwrap();
+    for n in 1..=99 {
+        let more = if n == 1 {
+            String::new()
+        } else {
+            format!("-{n}")
+        };
+        std::fs::write(dir.join(format!("project.json.bad{more}")), "kept").unwrap();
+    }
+    assert!(update(&dir, change("fresh")).is_err());
+    assert_eq!(std::fs::read(dir.join(FILE_NAME)).unwrap(), b"{");
+}
+
+/// It may be fine, and say where the data of the project came from.
+#[test]
+fn a_record_that_cannot_be_read_stays_and_is_an_error() {
+    let home = tempfile::tempdir().unwrap();
+    // A folder is one on every system, and for root too.
     let dir = home.path().join("p");
     std::fs::create_dir_all(dir.join(FILE_NAME)).unwrap();
-    std::fs::create_dir_all(dir.join("project.json.bad/keep")).unwrap();
-    assert!(update(&dir, change("fresh")).is_err());
+    let e = update(&dir, change("fresh")).unwrap_err().to_string();
+    assert!(e.contains(FILE_NAME), "{e}");
     assert!(dir.join(FILE_NAME).is_dir());
+    assert!(!dir.join("project.json.bad").exists());
+}
+
+#[test]
+fn a_second_broken_record_leaves_the_first_one() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join("p");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (broken, at) in [("{one", "project.json.bad"), ("{two", "project.json.bad-2")] {
+        std::fs::write(dir.join(FILE_NAME), broken).unwrap();
+        update(&dir, change("fresh")).unwrap();
+        let kept = std::fs::read_to_string(dir.join(at)).unwrap();
+        assert_eq!(kept, broken);
+    }
+    let first = std::fs::read_to_string(dir.join("project.json.bad")).unwrap();
+    assert_eq!(first, "{one");
 }
 
 #[test]
