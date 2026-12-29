@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use doze_control::Verb;
 use doze_desk::StackKey;
 use doze_desk::act::{Button, Failure, StackAction, dialog_of};
+use doze_desk::still_runs::StillRuns;
 use doze_display as words;
 use gpui::Context;
 
@@ -235,26 +236,42 @@ impl Acts {
                     (ended, without)
                 }
             });
-            let (mut done, without) = job.await;
+            let (done, without) = job.await;
             let badly = stops && done.as_ref().is_err_and(|f| !f.kept);
             let left = match (badly, asks) {
                 (true, Some(asks)) => super::left::known(asks, cx).await,
-                _ => doze_desk::still_runs::StillRuns::default(),
+                _ => StillRuns::default(),
             };
             let _ = this.update(cx, |a, cx| {
                 a.told_without(&k, up && done.is_ok(), without);
-                // Whose daemon still runs is up, and says itself how each block is.
-                let down = badly && a.hub.stack(&k).is_some_and(|s| !s.running);
-                if down {
-                    done = done.map_err(|f| f.not_all_stopped(&named_so));
-                }
-                a.ended(&k, done, under_way, cx);
-                if down && !a.busy.contains_key(&k) {
-                    a.hub.set_still_runs(&k, left);
+                match badly {
+                    true => a.stopped_badly(&k, (done, &named_so, left), under_way, cx),
+                    false => a.ended(&k, done, under_way, cx),
                 }
             });
         })
         .detach();
+    }
+
+    /// A stop of `k` did not end well. Whose daemon still runs is up, and says itself how each block is; of another `left` is
+    /// what doze knows.
+    fn stopped_badly(
+        &mut self,
+        k: &StackKey,
+        (done, name, left): (Result<String, Failure>, &str, StillRuns),
+        under_way: u64,
+        cx: &mut Context<Self>,
+    ) {
+        if self.hub.stack(k).is_none_or(|s| s.running) {
+            return self.ended(k, done, under_way, cx);
+        }
+        self.hub.set_acting(k, false);
+        self.hub.set_still_runs(k, left);
+        let done = done.map_err(|f| f.not_all_stopped(name));
+        self.ended(k, done, under_way, cx);
+        if !self.busy.contains_key(k) {
+            self.look_soon(k, cx);
+        }
     }
 
     /// The action on `k` is over: what was asked instead of it runs now, or how it ended is said.
@@ -277,7 +294,9 @@ impl Acts {
         match done {
             Ok(said) if !said.is_empty() => self.say(said, false, cx),
             Ok(_) => cx.notify(),
-            Err(f) => {
+            Err(mut f) => {
+                let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+                f.at = since.map_or(0, |d| u32::try_from(d.as_secs()).unwrap_or(0));
                 // The page's banner keeps it and Needs you alerts it, from anywhere (as Go); the line is kept
                 // for Recent, with no third toast.
                 self.notices

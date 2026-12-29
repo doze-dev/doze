@@ -6,6 +6,7 @@ use super::shares::users_of;
 use super::{Hub, Inner, Shared};
 use crate::changed::{Changed, Parts};
 use crate::stack::{Stack, Wanted, lock};
+use crate::still_runs::StillRuns;
 use doze_control::Topic;
 use doze_projects::{Project, StackKey};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -19,6 +20,7 @@ impl Hub {
     pub fn refresh(&self) {
         crate::drawing::not_here("doze's home is read");
         let home = self.shared.o.home.clone();
+        let left = lock(&self.shared.inner).still_runs.clone();
         // A socket that outlived its daemon (it was killed, or the machine restarted) is left out: the stack is
         // stopped, not "not answering".
         let running = doze_projects::running(&home);
@@ -30,6 +32,7 @@ impl Hub {
         inner.owner_key = Some(doze_projects::shared::key(&home));
         inner.forget_gone();
         for r in running {
+            inner.runs_again(&r.key, &left);
             // Another pid on the socket is a new daemon (a restart quicker than a look): it is followed afresh, so
             // its connection starts at Connecting, not at the last one's Down. Not when its follower has found the new one
             // by itself: that would throw away what it says, and every row would read "restarting" once more.
@@ -56,14 +59,7 @@ impl Hub {
         }
         // A loss is counted once it lasts (crate::LOST_AFTER): say so when it turns, so the pages and Needs you
         // hear of it then, not at the follower's next retry.
-        let now = self.shared.o.clock.now();
-        for (k, s) in &mut inner.stacks {
-            let lost = s.with_state(|st| st.view.link.lost(now));
-            if lost != s.lost_seen {
-                s.lost_seen = lost;
-                changes.push(Changed::stack(k, Parts::CONN));
-            }
-        }
+        changes.extend(inner.losses(self.shared.o.clock.now()));
         // The socket is gone: the daemon exited and cleaned up. What it last showed is dropped with it (its
         // thread stops); the record shows it as stopped.
         let before = inner.stacks.len();
@@ -126,6 +122,33 @@ impl Hub {
             .unwrap_or_default();
         let client = (self.shared.o.dial)(key, socket);
         Stack::start(key.clone(), client, wanted(inner, key), &shown, self.ctx())
+    }
+}
+
+impl Inner {
+    /// The stack `key` runs: what its last stop left is no matter any more. Not when that stop ended after the look began
+    /// (`left` is from before it): the look may have seen the daemon that it stopped.
+    fn runs_again(&mut self, key: &StackKey, left: &BTreeMap<StackKey, Arc<StillRuns>>) {
+        let same = |now: &Arc<StillRuns>| left.get(key).is_some_and(|l| Arc::ptr_eq(l, now));
+        if self.still_runs.get(key).is_some_and(same) {
+            self.still_runs.remove(key);
+        }
+    }
+
+    /// The stacks whose loss turned since the last look: it counts by now, or it is time to offer to end the daemon.
+    fn losses(&mut self, now: std::time::SystemTime) -> Vec<Changed> {
+        let mut turned = Vec::new();
+        for (k, s) in &mut self.stacks {
+            let lost = s.with_state(|st| {
+                let link = &st.view.link;
+                (link.lost(now), link.lost_for(now, crate::OFFER_AFTER))
+            });
+            if lost != s.lost_seen {
+                s.lost_seen = lost;
+                turned.push(Changed::stack(k, Parts::CONN));
+            }
+        }
+        turned
     }
 }
 

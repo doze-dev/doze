@@ -297,10 +297,8 @@ fn row(st: &StackView, shape: Option<&Shape>, now: SystemTime) -> LibStack {
             .and_then(|s| now.duration_since(s).ok())
             .unwrap_or_default();
         row.when = format!("up {}", words::ago(since));
-        row.dot = if t.trouble + t.failed > 0 {
+        row.dot = if t.trouble + t.failed > 0 || st.daemon_lost(now) {
             "r"
-        } else if st.conn_shown(now) == Conn::Down {
-            "y"
         } else if st.all_asleep() {
             "z"
         } else {
@@ -355,7 +353,7 @@ fn stopped_row(row: &mut LibStack, st: &StackView, shape: Option<&Shape>, now: S
 }
 
 /// Said of a stack whose stop did not end well.
-pub const NOT_ALL_STOPPED: &str = "not all of it stopped";
+pub const NOT_ALL_STOPPED: &str = "not all stopped";
 
 /// Said of a stack whose folder was asked and does not answer.
 pub(crate) const FOLDER_SILENT: &str = "folder does not answer";
@@ -377,7 +375,7 @@ fn need(st: &StackView, snap: &words::Snapshot, now: SystemTime) -> String {
         }
         return s;
     }
-    if st.folder.silent {
+    if st.folder.silent.is_some() {
         return FOLDER_SILENT.to_owned();
     }
     String::new()

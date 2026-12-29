@@ -394,6 +394,7 @@ impl Render for OverviewView {
         self.turning = self.busy_shown(cx).1;
         let said = if self.lost() { t.muted() } else { t };
         let body = self.body((&t, &said), window, cx);
+        let failed = self.busy(cx).1.is_some();
         let lit = self.map.read(cx).lit.is_some();
         let lens = self.map.read(cx).lens.is_some();
         let small = self.map.read(cx).small();
@@ -438,10 +439,11 @@ impl Render for OverviewView {
             .child(head::head(&t, self, cx))
             .children(act::banners(&t, self, cx))
             .children(banners::banners(&t, self, cx))
-            // The banner of a stop that left something running says how the stack is.
-            .when(self.view != View::Setup && !self.still_runs(), |d| {
-                d.child(strip::strip(&said, self, width, cx))
-            })
+            // The banner of a stop that left something running says how the stack is, until it is put away.
+            .when(
+                self.view != View::Setup && !(self.still_runs() && failed),
+                |d| d.child(strip::strip(&said, self, width, cx)),
+            )
             .child(body)
             .child(keys::keys(
                 &t,

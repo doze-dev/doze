@@ -44,8 +44,8 @@ pub struct OnDisk {
     pub left: Folder,
     /// What of the stack's files is gone, in words; empty when its doze.hcl is there.
     pub missing: &'static str,
-    /// It was asked and does not answer: the rest is what it said last.
-    pub silent: bool,
+    /// It was asked and does not answer, said since then: the rest is what it said last.
+    pub silent: Option<std::time::SystemTime>,
     /// The config as saved: `doze.hcl`, every `*.doze.hcl` and `*.auto.doze.vars` beside it, and `.env` when one of
     /// them reads it.
     pub stamp: Option<Stamp>,

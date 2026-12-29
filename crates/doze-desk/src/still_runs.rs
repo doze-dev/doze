@@ -25,6 +25,20 @@ impl StillRuns {
         StillRuns(decls.into_iter().filter_map(known).collect())
     }
 
+    /// doze said nothing of any block: it did not answer, or a daemon runs the stack.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// doze says of every block that it is stopped, and that nothing of it is left.
+    #[must_use]
+    pub fn nothing_left(&self) -> bool {
+        let over =
+            |(look, left): &(words::Look, String)| *look == words::Look::Stopped && left.is_empty();
+        !self.is_empty() && self.0.values().all(over)
+    }
+
     /// The row of a stopped stack, as what is known of its block. One paused in doze.hcl keeps its look.
     pub(crate) fn row(&self, row: &mut Row) {
         if row.look != Look::STOPPED {

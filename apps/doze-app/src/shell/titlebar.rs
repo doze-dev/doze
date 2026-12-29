@@ -346,7 +346,7 @@ fn pending_tab(t: &Tokens, root: &Root, cx: &mut Context<Root>) -> Option<AnyEle
 
 fn stack_tab(t: &Tokens, root: &Root, i: usize, tb: &Tab, cx: &mut Context<Root>) -> AnyElement {
     let on = root.key() == Some(&tb.key);
-    let tone = if tb.troubled > 0 {
+    let tone = if tb.troubled > 0 || tb.bad {
         t.bad
     } else if tb.broken {
         // Go: a doze.hcl that does not load is the tab's yellow dot, on every page.

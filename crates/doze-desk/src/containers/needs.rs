@@ -77,7 +77,8 @@ fn hangs(since_ms: u64) -> Item {
     copy.text = doze_containers_view::Invocation::DOZE.cmd("doctor");
     Item {
         id: "containers:hangs".to_owned(),
-        print: "hangs".to_owned(),
+        // Each time it stops answering is another one.
+        print: since_ms.to_string(),
         red: true,
         kind: "container",
         key: KEY.to_owned(),

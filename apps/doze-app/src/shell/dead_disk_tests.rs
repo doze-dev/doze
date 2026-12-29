@@ -30,7 +30,9 @@ fn one_dead_disk_holds_up_only_its_own_project(cx: &mut TestAppContext) {
     let (src, root, vcx) = window_from(cx, src);
     let named = |name: &str| src.hub.stacks().into_iter().find(|s| s.name == name);
     let start = Instant::now();
-    while !(named("acme").unwrap().folder.silent && named("market").unwrap().folder.looked) {
+    while !(named("acme").unwrap().folder.silent.is_some()
+        && named("market").unwrap().folder.looked)
+    {
         assert!(start.elapsed() < Duration::from_secs(10), "never said");
         std::thread::sleep(Duration::from_millis(20));
     }

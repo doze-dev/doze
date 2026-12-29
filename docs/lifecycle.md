@@ -123,6 +123,8 @@ A program must not stay behind with nobody to stop it, and must never be killed 
   no limit after that, so a database's own stop time is never cut short by it.
 - `doze status` shows what still runs as `left running` or `stopping`, and says `unknown` where it cannot tell. `doze
   down` fails, with the reason, when it could not ask the engine.
+- The app says of such a project that it is not all stopped, and how each service is. It looks again after 2 seconds, then
+  ever less often, up to every 30, and when its window shows. It forgets it once nothing is left or the project runs again.
 - A container that may be another project's is left alone and named.
 
 A module's program notices the closed channel and ends by itself.

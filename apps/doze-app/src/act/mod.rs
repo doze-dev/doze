@@ -82,6 +82,8 @@ pub(crate) struct Acts {
     pub(crate) failed: HashMap<StackKey, Failure>,
     /// The data each stack's containers start without since its last up from here, until put away or up again.
     pub(crate) without: HashMap<StackKey, Vec<String>>,
+    /// The looks at what stops left running ([`left`]).
+    looks: HashMap<StackKey, Task<()>>,
     /// Services with a verb in flight.
     pub(crate) doing: HashMap<(StackKey, String), doze_control::Verb>,
     /// The Recent popover is open.
@@ -133,6 +135,7 @@ pub(crate) fn ensure(hub: &Hub, mode: &crate::facts::Mode, cx: &mut App) -> Enti
         instead: HashMap::new(),
         failed: HashMap::new(),
         without: HashMap::new(),
+        looks: HashMap::new(),
         doing: HashMap::new(),
         recent: false,
         writing: None,
@@ -271,12 +274,8 @@ impl Acts {
         }
     }
 
-    /// Puts a failed stack action away. A stop that left something running stays for as long as it is so.
+    /// Puts a failed stack action away.
     pub(crate) fn dismiss_failure(&mut self, key: &StackKey, cx: &mut Context<Self>) {
-        let stack = self.hub.stack(key);
-        if stack.is_some_and(|s| !s.running && s.still_runs.is_some()) {
-            return;
-        }
         if self.failed.remove(key).is_some() {
             cx.notify();
         }

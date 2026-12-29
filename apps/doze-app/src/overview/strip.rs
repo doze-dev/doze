@@ -22,22 +22,14 @@ pub(super) fn strip(t: &Tokens, v: &OverviewView, width: f32, cx: &gpui::App) ->
                 .flex_none()
                 .child(match v.starting(cx) {
                     Some((word, on)) => starting_strip(t, word, &on, tight).into_any_element(),
-                    None => down_strip(t, st, tight).into_any_element(),
+                    None => down_strip(t, (st, v.still_runs()), tight).into_any_element(),
                 });
             if let Some(c) = &st.config {
                 col = col.child(source_card(t, c));
             }
             col.into_any_element()
         }
-        None => figures(
-            t,
-            &v.home.vitals,
-            width < 960.,
-            tight,
-            fit,
-            (!v.home.banner.ok, v.lost()),
-        )
-        .into_any_element(),
+        None => figures(t, &v.home.vitals, width < 960., tight, fit, v.lost()).into_any_element(),
     }
 }
 
@@ -112,7 +104,7 @@ fn figures(
     narrow: bool,
     tight: bool,
     fit: bool,
-    (stale, lost): (bool, bool),
+    lost: bool,
 ) -> impl IntoElement {
     let cores = v
         .cpu
@@ -157,8 +149,8 @@ fn figures(
         false,
     ))
     .id("strip")
-    .when(stale, |d| {
-        d.opacity(0.55).tooltip(crate::widgets::tip(
+    .when(lost, |d| {
+        d.tooltip(crate::widgets::tip(
             doze_desk::overview::titles::STALE_STRIP,
         ))
     })
@@ -250,9 +242,13 @@ fn states(t: &Tokens, v: &Vitals4) -> AnyElement {
 }
 
 /// The strip of a stopped stack: that it is down, and what the switches start; or that doze.hcl has a mistake.
-fn down_strip(t: &Tokens, st: &Stopped, tight: bool) -> gpui::Div {
+fn down_strip(t: &Tokens, (st, still_runs): (&Stopped, bool), tight: bool) -> gpui::Div {
     if !st.problem.is_empty() {
         return problem_strip(t, strip_box(t, tight, false), &st.problem);
+    }
+    if still_runs {
+        let line = "What still runs says so below. Switch it on, or run doze down in a terminal to stop the rest.";
+        return state_strip(t, ("Not all stopped", ""), line, tight);
     }
     let line = format!(
         "{} A service's own switch starts just it and what it needs. What has a port wakes on its own when something connects.",

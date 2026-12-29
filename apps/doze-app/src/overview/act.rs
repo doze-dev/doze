@@ -527,10 +527,6 @@ fn failure_acts(
     }));
     let dismiss = Box::new(cx.listener(|this, _, _, cx| this.dismiss_failure(cx)));
     acts = acts.child(btn(t, "fail-copy", "Copy", "", Btn::Quiet, Some(copy)));
-    if v.still_runs() {
-        // It stays for as long as it is so.
-        return acts;
-    }
     acts.child(btn(
         t,
         "fail-dismiss",

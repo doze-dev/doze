@@ -35,6 +35,10 @@ pub struct Failure {
     pub advice: Box<Advice>,
     /// It was refused before anything was done: a stack that ran runs on.
     pub kept: bool,
+    /// It is a stop, and something of the stack may still run ([`Failure::not_all_stopped`]).
+    pub leaves_some: bool,
+    /// When it was, in seconds since 1970: small, as this is the error of many functions.
+    pub at: u32,
 }
 
 /// What an error of doze's says beside its message.
@@ -51,7 +55,8 @@ impl Failure {
     #[must_use]
     pub fn not_all_stopped(self, name: &str) -> Failure {
         Failure {
-            what: format!("Not all of {name} stopped"),
+            what: format!("{name} is {}", crate::library::NOT_ALL_STOPPED),
+            leaves_some: true,
             ..self
         }
     }

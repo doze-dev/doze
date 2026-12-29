@@ -90,7 +90,9 @@ impl Kept {
     /// It does not answer; whether that is news.
     fn now_silent(&mut self) -> bool {
         let last = Arc::make_mut(self.last.get_or_insert_default());
-        !std::mem::replace(&mut last.silent, true)
+        let news = last.silent.is_none();
+        last.silent.get_or_insert_with(std::time::SystemTime::now);
+        news
     }
 }
 

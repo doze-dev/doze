@@ -106,7 +106,7 @@ fn a_folder_that_does_not_answer_is_said_to_need_the_person() {
         items.into_iter().find(|i| i.kind == "folder")
     };
     assert_eq!(folder(&st), None);
-    Arc::make_mut(&mut st.folder).silent = true;
+    Arc::make_mut(&mut st.folder).silent = Some(now());
     let it = folder(&st).unwrap();
     assert_eq!(it.title, "The folder of shop does not answer");
     assert!(it.detail.contains("/code/shop") && it.detail.contains("disk"));

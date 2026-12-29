@@ -94,7 +94,7 @@ pub(crate) fn find_doze() -> Option<PathBuf> {
 /// first with a doze.hcl. Not one whose folder does not answer: doctor would wait for it.
 pub(crate) fn doctor_dir(stacks: &[StackView]) -> Option<PathBuf> {
     let answers = || {
-        let all = stacks.iter().filter(|s| !s.folder.silent);
+        let all = stacks.iter().filter(|s| s.folder.silent.is_none());
         all.filter(|s| Path::new(&s.dir).is_absolute())
     };
     answers()
@@ -155,7 +155,7 @@ impl Facts {
         if !dir.is_absolute() {
             return None;
         }
-        if !st.folder.looked || st.folder.silent {
+        if !st.folder.looked || st.folder.silent.is_some() {
             return self.shapes.get(&dir).map(|k| k.shape.clone());
         }
         let now = st.folder.stamp;

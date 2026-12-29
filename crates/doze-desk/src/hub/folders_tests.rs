@@ -59,7 +59,7 @@ fn a_folder_that_does_not_answer_holds_up_nobody() {
     assert_eq!(f.last("/p/dead").missing, "", "nothing is known yet");
     f.look(["/p/dead", "/p/a", "/p/b"].map(PathBuf::from));
     let mut seen = [told.recv_timeout(SOON), told.recv_timeout(SOON)].map(Result::unwrap);
-    assert!(!f.last("/p/dead").silent, "it may only be slow");
+    assert!(f.last("/p/dead").silent.is_none(), "it may only be slow");
     seen.sort();
     assert_eq!(seen, ["/p/a", "/p/b"].map(PathBuf::from));
     assert_eq!(f.last("/p/a").missing, "looked");
@@ -80,11 +80,11 @@ fn a_folder_that_does_not_answer_holds_up_nobody() {
     }
     assert_eq!(told.try_recv().as_deref(), Ok(Path::new("/p/dead")));
     assert!(told.try_recv().is_err());
-    assert!(f.last("/p/dead").silent);
+    assert!(f.last("/p/dead").silent.is_some());
     disk.answer();
     assert_eq!(told.recv_timeout(SOON).unwrap(), Path::new("/p/dead"));
     assert_eq!(f.last("/p/dead").missing, "looked");
-    assert!(!f.last("/p/dead").silent);
+    assert!(f.last("/p/dead").silent.is_none());
 }
 
 #[test]
@@ -129,7 +129,7 @@ fn a_folder_that_found_no_thread_is_read_at_the_next_look() {
     std::thread::sleep(Duration::from_millis(300));
     crate::apart::tests::NONE.set(false);
     f.look([PathBuf::from("/p/a")]);
-    assert!(!f.last("/p/a").silent);
+    assert!(f.last("/p/a").silent.is_none());
     assert_eq!(told.recv_timeout(SOON).unwrap(), Path::new("/p/a"));
     assert_eq!(f.last("/p/a").missing, "looked");
 }

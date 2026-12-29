@@ -68,7 +68,7 @@ pub(crate) struct Stack {
     /// The daemon's pid when it was found: another pid on the same socket is a new daemon, followed afresh.
     pub(crate) pid: Option<u32>,
     /// Whether the last look found its daemon lost ([`crate::Link::lost`]): a change is said once, when it turns.
-    pub(crate) lost_seen: bool,
+    pub(crate) lost_seen: (bool, bool),
 }
 
 pub(crate) use crate::apart::lock;
@@ -104,7 +104,7 @@ impl Stack {
             cmds,
             client,
             pid: None,
-            lost_seen: false,
+            lost_seen: (false, false),
         }
     }
 

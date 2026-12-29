@@ -232,6 +232,7 @@ impl Root {
             return;
         }
         self.attn.building = true;
+        self.acts.update(cx, |a, cx| a.forget_stopped(cx));
         self.attn.acting = self.acts.read(cx).now();
         let said = self.attn.acting.1.clone();
         let stacks = self.hub.stacks();
@@ -368,6 +369,7 @@ impl Root {
     /// (a toast alone changes nothing here).
     pub(crate) fn acting_moved(&mut self, cx: &mut Context<Self>) {
         if self.acts.read(cx).now() != self.attn.acting {
+            self.refresh_tabs(cx);
             self.rebuild_attention(cx);
         }
     }

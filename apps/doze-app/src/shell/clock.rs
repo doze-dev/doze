@@ -157,6 +157,7 @@ impl Root {
     /// is `touches`'s.
     pub(super) fn follow_use(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         attention::reset();
+        self.acts.update(cx, |a, cx| a.look_now(cx));
         attention::set_visible(window.is_visible());
         attention::key(window.is_window_active(), cx.background_executor().now());
         cx.observe_window_activation(window, |this, window, cx| {
@@ -175,6 +176,9 @@ impl Root {
                 return;
             }
             attention::set_visible(v.is_visible());
+            if v.is_visible() {
+                this.acts.update(cx, |a, cx| a.look_now(cx));
+            }
             this.sync_hub(cx);
             this.settle(cx);
         })

@@ -75,7 +75,7 @@ pub fn stack_items(st: &StackView, f: &StackFacts<'_>, now: SystemTime) -> Vec<I
         )];
     }
     let mut out = Vec::new();
-    if st.folder.silent {
+    if st.folder.silent.is_some() {
         out.push(folder_item(base_item("folder", "folder"), st, &name));
     }
     if let Some(fail) = f.failed {
@@ -136,7 +136,8 @@ fn gone_item(base: Item, missing: &str, st: &StackView, name: &str) -> Item {
 fn folder_item(base: Item, st: &StackView, name: &str) -> Item {
     let dir = words::tilde(&st.dir, words::home().as_deref());
     Item {
-        print: "silent".into(),
+        print: time_print(st.folder.silent),
+        since: st.folder.silent,
         title: format!("The folder of {name} does not answer"),
         detail: format!(
             "the disk or the network of {dir} may be away; connect it again, and doze goes on by itself"
@@ -192,13 +193,20 @@ fn ended_item(base: Item, st: &StackView, name: &str, now: SystemTime) -> Option
 /// stopped, or comes a moment after it is seen running).
 fn daemon_item(base: Item, st: &StackView, name: &str, now: SystemTime) -> Option<Item> {
     st.daemon_lost(now).then(|| Item {
-        print: "down".into(),
+        // Each time it stops answering is another one.
+        print: time_print(st.link.down_since),
         red: true,
         title: format!("doze does not answer for {name}"),
-        detail: format!(
-            "last heard {} ago; if it stays like this, stop it now, then switch {name} on again",
-            ago(now, st.link.last_frame)
-        ),
+        detail: match st.may_be_ended(now) {
+            true => format!(
+                "last heard {} ago; if it stays like this, stop it now, then switch {name} on again",
+                ago(now, st.link.last_frame)
+            ),
+            false => format!(
+                "last heard {} ago; doze keeps asking",
+                ago(now, st.link.last_frame)
+            ),
+        },
         since: st.link.down_since,
         fixes: (st.may_be_ended(now).then(|| {
             Fix::new("Stop it now…", FixKind::Stack)
@@ -241,12 +249,10 @@ fn failed_item(base: Item, fail: &StackFailure, st: &StackView) -> Item {
         // First: the bell shows one line, and cuts it.
         it.detail.insert_str(0, "nothing was stopped · ");
     }
-    it.print = format!("{}|{}", it.title, it.detail);
+    it.print = format!("{}|{}|{}", it.title, it.detail, fail.at);
     if st.still_runs.is_some() {
         it.fixes
             .push(Fix::new(STOP_AGAIN, FixKind::Stack).verb("down").primary());
-        // It stays for as long as it is so.
-        return it;
     } else if !st.running {
         let mut up = Fix::new("Try again", FixKind::Stack).verb("up-last");
         up.primary = fail.config.is_none();

@@ -130,18 +130,23 @@ fn a_start_and_a_stop_that_hang_are_ended_by_the_person(cx: &mut TestAppContext)
     assert_eq!(failed, 0);
 }
 
-/// `doze down` says that something still runs, while the daemon has gone: the stack is not shown as stopped.
-#[gpui::test]
-fn a_stop_that_leaves_something_running_is_not_shown_as_stopped(cx: &mut TestAppContext) {
-    const LEAVES: &str = r#"#!/bin/sh
+/// A doze whose `down` leaves something running, for as long as there is no file `over` in its home.
+const LEAVES: &str = r#"#!/bin/sh
 case "$*" in
-  *status*) echo '{"schema":"doze/v1","ok":true,"data":{"services":[
+  *status*) [ -e "$DOZE_HOME/over" ] && { echo '{"schema":"doze/v1","ok":true,"data":{"services":[
+    {"name":"db","group":"container","state":"stopped"},
+    {"name":"api","group":"app","state":"stopped"}]}}'; exit 0; }
+  echo '{"schema":"doze/v1","ok":true,"data":{"services":[
     {"name":"db","group":"container","state":"running","left":"left running (pid 71)"},
     {"name":"api","group":"app","state":"stopped"}]}}'; exit 0;;
 esac
 echo '{"schema":"doze/v1","ok":false,"error":{"code":"still_running","message":"db (pid 71) still runs","exit":1}}'
 exit 1
 "#;
+
+/// `doze down` says that something still runs, while the daemon has gone: the stack is not shown as stopped.
+#[gpui::test]
+fn a_stop_that_leaves_something_running_is_not_shown_as_stopped(cx: &mut TestAppContext) {
     let src = Source::fixture("shop", None, None).unwrap();
     doze_os::fs::write_script(&src.hub.home().join("bin/doze"), LEAVES).unwrap();
     let (src, root, vcx) = window_from(cx, src);
@@ -159,8 +164,14 @@ exit 1
         })
     };
     assert_eq!(need(vcx), "stopped");
+    vcx.update(|window, cx| {
+        root.update(cx, |r, cx| r.go(Screen::Stack(key.clone()), window, cx));
+    });
     vcx.update(|_, cx| acts.update(cx, |a, cx| a.run_stack(&key, StackAction::Down, cx)));
     vcx.run_until_parked();
+    // Its tab is as red as the rest.
+    let red = |r: &Root| r.tabs.iter().any(|t| t.key == key && t.bad);
+    assert!(vcx.update(|_, cx| red(root.read(cx))));
     // Each block as doze knows it, and one it said nothing of as unknown.
     let known = doze_desk::still_runs::StillRuns::read(Some(
         r#"{"data":{"services":[
@@ -168,12 +179,8 @@ exit 1
         {"name":"api","group":"app","state":"stopped"}]}}"#,
     ));
     assert_eq!(acme().unwrap().still_runs.as_deref(), Some(&known));
-    // It cannot be put away while it is so, and says it once.
-    let said = vcx.update(|_, cx| {
-        acts.update(cx, |a, cx| a.dismiss_failure(&key, cx));
-        acts.read(cx).failed.get(&key).map(|f| f.what.clone())
-    });
-    assert_eq!(said.as_deref(), Some("Not all of acme stopped"));
+    let said = vcx.update(|_, cx| acts.read(cx).failed.get(&key).map(|f| f.what.clone()));
+    assert_eq!(said.as_deref(), Some("acme is not all stopped"));
     assert_eq!(need(vcx), doze_desk::library::NOT_ALL_STOPPED);
     // What to do is to stop it again, not to start it.
     let again = vcx.update(|_, cx| {
@@ -183,7 +190,49 @@ exit 1
     });
     let label = doze_desk::attention::STOP_AGAIN.to_owned();
     assert_eq!(again, Some((label, "down")));
+    // Put away, it is still not shown as stopped.
+    vcx.update(|_, cx| acts.update(cx, |a, cx| a.dismiss_failure(&key, cx)));
+    assert!(vcx.update(|_, cx| acts.read(cx).failed.is_empty()));
+    assert_eq!(need(vcx), doze_desk::library::NOT_ALL_STOPPED);
     // The next action on it asks anew.
     src.hub.set_acting(&key, true);
     assert_eq!(acme().unwrap().still_runs, None);
+}
+
+/// What still ran ended by itself, or somewhere else: the next look finds it, and nothing is said of it any more.
+#[gpui::test]
+fn a_stop_that_left_something_is_forgotten_once_nothing_is_left(cx: &mut TestAppContext) {
+    let src = Source::fixture("shop", None, None).unwrap();
+    doze_os::fs::write_script(&src.hub.home().join("bin/doze"), LEAVES).unwrap();
+    let (src, root, vcx) = window_from(cx, src);
+    vcx.executor().allow_parking();
+    let acme = || {
+        src.hub
+            .stacks()
+            .into_iter()
+            .find(|s| s.name == "acme")
+            .unwrap()
+    };
+    let key = acme().key;
+    let acts = vcx.update(|_, cx| root.read(cx).acts.clone());
+    let over = src.hub.home().join("over");
+    for by_window in [false, true] {
+        let _ = std::fs::remove_file(&over);
+        vcx.update(|_, cx| acts.update(cx, |a, cx| a.run_stack(&key, StackAction::Down, cx)));
+        vcx.run_until_parked();
+        assert!(acme().still_runs.is_some());
+        // A look that finds it still there changes nothing.
+        vcx.executor().advance_clock(Duration::from_secs(2));
+        vcx.run_until_parked();
+        assert!(acme().still_runs.is_some());
+        std::fs::write(&over, "").unwrap();
+        if by_window {
+            vcx.update(|_, cx| acts.update(cx, |a, cx| a.look_now(cx)));
+        } else {
+            vcx.executor().advance_clock(Duration::from_secs(4));
+        }
+        vcx.run_until_parked();
+        assert_eq!(acme().still_runs, None, "by the window: {by_window}");
+        assert!(vcx.update(|_, cx| acts.read(cx).failed.is_empty()));
+    }
 }
