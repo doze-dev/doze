@@ -4,7 +4,7 @@
 //! ctrl-q leaves it running). With `-d` it is started and named, and the run ends.
 
 use super::Run;
-use super::carry::{self, How, Over, READER_GONE, Tick};
+use super::carry::{self, How, Next, Over, READER_GONE, Tick};
 use super::stream::{exited, not_started};
 use super::verbs::{find, pull_image};
 use super::wait::{self, NOTICEABLE, millis};
@@ -22,7 +22,7 @@ use doze_containers_view::card;
 use doze_containers_view::container;
 use doze_containers_view::format::took;
 use doze_containers_view::problem;
-use doze_containers_view::problem::Problem;
+use doze_containers_view::problem::{Problem, codes};
 use doze_containers_view::verbs::{self, Did};
 use doze_containers_view::{Invocation, Line};
 use serde_json::Value;
@@ -31,6 +31,9 @@ use std::time::{Duration, Instant};
 /// How long a run with a terminal looks for its container to end after its output did, before it is taken as
 /// left running (ctrl-p ctrl-q).
 const DETACHED: Duration = Duration::from_secs(1);
+
+/// How long a container has to end after Ctrl-C before the person is told that it has not.
+const IGNORED: Duration = Duration::from_secs(1);
 
 /// What `run -d` did, a line a step, for a terminal.
 fn steps(c: &Container, pulled: bool, took_ms: u64) -> Vec<Line> {
@@ -294,13 +297,26 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
         reads: false,
     };
     let id = made.id.clone();
+    let (name, mut pressed, mut told) = (made.name.clone(), None::<Instant>, false);
     let carried = carry::carry(x, stream, how, true, &mut |tick| {
         let op = match tick {
-            // Docker's sig-proxy: Ctrl-C is the container's to act on; a second ends this run.
-            Tick::Interrupted => Op::ContainerSignal {
-                container: id.clone(),
-                signal: "SIGINT".into(),
-            },
+            // Docker's sig-proxy: Ctrl-C is the container's to act on; a second leaves it to itself.
+            Tick::Interrupted if pressed.is_some() => return Next::Leave,
+            Tick::Interrupted => {
+                pressed = Some(Instant::now());
+                Op::ContainerSignal {
+                    container: id.clone(),
+                    signal: "SIGINT".into(),
+                }
+            }
+            Tick::Passing => {
+                let ignored = pressed.is_some_and(|at| at.elapsed() >= IGNORED);
+                if !ignored || told {
+                    return Next::Go;
+                }
+                told = true;
+                return Next::Say(verbs::ignores_ctrl_c(&name));
+            }
             Tick::Resized(cols, rows) => Op::StreamResize {
                 stream: doze_containers_client::StreamTicket(id.clone()),
                 cols,
@@ -308,23 +324,25 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
             },
         };
         let _ = conn.try_call(op);
-        true
+        Next::Go
     });
-    if carried.over == Over::ReaderGone {
-        return Ok(reader_gone(x, &mut conn, &made));
+    match carried.over {
+        Over::ReaderGone => Ok(left(x, &mut conn, &made, READER_GONE)),
+        Over::Left => Ok(left(x, &mut conn, &made, codes::INTERRUPTED.exit)),
+        Over::Ended => ended(x, &place, &made, a.tty),
     }
-    ended(x, &place, &made, a.tty)
 }
 
-/// The run's reader went away: the container is not its output's, so it is left to run, and said to when it does.
-fn reader_gone(x: &mut Run<'_, '_>, conn: &mut Conn, made: &Container) -> Done {
+/// The run ends before its container: its reader went away, or the person pressed Ctrl-C again. The container is left to
+/// run, and said to when it does.
+fn left(x: &mut Run<'_, '_>, conn: &mut Conn, made: &Container, code: u8) -> Done {
     if let Ok(c) = find(conn, &made.id, x.inv)
         && container::is_awake(&c)
     {
         let line = verbs::still_runs(&c.name, x.inv);
         let _ = write!(x.io.err, "{}", x.mode.err().block(&[line]));
     }
-    exited(i32::from(READER_GONE))
+    exited(i32::from(code))
 }
 
 /// How the run ends once the container's output has: its exit code; or, with a terminal, left running.

@@ -3,8 +3,8 @@
 //! system's prompt for root, its downloads).
 //!
 //! What it does and does not do: the environment, this program's path, another program's output, a question read
-//! from the terminal, Ctrl-C and SIGTERM taken over for a follow (`status -w`, `logs -f`: a second one ends the
-//! process, 130), a step as root through `sudo` in the terminal it was typed in, and a download, which the system's
+//! from the terminal, Ctrl-C and SIGTERM taken over for a follow (`status -w`, `logs -f`; one that the command
+//! does not look at ends the process at the next, 130), a step as root through `sudo` in the terminal it was typed in, and a download, which the system's
 //! `curl` does ([`download`]): `install` on Linux fetches its own release's engine.
 
 use crate::{Host, Invocation, Io, Problem, Terminals};
@@ -75,7 +75,7 @@ impl Host for System {
 
     fn interrupt(&self) -> Box<dyn Fn() -> bool> {
         let flag = interrupt_flag();
-        Box::new(move || flag.load(std::sync::atomic::Ordering::SeqCst))
+        Box::new(move || flag.swap(false, std::sync::atomic::Ordering::SeqCst))
     }
 
     fn reader_gone(&self) -> bool {
@@ -172,8 +172,8 @@ impl System {
     }
 }
 
-/// Ctrl-C and SIGTERM, from now on: the first raises the flag (the follow ends itself, its last line written), a
-/// second ends the process with 130, as Ctrl-C twice ends anything.
+/// Ctrl-C and SIGTERM, from now on: one raises the flag, which the command takes down when it looks (a follow then ends
+/// itself, its last line written). A second that finds the flag still up ends the process with 130: the command is stuck.
 #[cfg(unix)]
 fn interrupt_flag() -> std::sync::Arc<std::sync::atomic::AtomicBool> {
     use signal_hook::consts::{SIGINT, SIGTERM};

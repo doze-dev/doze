@@ -242,6 +242,14 @@ pub fn ran_detached(c: &Container, inv: &Invocation) -> Line {
         .dim(format!("   ·   {}", inv.cmd(&format!("stop {}", c.name))))
 }
 
+/// After Ctrl-C under `run`, when the program goes on.
+#[must_use]
+pub fn ignores_ctrl_c(name: &str) -> Line {
+    Line::of(format!(
+        "{name} was told to end (Ctrl-C) and has not yet. Press it again to leave it running"
+    ))
+}
+
 /// `web still runs. End it: dzc stop web`: a run that ended before its container did.
 #[must_use]
 pub fn still_runs(name: &str, inv: &Invocation) -> Line {

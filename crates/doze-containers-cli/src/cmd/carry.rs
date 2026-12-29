@@ -7,6 +7,7 @@
 
 use super::Run;
 use crate::out::{SCHEMA, text};
+use doze_containers_view::Line;
 use doze_os::local::LocalStream;
 use std::io::{self, Read, Write};
 use std::sync::mpsc;
@@ -36,8 +37,10 @@ pub(crate) const READER_GONE: u8 = 141;
 /// How the carrying ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Over {
-    /// The stream ended, or the person did.
+    /// The stream ended.
     Ended,
+    /// The person left it, by Ctrl-C.
+    Left,
     /// Nobody reads this run's output any more: the container or its command may still run.
     ReaderGone,
 }
@@ -51,10 +54,21 @@ pub(crate) struct Carried {
 
 /// What the loop is asked to do between chunks.
 pub(crate) enum Tick {
-    /// Ctrl-C was pressed (once).
+    /// Ctrl-C was pressed: told of each press.
     Interrupted,
+    /// Time goes by.
+    Passing,
     /// The terminal is now this size.
     Resized(u16, u16),
+}
+
+/// What the loop does after a [`Tick`].
+pub(crate) enum Next {
+    Go,
+    /// Goes on, this said on standard error first.
+    Say(Line),
+    /// Carries no more.
+    Leave,
 }
 
 /// Docker's frames, taken apart as they come; anything that is not a frame at the start (an engine's sentence in
@@ -193,14 +207,26 @@ fn pump(x: &Run<'_, '_>, stream: &LocalStream) {
     });
 }
 
-/// Carries `stream` until it ends; `tick` is told of Ctrl-C (when `watch` takes it over) and of a new terminal
-/// size, and says whether to go on.
+/// What `tick` answers, done; whether to go on.
+fn go_on(x: &mut Run<'_, '_>, next: Next) -> bool {
+    if let Next::Say(line) = &next
+        && !x.mode.quiet
+        && !x.mode.v2
+    {
+        let said = x.mode.err().block(std::slice::from_ref(line));
+        let _ = write!(x.io.err, "{said}");
+    }
+    !matches!(next, Next::Leave)
+}
+
+/// Carries `stream` until it ends; `tick` is told of Ctrl-C (when `watch` takes it over), of a new terminal size and of
+/// time that goes by, and says whether to go on.
 pub(crate) fn carry(
     x: &mut Run<'_, '_>,
     stream: LocalStream,
     how: How,
     watch: bool,
-    tick: &mut dyn FnMut(Tick) -> bool,
+    tick: &mut dyn FnMut(Tick) -> Next,
 ) -> Carried {
     // Keys go to the container as they are typed; with no input of its own (`-t` alone) Ctrl-C stays this run's.
     let keys = how.tty && how.stdin;
@@ -227,7 +253,7 @@ pub(crate) fn carry(
     } else {
         None
     };
-    let (mut first, mut frames, mut said) = (Vec::new(), Frames::default(), false);
+    let (mut first, mut frames) = (Vec::new(), Frames::default());
     let mut lines = x.mode.v2.then(Lines::default);
     let (mut size, mut over) = (None, Over::Ended);
     loop {
@@ -249,11 +275,14 @@ pub(crate) fn carry(
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
-        if !said && interrupted.as_ref().is_some_and(|raised| raised()) {
-            said = true;
-            if !tick(Tick::Interrupted) {
-                break;
-            }
+        let pressed = interrupted.as_ref().is_some_and(|pressed| pressed());
+        let next = tick(match pressed {
+            true => Tick::Interrupted,
+            false => Tick::Passing,
+        });
+        if !go_on(x, next) {
+            over = Over::Left;
+            break;
         }
         if how.tty {
             let now = x.io.host.terminal_size();

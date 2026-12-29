@@ -1,7 +1,8 @@
 //! Ctrl-C and SIGTERM as something a blocking program can look at: [`Interrupt::watch`] takes them over (so the
 //! process is not killed by them) and from then on [`Interrupt::raised`] says whether one came. A command that follows
 //! a stream (`doze logs -f`, `doze status -w`) watches, checks between frames, and ends the way a follow ends: with
-//! its last line written and exit 0. A second signal ends the process (exit 130). Unix: SIGINT and SIGTERM. Windows:
+//! its last line written and exit 0. A second signal ends the process (exit 130), unless the command takes each one
+//! ([`Interrupt::take`]). Unix: SIGINT and SIGTERM. Windows:
 //! Ctrl-C and Ctrl-Break.
 
 use std::io;
@@ -34,12 +35,15 @@ impl Interrupt {
             .name("doze-interrupt".into())
             .spawn(move || {
                 let mut waiter = waiter;
-                rt.block_on(waiter.wait());
-                theirs.store(true, Ordering::SeqCst);
-                // A second one means it: a command stuck where it cannot look at the flag (a write to a stalled pipe)
-                // still ends, as Ctrl-C twice ends anything.
-                rt.block_on(waiter.wait());
-                std::process::exit(130);
+                loop {
+                    rt.block_on(waiter.wait());
+                    // A second one means it: a command stuck where it cannot look at the flag (a write to a stalled
+                    // pipe) still ends, as Ctrl-C twice ends anything. One that took the first ([`Interrupt::take`]) is
+                    // not stuck, and is told of this one too.
+                    if theirs.swap(true, Ordering::SeqCst) {
+                        std::process::exit(130);
+                    }
+                }
             })?;
         Ok(Interrupt(flag))
     }
@@ -52,6 +56,12 @@ impl Interrupt {
     /// Whether one came.
     pub fn raised(&self) -> bool {
         self.0.load(Ordering::SeqCst)
+    }
+
+    /// Whether one came since this was last asked: for a command that does something else at each (`doze containers
+    /// run`), and so counts them. A second one before the first is taken ends the process.
+    pub fn take(&self) -> bool {
+        self.0.swap(false, Ordering::SeqCst)
     }
 
     /// Raises it by hand, as a signal would.
@@ -162,6 +172,7 @@ mod tests {
         assert!(!copy.raised());
         i.raise();
         assert!(copy.raised());
+        assert!(copy.take() && !i.raised() && !i.take(), "taken once");
     }
 
     #[cfg(unix)]

@@ -3,6 +3,7 @@
 
 use crate::cmd::scripted::{Head, Scripted, always, container, id, known, refuses};
 use serde_json::json;
+use std::time::Duration;
 
 fn stopped(tag: &str, phase: &str) -> Scripted {
     let web = container("web", phase, json!({"exit_code": 137}));
@@ -119,4 +120,27 @@ fn a_terminal_is_not_fed_from_a_pipe() {
     s.term.stdin = true;
     let (code, _, err) = s.dzc(&["exec", "-it", "web", "cat"]);
     assert_eq!(code, 0, "{err}");
+}
+
+/// A program that ignores Ctrl-C: the first press tells it, and says so; the second leaves it and says what runs on.
+#[test]
+fn ctrl_c_twice_leaves_a_program_that_ignores_it_and_names_it() {
+    let web = container("web", "running", json!({}));
+    let mut script = known(&web).to_vec();
+    script.push(always("container.create", json!({"container": web})));
+    script.push(always("container.start", json!({"container": web})));
+    script.push(always("container.signal", json!({"done": {}})));
+    // A ticket with no bytes in the script: its output stays open.
+    script.push(always("container.attach", json!({"stream": "T9"})));
+    let mut s = Scripted::new("ctrl-c", &script);
+    s.presses = [100, 1500].map(Duration::from_millis).to_vec();
+    let (code, _, err) = s.dzc(&["run", "--rm", "alpine", "trap"]);
+    assert_eq!(code, 130);
+    assert_eq!(
+        err,
+        "  web was told to end (Ctrl-C) and has not yet. Press it again to leave it running\n  \
+         web still runs. End it: dzc stop web\n"
+    );
+    assert_eq!(s.asked("container.signal").len(), 1, "told once");
+    assert!(s.asked("container.remove").is_empty());
 }

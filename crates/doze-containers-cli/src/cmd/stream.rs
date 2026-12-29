@@ -3,7 +3,7 @@
 //! engine's events.
 
 use super::Run;
-use super::carry::{self, How, Over, READER_GONE, Tick};
+use super::carry::{self, How, Next, Over, READER_GONE, Tick};
 use super::verbs::find;
 use crate::args::{ExecArgs, Logs};
 use crate::out::{Done, Outcome, View};
@@ -77,10 +77,13 @@ pub(crate) fn logs(x: &mut Run<'_, '_>, l: &Logs) -> Outcome {
         reads: true,
     };
     // Ctrl-C ends a follow, its last line written.
-    let carried = carry::carry(x, stream, how, l.follow, &mut |_| false);
+    let carried = carry::carry(x, stream, how, l.follow, &mut |tick| match tick {
+        Tick::Interrupted => Next::Leave,
+        _ => Next::Go,
+    });
     Ok(exited(match carried.over {
         Over::ReaderGone => i32::from(READER_GONE),
-        Over::Ended => 0,
+        Over::Ended | Over::Left => 0,
     }))
 }
 
@@ -192,7 +195,7 @@ pub(super) fn carry_to_end(
             };
             let _ = conn.try_call(op);
         }
-        true
+        Next::Go
     });
     if carried.over == Over::ReaderGone {
         return Ok(READER_GONE);

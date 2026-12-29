@@ -94,7 +94,8 @@ pub trait Host {
         None
     }
     /// Takes Ctrl-C over for a command that follows something until stopped (`status -w`, `logs -f`), so it ends
-    /// cleanly: the answer says whether it was pressed.
+    /// cleanly: the answer says whether it was pressed since it was last asked. A second press that comes before the
+    /// first was asked after ends the process.
     fn interrupt(&self) -> Box<dyn Fn() -> bool> {
         Box::new(|| false)
     }

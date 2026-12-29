@@ -94,7 +94,7 @@ impl doze_containers_cli::Host for Machine<'_> {
     }
     fn interrupt(&self) -> Box<dyn Fn() -> bool> {
         let interrupt = self.host.watch_interrupt();
-        Box::new(move || interrupt.raised())
+        Box::new(move || interrupt.take())
     }
     fn reader_gone(&self) -> bool {
         self.host.reader_gone()
