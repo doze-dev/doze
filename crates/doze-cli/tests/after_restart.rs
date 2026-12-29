@@ -227,11 +227,13 @@ fn a_power_loss_brings_it_back_asleep_and_the_next_one_too() {
 fn a_worker_wakes_with_the_first_use_and_not_with_a_look() {
     let c = Computer::new("worker");
     let p = c.project("shop");
+    p.write("\napp \"jobs\" {\n  run = \"echo up > seed.ran && exec sleep 600\"\n  sleep = \"never\"\n}\n");
     p.up();
+    until("jobs ran", || p.ran("seed"));
     p.power_loss();
     c.restarts();
     let status = p.doze(&["status"]).said;
-    let waits = "worker wakes with the first use of the project";
+    let waits = "jobs, worker wake with the first use of the project";
     assert!(status.contains(waits), "{status}");
     assert!(!status.contains("doze wake worker"), "{status}");
     p.doze(&["--json", "status"]);
@@ -239,7 +241,7 @@ fn a_worker_wakes_with_the_first_use_and_not_with_a_look() {
     std::thread::sleep(Duration::from_millis(400));
     assert!(!p.ran("web") && !p.ran("worker"));
     assert!(p.doze(&["wake", "web"]).ok);
-    until("worker ran", || p.ran("worker"));
+    until("both ran", || p.ran("worker") && p.ran("seed"));
     until("it is said no more", || {
         !p.doze(&["status"]).said.contains(waits)
     });

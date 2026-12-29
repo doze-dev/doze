@@ -16,7 +16,6 @@
 
 use crate::ctl::RunDir;
 use doze_engine::events::Kind;
-use doze_engine::process::Stays;
 use doze_engine::{Cause, Engine, State};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -257,11 +256,14 @@ fn by_themselves(engine: &Engine) -> BTreeSet<String> {
     let stack = engine.stack();
     let mut all = engine.snapshot();
     all.retain(|i| {
-        let why = stack
-            .service(&i.name)
-            .and_then(|svc| doze_engine::process::stays(i, svc));
+        let svc = stack.service(&i.name);
+        let no_connection = svc.is_some_and(|svc| {
+            use doze_engine::stack::Kind;
+            let task = matches!(svc.kind, Kind::Task(_) | Kind::Outside(_));
+            !task && !doze_engine::process::wakes_by_connection(svc)
+        });
         let up = i.state.running() || matches!(i.state, State::Booting | State::Crashing);
-        up && matches!(why, Some(Stays::NoPort | Stays::OwnPort))
+        up && no_connection
     });
     all.into_iter().map(|i| i.name).collect()
 }
