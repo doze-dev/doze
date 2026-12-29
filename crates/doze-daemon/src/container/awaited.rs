@@ -85,6 +85,14 @@ fn where_(port: u16, at: &[u16]) -> (String, String) {
     )
 }
 
+/// The probe in the engine's words, but for a command: a password can be in that, and this goes to the log.
+fn probe_said(probe: &str) -> &str {
+    match probe.starts_with("exec ") {
+        true => super::ready_words::COMMAND,
+        false => probe,
+    }
+}
+
 /// What it waits for, while it is starting: the port that decides, or of the ports that must all listen, those that do not.
 fn awaited(v: &ContainerView, decides: Decides) -> Option<String> {
     let r = v
@@ -97,7 +105,7 @@ fn awaited(v: &ContainerView, decides: Decides) -> Option<String> {
         Decides::Engine => {}
     }
     if !r.probe.starts_with("port") {
-        return Some(format!("its check to pass ({})", r.probe));
+        return Some(format!("its check to pass ({})", probe_said(&r.probe)));
     }
     if r.probe.contains(" or ") {
         return Some(format!("{} to listen", r.probe));

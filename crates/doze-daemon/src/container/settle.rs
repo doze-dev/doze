@@ -16,11 +16,14 @@
 
 use super::{ContainerPlanner, Containers};
 use crate::not_stopped::MayRun;
+use doze_containers_proto::control::ContainerView;
+use doze_engine::HURRY_GRACE;
 use doze_engine::events::Kind;
 use doze_order::Keyed as _;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio::sync::broadcast::error::RecvError;
 
 /// While the daemon runs: each container whose instance is taken out of the run is stopped once its process is
@@ -124,6 +127,58 @@ impl StillUp {
     }
 }
 
+/// How long the engine has to take in the stops of [`stop_soon`] before the stack's own begins.
+const HEAD_START: Duration = Duration::from_millis(500);
+
+/// `doze down --now` from the start: each of `all` is asked to end in the engine, with [`HURRY_GRACE`] for it. Before
+/// the process of the stack beside it is: that one puts the container to sleep, which takes the container's own stop time
+/// and cannot be cut short any more.
+pub async fn stop_soon(all: &[Arc<ContainerPlanner>]) {
+    let grace = u32::try_from(HURRY_GRACE.as_secs()).ok();
+    let mut each = in_the_engine(all, "stop", move |p| {
+        super::engine::stop_if(&p.socket, &p.want.container, grace, |v| is_its(p, v))
+    });
+    let ended = async { while each.join_next().await.is_some() {} };
+    let _ = tokio::time::timeout(HEAD_START, ended).await;
+    // Those that take longer go on; what the engine refused is asked for again once the stack is down.
+    each.detach_all();
+}
+
+/// `doze down --now`: what the containers engine still has up of `all` [`HURRY_GRACE`] from now is killed there. The
+/// process of the stack beside a container is killed by then, but the container has its own stop time, minutes if its block
+/// says so, and the engine takes no shorter one for a stop that it has begun.
+pub async fn cut_short(all: &[Arc<ContainerPlanner>]) {
+    tokio::time::sleep(HURRY_GRACE).await;
+    let mut each = in_the_engine(all, "kill", |p| {
+        super::engine::kill_if(&p.socket, &p.want.container, |v| is_its(p, v))
+    });
+    while let Some(done) = each.join_next().await {
+        if let Ok(Ok(Err(e)) | Err(e)) = done {
+            crate::say::say(format_args!("{e}"));
+        }
+    }
+}
+
+/// `does` for each of `all` that is not another folder's, at once. Not in its turn (`ends.rs`): what has that may be the
+/// stop that takes too long.
+fn in_the_engine(
+    all: &[Arc<ContainerPlanner>],
+    what: &'static str,
+    does: impl Fn(&ContainerPlanner) -> Result<(), String> + Clone + Send + 'static,
+) -> tokio::task::JoinSet<Result<Result<(), String>, String>> {
+    let mut each = tokio::task::JoinSet::new();
+    for p in all {
+        let (p, does) = (p.clone(), does.clone());
+        each.spawn(doze_os::task::apart(what, move || {
+            match p.is_another_folders() {
+                true => Ok(()),
+                false => does(&p),
+            }
+        }));
+    }
+    each
+}
+
 /// Stops the container of `p`, while that is still `wanted` (`ends.rs`) and unless it is another's (`namesake.rs`); whether
 /// nothing of it is left up.
 async fn stop(p: &ContainerPlanner, wanted: impl Fn() -> bool) -> bool {
@@ -139,7 +194,9 @@ fn stop_its(p: &ContainerPlanner) -> Result<(), String> {
     if p.is_another_folders() {
         return Ok(());
     }
-    super::engine::stop_if(&p.socket, &p.want.container, |v| {
-        p.want.container_elses(&v.request.labels).is_none()
-    })
+    super::engine::stop_if(&p.socket, &p.want.container, None, |v| is_its(p, v))
+}
+
+fn is_its(p: &ContainerPlanner, v: &ContainerView) -> bool {
+    p.want.container_elses(&v.request.labels).is_none()
 }

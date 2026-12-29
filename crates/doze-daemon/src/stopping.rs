@@ -196,14 +196,15 @@ impl Stopping {
 
     /// Comes back once somebody has said `doze down --now` of this daemon.
     pub(crate) async fn told_now(&self) {
-        let me = who(std::process::id());
-        let file = self.run.join(NOW);
-        while std::fs::read_to_string(&file)
-            .ok()
-            .is_none_or(|said| Some(said) != me)
-        {
+        while !self.is_told_now() {
             tokio::time::sleep(LOOK).await;
         }
+    }
+
+    /// Whether somebody has. It is written before the daemon is asked to stop ([`hurry`]).
+    pub(crate) fn is_told_now(&self) -> bool {
+        let said = std::fs::read_to_string(self.run.join(NOW)).ok();
+        said.is_some() && said == who(std::process::id())
     }
 }
 

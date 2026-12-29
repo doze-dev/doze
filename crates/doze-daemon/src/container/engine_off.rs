@@ -150,13 +150,28 @@ pub fn usage(_socket: &Path) -> Option<BTreeMap<String, Sampled>> {
     None
 }
 
+/// Nothing runs here.
+pub(super) fn ran(_socket: &Path, _want: &Want) -> Result<super::first_start::Ran, String> {
+    Err(NOT_HERE.into())
+}
+
 /// The same.
 pub(crate) fn is_up(_v: &doze_containers_proto::control::ContainerView) -> bool {
     false
 }
 
 /// The same.
-pub(super) fn stop_if(
+pub(crate) fn stop_if(
+    _socket: &Path,
+    _name: &str,
+    _grace_secs: Option<u32>,
+    _is_its: impl Fn(&doze_containers_proto::control::ContainerView) -> bool,
+) -> Result<(), String> {
+    Ok(())
+}
+
+/// Nothing to stop: no container runs here.
+pub(super) fn kill_if(
     _socket: &Path,
     _name: &str,
     _is_its: impl Fn(&doze_containers_proto::control::ContainerView) -> bool,
@@ -164,7 +179,7 @@ pub(super) fn stop_if(
     Ok(())
 }
 
-/// Nothing to stop: no container runs here.
+/// Nothing of it runs here.
 pub fn stop_if_up(_socket: &Path, _name: &str) -> Result<(), String> {
     Ok(())
 }

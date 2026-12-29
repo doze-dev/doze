@@ -1,0 +1,42 @@
+//! Where the containers engine's client does not build (Windows): no container ran here, so no first start of one was cut.
+
+use super::ContainerPlanner;
+use super::unfinished::Unfinished;
+
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Eyes;
+
+impl ContainerPlanner {
+    #[allow(clippy::unnecessary_wraps)] // WHY: as the one that writes it down
+    pub(super) fn first_begins(&self) -> Result<(), String> {
+        Ok(())
+    }
+
+    pub(crate) fn unfinished(&self) -> Option<Unfinished> {
+        None
+    }
+
+    pub(crate) fn sets_up(&self) -> bool {
+        false
+    }
+
+    pub(super) fn is_open_in(
+        &self,
+        _v: &doze_containers_proto::control::ContainerView,
+    ) -> Option<bool> {
+        None
+    }
+
+    pub(crate) fn is_copied(&self) {}
+
+    pub(crate) fn resumes(&self, _now: bool) {}
+
+    pub(crate) fn first_start_said(&self) -> Option<String> {
+        None
+    }
+
+    #[allow(clippy::unnecessary_wraps)] // WHY: as the one that writes it down
+    pub(crate) fn use_as_it_is(&self) -> Result<(), String> {
+        Ok(())
+    }
+}

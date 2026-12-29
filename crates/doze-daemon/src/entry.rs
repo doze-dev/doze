@@ -39,8 +39,8 @@ pub fn main(args: &[String], build: &doze_control::Build) -> ExitCode {
     // ~40 threads; the control socket runs on the two workers too. Four blocking threads take the disk and process-table
     // work: mostly short, but the file lock waits up to 1 s for another doze, and a request's long jobs (lint,
     // `up`'s resolver wait) run for seconds, so those hold two at most (`Daemon::heavy`). Whatever waits for the
-    // containers engine, a reset's wipe too, has a thread of its own (`doze_os::task::apart`): one that hangs would take all four, and then
-    // the daemon serves nobody. Past four, jobs queue.
+    // containers engine, a reset's wipe too, has a thread of its own (`doze_os::task::apart`): one that hangs would take
+    // all four, and then the daemon serves nobody. Past four, jobs queue.
     let rt = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .max_blocking_threads(4)
@@ -361,7 +361,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     let mut assembled = assemble(config, &build.version, catalog.clone(), BTreeMap::new()).await?;
     crate::started_pins::add_new(&run, &crate::started_pins::lock_of(config));
     // Before the front opens and anything can start: what a daemon of this stack that was killed left running.
-    running::stop_leftovers(&assembled.engine, &assembled.cfg).await;
+    running::stop_leftovers(&assembled).await;
     let resets = running::finish_resets(&assembled.engine, &assembled.containers.now()).await;
     let front = Arc::new(assembled.open_front());
     let Assembled {
@@ -416,7 +416,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     modules.abort();
     meters.abort();
     drop((background, shared));
-    running::shut_down(&engine, stop, &stopping).await;
+    running::shut_down(&engine, &containers, stop, &stopping).await;
     running::settle_containers(settling, &containers, (&daemon, owned), &stopping).await;
     daemon.last_words().await;
     front.close();

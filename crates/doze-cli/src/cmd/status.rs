@@ -77,6 +77,9 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, notices: &mut Noti
             (r, Some(cfg))
         }
     };
+    let half = cfg.as_ref().map(doze_daemon::container::unfinished_noted);
+    let half = half.unwrap_or_default().into_iter();
+    report.unfinished = half.map(|u| (u.block().to_owned(), u.happened())).collect();
     if !mode.json && !a.graph {
         // One line when names, or https:// for them, are not set up here: a refused https says nothing at the client.
         report.hint =
@@ -135,6 +138,8 @@ pub struct Report {
     pub(crate) written: std::collections::BTreeMap<String, declared::Written>,
     /// Those that run, after a run that crashed.
     pub(crate) crashed: Vec<Crashed>,
+    /// What a first start that was not finished says, by block.
+    pub(crate) unfinished: std::collections::BTreeMap<String, String>,
     /// What a daemon that died left running, by block.
     pub(crate) left: std::collections::BTreeMap<String, String>,
     pub(crate) gone: stopped::Gone,
@@ -155,6 +160,7 @@ impl Report {
             daemon: None,
             written: std::collections::BTreeMap::new(),
             crashed: Vec::new(),
+            unfinished: std::collections::BTreeMap::new(),
             left: std::collections::BTreeMap::new(),
             gone: stopped::Gone::default(),
             not_back: None,
@@ -174,6 +180,7 @@ impl Report {
             daemon: None,
             written: std::collections::BTreeMap::new(),
             crashed: Vec::new(),
+            unfinished: std::collections::BTreeMap::new(),
             left: std::collections::BTreeMap::new(),
             gone: stopped::Gone::default(),
             not_back: None,
@@ -286,6 +293,16 @@ impl Report {
             let left = self.left.get(&v.name);
             note.text = left.unwrap_or(&v.unreachable).clone();
             note.bad = !note.text.is_empty();
+        }
+        if let Some(why) = self.unfinished.get(&v.name).filter(|_| !up)
+            && !doze_daemon::container::unfinished::is_refusal(&note.text)
+        {
+            // What still runs of it comes first: that is ended, or looked at, before anything else is done.
+            note.text = match self.left.get(&v.name) {
+                Some(left) => format!("{left} · {why}"),
+                None => why.clone(),
+            };
+            note.bad = true;
         }
         if let Some(c) = self.crashed.iter().find(|c| c.instance == v.name) {
             note.text = match note.text.as_str() {

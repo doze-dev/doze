@@ -170,6 +170,7 @@ pub fn ensure(
     {
         super::kept::settle(first.folder(), v)?;
         super::last::note(first.folder(), want, v, &[]);
+        super::create::unnamed(want, v, first)?;
         return Ok(Prepared {
             private: published(v, want),
             id: v.id.clone(),
@@ -354,13 +355,18 @@ pub fn look(socket: &Path, name: &str) -> Result<super::truth::Heard, String> {
 /// going): a stop of a sleeper ends nothing, it only says it is stopped and lets its ports go, so no connection to
 /// them wakes it behind the stack's back. One stopped or gone is left.
 pub fn stop_if_up(socket: &Path, name: &str) -> Result<(), String> {
-    stop_if(socket, name, |_| true)
+    stop_if(socket, name, None, |_| true)
 }
 
-/// [`stop_if_up`], but only one that `is_its`: who it belongs to is told by the same answer that says it is up.
-pub(super) fn stop_if(
+/// [`stop_if_up`], but only one that `is_its`: who it belongs to is told by the same answer that says it is up. With
+/// `grace_secs` it is killed that long after it was asked to end, instead of after its own stop time.
+///
+/// # Errors
+/// As [`stop_if_up`].
+pub(crate) fn stop_if(
     socket: &Path,
     name: &str,
+    grace_secs: Option<u32>,
     is_its: impl Fn(&ContainerView) -> bool,
 ) -> Result<(), String> {
     let mut c = connect(socket)?;
@@ -370,11 +376,37 @@ pub(super) fn stop_if(
     }
     match c.call(Op::ContainerStop {
         container: name.to_owned(),
-        grace_secs: None,
+        grace_secs,
     }) {
         Ok(_) => Ok(()),
         Err(f) if matches!(f.code, ErrorCode::Unchanged | ErrorCode::NotFound) => Ok(()),
         Err(f) => Err(said(&format!("stopping {name}"), &f)),
+    }
+}
+
+/// Kills what runs in the container `name` when that `is_its`, also while it is being stopped. Not while it is being put to sleep: its
+/// record says asleep from the first moment, and the engine kills none that sleeps.
+///
+/// # Errors
+/// The engine does not say that it did.
+pub(super) fn kill_if(
+    socket: &Path,
+    name: &str,
+    is_its: impl Fn(&ContainerView) -> bool,
+) -> Result<(), String> {
+    let mut c = connect(socket)?;
+    match inspect(&mut c, name)? {
+        Some(v) if is_up(&v) && v.phase != ContainerPhase::Asleep && is_its(&v) => {}
+        _ => return Ok(()),
+    }
+    match c.call(Op::ContainerSignal {
+        container: name.to_owned(),
+        signal: "SIGKILL".into(),
+    }) {
+        Ok(_) => Ok(()),
+        // It ended meanwhile.
+        Err(f) if matches!(f.code, ErrorCode::Conflict | ErrorCode::NotFound) => Ok(()),
+        Err(f) => Err(said(&format!("killing {name}"), &f)),
     }
 }
 
@@ -498,6 +530,7 @@ pub(super) fn ran(socket: &Path, want: &Want) -> Result<Ran, String> {
     Ok(Ran {
         image: want.image.clone(),
         digest: is.image_digest.to_string(),
+        run: super::first_run::run_of(&is),
         volumes: all_volumes(&mut c)?.into_iter().filter(its).map(id).keyed(),
     })
 }

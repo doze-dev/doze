@@ -711,6 +711,61 @@ fn an_up_that_never_ran_brings_nothing_back() {
     assert_eq!(doze_projects::list(&c.home()).len(), 0);
 }
 
+/// A computer that goes off during a database's first start. The project is back asleep, and nobody starts the containers
+/// engine to look at that. What the next start of the database would say is said beside every other reason.
+#[test]
+fn a_first_start_that_the_restart_cut_off_holds_nothing_up_and_is_said() {
+    let c = Computer::new("first");
+    let run = c.root.join("engine");
+    std::fs::create_dir_all(&run).unwrap();
+    let place = run.clone();
+    let run: &'static str = run.to_string_lossy().into_owned().leak();
+    c.env.replace(vec![("DOZE_CONTAINERS_RUN", run)]);
+    let p = c.project("shop");
+    let db = format!(
+        "\ncontainer \"db\" {{\n  image = \"echo:1\"\n  port = {}\n  volume \"data\" {{ path = \"/data\" }}\n}}\n",
+        free()
+    );
+    p.write(&db);
+    p.doze(&["up"]);
+    assert!(p.runs());
+    p.power_loss();
+    let state = p.record().dir().to_owned();
+    let note = state.join("clusters/db/first-start.json");
+    std::fs::create_dir_all(note.parent().unwrap()).unwrap();
+    let came = |first: &str| {
+        let its = format!(
+            r#"{{"shop-db-data": {{"id": "one", "settled": false, "first": {first}, "keeps": "sets-up", "run": "0a/1"}}}}"#
+        );
+        std::fs::write(&note, its).unwrap();
+    };
+    came(r#""begun""#);
+    std::fs::write(state.join("run/backend-db.pid"), "4194303\n").unwrap();
+    let engine = UnixListener::bind(doze_containers_client::socket(&place)).unwrap();
+    engine.set_nonblocking(true).unwrap();
+    c.restarts();
+    p.is_back_asleep();
+    assert!(engine.accept().is_err(), "the engine was asked");
+    let noted = std::fs::read_to_string(&note).unwrap();
+    assert!(noted.contains("missed"), "nobody noted it: {noted}");
+
+    let said = |why: &str| {
+        let said = p.doze(&["status"]).said;
+        let first = said.contains("the first start of db was not finished: it was stopped");
+        assert!(first && said.contains(why), "{said}");
+    };
+    came(r#"{"half": {"how": "it was stopped"}}"#);
+    said("asleep");
+    let edited = format!("{db}\napp \"new\" {{\n  run = \"exec sleep 600\"\n}}\n");
+    p.write(&edited);
+    said("doze.hcl");
+    p.power_loss();
+    c.restarts();
+    assert!(!p.runs());
+    said("did not come back after the restart: doze.hcl was edited since it ran");
+    assert!(engine.accept().is_err(), "a look asked the engine");
+}
+
 /// Containers of its own and one that projects share: their addresses answer, and nobody asks the containers engine for
 /// anything, which would start it.
 #[test]

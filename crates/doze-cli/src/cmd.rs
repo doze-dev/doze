@@ -69,6 +69,7 @@ mod trust_settle;
 mod turned_off;
 mod twin;
 mod unapplied;
+pub(crate) mod unfinished;
 pub(crate) mod uninstall;
 pub(crate) mod up;
 pub(crate) mod update;

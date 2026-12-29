@@ -1,0 +1,55 @@
+# A first start that runs is not cut for a copy, and what one that was cut left is copied only for who names it.
+@ project bare
+@ file project/doze.hcl stack = "shop"\ncontainer "db" {\n  image = "postgres:18"\n  port = 5432\n  volume "data" { path = "/var/lib/postgresql" }\n}\ncontainer "files" {\n  image = "minio/minio"\n  port = 9000\n  volume "data" { path = "/data" }\n}\napp "web" { run = "sleep 1" }\napp "api" {\n  run = "sleep 1"\n  after = [container.db]\n}\napp "front" {\n  run = "sleep 1"\n  after = [app.api]\n}\n
+@ unix
+@ daemon backup-unfinished
+
+$ doze backup
+exit 1
+stderr:
+| error[DZ0709]: nothing was copied: all the data there is, is of a first start that is not finished
+|   db: its first start is not finished: once it is, back it up again
+|   files: the first start of files was not finished: it was stopped before it was ready. `doze backup files` copies what is there
+|   fix: doze status shows how far each is
+json exit 1
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze backup",
+|   "ok": false,
+|   "error": {
+|     "code": "failed",
+|     "message": "nothing was copied: all the data there is, is of a first start that is not finished",
+|     "exit": 1,
+|     "id": "DZ0709",
+|     "notes": [
+|       "db: its first start is not finished: once it is, back it up again",
+|       "files: the first start of files was not finished: it was stopped before it was ready. `doze backup files` copies what is there"
+|     ],
+|     "fix": "doze status shows how far each is"
+|   }
+| }
+
+$ doze backup db
+exit 1
+stderr:
+| error[DZ0703]: db has not finished its first start: wait for it, or leave it out
+|   a copy would stop it in the middle, and nothing was stopped
+|   fix: doze logs -f db shows how far it is; once it is ready, or its time to start is over and its port is open, it can be copied
+json exit 1
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze backup",
+|   "ok": false,
+|   "error": {
+|     "code": "failed",
+|     "message": "db has not finished its first start: wait for it, or leave it out",
+|     "exit": 1,
+|     "id": "DZ0703",
+|     "notes": [
+|       "a copy would stop it in the middle, and nothing was stopped"
+|     ],
+|     "fix": "doze logs -f db shows how far it is; once it is ready, or its time to start is over and its port is open, it can be copied"
+|   }
+| }

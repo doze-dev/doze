@@ -25,7 +25,9 @@ MB for each container that is awake, and does not wake the processor.
 
 - **Ready** is the engine's answer, never a look at the published port: that port accepts connections before the
   program in the container does. A database that is slow to set itself up on its first start is not stopped. It runs,
-  says `not-ready` with what is missing, and does not fall asleep meanwhile.
+  says `not-ready` with what is missing, and does not fall asleep meanwhile. On that first start its port has to be open
+  beside what its `ready` check says ([lifecycle.md](lifecycle.md#a-first-start-that-was-not-finished)).
+- **A `ready` command is not repeated** in a log, a status or a bug report: a password can be in it.
 - **Two clocks.** The project says when a container has been idle long enough. The engine says whether it is in use:
   it refuses to put to sleep one with somebody's terminal, command or connection in it. The engine's own idle rule is
   off for a project's containers.

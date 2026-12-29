@@ -26,7 +26,7 @@ use crate::plan::{Op, Plan};
 use crate::stack::Stack;
 use crate::view::View;
 use doze_config::Config;
-use doze_control::{InstanceView, Snapshot};
+use doze_control::Snapshot;
 use doze_daemon::after_stop::Block;
 use doze_daemon::ctl::StackLock;
 use doze_daemon::left_running::{self, NotStopped, Pace};
@@ -168,6 +168,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Down, notices: &mut Notice
             ended || left
         }
         Found::Daemon(pid) => {
+            super::unfinished::says_what_is_cut(ctx, cfg.as_ref(), snap.as_ref(), &[]);
             let costs = costs(snap.as_ref());
             end_daemon(ctx, notices, &stack, pid, (&costs, cfg.as_ref(), pace))?
         }
@@ -394,18 +395,9 @@ const NOT_LOOKED_AT: &str = "its containers were not looked at, for doze.hcl, wh
 /// What `--now` costs, of each.
 const CUT_SHORT: &str =
     "it has 2 s to stop and is then killed: what it had not saved yet may be lost";
-/// The same of a container, which its engine stops.
-const NOT_CUT: &str = "its container has its own stop time, which --now does not cut short";
-/// The same of a daemon that does not say what it runs.
-const ALL_CUT_SHORT: &str = "each app has 2 s to stop and is then killed: what it had not saved yet may be lost. A container has its own stop time";
-
-/// What `--now` costs the instance `v`.
-fn cost(v: &InstanceView) -> &'static str {
-    match v.kind == "container" {
-        true => NOT_CUT,
-        false => CUT_SHORT,
-    }
-}
+/// The same of a daemon that does not say what it runs, or stops already: its engine cuts no container short that is being
+/// put to sleep.
+const ALL_CUT_SHORT: &str = "each app and each container has 2 s to stop and is then killed: what it had not saved yet may be lost. A container that was stopping already keeps its own stop time";
 
 /// Lines for the person who waits.
 pub(crate) fn on<'a>(ctx: &'a mut Ctx<'_>) -> impl FnMut(String) + 'a {
@@ -470,7 +462,7 @@ fn costs(snap: Option<&Snapshot>) -> Vec<String> {
     };
     let all = snap.instances.iter();
     let awake = all.filter(|v| crate::cmd::status::awake(&v.state));
-    awake.map(|v| format!("{}: {}", v.name, cost(v))).collect()
+    awake.map(|v| format!("{}: {CUT_SHORT}", v.name)).collect()
 }
 
 /// Tells the daemon `pid` to cut its stop short, and the person what that `costs`. One that has not ended by
@@ -681,7 +673,7 @@ fn plan(
                     .filter(|v| crate::cmd::status::awake(&v.state))
                 {
                     let how = match now {
-                        true => cost(v),
+                        true => CUT_SHORT,
                         false => "its data stays",
                     };
                     plan.step(&v.name, Op::Do, "sleep", how);

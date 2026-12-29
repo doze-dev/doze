@@ -265,8 +265,8 @@ fn an_engine_that_does_not_say_is_said_and_asked_no_more() {
     }
 }
 
-/// `doze down --now` with an engine that answers: a container that takes its usual ten seconds is waited for, and one that
-/// takes longer goes on stopping, which is said as that.
+/// `doze down --now` with an engine that answers: a container has two seconds there. One that was being put to sleep already
+/// is not cut short: its usual ten seconds are waited for, and one that takes longer goes on stopping, which is said as that.
 #[test]
 fn a_container_that_takes_its_time_is_waited_for_and_said_to_stop() {
     let c = case("lr-deaf", ("running", &ours()), &done());
@@ -304,6 +304,11 @@ fn a_container_that_takes_its_time_is_waited_for_and_said_to_stop() {
         "{why}"
     );
     assert_eq!(blocks[0].state, State::StillRuns);
+    let stops = asked(&c.fake, "container.stop");
+    assert!(
+        !stops.is_empty() && stops.iter().all(|s| s["grace_secs"] == 2),
+        "{stops:?}"
+    );
     c.fake.let_go("container.stop");
 }
 

@@ -5,7 +5,7 @@
 //! | What                                   | How it ends                                                                  |
 //! |----------------------------------------|------------------------------------------------------------------------------|
 //! | a process proven to be the stack's     | asked as its plan says, given its grace, killed only past it (the sweep)     |
-//! | a container of doze.hcl that is up     | stopped by its engine, in the container's own stop time: as a daemon's end does |
+//! | a container of doze.hcl that is up     | stopped by its engine, in the container's own stop time, or 2 s with `--now`: as a daemon's end does |
 //! | one that is stopped, or was never made | left                                                                         |
 //! | a shared one                           | left: its own daemon has it, and other projects use it                       |
 //! | another project's, or not doze's       | left                                                                         |
@@ -136,17 +136,19 @@ pub fn look(data_dir: &Path, cfg: Option<&Config>) -> Left {
 pub enum Pace {
     /// What needs another before that, and each with its whole time.
     InOrder,
-    /// As a daemon stops at `doze down --now`: all at once, a process killed when it still runs two seconds later. A
-    /// container keeps its own stop time, which its engine sees to; a long one is not waited for (`ENDS_WITHIN`).
+    /// As a daemon stops at `doze down --now`: all at once, and killed when it still runs two seconds later, a container by
+    /// its engine. One that is being put to sleep already keeps its own stop time; a long one is not waited for
+    /// (`ENDS_WITHIN`).
     Now,
 }
 
-/// How long a process has after `doze down --now`, as in a daemon's own stop.
+/// How long each has after `doze down --now`, as in a daemon's own stop.
 const CUT_AFTER: Duration = Duration::from_secs(2);
 /// How long the engine has then to take in what it is asked. One that does not greet after that is not waited for.
 const ASKED_WITHIN: Duration = Duration::from_secs(3);
-/// And one that does: a little more than the ten seconds that a container has when nothing gives it its own stop time. Those
-/// with a longer one go on stopping without anybody who waits.
+/// And one that does. A container is killed long before that; one that was being put to sleep already is not cut short, so
+/// this is a little more than the ten seconds it has when nothing gives it its own stop time. Those with a longer one go on
+/// stopping without anybody who waits.
 const ENDS_WITHIN: Duration = Duration::from_secs(13);
 
 /// Ends all of it. It holds the daemon's lock meanwhile, blocks while they stop, and
@@ -173,6 +175,13 @@ pub fn stop(
         .iter()
         .map(|c| (c.container.clone(), c.block.clone()));
     let had: Vec<(String, String)> = had.collect();
+    for p in cfg.into_iter().flat_map(own) {
+        let its = |c: &LeftContainer| c.container == p.want().container && !c.asleep;
+        // Nobody waits for a first start here: a person wants it down.
+        if up.known.iter().any(its) {
+            p.left_alone(Duration::ZERO, &|| false, &mut |_| ());
+        }
+    }
     let mut holds = cfg.map(|c| up.holds(c)).unwrap_or_default();
     let mut sweep = Sweep::begin(run.path());
     let patience = match pace {
@@ -248,7 +257,7 @@ fn still_up(stops: Stops, up: Up) -> Vec<String> {
     let mut failed: Vec<String> = stops.failed.into_iter().map(then).collect();
     if !stops.asked.is_empty() {
         failed.push(format!(
-            "the containers engine was asked to stop {}, which still stops: a container has its own stop time{FIX}it goes on by itself; doze containers ps shows when it is down, and doze down waits for it",
+            "the containers engine was asked to stop {}, which still stops: a container that was stopping already keeps its own stop time{FIX}it goes on by itself; doze containers ps shows when it is down, and doze down waits for it",
             stops.asked.join(", ")
         ));
     }
@@ -345,11 +354,7 @@ const NO_ENGINE: &str = "the containers engine does not run, but its virtual mac
 /// engine does not say in time ends the asking.
 fn up(run: &Path, cfg: Option<&Config>, asks: Asks) -> Up {
     let mut up = Up::default();
-    let own = cfg.into_iter().flat_map(|cfg| {
-        let own = cfg.instances.iter().filter(|i| i.shared().is_none());
-        own.filter_map(|i| ContainerPlanner::new(cfg, i, PathBuf::new()))
-    });
-    let own: Vec<ContainerPlanner> = own.collect();
+    let own: Vec<ContainerPlanner> = cfg.into_iter().flat_map(own).collect();
     let (there, mut others) = not_stopped::read(run).unwrap_or_default();
     // Nothing ever started one, so whatever has its name is not this project's.
     if others.is_empty()
@@ -391,6 +396,12 @@ fn up(run: &Path, cfg: Option<&Config>, asks: Asks) -> Up {
         up.unknown = Some(engine::not_in_time(&up.socket, within));
     }
     up
+}
+
+/// The planners of the containers of `cfg` that are its own.
+fn own(cfg: &Config) -> impl Iterator<Item = ContainerPlanner> + '_ {
+    let own = cfg.instances.iter().filter(|i| i.shared().is_none());
+    own.filter_map(|i| ContainerPlanner::new(cfg, i, PathBuf::new()))
 }
 
 fn ask(
@@ -474,21 +485,22 @@ impl Stops {
     }
 }
 
-/// Stops them side by side, each in its own stop time, which its engine keeps, and waits for them, no longer than
-/// `patience` when there is one.
+/// Stops them side by side, each in its own stop time, which its engine keeps, and waits for them. With a `patience`
+/// ([`Pace::Now`]) no longer than that, and each has [`CUT_AFTER`].
 fn stopped(
     socket: &Path,
     up: Vec<LeftContainer>,
     patience: Option<Duration>,
     say: &mut dyn FnMut(String),
 ) -> Stops {
+    let grace = patience.and_then(|_| u32::try_from(CUT_AFTER.as_secs()).ok());
     let (tx, rx) = channel();
     let mut waits: Vec<String> = Vec::new();
     for left in up {
         waits.push(left.container.clone());
         let (tx, socket) = (tx.clone(), socket.to_owned());
         std::thread::spawn(move || {
-            let done = engine::stop_if_up(&socket, &left.container);
+            let done = engine::stop_if(&socket, &left.container, grace, |_| true);
             let _ = tx.send((left.container, done));
         });
     }

@@ -38,6 +38,7 @@ for that reason, though on a Mac they are one folder.
 |---|---|
 | `project.json` | where the project is (its `doze.hcl`, also when `-c` named the folder), its name, and its folder's number on the disk, by which a moved folder is known. Also when it was last up and down, and who ended it ([restart.md](restart.md)) |
 | `clusters/<name>/` | a block's own data, its `$DATA`. A container's volumes are in the engine instead |
+| `clusters/<name>/first-start.json` | for a container: what each volume was first filled with, as hashes, whether it was ever ready, and how far its first start came ([lifecycle.md](lifecycle.md)) |
 | `logs/<name>/` | what it printed |
 | `run/doze.daemon.lock` | held by the daemon for its whole life, with its pid in it |
 | `run/doze.ctl.lock` | held by `up`, `down` and other commands that start or stop the daemon |
@@ -76,6 +77,12 @@ them and not `std::fs::remove_dir_all`.
 `doze backup` puts the blocks to sleep, copies their data into one plain tar file and wakes what was awake.
 `doze restore` first makes a backup of what is there now, kept as `before-restore-….tar`, and then replaces it.
 `doze restore --undo` goes back.
+
+A database that is still setting itself up is never put to sleep for a copy. Named, it is refused; in a backup of the whole
+project it is left out. One whose first start was cut off is copied only when it is named, and the output and the backup's
+`manifest.json` (`unfinished`) say that it is not whole. One that may be whole, for its port is open but its `ready` check never
+passed, is copied with the others, also while it runs. That is said too, and it starts again after the copy without a question. A backup of the project that left one of these out says which, and
+ends with exit code 1; the file it wrote is good. A restore puts such a copy back as what it was: half made, and still not started by itself.
 
 From before the first file is replaced until the last one is in place, a note in `restores/` says what is going on,
 and nothing in any project starts on that data. If the restore is killed, the next doze that sees the note puts all of

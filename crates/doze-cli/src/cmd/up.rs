@@ -20,7 +20,7 @@ use crate::cmd::shares::{self, Agreed};
 use crate::cmd::taken_data::Decided;
 use crate::cmd::{
     dry, let_go, logs, moved_folder, moving, no_volume, old_name, remember, reread, stub,
-    taken_data, this_terminal, turned_off, twin, verbs,
+    taken_data, this_terminal, turned_off, twin, unfinished, verbs,
 };
 use crate::config::whole;
 use crate::ctx::Ctx;
@@ -67,7 +67,7 @@ fn find(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up) -> Result<(Stack, Config), Diagn
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices) -> Outcome {
     one_answer(mode, a)?;
     let (stack, cfg) = find(ctx, mode, a)?;
-    let asked = stack::unique(&a.services);
+    let asked = stack::unique(&[&a.services[..], &a.as_is[..]].concat());
     check(&cfg, &asked, a)?;
     stack.fits(&cfg)?;
     let conn = stack.open(mode.timeout)?;
@@ -156,7 +156,7 @@ fn wakes(
     if let Some(snap) = stack::snapshot(&conn).ok().filter(|_| plain) {
         closure = turned_off::without(&ctx.home, notices, (cfg, &snap), closure);
     }
-    let done = boot(ctx, mode, (stack, cfg), conn, (&closure, a.follow), lock)?;
+    let done = boot(ctx, mode, (stack, cfg), conn, (&closure, a), lock)?;
     went(notices, cfg, &made_again);
     no_volume::once(&stack.run_dir(), cfg, notices);
     Ok(done)
@@ -632,10 +632,11 @@ fn boot(
     mode: &Mode,
     (stack, cfg): (&Stack, &Config),
     conn: Connection,
-    (closure, follows): (&[String], bool),
+    (closure, a): (&[String], &Up),
     lock: StackLock,
 ) -> Outcome {
     let ask = Asker::new(conn, ctx, mode);
+    unfinished::use_as_is(ctx, mode, &ask, &a.as_is)?;
     let mut lock = BootLock::of(stack, lock);
     let label = |name: &str| {
         if cfg.task(name).is_some() {
@@ -646,7 +647,23 @@ fn boot(
     };
     let under = (stack, &ask, Some(&mut lock));
     let mut done = verbs::timed_under(ctx, mode, under, Verb::Up, closure, &label)?;
-    done.problem = done.problem.map(|d| unless_stopped(d, &lock));
+    said_if_stopped(&mut done, &lock);
+    if ctx.interactive()
+        && !mode.json
+        && let View::Verbs(r) = &mut done.view
+        && !r.refused.is_empty()
+    {
+        // A `down` elsewhere waits for nobody's answer.
+        drop(lock);
+        let again = r.refused.clone().ask(ctx, mode, &ask, r)?;
+        if again.is_empty() {
+            return Ok(done);
+        }
+        lock = BootLock::of(stack, stack::lock(ctx, stack)?);
+        let under = (stack, &ask, Some(&mut lock));
+        done = verbs::timed_under(ctx, mode, under, Verb::Up, &again, &label)?;
+        said_if_stopped(&mut done, &lock);
+    }
     let (View::Verbs(r), None) = (&done.view, &done.problem) else {
         return Ok(done);
     };
@@ -656,7 +673,7 @@ fn boot(
             r.say(ctx.out, &line);
         }
     }
-    if !follows {
+    if !a.follow {
         let line = format!(
             "{} up — supervised in the background. {}",
             p.dim("›"),
@@ -668,6 +685,14 @@ fn boot(
     drop(lock); // following the logs holds nothing: a `down` from another terminal stops the stack
     follow(ctx, mode, &ask, &processes(cfg, closure));
     Ok(done)
+}
+
+/// What went wrong may be that somebody stopped the stack. A first start that was not finished never is that.
+fn said_if_stopped(done: &mut Done, lock: &BootLock) {
+    let refused = matches!(&done.view, View::Verbs(r) if !r.refused.is_empty());
+    if !refused {
+        done.problem = done.problem.take().map(|d| unless_stopped(d, lock));
+    }
 }
 
 /// `d`, or that somebody stopped the stack meanwhile. That shows as a connection that is cut, or, a moment before, as a

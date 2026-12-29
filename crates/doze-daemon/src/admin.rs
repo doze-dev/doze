@@ -135,6 +135,35 @@ pub(crate) fn half_reset(d: &Daemon, name: &str) -> Option<String> {
     Place::of(&d.engine().stack()).barred(name, its)
 }
 
+/// `asitis`: what an unfinished first start left is good, a person says.
+pub(crate) async fn as_it_is(d: &Daemon, name: &str) -> Response {
+    let Some(block) = d.container(name) else {
+        let what = format!("{name} is no container of this stack");
+        return failed(what, fault::NOT_FOUND);
+    };
+    // Whoever deletes or replaces its data has the name.
+    let _claim = match d.claim(name, "changed") {
+        Ok(claim) => claim,
+        Err(why) => return failed(why, ""),
+    };
+    let noted = doze_os::task::apart("note", move || block.use_as_it_is()).await;
+    is_good(d, name, noted.and_then(|n| n))
+}
+
+fn is_good(d: &Daemon, name: &str, noted: Result<(), String>) -> Response {
+    match noted {
+        Ok(()) => {
+            // It is a person's word: the next start is not held back for those before it.
+            d.engine().let_go(name);
+            Response {
+                ok: true,
+                ..Response::default()
+            }
+        }
+        Err(why) => failed(why, ""),
+    }
+}
+
 /// Keeps how `name` was while a reset of it is half done (`made`), for the one that finishes it.
 fn keep_before(d: &Daemon, name: &str, was_off: bool, made: &Result<Option<ResetView>, NotReset>) {
     let mut all = crate::lock(&d.inner.before_reset);

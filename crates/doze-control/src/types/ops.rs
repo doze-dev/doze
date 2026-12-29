@@ -81,6 +81,9 @@ names! {
         Release = "release",
         /// Rust daemon, additive: the project's record of its tasks is what a restore that is in place left for it.
         Restored = "restored",
+        /// Rust daemon, additive: a person says that what the unfinished first start of a container left in its volumes is
+        /// good. It is remembered for them until they are deleted. Starts nothing; of any other container it changes nothing.
+        AsItIs = "asitis",
         /// Rust daemon, additive: the stack's doze.hcl loaded through its module catalog, each module checking its own
         /// block (lint's second pass): its warnings as `lines`, unchecked module types as `unchecked`.
         Lint = "lint",

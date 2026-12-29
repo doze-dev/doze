@@ -106,7 +106,7 @@ impl Heard {
             (Some(port), Some(late)) if self.seen == Seen::Awake => Heard {
                 seen: Seen::Late,
                 late: Some(Late {
-                    why: format!("port {port} does not listen"),
+                    why: shut_said(port),
                     setting_up: late.setting_up,
                 }),
                 ..Heard::default()
@@ -114,6 +114,12 @@ impl Heard {
             _ => self,
         }
     }
+}
+
+/// Why one is late of which only its main port is missing.
+#[must_use]
+pub(super) fn shut_said(port: u16) -> String {
+    format!("port {port} does not listen")
 }
 
 impl Seen {

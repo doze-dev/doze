@@ -374,6 +374,9 @@ fn a_container_without_a_port_stays_on_and_one_with_a_port_sleeps_behind_doze() 
         seen: Default::default(),
         uses_ended: Default::default(),
         unopened: Default::default(),
+        looks: Default::default(),
+        began: Default::default(),
+        eyes: Default::default(),
     };
     let fronted = p.planned(&Prepared {
         id: "i".into(),
@@ -429,6 +432,9 @@ fn an_engine_uninstalled_on_purpose_blocks_the_block_and_asks_nothing() {
             seen: Default::default(),
             uses_ended: Default::default(),
             unopened: Default::default(),
+            looks: Default::default(),
+            began: Default::default(),
+            eyes: Default::default(),
         }
     };
     let install = home.join("containers/engine/state.json");

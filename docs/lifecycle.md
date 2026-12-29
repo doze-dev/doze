@@ -78,6 +78,64 @@ seconds and handed over in order. A port has 1,024 sessions at most, and the qui
 - **The program listens on another port** than it was given. After some seconds doze says which, and goes on waiting
   until the start's own time is over.
 
+## A first start that was not finished
+
+A database image sets itself up only while its volume is empty. Cut off in the middle, by a stop, a crash or a mistake in
+a script of your own, it leaves files there, takes them for a whole database the next time, and is ready without its user,
+its tables or half of its scripts. So doze notes how far the first start of each volume came
+(`container/unfinished.rs`), before the program can write to it, and starts nothing on one that was left half made:
+
+| The first start | The next start |
+|---|---|
+| was ready once with its port open, or answered a client that came to doze's address | goes on, whatever happens later |
+| still runs, also after Ctrl-C or a second `doze up` | is waited for, and is not put to sleep for being idle, however long it takes |
+| ended before it wrote anything: no password, a wrong option | goes on as if it were the first |
+| ended after it wrote something, and the image sets itself up only once | **is refused**, with the ways out |
+| the same with any other image | goes on; when that was the image's own data, one line says what happened |
+| was begun by an older doze, or the volume is not doze's, or doze's note of it does not read | goes on |
+
+An image that sets itself up only once declares where its data is (`VOLUME`) and has the folder
+`/docker-entrypoint-initdb.d`. doze asks the image before the container first starts, so scripts that you mount there count
+for nothing, and it needs no list of databases. What it cannot ask, it does not refuse. What was written
+is seen by comparing the volume with the image's own files; folders do not count. That look takes about a second and is
+made once, after a first start that failed.
+
+The refusal says what happened. When the program ended by itself, `doze logs db` says why: its lines are not repeated, for a
+password can be in them. The ways out are `doze backup db` for a copy, `doze up --as-is db`, which uses what is there and is
+remembered until the volume is reset, and last `doze reset db`, which deletes what is there and runs every script again. Only
+when the program ended by itself with an error is the reset named first. Correcting the `ready` line does not lift a refusal.
+
+**The port decides, beside the check.** While such an image sets itself up it runs a server for its scripts, which listens on a
+socket or on the loopback alone. A check like `exec("pg_isready -U app")` asks that one, and passes. So on the first start of a
+container on a new volume the main port has to listen for others too, which the containers engine sees from inside
+(`container/first_port.rs`). doze says that it waits for the port. When the check still passes at the end of the block's
+`ready_timeout`, counted from when it first passed, the block is awake and a line says that nothing listens on its port. That is
+for an image that listens on another port, on its loopback or on a socket on purpose. It is not noted as finished, and not put to
+sleep, until the port opens. One that serves nobody outside needs no `port`. The check decides alone where nobody can tell: a
+port for UDP, no port, or an engine that does not say what listens. A check `tcp()`, or none, asks for the port anyway.
+
+doze can miss that a first start was finished. Then the refusal says that the volume may be whole, and names the reset last:
+
+- its `ready` check did not pass in its time, or not before it was stopped though its port was open, and no client came to
+  doze's address meanwhile;
+- its check passed, but its port was not seen open;
+- it was stopped in its first second and finished in the time that the stop left it. The engine calls it asleep, or exited,
+  from the beginning of the stop. Where the port is the check, a port that was open when it fell asleep finishes it;
+- it was started without doze, with `docker start` for example. Only the run of the container that began the first start
+  finishes it: another one is ready at once, on whatever is there;
+- doze's daemon was killed during it, and it did not finish afterwards while doze could see it. The next daemon gives one that
+  is still at work two minutes before it stops it (`container/first_run.rs`).
+
+At a terminal `doze up` asks, also with `-y`, and Enter changes nothing. Everywhere else, in the app, with `--json`, for a
+client's connection and for `wake` and `restart`, it is a failure with those words. `doze status`, `doze why` and `doze doctor --look` say it too, also when doze is
+stopped. One that somebody else started on a half made volume is awake, and `doze status` says beside it what it runs on.
+
+`down`, `sleep`, `off` and `restart` say it before they cut a first start short.
+
+Only that block is held back. What does not need it starts, and what does is named with what it waits for.
+
+doze deletes nothing here by itself, in no case. [decisions.md](decisions.md) says why.
+
 ## Stopping
 
 `sleep`, `down`, `restart` and `reset` stop a block in the same way. Its `stop` steps run, ten seconds at most.
@@ -88,10 +146,13 @@ its group with `setsid` escapes this.
 
 `doze down` stops blocks before what they need, so an app can write its last to the database. It says what it still
 waits for, and it is safe to run twice: a second one only waits. Only `doze down --now` cuts the time short, to two
-seconds each, and says what that may cost. A container keeps its own stop time: its engine is asked to stop it. While
-the engine answers that is waited for, 13 seconds at most, which is a little more than the usual ten. One with a longer time
-goes on stopping by itself, and is named, with exit code 1. The command always ends. A daemon that is not gone after 15 seconds is killed, but only
-the process that is proven to hold the project's daemon lock at that moment (`state_folder::kill`), and what it left is
+seconds each, and says what that may cost. A container has its own stop time in the engine, so its daemon asks there for a
+stop of two seconds before anything else (`settle::stop_soon`), and kills there what still runs after that
+(`settle::cut_short`). A container that is being put to sleep already, by a `doze down` or a `doze sleep` before it, is
+the exception: the engine cuts no sleep short, so it goes on there for its own stop time. While the engine answers that is
+waited for, 13 seconds at most, a little more than the usual ten. One with a longer time goes on stopping by itself, and is
+named, with exit code 1. The command always ends. A daemon that is not gone after 15 seconds is killed, but only the
+process that is proven to hold the project's daemon lock at that moment (`state_folder::kill`), and what it left is
 stopped as [below](#when-the-daemon-was-killed), still with two seconds each. It waits five seconds for another `doze up`
 or `doze down` that has the project's lock, and then goes on without it. Before the kill the lock's second line is compared
 too: a daemon that says it is another project's is left alone.

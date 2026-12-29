@@ -93,7 +93,7 @@ fn the_port_that_does_not_listen_is_named_and_the_others_are_not() {
         (
             "exec pg_isready",
             json!([5432]),
-            "its check to pass (exec pg_isready)",
+            "its check to pass (its `ready` command)",
         ),
     ];
     for (probe, listening, want) in rows {

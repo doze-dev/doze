@@ -39,6 +39,11 @@ impl Engine {
         })
     }
 
+    /// A person has put right what held `name` back: its next start is not made to wait for those that failed.
+    pub fn let_go(&self, name: &str) {
+        self.update(|c| c.m.table_mut().let_go(name));
+    }
+
     /// Removes `name` from the running stack: refused while another instance needs it; otherwise it is taken out of
     /// the run (stopped, and nothing starts it again) and forgotten. Its data, logs and pid records stay (the caller
     /// wipes what it was asked to).

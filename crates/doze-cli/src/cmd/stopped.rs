@@ -314,6 +314,33 @@ mod tests {
         said(cases);
     }
 
+    /// A database that somebody started without doze on what a cut first start left: that it runs is not hidden.
+    #[test]
+    fn what_runs_is_said_before_a_first_start_that_was_not_finished() {
+        let db = InstanceView {
+            kind: "container".into(),
+            ..web_app()
+        };
+        let why = "the first start of web was not finished: it was stopped";
+        for (up, note) in [
+            (
+                true,
+                format!("its container shop-web is left running · {why}"),
+            ),
+            (false, why.to_owned()),
+        ] {
+            let mut r = Report::declared(vec![db.clone()], std::time::SystemTime::UNIX_EPOCH);
+            let containers = up.then(|| container("web", false)).into_iter().collect();
+            r.nobody_runs(&Left {
+                containers,
+                ..Left::default()
+            });
+            r.unfinished.insert("web".into(), why.into());
+            let drawn = r.human(Paint::new(false));
+            assert!(drawn.contains(&format!("  {note}")), "{drawn}");
+        }
+    }
+
     #[test]
     fn what_was_left_of_a_block_that_is_gone_is_said_too() {
         let mut r = Report::declared(Vec::new(), std::time::SystemTime::UNIX_EPOCH);

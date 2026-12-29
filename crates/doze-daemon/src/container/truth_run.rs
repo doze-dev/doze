@@ -15,7 +15,6 @@
 //! never the last one heard while it runs. One that a look did not learn is looked at again (`look_again.rs`).
 
 use super::look_again::{Again, unknown};
-use super::main_port::Decides;
 use super::truth::{self, Asked, Fix, Heard, Seen};
 use super::{ContainerPlanner, Containers};
 use doze_containers_proto::control::{ContainerView, EventKind};
@@ -290,10 +289,12 @@ async fn look_by(p: &ContainerPlanner, asks: Asks) -> Result<Heard, String> {
         let there = asks(&p.socket, &p.want)?;
         let its = there.filter(|v| p.want.container_elses(&v.request.labels).is_none());
         let heard = Heard::of_view(its.as_ref());
-        let decides = Decides::of(&p.want);
-        let mut heard = decides.heard(heard, its.as_ref());
+        let mut heard = p.decides().heard(heard, its.as_ref());
+        if let Some(late) = &mut heard.late {
+            late.why = super::ready_words::without_command(&late.why, &p.want);
+        }
         if let Some(v) = its.filter(|_| heard.seen == Seen::Awake) {
-            heard.main_shut = decides.shut(&v);
+            heard.main_shut = p.main_shut(&v);
             heard.shut = super::unopened_run::shut(&v, &p.want.beside);
         }
         Ok(heard)

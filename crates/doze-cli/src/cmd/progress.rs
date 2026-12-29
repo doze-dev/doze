@@ -128,12 +128,17 @@ impl Boot {
         let _ = err.flush();
     }
 
-    /// The answer came: the open waking line is cleared on a terminal (the result line replaces it).
-    pub(crate) fn end(self, err: &mut dyn Write) {
+    /// The answer came: the open waking line is cleared on a terminal (the result line replaces it). What the daemon said
+    /// with the answer, that it is awake and its port shut, is not lost.
+    pub(crate) fn end(mut self, err: &mut dyn Write) {
         if self.tty {
             let _ = write!(err, "{CLEAR}");
-            let _ = err.flush();
         }
+        for line in self.new_lines().iter().filter(|l| l.contains(SHUT)) {
+            let line = relayed(line).unwrap_or(line);
+            let _ = writeln!(err, "  {}", self.paint.dim(&format!("› {line}")));
+        }
+        let _ = err.flush();
     }
 
     /// The complete lines written since the last read; a partial last line waits for its end.
@@ -160,6 +165,9 @@ impl Boot {
             .collect()
     }
 }
+
+/// Of a container that runs, and that nobody can reach at its port.
+const SHUT: &str = "but nothing listens on its port";
 
 /// How wide the terminal is.
 fn columns() -> usize {
@@ -206,6 +214,9 @@ fn progress_line(line: &str) -> bool {
     if line.contains(doze_config::error::UNREACHED) {
         return false;
     }
+    if doze_daemon::container::unfinished::is_warning(line) {
+        return true;
+    }
     [
         "downloading",
         "verifying",
@@ -215,7 +226,7 @@ fn progress_line(line: &str) -> bool {
         // What an earlier daemon left is stopped before anything starts.
         "a stopped daemon left behind",
         "still waiting for ",
-        "but nothing listens on its port",
+        SHUT,
         // The daemon of the shared containers.
         "does not answer yet: ",
     ]
@@ -296,6 +307,21 @@ mod tests {
                 "  › still downloading http://a/b: 2.0 of 3.0 MB"
             ]
         );
+    }
+
+    /// It comes with the answer, after the last look at the log.
+    #[test]
+    fn a_shut_port_is_said_although_the_start_is_over() {
+        let log = std::env::temp_dir().join(format!("dz-shut-{}", std::process::id()));
+        std::fs::write(&log, "").unwrap();
+        let mut err = Vec::new();
+        let b = Boot::begin(&mut err, Paint::new(false), (log.clone(), false), "db");
+        let said = "db is awake by its `ready` check, but nothing listens on its port 5432";
+        std::fs::write(&log, format!("doze daemon: {said}\nsupervising db\n")).unwrap();
+        b.end(&mut err);
+        std::fs::remove_file(&log).unwrap();
+        let err = String::from_utf8(err).unwrap();
+        assert_eq!(err, format!("→ db waking…\n  › {said}\n"));
     }
 
     #[test]
