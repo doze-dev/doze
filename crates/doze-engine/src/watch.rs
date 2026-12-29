@@ -130,13 +130,15 @@ struct Moving {
     last: tokio::time::Instant,
 }
 
-/// The files of a first look that were written, or put there, from `begun` on, and the folders that one was removed from. A time
-/// that is still to come says nothing.
+/// The files of a first look that were written, or put there, from `begun` on, and the folders that one was removed from:
+/// those that changed though nothing in them is new. A time that is still to come says nothing.
 fn written_since(begun: SystemTime, cur: &Snapshot) -> BTreeSet<PathBuf> {
     let now = SystemTime::now();
     let since = |print: &Print| print.changed.is_some_and(|t| t > begun && t <= now);
-    let new = cur.iter().filter(|(_, print)| since(print));
-    new.map(|(p, _)| p.clone()).collect()
+    let mut new: BTreeMap<_, _> = cur.iter().filter(|(_, print)| since(print)).collect();
+    let has_new: BTreeSet<_> = new.keys().filter_map(|p| p.parent()).collect();
+    new.retain(|p, print| !print.folder || !has_new.contains(p.as_path()));
+    new.into_keys().cloned().collect()
 }
 
 /// One watcher's memory between looks: what it saw last, the files of a change still settling, and since when it does, when the

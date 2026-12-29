@@ -391,6 +391,8 @@ async fn a_file_moved_there_before_the_first_look_is_a_change() {
     std::thread::sleep(tick);
     std::fs::rename(from, &file).unwrap();
     assert!(hub.take(&looked(), Seen::OnTimer).1);
+    hub.take(&looked(), Seen::OnTimer);
+    assert_eq!(*lock(&seen), [file], "and not its folder");
 }
 
 /// A look for a new watcher that comes upon another's file in the middle of a save does not report it: that is for the
