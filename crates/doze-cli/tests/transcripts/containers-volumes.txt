@@ -34,7 +34,7 @@ exit 9
 stderr:
 | error[DZ0705]: removing 2 volumes needs the word volumes typed at a terminal
 |   shop_pgdata   400 MB   last used 23 days ago
-|   scratch       0 B
+|   scratch       size not known
 |   a volume is data, and this cannot be undone
 |   fix: doze containers clean --volumes -y --force
 tty exit 0
@@ -53,7 +53,7 @@ exit 9
 stderr:
 | error[DZ0705]: removing 2 volumes needs the word volumes typed at a terminal
 |   shop_pgdata   400 MB   last used 23 days ago
-|   scratch       0 B
+|   scratch       size not known
 |   a volume is data, and this cannot be undone
 |   fix: doze containers clean --volumes -y --force
 tty exit 1

@@ -54,12 +54,12 @@ fn a_line_without_an_end_is_refused() {
     let path = socket("endless");
     let listener = UnixListener::bind(&path).unwrap();
     std::thread::spawn(move || {
-        for first in [&b""[..], hello, hello, b""] {
+        for first in [&b""[..], hello] {
             let (mut c, _) = listener.accept().unwrap();
             std::thread::spawn(move || {
                 let _ = c.write_all(first);
-                // Far more than anybody should take; a reader that holds it all sees the end and says something else.
-                for _ in 0..64 {
+                // More than is taken; a reader that holds it all sees the end and says something else.
+                for _ in 0..80 * 16 {
                     if c.write_all(&[b'x'; 64 << 10]).is_err() {
                         return;
                     }
@@ -68,17 +68,34 @@ fn a_line_without_an_end_is_refused() {
         }
     });
     let connect = || Client::connect_as(&path, "test", "0");
-    let too_long = "a line longer than";
     let err = connect().unwrap_err().to_string();
-    assert!(err.contains(too_long), "{err}");
+    assert!(err.contains("a line longer than 1 MB"), "{err}");
     let mut client = connect().unwrap();
     let fault = client.call(Op::VolumeList).unwrap_err();
+    let too_long = "a line longer than 64 MB";
     assert!(fault.message.contains(too_long), "{fault:?}");
     assert!(client.is_lost());
-    let client = connect().unwrap();
-    let ticket = doze_containers_client::StreamTicket("t".into());
-    let err = client.open(&ticket).unwrap_err().to_string();
-    assert!(err.contains(too_long), "{err}");
+}
+
+/// A list of many containers, or of a few with very long variables.
+#[test]
+fn an_answer_of_five_megabytes_arrives_whole() {
+    let path = socket("long");
+    let hello = "{\"hello\":{\"proto\":1,\"version\":\"0.9.1\"}}\n";
+    let engine = engine(&path, hello, |_| {
+        let name = "v".repeat(5 << 20);
+        let volume =
+            serde_json::json!({"name": name, "bytes": 1, "used_by": [], "anonymous": false});
+        let said = serde_json::json!({"id": 1, "ok": {"volumes": [volume]}});
+        vec![format!("{said}\n")]
+    });
+    let mut client = Client::connect_as(&path, "test", "0").unwrap();
+    let Answer::Volumes(got) = client.call(Op::VolumeList).unwrap() else {
+        panic!("no volumes");
+    };
+    assert_eq!(got[0].name.len(), 5 << 20);
+    drop(client);
+    engine.join().unwrap();
 }
 
 #[test]

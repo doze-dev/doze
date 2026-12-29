@@ -14,19 +14,31 @@ use crate::error::ConnectError;
 use crate::patience::{self, HELLO_WITHIN, LOOKS_WITHIN, Silent};
 use crate::polled::{Polled, Still};
 
-fn too_long() -> io::Error {
-    let why = format!("it sent a line longer than {} bytes", wire::MAX_LINE);
+fn too_long(most: usize) -> io::Error {
+    let why = format!("it sent a line longer than {} MB", most >> 20);
     io::Error::new(io::ErrorKind::InvalidData, why)
 }
 
-/// Reads one line into `line`, and no more than a frame may be: what sends more is no engine, and is not held.
-fn one_line(from: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<usize> {
-    let most = wire::MAX_LINE + 1;
-    let n = io::Read::take(from, most as u64).read_until(b'\n', line)?;
-    match n == most && !line.ends_with(b"\n") {
-        true => Err(too_long()),
+/// Reads one line into `line`, and no more than `most` bytes of it: what sends more is no engine. It takes the memory of what
+/// came.
+fn one_line(from: &mut impl BufRead, line: &mut Vec<u8>, most: usize) -> io::Result<usize> {
+    let n = io::Read::take(from, most as u64 + 1).read_until(b'\n', line)?;
+    match n > most && !line.ends_with(b"\n") {
+        true => Err(too_long(most)),
         false => Ok(n),
     }
+}
+
+/// The first line of a stream just opened, a byte at a time so that none of the stream goes with it.
+fn first_line(stream: &LocalStream, most: usize) -> io::Result<Vec<u8>> {
+    let (mut line, mut byte) = (Vec::new(), [0u8; 1]);
+    while stream.read_within(&mut byte, Some(HELLO_WITHIN))? == 1 && byte != *b"\n" {
+        line.push(byte[0]);
+        if line.len() > most {
+            return Err(too_long(most));
+        }
+    }
+    Ok(line)
 }
 
 /// One connection, one request at a time. A stream ([`Client::stream`]) holds the connection until it ends; a
@@ -173,7 +185,7 @@ impl Client {
             .map_err(|e| ConnectError::Broken(e.to_string()))?;
         let mut reader = BufReader::new(Polled::new(read_half, Some(limit)));
         let mut line = Vec::new();
-        match one_line(&mut reader, &mut line) {
+        match one_line(&mut reader, &mut line, wire::MAX_LINE) {
             Ok(0) => return Err(ConnectError::Broken("it closed".into())),
             Ok(_) => {}
             Err(e) if e.kind() == io::ErrorKind::TimedOut => {
@@ -253,7 +265,7 @@ impl Client {
 
     fn frame(&mut self) -> Result<Frame, Fault> {
         let mut line = Vec::new();
-        let why = match one_line(&mut self.reader, &mut line) {
+        let why = match one_line(&mut self.reader, &mut line, wire::MAX_ANSWER) {
             Ok(n) if n > 0 => return wire::decode(&line),
             Ok(_) => broken("it closed"),
             Err(e) => broken(e),
@@ -398,15 +410,7 @@ impl Client {
         let mut stream = LocalStream::connect(&self.path)?;
         let hello = Greeting::stream(&self.who, &self.version, ticket.clone());
         stream.write_all(&wire::encode(&hello).map_err(io::Error::other)?)?;
-        // The engine's answer is one line; it is read a byte at a time so that none of the stream goes with it.
-        let mut line = Vec::new();
-        let mut byte = [0u8; 1];
-        while stream.read_within(&mut byte, Some(HELLO_WITHIN))? == 1 && byte != *b"\n" {
-            line.push(byte[0]);
-            if line.len() > wire::MAX_LINE {
-                return Err(too_long());
-            }
-        }
+        let line = first_line(&stream, wire::MAX_ANSWER)?;
         match wire::decode::<Greeting>(&line) {
             Ok(_) => Ok(stream),
             Err(_) => Err(io::Error::other(
@@ -416,5 +420,26 @@ impl Client {
                 },
             )),
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use std::io::Read as _;
+
+    #[test]
+    fn the_first_line_of_a_stream_has_a_limit_and_leaves_the_rest() {
+        let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        let mut ours = LocalStream::from(ours);
+        theirs.write_all(b"12345\nrest").unwrap();
+        assert_eq!(first_line(&ours, 5).unwrap(), b"12345");
+        let mut rest = [0; 4];
+        ours.read_exact(&mut rest).unwrap();
+        assert_eq!(&rest, b"rest");
+        theirs.write_all(b"123456\n").unwrap();
+        let e = first_line(&ours, 5).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::InvalidData);
     }
 }
