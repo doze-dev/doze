@@ -24,7 +24,7 @@ use crate::stack::{self, Stack};
 use doze_config::Config;
 use doze_daemon::ctl::{RunDir, StackLock, Waited};
 use doze_daemon::places;
-use doze_projects::half_way::{Kind, Of, Plan, RealDisk};
+use doze_projects::half_way::{self, Kind, Of, Plan, RealDisk};
 use doze_projects::moved::{self, Taken, Wrote};
 use doze_projects::moves::Held;
 use doze_projects::{Project, StackKey};
@@ -177,6 +177,31 @@ fn refused(kind: Kind) -> impl Fn(String) -> Diagnostic {
             .note("nothing was moved, and nothing was started")
             .fix(format!("doze up {}, once that is clear", kind.flag()))
     }
+}
+
+/// Waits for another command that moves data of the project with the state folder `dir` now.
+///
+/// # Errors
+/// There was one: what was read of the project before is not so any more.
+pub(crate) fn nobody_moves(ctx: &mut Ctx<'_>, dir: &Path) -> Result<(), Diagnostic> {
+    if !half_way::is_moving(dir) {
+        return Ok(());
+    }
+    let _ = writeln!(ctx.err, "{}…", Waited::now(&RunDir::of(dir)));
+    wait_for(dir)?;
+    Err(meanwhile())
+}
+
+/// Waits until nobody moves data of the project with the state folder `dir`.
+///
+/// # Errors
+/// They are at it for too long.
+pub(crate) fn wait_for(dir: &Path) -> Result<(), Diagnostic> {
+    half_way::wait_for(dir).map_err(|e| {
+        Diagnostic::new(ids::DAEMON_REFUSED, e.to_string())
+            .note("nothing was started")
+            .fix("the same command, once that is done")
+    })
 }
 
 /// Between the look that the answer is about and the stack's lock another command did it.

@@ -546,6 +546,15 @@ impl std::fmt::Display for Waited {
 }
 
 impl Waited {
+    /// That begins now, for whoever has the lock in `run`.
+    #[must_use]
+    pub fn now(run: &RunDir) -> Waited {
+        Waited {
+            holder: StackLock::holder(run),
+            so_far: Duration::ZERO,
+        }
+    }
+
     fn how_long(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.so_far.as_secs() {
             0 => Ok(()),
@@ -727,6 +736,12 @@ impl StackLock {
         let file = StackLock::open(run)?;
         file.lock()?;
         Ok(doze_os::fs::still_at(&file, &run.lock_file()).then(|| StackLock::of(file, run)))
+    }
+
+    /// Whether it is the lock of the folder `run` still, and not of one that was moved away since.
+    #[must_use]
+    pub fn is_of(&self, run: &RunDir) -> bool {
+        doze_os::fs::still_at(&self.file, &run.lock_file())
     }
 
     /// Takes the lock if no one holds it; `None` if someone does.

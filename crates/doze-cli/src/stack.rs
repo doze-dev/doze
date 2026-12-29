@@ -9,13 +9,14 @@
 
 use crate::cmd::modules;
 use crate::cmd::old_name::{self, Stays};
+use crate::cmd::taken_data;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::Mode;
 use crate::project::Project;
 use doze_control::{Client, Connection, Error, InstanceView, Snapshot, fault};
 use doze_daemon::ctl::{RunDir, StackLock, Waited};
-use doze_projects::StackKey;
+use doze_projects::{StackKey, half_way};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -180,7 +181,8 @@ pub(crate) fn is_default(ctx: &Ctx<'_>, project: &Project, key: &StackKey) -> bo
 
 /// The stack lock (`run/doze.ctl.lock`), held while `up` starts or boots the stack, `run` starts it and `down`
 /// stops it, so none of them races another. Its folder is made when it is missing. Waiting for another holder is said
-/// on stderr.
+/// on stderr. So is waiting for one that moves the stack's data: between two of its steps the folder is not there, and the lock
+/// of one made meanwhile keeps nobody out. A plan that is there after this was stopped half way.
 pub(crate) fn lock(ctx: &mut Ctx<'_>, stack: &Stack) -> Result<StackLock, Diagnostic> {
     loop {
         if let Some(held) = lock_within(ctx, stack, None)? {
@@ -206,10 +208,28 @@ pub(crate) fn lock_within(
         )
         .fix("check that the doze home is writable")
     };
+    let mut said = false;
     let mut say = |waited: &Waited| {
-        let _ = writeln!(ctx.err, "{waited}…");
+        // A move of its data and a lock that is held are one wait.
+        if !std::mem::replace(&mut said, true) || !waited.so_far.is_zero() {
+            let _ = writeln!(ctx.err, "{waited}…");
+        }
     };
-    StackLock::take_saying(&run, most, &mut say).map_err(failed)
+    let dir = stack.key.dir();
+    loop {
+        // Nothing of it runs meanwhile, and that wait has an end of its own.
+        if half_way::is_moving(dir) {
+            say(&Waited::now(&run));
+            taken_data::wait_for(dir)?;
+        }
+        let Some(held) = StackLock::take_saying(&run, most, &mut say).map_err(failed)? else {
+            return Ok(None);
+        };
+        // In this order: nobody begins to move it while the lock of the folder that is there is held.
+        if !half_way::is_moving(dir) && held.is_of(&run) {
+            return Ok(Some(held));
+        }
+    }
 }
 
 /// How long a daemon that hangs up is given to be gone.
