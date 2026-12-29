@@ -32,7 +32,7 @@ pub struct Project {
     pub last_set: Vec<String>,
     /// Whether it comes back after a restart; `crate::after_restart` says what each means and alone writes them.
     pub(crate) up_in: String,
-    pub(crate) down_by: String,
+    pub(crate) shutdown_at: Option<OffsetDateTime>,
     pub(crate) not_back: String,
     /// Fields a newer doze wrote, as written (their bytes, as Go's `json.RawMessage` keeps them); a save keeps them.
     pub extra: BTreeMap<String, Raw>,
@@ -106,7 +106,7 @@ const KNOWN: [&str; 9] = [
     "last_down",
     "last_set",
     "up_in",
-    "down_by",
+    "shutdown_at",
     "not_back",
 ];
 
@@ -165,8 +165,8 @@ fn field(key: &str, raw: &serde_json::value::RawValue, p: &mut Project) -> serde
         p.last_set = gojson::strings(raw)?;
     } else if is(key, "up_in") {
         set(&mut p.up_in, gojson::value(raw)?);
-    } else if is(key, "down_by") {
-        set(&mut p.down_by, gojson::value(raw)?);
+    } else if is(key, "shutdown_at") {
+        set(&mut p.shutdown_at, gojson::time(raw)?.map(Some));
     } else if is(key, "not_back") {
         set(&mut p.not_back, gojson::value(raw)?);
     }
@@ -177,6 +177,15 @@ fn set<T>(slot: &mut T, v: Option<T>) {
     if let Some(v) = v {
         *slot = v;
     }
+}
+
+/// Whether the state folder `dir` is one of those that [`list`] goes through, and not a folder that a person chose.
+pub fn is_among(home: &Path, dir: &Path) -> bool {
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let dir = real(dir);
+    crate::paths::project_dirs(home)
+        .iter()
+        .any(|d| real(d) == dir)
 }
 
 /// Every recorded project under `home`, most recently used first (ties keep folder-name order). A record that cannot

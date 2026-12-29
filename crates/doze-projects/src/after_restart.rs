@@ -20,14 +20,12 @@
 //! cannot be told from one that a power loss ended: the last word a person had of it was `up`, so it comes back, asleep.
 //!
 //! The record keeps three words for this, and this module alone writes them: in which start of the computer the project was
-//! last brought up (`up_in`; none after a person ended it), that its end was the computer's (`down_by`), and why it was not
+//! last brought up (`up_in`; none after a person ended it), which end was the computer's (`shutdown_at`, the time of that
+//! `down`: an older doze that ends it later leaves the word there, and it does not count for that end), and why it was not
 //! brought back (`not_back`).
 
 use crate::record::Project;
 use time::OffsetDateTime;
-
-/// What `down_by` says of an end that nobody asked for but the computer.
-const COMPUTER: &str = "computer";
 
 /// How the project's state folder was left.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,20 +45,22 @@ impl Project {
     pub fn came_up(&mut self, now: OffsetDateTime, boot: Option<String>) {
         self.ended_by_person();
         self.last_up = Some(now);
+        // The clock was wrong then, or an end that is still to come would count for this run.
+        self.last_down = self.last_down.filter(|down| *down <= now);
         self.up_in = boot.unwrap_or_default();
     }
 
     /// A person ended it: it stays down until they bring it up.
     pub fn ended_by_person(&mut self) {
         self.up_in.clear();
-        self.down_by.clear();
+        self.shutdown_at = None;
         self.not_back.clear();
     }
 
-    /// It was ended because the computer goes off, or the person logs out.
+    /// Its last `down`, which is on record already, was because the computer goes off, or the person logs out.
     pub fn ended_by_computer(&mut self) {
         if !self.up_in.is_empty() {
-            COMPUTER.clone_into(&mut self.down_by);
+            self.shutdown_at = self.last_down;
         }
     }
 
@@ -77,7 +77,14 @@ impl Project {
 
     /// Whether the computer ended it, and nobody has started or ended it since.
     pub fn is_ended_by_computer(&self) -> bool {
-        self.down_by == COMPUTER
+        self.shutdown_at.is_some() && self.shutdown_at == self.last_down
+    }
+
+    /// Whether it is due in the start `boot` of the computer and ran in an earlier one: something should have brought it back.
+    pub fn is_missed(&self, boot: Option<&str>, ended: Ended) -> bool {
+        self.not_back().is_none()
+            && boot.is_some_and(|b| b != self.up_in)
+            && self.is_due_back(boot, ended)
     }
 
     /// Whether it is to come back now, in the start `boot` of the computer: the table above.
@@ -177,6 +184,37 @@ mod tests {
         let mut p = up("boot-1");
         p.last_down = Some(at(2));
         assert_eq!(back(&p), []);
+    }
+
+    /// The older one keeps the word of the shutdown before, which it does not know.
+    #[test]
+    fn an_older_dozes_down_counts_after_a_shutdown_by_the_app() {
+        let mut p = up("boot-0");
+        p.last_down = Some(at(2));
+        p.ended_by_computer();
+        assert_eq!(back(&p), NOT_RUNNING);
+        p.last_up = Some(at(3));
+        p.last_down = Some(at(4));
+        assert_eq!(back(&p), []);
+    }
+
+    #[test]
+    fn a_clock_that_was_wrong_once_does_not_keep_it_down() {
+        let mut p = up("boot-0");
+        p.last_down = Some(at(900));
+        p.came_up(at(3), Some("boot-1".into()));
+        assert_eq!(back(&p), NOT_RUNNING);
+    }
+
+    #[test]
+    fn it_is_missed_when_it_ran_before_the_restart_and_nothing_looked_at_it() {
+        let missed = |p: &Project| p.is_missed(NOW, Ended::Killed);
+        assert!(missed(&up("boot-1")));
+        // Its daemon ended while the computer stayed on.
+        assert!(!up("boot-2").is_missed(NOW, Ended::InOrder));
+        let mut left = up("boot-1");
+        left.left_down("boot-2".into(), "its folder is gone");
+        assert!(!missed(&left));
     }
 
     #[test]

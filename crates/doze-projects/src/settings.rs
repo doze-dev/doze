@@ -35,6 +35,12 @@ pub fn after_restart(home: &Path) -> bool {
     })
 }
 
+/// Why the file cannot be read, when it is there: every setting is a no then.
+pub fn broken(home: &Path) -> Option<String> {
+    let e = read(home).err()?;
+    Some(format!("{} cannot be read: {e}", file(home).display()))
+}
+
 /// Has projects come back after a restart, or not.
 ///
 /// # Errors
@@ -84,6 +90,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         std::fs::write(file(home.path()), "{").unwrap();
         assert!(!after_restart(home.path()));
+        assert!(broken(home.path()).unwrap().contains(FILE));
         assert!(set_after_restart(home.path(), true).is_err());
         assert_eq!(std::fs::read(file(home.path())).unwrap(), b"{");
     }

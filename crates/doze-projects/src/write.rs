@@ -97,7 +97,12 @@ pub fn encode(p: &Project) -> io::Result<Vec<u8>> {
     if !p.name.is_empty() {
         ours.push(("name", string(&p.name)));
     }
-    for (key, t) in [("last_up", p.last_up), ("last_down", p.last_down)] {
+    let times = [
+        ("last_up", p.last_up),
+        ("last_down", p.last_down),
+        ("shutdown_at", p.shutdown_at),
+    ];
+    for (key, t) in times {
         if let Some(t) = t {
             ours.push((key, time(t)?));
         }
@@ -106,11 +111,7 @@ pub fn encode(p: &Project) -> io::Result<Vec<u8>> {
         let items: Vec<String> = p.last_set.iter().map(|s| string(s)).collect();
         ours.push(("last_set", format!("[{}]", items.join(","))));
     }
-    let own = [
-        ("up_in", &p.up_in),
-        ("down_by", &p.down_by),
-        ("not_back", &p.not_back),
-    ];
+    let own = [("up_in", &p.up_in), ("not_back", &p.not_back)];
     let set = own.into_iter().filter(|(_, v)| !v.is_empty());
     ours.extend(set.map(|(k, v)| (k, string(v))));
     let ours = ours
@@ -227,13 +228,14 @@ mod tests {
         update(dir.path(), |p| {
             p.came_up(OffsetDateTime::UNIX_EPOCH, Some("b-1".into()));
             p.last_up = None;
+            p.last_down = Some(OffsetDateTime::UNIX_EPOCH);
             p.ended_by_computer();
         })
         .unwrap();
         let text = std::fs::read_to_string(dir.path().join(FILE_NAME)).unwrap();
         assert_eq!(
             text,
-            "{\"schema\":1,\"config\":\"\",\"up_in\":\"b-1\",\"down_by\":\"computer\"}\n"
+            "{\"schema\":1,\"config\":\"\",\"last_down\":\"1970-01-01T00:00:00Z\",\"shutdown_at\":\"1970-01-01T00:00:00Z\",\"up_in\":\"b-1\"}\n"
         );
         update(dir.path(), |p| p.left_down("b-2".into(), "why <not>")).unwrap();
         let p = load(dir.path()).unwrap().unwrap();
@@ -241,7 +243,10 @@ mod tests {
         assert!(p.is_ended_by_computer() && p.extra.is_empty());
         update(dir.path(), Project::ended_by_person).unwrap();
         let text = std::fs::read_to_string(dir.path().join(FILE_NAME)).unwrap();
-        assert_eq!(text, "{\"schema\":1,\"config\":\"\"}\n");
+        assert_eq!(
+            text,
+            "{\"schema\":1,\"config\":\"\",\"last_down\":\"1970-01-01T00:00:00Z\"}\n"
+        );
     }
 
     #[test]
