@@ -57,8 +57,8 @@ pub(crate) fn prepare(setup: &[String]) -> (Sandbox, FakeHost, Option<FixtureDae
                 );
                 append(&state_dir(&sb).join("logs").join(inst).join(seg), text);
             }
-            // `@ journal <json>`: an event in the stack's journal.
-            "journal" => append(&state_dir(&sb).join("run/journal.jsonl"), arg),
+            // `@ journal <json>`: an event in the stack's journal; `{project}` is the project's folder.
+            "journal" => journal(&sb, arg),
             "file" => {
                 let (path, text) = arg.split_once(' ').unwrap();
                 let to = sb.root.join(path);
@@ -183,6 +183,11 @@ fn state_dir(sb: &Sandbox) -> std::path::PathBuf {
     StackKey::for_config(&sb.home(), &sb.project().join("doze.hcl"))
         .dir()
         .to_path_buf()
+}
+
+fn journal(sb: &Sandbox, line: &str) {
+    let line = line.replace("{project}", &sb.project().display().to_string());
+    append(&state_dir(sb).join("run/journal.jsonl"), &line);
 }
 
 fn append(path: &Path, line: &str) {

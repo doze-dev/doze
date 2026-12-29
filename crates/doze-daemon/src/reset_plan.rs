@@ -65,7 +65,7 @@ pub(crate) async fn of(d: &Daemon, name: &str) -> Plan {
 pub fn declared(cfg: &doze_config::Config, name: &str) -> Option<ResetView> {
     let i = cfg.instance(name)?;
     let data = std::path::PathBuf::from(cfg.cluster_dir(name));
-    let Some(block) = ContainerPlanner::new(cfg, i, "doze".into()) else {
+    let Some(block) = ContainerPlanner::to_look(cfg, i) else {
         return Some(folder_only(&data));
     };
     // No daemon runs, so no task is at work, and nothing is awake.

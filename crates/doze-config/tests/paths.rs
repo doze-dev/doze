@@ -405,3 +405,69 @@ fn lint_is_quiet_about_a_folder_that_a_task_of_the_stack_makes() {
     let (_p, cfg) = loaded("mount-other", &src);
     assert_eq!(warned(&cfg).len(), 1, "{:?}", cfg.warnings);
 }
+
+/// A misspelt `watch` or `inputs` is named with the folder it was looked for in; what a task makes first, and a folder that
+/// is not there yet, are not.
+#[test]
+fn a_pattern_that_matches_no_file_is_a_warning() {
+    let src = r#"
+app "web" {
+  run   = "x"
+  dir   = "web"
+  after = [task.build]
+  watch = ["scr/**/*.ts", "src/**/*.ts", "gen/*.ts", "gen/deep/a.ts", "none.json"]
+}
+task "build" {
+  run     = "x"
+  dir     = "web"
+  inputs  = ["src/*.ts", "*.proto"]
+  outputs = ["gen"]
+}
+task "other" {
+  run     = "x"
+  dir     = "web"
+  inputs  = ["gen/*.ts"]
+  manual  = true
+}
+app "later" {
+  run   = "x"
+  dir   = "not-cloned"
+  watch = ["src/*.ts"]
+}
+app "off" {
+  run     = "x"
+  dir     = "web"
+  watch   = ["scr/*.ts"]
+  enabled = false
+}
+"#;
+    let p = Project::new("globs", &[("doze.hcl", src), ("web/src/a.ts", "")]);
+    let cfg = p.load().unwrap();
+    let dir = under(&p.stack(), "web");
+    let web = |pattern: &str| {
+        format!(
+            "app \"web\": watch {pattern:?} matches no file in {dir}, so a save there does not restart it"
+        )
+    };
+    let task = |name: &str, pattern: &str| {
+        format!(
+            "task {name:?}: inputs {pattern:?} matches no file in {dir}, so a change there does not run it again"
+        )
+    };
+    let mut said = doze_config::lint_globs::warnings(&cfg);
+    said.iter_mut().for_each(|w| {
+        let at = w.find("doze.hcl:").unwrap();
+        *w = w[at..].split_once(": ").unwrap().1.to_owned();
+    });
+    let mut want = [
+        web("none.json"),
+        web("scr/**/*.ts"),
+        task("build", "*.proto"),
+        task("other", "gen/*.ts"),
+    ];
+    said.sort();
+    want.sort();
+    assert_eq!(said, want);
+    // Not in the warnings of a load, which every command makes.
+    assert!(!cfg.warnings.iter().any(|w| w.contains("matches no file")));
+}

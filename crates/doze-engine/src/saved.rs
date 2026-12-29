@@ -8,15 +8,20 @@
 //! files are still looked at, and the next save starts it; so does one after a first start that failed, or a crash. What
 //! failed because of it comes back with it: nobody asks for those again. What a person put to sleep or stopped is not
 //! watched, and a save wakes nothing of it.
+//!
+//! An `env_file` is looked at whether or not the block has `watch`, for a program reads its variables only when it is
+//! started. A save of it counts when a variable has another value than the program got ([`crate::env_file`]).
 
-use crate::engine::{Core, Engine};
+use crate::engine::{Core, Engine, Live};
+use crate::env_file::Next;
 use crate::error::Error;
 use crate::events::Cause;
 use crate::stack::{Service, When};
 use crate::state::State;
-use crate::watch::{React, Watching};
+use crate::watch::{Before, React, Set, Watching};
 use doze_module_proto::msg::health::{Condition, Level};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// How often one save is acted on again because files moved meanwhile. A person who saves twice is followed; a build or a
 /// start that writes what is watched each time is not followed for ever.
@@ -53,34 +58,84 @@ impl Saves {
     }
 }
 
-/// A start of `svc` begins: what is saved from now on counts, should it fail.
-pub(crate) fn starts(e: &Engine, svc: &Service) {
+/// The start of `name` is over, and it runs, whether or not its `on_ready` steps went well: what was saved in its `env_file` after the program was given it is acted on.
+pub(crate) fn started(e: &Engine, name: &str) {
+    start_is_over(e, name);
+    let Ok(svc) = e.service(name) else {
+        return;
+    };
+    if let Some(file) = crate::env_file::beside_watch(&watched(e, &svc), &svc) {
+        doze_os::task::spawn(saved(e.clone(), name.to_owned(), file));
+    }
+}
+
+fn start_is_over(e: &Engine, name: &str) {
+    of_its_env_file(e, name, |given| given.is_over(std::time::Instant::now()));
+}
+
+fn of_its_env_file(e: &Engine, name: &str, act: impl FnOnce(&mut crate::env_file::Given)) {
     e.update(|c| {
-        let saves = &mut c.live.entry(svc.name.clone()).or_default().saves;
-        saves.end();
-        saves.watching = look_at(e, svc);
+        if let Some(l) = c.live.get_mut(name) {
+            act(&mut l.env_file);
+        }
     });
 }
 
-/// It runs: the files are looked at afresh, so that what it wrote while it started is no save.
-pub(crate) fn runs(e: &Engine, saves: &mut Saves, svc: &Service) {
-    saves.end();
-    saves.watching = look_at(e, svc);
+/// A person asked for `name`.
+pub(crate) fn asked_for(e: &Engine, name: &str) {
+    of_its_env_file(e, name, crate::env_file::Given::forgive);
 }
 
-/// Its start failed: what was saved meanwhile is acted on now.
+/// A start of `svc` begins: what is saved from now on counts, should it fail.
+pub(crate) fn starts(e: &Engine, svc: &Service) {
+    let before = crate::env_file::before(svc);
+    e.update(|c| {
+        let live = c.live.entry(svc.name.clone()).or_default();
+        live.env_file.starts(before);
+        live.saves.end();
+        live.saves.watching = look_at(e, svc, live.env_file.before());
+    });
+}
+
+/// It runs: the files are looked at afresh, so that what it wrote while it started is no save. Its `env_file` is looked at from
+/// where it was read: what it has of that decides there.
+pub(crate) fn runs(e: &Engine, live: &mut Live, svc: &Service) {
+    live.saves.end();
+    live.saves.watching = look_at(e, svc, live.env_file.before());
+}
+
+/// Its start failed: what was saved meanwhile is acted on now. What it was given is compared with its `env_file` in any case,
+/// for a program may write that and end before the first look at the files.
 pub(crate) fn start_failed(e: &Engine, name: &str) {
+    start_is_over(e, name);
+    of_its_env_file(e, name, |given| given.ends(std::time::SystemTime::now()));
+    let svc = e.service(name).ok();
+    let file = svc.and_then(|svc| crate::env_file::beside_watch(&watched(e, &svc), &svc));
     let path = e.update(|c| {
-        let saves = &mut c.live.get_mut(name)?.saves;
-        if saves.busy { None } else { saves.again.take() }
+        let live = c.live.get_mut(name)?;
+        let file = file.filter(|_| live.env_file.has_read());
+        let path = live.saves.again.take().or(file);
+        if live.saves.busy {
+            // Whoever is at it takes this up next.
+            live.saves.again = path;
+            return None;
+        }
+        path
     });
     if let Some(path) = path {
         doze_os::task::spawn(saved(e.clone(), name.to_owned(), path));
     }
 }
 
-fn look_at(e: &Engine, svc: &Service) -> Option<Watching> {
-    let sets = crate::tasks::watch_sets(&e.stack(), svc);
+/// What `watch` has looked at for `svc`.
+fn watched(e: &Engine, svc: &Service) -> Vec<Set> {
+    crate::tasks::watch_sets(&e.stack(), svc)
+}
+
+fn look_at(e: &Engine, svc: &Service, before: Option<Before>) -> Option<Watching> {
+    let mut sets = watched(e, svc);
+    let env_file = crate::env_file::beside_watch(&sets, svc);
+    sets.extend(env_file.as_deref().and_then(crate::env_file::set));
     if sets.is_empty() {
         return None;
     }
@@ -89,11 +144,13 @@ fn look_at(e: &Engine, svc: &Service) -> Option<Watching> {
     let react: React = Box::new(move |path| {
         doze_os::task::spawn(saved(eng.clone(), name.clone(), path));
     });
-    Some(e.watch_hub().watch(sets, react))
+    let before = before.filter(|_| env_file.is_some());
+    Some(e.watch_hub().watch(sets, react, before))
 }
 
 /// `path` was saved: acted on now, or, while something is under way already, after it.
 async fn saved(e: Engine, name: String, path: PathBuf) {
+    let of_env = is_env_file(&e, &name, &path);
     let mine = e.update(|c| {
         let starting = c.m.starting(&name);
         let Some(saves) = c.live.get_mut(&name).map(|l| &mut l.saves) else {
@@ -103,7 +160,10 @@ async fn saved(e: Engine, name: String, path: PathBuf) {
             return false;
         }
         if saves.busy || starting {
-            saves.again = Some(path.clone());
+            // What is saved under `watch` always counts, so the other does not take its place.
+            if !(of_env && saves.again.is_some()) {
+                saves.again = Some(path.clone());
+            }
             return false;
         }
         saves.busy = true;
@@ -126,6 +186,22 @@ async fn saved(e: Engine, name: String, path: PathBuf) {
             l.saves.busy = false;
         }
     });
+    // How often that one is followed is decided by what its program has of it, so its last save is never left out.
+    if let Some(path) = next.filter(|p| is_env_file(&e, &name, p)) {
+        look_anew(&e, &name, path);
+    }
+}
+
+/// Acts on `path` in a task of its own.
+fn look_anew(e: &Engine, name: &str, path: PathBuf) {
+    doze_os::task::spawn(saved(e.clone(), name.to_owned(), path));
+}
+
+/// Whether `path` is the `env_file` of `name`, and not looked at for `watch` too.
+fn is_env_file(e: &Engine, name: &str, path: &Path) -> bool {
+    e.service(name).is_ok_and(|svc| {
+        crate::env_file::beside_watch(&watched(e, &svc), &svc).is_some_and(|f| f == path)
+    })
 }
 
 /// What was saved since the last look at this.
@@ -139,6 +215,15 @@ async fn act(e: &Engine, name: &str, mut path: PathBuf) {
     let Ok(svc) = e.service(name) else {
         return;
     };
+    if is_env_file(e, name, &path) {
+        match crate::env_file::next(e, &svc, &path) {
+            Next::Restart => {}
+            Next::Nothing => return,
+            Next::Wait(quiet, turn) => return look_again(e, name, path, (quiet, turn)),
+        }
+    } else {
+        asked_for(e, name);
+    }
     let mut back = Vec::new();
     if let Some(run) = e.run_of(name) {
         for _ in 0..ROUNDS {
@@ -148,8 +233,9 @@ async fn act(e: &Engine, name: &str, mut path: PathBuf) {
                 Err((task, err)) => return behind(e, (name, run), &path, (&task, &err)),
             }
             match again(e, name) {
-                Some(p) => path = p,
-                None => break,
+                // The program reads its `env_file` when it is started, which comes next.
+                Some(p) if !is_env_file(e, name, &p) => path = p,
+                _ => break,
             }
         }
         // Somebody stopped it, or started it again, while it was built.
@@ -171,6 +257,18 @@ async fn act(e: &Engine, name: &str, mut path: PathBuf) {
         }
         Err(err) => tracing::warn!("restarting \"{name}\": {err}"),
     }
+}
+
+/// Looks at the `env_file` again after `quiet`, unless it changes meanwhile or `name` is started.
+fn look_again(e: &Engine, name: &str, path: PathBuf, (quiet, turn): (Duration, u64)) {
+    let (e, name) = (e.clone(), name.to_owned());
+    doze_os::task::spawn(async move {
+        tokio::time::sleep(quiet).await;
+        let due = e.update(|c| Some(c.live.get_mut(&name)?.env_file.wait_is_over(turn)));
+        if due == Some(true) {
+            saved(e, name, path).await;
+        }
+    });
 }
 
 fn cause(path: &std::path::Path) -> Cause {
@@ -249,3 +347,7 @@ fn waited_for(c: &mut Core, on: &str) -> Vec<String> {
     }
     out
 }
+
+#[cfg(all(test, unix))]
+#[path = "saved_tests.rs"]
+mod tests;

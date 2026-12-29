@@ -386,7 +386,7 @@ fn versions(then: &Places, now: &Places, cfg: &Config) -> Vec<Move> {
         let was = match &new.place {
             Place::Own => {
                 let i = cfg.instance(block)?;
-                let want = crate::container::Want::new(cfg, i, i.container()?);
+                let want = crate::container::Want::to_look(cfg, i, i.container()?);
                 wrote(Path::new(&cfg.cluster_dir(block)), Some(&want))
             }
             // Which version this stack had is not known: another project may have given it the one it has now, and that is

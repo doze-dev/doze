@@ -11,7 +11,7 @@
 use crate::tasks::inputs;
 use doze_order::Order;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 /// How often the files are looked at.
@@ -40,16 +40,55 @@ pub struct Set {
     pub globs: Vec<String>,
 }
 
-/// Every matched file and its size and modification time.
-type Snapshot = BTreeMap<PathBuf, (u64, Option<SystemTime>)>;
+/// A file's size and modification time.
+type Look = (u64, Option<SystemTime>);
+
+/// Every matched file, looked at.
+type Snapshot = BTreeMap<PathBuf, Look>;
+
+/// How long after a save another one may leave the same time in the file: a few milliseconds on Linux, two seconds on a FAT disk.
+const SAME_TIME: Duration = Duration::from_secs(2);
+
+/// A file's look; `None`: there is none. A pipe has another time after each read of it, which is no save, so it has none.
+fn look_of(path: &Path) -> Option<Look> {
+    let m = std::fs::metadata(path).ok().filter(|m| m.is_file())?;
+    Some((m.len(), m.modified().ok()))
+}
+
+/// How a file was before somebody read it. A watcher that is told so misses no save between that and its own first look, which
+/// may come late on a busy machine.
+#[derive(Debug, Clone)]
+pub(crate) struct Before {
+    path: PathBuf,
+    look: Option<Look>,
+}
+
+impl Before {
+    pub(crate) fn of(path: &Path) -> Before {
+        Before {
+            path: path.to_path_buf(),
+            look: look_of(path),
+        }
+    }
+
+    /// For one who can compare what is in the file: when it was saved only just now, the next save may leave the same time and
+    /// size, so the first look at it is a change in any case.
+    pub(crate) fn for_comparing(mut self) -> Before {
+        let long_ago = |at: &SystemTime| at.elapsed().is_ok_and(|ago| ago >= SAME_TIME);
+        if let Some((_, at)) = &mut self.look {
+            *at = at.filter(long_ago);
+        }
+        self
+    }
+}
 
 fn snapshot(sets: &[Set]) -> Snapshot {
     let mut out = Snapshot::new();
     for s in sets {
         for rel in inputs::files(&s.dir, &s.globs) {
             let p = s.dir.join(&rel);
-            if let Ok(m) = std::fs::metadata(&p) {
-                out.insert(p, (m.len(), m.modified().ok()));
+            if let Some(look) = look_of(&p) {
+                out.insert(p, look);
             }
         }
     }
@@ -73,6 +112,8 @@ fn changed(prev: &Snapshot, cur: &Snapshot) -> Vec<PathBuf> {
 #[derive(Debug)]
 struct Tracker {
     prev: Option<Snapshot>,
+    /// A file of which more is known than the first look tells.
+    before: Option<Before>,
     pending: Option<PathBuf>,
     last_change: tokio::time::Instant,
 }
@@ -81,14 +122,23 @@ impl Tracker {
     fn new(now: tokio::time::Instant) -> Tracker {
         Tracker {
             prev: None,
+            before: None,
             pending: None,
             last_change: now,
         }
     }
 
-    /// Takes in a look: the first is the baseline; a difference starts (or extends) a change; a look with no
+    /// Takes in a look: the first is the baseline, but for the file that was looked at before; a difference starts (or extends) a change; a look with no
     /// difference after one gives the change's first path, to report.
     fn look(&mut self, cur: Snapshot, now: tokio::time::Instant) -> Option<PathBuf> {
+        if let Some(before) = self.before.take() {
+            let mut baseline = cur.clone();
+            match before.look {
+                Some(look) => baseline.insert(before.path, look),
+                None => baseline.remove(&before.path),
+            };
+            self.prev = Some(baseline);
+        }
         let first = self
             .prev
             .as_ref()

@@ -27,9 +27,9 @@ A file is read twice. The first pass takes the shape (which blocks, which names 
 other program. `doze lint` ends there. The second, in the daemon, has the modules' answers and the addresses, and
 fills in what blocks read of each other.
 
-`doze lint` never uses the network and writes nothing. It checks a module block's arguments from the module's
-documentation that is already here, and says which modules it could not check. `doze lint --modules` runs the modules,
-and may fetch and pin them.
+`doze lint` never uses the network and writes nothing. It names a `watch` or `inputs` pattern that matches no
+file. It checks a module block's arguments from the module's documentation that is already here, and says which modules
+it could not check. `doze lint --modules` runs the modules, and may fetch and pin them.
 
 ## What a relative path starts from
 

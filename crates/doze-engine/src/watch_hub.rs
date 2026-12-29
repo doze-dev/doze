@@ -1,6 +1,6 @@
 //! One task for every `watch` of an engine (see [`Hub`]).
 
-use super::{DEFAULT_INTERVAL, QUIET_STRIDE, Set, Snapshot, Tracker, snapshot};
+use super::{Before, DEFAULT_INTERVAL, QUIET_STRIDE, Set, Snapshot, Tracker, snapshot};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -68,20 +68,21 @@ impl Hub {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Watches `sets` until the returned [`Watching`] drops; `react` gets each settled change's first path.
-    pub(crate) fn watch(self: &std::sync::Arc<Hub>, sets: Vec<Set>, react: React) -> Watching {
+    /// Watches `sets` until the returned [`Watching`] drops; `react` gets each settled change's first path. A file that is
+    /// another by the first look than `before` has changed.
+    pub(crate) fn watch(
+        self: &std::sync::Arc<Hub>,
+        sets: Vec<Set>,
+        react: React,
+        before: Option<Before>,
+    ) -> Watching {
+        let mut track = Tracker::new(tokio::time::Instant::now());
+        track.before = before;
         let id = {
             let mut st = self.lock();
             let id = st.next_id;
             st.next_id += 1;
-            st.subs.insert(
-                id,
-                Sub {
-                    sets,
-                    track: Tracker::new(tokio::time::Instant::now()),
-                    react,
-                },
-            );
+            st.subs.insert(id, Sub { sets, track, react });
             if !st.running {
                 st.running = true;
                 doze_os::task::spawn(hub_loop(std::sync::Arc::downgrade(self)));
@@ -166,6 +167,18 @@ fn next_look(
     epoch: tokio::time::Instant,
 ) -> tokio::time::Instant {
     aligned((due + gap).max(now), gap, epoch)
+}
+
+#[cfg(test)]
+impl Hub {
+    /// No look is made until [`Hub::go_on`]: as on a machine that is too busy for it.
+    pub(crate) fn hold(&self) {
+        self.lock().running = true;
+    }
+
+    pub(crate) fn go_on(self: &std::sync::Arc<Hub>) {
+        doze_os::task::spawn(hub_loop(std::sync::Arc::downgrade(self)));
+    }
 }
 
 async fn hub_loop(hub: std::sync::Weak<Hub>) {
@@ -257,8 +270,8 @@ mod tests {
             let n = n.clone();
             Box::new(move |_| *n.lock().unwrap() += 1)
         };
-        let wa = hub.watch(sets.clone(), count(&a));
-        let wb = hub.watch(sets.clone(), count(&b));
+        let wa = hub.watch(sets.clone(), count(&a), None);
+        let wb = hub.watch(sets.clone(), count(&b), None);
         // The baselines are taken at once, on the poke.
         tokio::time::sleep(DEFAULT_INTERVAL / 2).await;
         write(&file, "package main // edited");
@@ -267,12 +280,56 @@ mod tests {
         drop((wa, wb));
         tokio::time::sleep(DEFAULT_INTERVAL * 4).await;
         assert!(!hub.lock().running, "no watcher, no task");
-        let wc = hub.watch(sets, count(&a));
+        let wc = hub.watch(sets, count(&a), None);
         tokio::time::sleep(DEFAULT_INTERVAL / 2).await;
         write(&file, "package main // edited again");
         tokio::time::sleep(DEFAULT_INTERVAL * 4).await;
         assert_eq!(*a.lock().unwrap(), 2, "a new watcher started it again");
         drop(wc);
+    }
+
+    /// Saved, made or removed before the first look: with what was known before it is a change, and nothing else is.
+    #[tokio::test]
+    async fn a_save_before_the_first_look_counts() {
+        let (_t, file, _, sets) = watched();
+        let other = file.with_file_name("other.go");
+        write(&other, "package main");
+        let old = std::time::SystemTime::now() - Duration::from_secs(60);
+        let hub = Hub::new();
+        hub.hold();
+        let looks = |known: Option<Before>, save: &dyn Fn()| {
+            save();
+            let n = Arc::new(Mutex::new(0usize));
+            let seen = n.clone();
+            let react: React = Box::new(move |_| *seen.lock().unwrap() += 1);
+            let watching = hub.watch(sets.clone(), react, known);
+            for _ in 0..4 {
+                let sets = hub.wanted().unwrap().into_iter();
+                let looked: Vec<_> = sets
+                    .map(|s| (s.clone(), snapshot(std::slice::from_ref(&s))))
+                    .collect();
+                hub.take(&looked, DEFAULT_INTERVAL);
+            }
+            drop(watching);
+            *n.lock().unwrap()
+        };
+        let aged = || {
+            write(&file, "package main");
+            let f = std::fs::File::options().write(true).open(&file).unwrap();
+            f.set_modified(old).unwrap();
+            Before::of(&file)
+        };
+        let save = || write(&file, "package other");
+        let remove = || std::fs::remove_file(&file).unwrap();
+        assert_eq!(looks(Some(aged()), &|| {}), 0, "nothing was saved");
+        assert_eq!(looks(Some(aged()), &save), 1, "saved");
+        assert_eq!(looks(Some(aged()), &remove), 1, "removed");
+        assert_eq!(looks(Some(Before::of(&file)), &save), 1, "made");
+        assert_eq!(looks(Some(Before::of(&file)), &|| {}), 0, "as it was");
+        // The same size and the same time: only who can compare is told, and only of a file that was just saved.
+        let compared = Before::of(&file).for_comparing();
+        assert_eq!(looks(Some(compared), &|| {}), 1, "just saved");
+        assert_eq!(looks(Some(aged().for_comparing()), &|| {}), 0, "long ago");
     }
 
     /// A glob two watchers share is looked at once: market's apps all watch `platform/**/*.go` beside globs of their own.
@@ -286,10 +343,12 @@ mod tests {
         let _a = hub.watch(
             vec![set(&["a/**/*.go", "platform/**/*.go"])],
             Box::new(|_| {}),
+            None,
         );
         let _b = hub.watch(
             vec![set(&["b/**/*.go", "platform/**/*.go"])],
             Box::new(|_| {}),
+            None,
         );
         let globs: Vec<Vec<String>> = hub.wanted().unwrap().into_iter().map(|s| s.globs).collect();
         assert_eq!(
@@ -365,9 +424,9 @@ mod tests {
                 })
                 .collect()
         };
-        let _a = hub.watch(sets, count(&first));
+        let _a = hub.watch(sets, count(&first), None);
         let in_flight = look(hub.wanted().unwrap());
-        let _b = hub.watch(late_sets, count(&late));
+        let _b = hub.watch(late_sets, count(&late), None);
         assert_eq!(
             hub.take(&in_flight, DEFAULT_INTERVAL),
             DEFAULT_INTERVAL,

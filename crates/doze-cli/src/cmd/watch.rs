@@ -3,6 +3,7 @@
 //! `status` line per change (never a repeat) and an end line.
 
 use crate::cmd::status::Report;
+use crate::cmd::unapplied::Followed;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
@@ -26,6 +27,8 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack, graph: bool) ->
     let conn = stack.read()?.ok_or_else(|| stack::down("doze status -w"))?;
     let snap = stack::snapshot(&conn)?;
     let mut report = Report::of(&snap, ctx.now);
+    let mut edits = Followed::new(stack, &conn);
+    report.unapplied = edits.now();
     // This stack's own, as its daemon has them; what is drawn has the shared containers' states folded in.
     let mut own = report.views.clone();
     let mut shared = shared::Followed::of(&ctx.home, &own);
@@ -46,6 +49,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack, graph: bool) ->
         let heard = shared.as_mut().is_some_and(shared::Followed::heard);
         if f.is_some_and(|f| apply(&mut own, f)) || heard {
             report.now = ctx.host.now();
+            report.unapplied = edits.now();
             report.views.clone_from(&own);
             if let Some(s) = &shared {
                 s.fold(&mut report.views);

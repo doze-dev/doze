@@ -131,6 +131,21 @@ impl Table {
         new
     }
 
+    /// [`crate::machine::Machine::failed_besides`].
+    pub(crate) fn failed_besides(&mut self, name: &str, starts: &str, more: Option<&str>) {
+        let s = self.slot(name);
+        if s.view.state != State::Failed && s.view.state != State::Crashing {
+            return;
+        }
+        let (first, rest) = match s.view.last_error.split_once('\n') {
+            Some((first, rest)) => (first, format!("\n{rest}")),
+            None => (s.view.last_error.as_str(), String::new()),
+        };
+        let first = first.split(&format!("; {starts}")).next().unwrap_or(first);
+        let why = format!("{first}{rest}");
+        s.view.last_error = more.map_or(why.clone(), |more| with_first_line(&why, more));
+    }
+
     /// Why an automatic wake of `name` is refused now, if it is: braked, or still waiting out a failed start's backoff.
     /// After one that was blocked it is the same kind of failure: whoever needs it is blocked too, and has not failed.
     pub fn held_back(&self, name: &str, now: Now) -> Option<Error> {

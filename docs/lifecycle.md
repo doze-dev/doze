@@ -109,8 +109,14 @@ A module's program notices the closed channel and ends by itself.
 
 The daemon runs with the `doze.hcl` it read when it started. `doze up` compares the two and starts a new daemon when a
 block, a setting of the whole project, a module's version in `doze.lock` or the names have changed. Until then
-`doze sync` lists what differs, applies nothing and ends with exit code 1. A restart of the daemon stops everything for a
-moment and wakes what was awake.
+`doze sync` lists what differs, applies nothing and ends with exit code 1, and `doze status` ends with a line that
+says it. That line leaves out what differs only because `--var` or this terminal gives a variable another value than where
+the stack was started, for `doze up` would only take that value away. To tell the two apart the daemon also notes what the
+files alone make, without any such value. A saved `*.auto.doze.vars` or `.env` is an edit like one of `doze.hcl`. When `doze.hcl` does not load as it is now, the line says that. A restart of
+the daemon stops everything for a moment and wakes what was awake.
+
+The `env_file` of a container belongs to this too, for a container gets its variables when it is made: `doze sync` names
+the file and the variables, and `doze up` applies it.
 
 An edit to a block's `url` alone is the exception. It only says how clients reach the block, so the daemon reads it
 again and nothing stops.
@@ -153,6 +159,27 @@ removed just before the command starts: if the daemon dies in the middle, the ta
 
 With `watch`, a changed file runs the tasks the block waits for while the old program still runs, and only then
 replaces it. A task that fails leaves the old program running.
+
+A save of an app's or a service's `env_file` does the same, with or without `watch`, when a variable that the program got
+of it has another value, is new or is gone. A comment restarts nothing, and neither does a variable that the block's
+`env` sets too. What sleeps, is off or was stopped stays so, and reads the file when it next starts. A program that
+changes its own `env_file` after each start must not be restarted for ever, and doze cannot tell it from a person who saves
+once after each start. So three changes in a row are followed at once, the next one when the file was left alone for ten
+seconds, one more after a minute, and every one after that after two minutes. A person who saves often thus runs the last
+value at most two minutes after the last save, or at once with `doze restart`. One change is not followed: a late one that
+comes as long after the start as the changes after the six starts before it, for that is a program. A program that writes
+within two minutes after each start therefore stays up in the end; one that writes later than that is restarted each time.
+While a change waits, and when it is not followed, `doze status` says that the program has older variables. The count begins
+anew when the file was left alone for two minutes, and when a person did something else: a `doze restart`, a `doze up`, a save of a watched file. While the program does not run, because it failed,
+nothing but a person can have saved the file, so each save is tried at once. Only what was saved during a start that failed
+is counted, and why the program failed then says when the next try is (`crates/doze-engine/src/env_file.rs`).
+
+No value from an `env_file` is ever said, only the file and the names. A line may be no `NAME=value` and have an `=` all the
+same, such as a bare address with a password in it, or the last line of a pasted key. So a name is said only when it is made
+of letters, digits and `_`, and what follows the `=` has a letter or a digit and does not begin with a sign that ends a text
+(a space, a quote, a comma, a colon, another `=`, `//`, `-----`). Every other line is said by its number, `LAST=` too (`doze_os::dotenv`). What nobody can
+tell from a setting is taken for one: a secret of its own with an `=` and a word after it. An `env_file` that
+is a pipe is opened by the start alone, so nothing notices a change in it.
 
 ## What is written down
 

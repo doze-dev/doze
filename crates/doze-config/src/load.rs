@@ -355,6 +355,9 @@ fn build<'a>(
     cfg.warnings.extend(env.warnings());
     cfg.inputs.extend(env.asked());
     cfg.inputs.extend([crate::inputs::of_files(files)]);
+    let env_files = cfg.instances.iter().filter_map(crate::inputs::of_env_file);
+    let env_files: Vec<_> = env_files.collect();
+    env_files.into_iter().for_each(|of| cfg.inputs.extend(of));
     for w in cfg.warnings.iter_mut().chain(&mut cfg.start_warnings) {
         *w = l.shown.owned(std::mem::take(w));
     }
@@ -424,6 +427,10 @@ impl<'a> Loader<'a, '_> {
         self.secrets = crate::secrets::Secrets::new(sensitive, &c.locals);
         let given = vs.iter().map(|(name, v)| crate::inputs::of_var(name, v));
         cfg.inputs.extend(given);
+        let auto = vs
+            .keys()
+            .map(|name| crate::inputs::of_auto(name, inputs.auto.get(name)));
+        cfg.inputs.extend(auto);
         self.set_var("var", Value::Object(vs));
         let globals = self.base.variables.clone().unwrap_or_default();
         let locals = vars::evaluate_locals(files, &c.locals, &globals, self.funcs)?;

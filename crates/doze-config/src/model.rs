@@ -325,6 +325,16 @@ impl Instance {
         }
     }
 
+    /// The `env_file` of a container, one that projects share included; `None`: it has none, or is no container.
+    pub fn container_env_file(&self) -> Option<&str> {
+        let file = match &self.spec {
+            Spec::Container(c) => &c.env_file,
+            Spec::Shared(s) => &s.env_file,
+            _ => return None,
+        };
+        (!file.is_empty()).then_some(file.as_str())
+    }
+
     /// The shared container it is, as this project asks for it; `None` for anything this stack has of its own.
     pub fn shared(&self) -> Option<&SharedContainer> {
         match &self.spec {

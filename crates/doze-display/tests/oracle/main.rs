@@ -107,8 +107,12 @@ fn says_what_go_says() {
 /// - One that is meant to run all the time and that nothing which a visit wakes needs is not said to start when needed: it
 ///   says what wakes it (2026-12-26: orders stayed "placed" after `doze sleep`). Which those are is
 ///   [`doze_display::left_asleep`], with a test of its own.
+/// - What a saved file stopped was restarted, not put to sleep ([`restarted`]).
 /// - An address is made by the daemon's one rule, not Go's first-colon split ([`one_address`]).
 fn owner_rules(kind: &str, input: &Value, mut out: Value) -> Value {
+    if kind == "event" {
+        restarted(input, &mut out);
+    }
     if kind != "snap" {
         return out;
     }
@@ -160,6 +164,14 @@ fn one_address(v: &Value, o: &mut Value) {
                 *f = Value::String(ours.clone());
             }
         }
+    }
+}
+
+/// The stop of a restart for a saved file: Go said "went to sleep (server.ts changed)".
+fn restarted(input: &Value, out: &mut Value) {
+    if input["kind"] == "sleep" && input["cause"] == "watch" {
+        let why = out["cause_words"].as_str().unwrap_or("");
+        out["sentence"] = format!("restarted: {why}").into();
     }
 }
 

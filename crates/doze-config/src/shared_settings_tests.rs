@@ -63,6 +63,22 @@ fn plain() -> SharedSettings {
     with(|_, _| ())
 }
 
+/// A line of an env file that is no variable may be a secret.
+#[test]
+fn a_name_that_may_be_a_secret_is_not_said() {
+    let bare = "postgres://admin:hunter2@db/app?sslmode";
+    let other = with(|_, c| {
+        c.env.insert(bare.into(), "require".into());
+        c.env.insert("hUnter2Zz".into(), "=".into());
+        c.env.insert("MORE".into(), "1".into());
+    });
+    let said = plain().differs(&other);
+    assert_eq!(said, ["MORE", doze_os::dotenv::UNSAID]);
+    assert!(!format!("{other:?}").to_lowercase().contains("hunter"));
+    let broken = with(|_, c| drop(c.env.insert("hunter\0".into(), String::new())));
+    assert!(!broken.check().unwrap_err().contains("hunter"));
+}
+
 /// Every setting, an edit to it, and what the edit is called.
 #[test]
 fn each_setting_that_differs_is_named() {

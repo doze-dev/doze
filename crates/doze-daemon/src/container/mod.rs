@@ -135,7 +135,7 @@ mod unseen_tests;
 pub mod usage;
 
 use crate::reset_note::Place;
-use doze_config::model::{Container, Transport};
+use doze_config::model::Transport;
 use doze_config::{Config, Instance};
 use doze_engine::stack::{BoxFuture, Endpoint, PlanCtx, Planned, Planner};
 use doze_module_proto::msg::run::{Plan, Process, Ready, StopHow};
@@ -278,9 +278,18 @@ pub struct ContainerPlanner {
 impl ContainerPlanner {
     /// The planner of container `i` of `cfg`; `None` for an instance that is no container.
     pub fn new(cfg: &Config, i: &Instance, program: PathBuf) -> Option<Self> {
-        let c: &Container = i.container()?;
-        Some(Self {
-            want: Want::new(cfg, i, c),
+        Some(Self::of(cfg, i, Want::new(cfg, i, i.container()?), program))
+    }
+
+    /// The planner of container `i` for a look at what there is of it: it starts nothing ([`Want::to_look`]).
+    pub(crate) fn to_look(cfg: &Config, i: &Instance) -> Option<Self> {
+        let want = Want::to_look(cfg, i, i.container()?);
+        Some(Self::of(cfg, i, want, PathBuf::new()))
+    }
+
+    fn of(cfg: &Config, i: &Instance, want: Want, program: PathBuf) -> Self {
+        Self {
+            want,
             socket: engine_socket(std::path::Path::new(&cfg.home)),
             home: PathBuf::from(&cfg.home),
             dir: PathBuf::from(&cfg.dir),
@@ -301,7 +310,7 @@ impl ContainerPlanner {
             unopened: Arc::default(),
             held: Arc::default(),
             says_within: SAYS_WITHIN,
-        })
+        }
     }
 
     /// Its container's id, once it is made ready.
@@ -641,7 +650,7 @@ pub fn inherited_by(cfg: &Config) -> Vec<(String, PathBuf)> {
         .iter()
         .filter(|i| i.enabled && i.shared().is_none());
     own.filter_map(|i| {
-        let from = ContainerPlanner::new(cfg, i, PathBuf::new())?.inherits()?;
+        let from = ContainerPlanner::to_look(cfg, i)?.inherits()?;
         Some((i.name.clone(), from))
     })
     .collect()
@@ -653,7 +662,7 @@ pub fn inherited_by(cfg: &Config) -> Vec<(String, PathBuf)> {
 pub fn holder(cfg: &Config, old: &std::path::Path, new: bool) -> Option<Holder> {
     let own = |i: &&Instance| i.enabled && i.shared().is_none();
     let mut own = cfg.instances.iter().filter(own);
-    own.find_map(|i| ContainerPlanner::new(cfg, i, PathBuf::new())?.in_the_way(old, new))
+    own.find_map(|i| ContainerPlanner::to_look(cfg, i)?.in_the_way(old, new))
 }
 
 /// The containers of `cfg` that lose something when they are made again as doze.hcl has them now, each as a person
@@ -663,10 +672,18 @@ pub fn unseen_by(cfg: &Config) -> Vec<(String, GoesAway)> {
     let mut out = Vec::new();
     let own = |i: &&Instance| i.enabled && i.shared().is_none();
     for i in cfg.instances.iter().filter(own) {
-        let Some(p) = ContainerPlanner::new(cfg, i, PathBuf::new()) else {
+        let Some(p) = ContainerPlanner::to_look(cfg, i) else {
             continue;
         };
-        match p.unseen() {
+        // What a pipe gives is not known here, and so not whether it is made again.
+        let sure = i.container().is_some_and(|c| !request::is_pipe(c));
+        let lost = p.unseen().map(|lost| {
+            lost.map(|l| GoesAway {
+                all: l.all && sure,
+                ..l
+            })
+        });
+        match lost {
             Ok(Some(lost)) if lost != GoesAway::default() => out.push((i.title(), lost)),
             Ok(_) => {}
             // Nor will it say more of the next.

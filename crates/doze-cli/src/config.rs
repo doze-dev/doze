@@ -143,6 +143,16 @@ impl Loader {
             .map_err(|e| render::diagnose(&e, &self.host.cwd))
     }
 
+    /// What the files of `cfg`, the shape of `project`, make without a value from outside (`doze_config::plain`).
+    pub(crate) fn plain(
+        &self,
+        project: &Project,
+        cfg: &Config,
+    ) -> Option<doze_config::inputs::Inputs> {
+        let path = self.relative(&source(project));
+        doze_config::plain::prints(&path.to_string_lossy(), &self.options(), cfg)
+    }
+
     /// The project's shape, offline, with module blocks' arguments checked against `modules` where it knows them.
     pub(crate) fn shape_with(
         &self,

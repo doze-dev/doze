@@ -63,6 +63,7 @@ mod trust;
 mod trust_hint;
 mod trust_settle;
 mod twin;
+mod unapplied;
 pub(crate) mod uninstall;
 mod up;
 pub(crate) mod update;

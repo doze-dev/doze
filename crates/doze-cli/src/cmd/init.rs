@@ -75,12 +75,15 @@ fn target(
         .fix(format!("name the file to write: -c {shown}/doze.hcl")));
     }
     if path.exists() && !force {
-        return Err(
-            Diagnostic::new(ids::CONFIG_EXISTS, format!("{shown} already exists"))
-                .fix(format!("write in it what is missing ({PAGES} has blocks to copy) · doze init --force overwrites it")),
-        );
+        return Err(exists(&shown, "already exists"));
     }
     Ok((path, shown))
+}
+
+fn exists(shown: &str, how: &str) -> Diagnostic {
+    Diagnostic::new(ids::CONFIG_EXISTS, format!("{shown} {how}")).fix(format!(
+        "write in it what is missing ({PAGES} has blocks to copy) · doze init --force overwrites it"
+    ))
 }
 
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Init) -> Outcome {
@@ -137,7 +140,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Init) -> Outcome {
     if a.dry.dry_run {
         done.text = text;
     } else {
-        write(&path, text.as_bytes(), &shown)?;
+        write(&path, text.as_bytes(), &shown, a.force)?;
         done.written = true;
     }
     // Rule 3: with no module's declaration to be had, no module could be guessed; the run says so and is partial.
@@ -176,8 +179,17 @@ fn must_read(
         })
 }
 
-fn write(path: &Path, bytes: &[u8], shown: &str) -> Result<(), Diagnostic> {
-    std::fs::write(path, bytes).map_err(|e| {
+/// Writes the file. One that was made since doze looked, while a question stood, is only replaced with `--force`.
+fn write(path: &Path, bytes: &[u8], shown: &str, force: bool) -> Result<(), Diagnostic> {
+    let written = match std::fs::read(path) {
+        Ok(was) if force => doze_os::fs::replace(path, &was, bytes),
+        Err(e) if force && e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => doze_os::fs::create_new(path, bytes),
+    };
+    written.map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists && !force {
+            return exists(shown, "was made meanwhile, and stays as it is");
+        }
         Diagnostic::new(
             ids::CONFIG_UNWRITABLE,
             format!("{shown} can't be written: {e}"),
@@ -556,6 +568,20 @@ mod tests {
                 "{v}"
             );
         }
+    }
+
+    /// The question may stand for as long as it takes to write the file by hand.
+    #[test]
+    fn a_file_made_meanwhile_is_kept() {
+        let t = tempfile::tempdir().unwrap();
+        let file = t.path().join("doze.hcl");
+        write(&file, b"one", "doze.hcl", false).unwrap();
+        let d = write(&file, b"two", "doze.hcl", false).unwrap_err();
+        assert_eq!(d.id, ids::CONFIG_EXISTS);
+        assert!(d.message.contains("doze.hcl was made meanwhile"));
+        assert_eq!(std::fs::read(&file).unwrap(), b"one");
+        write(&file, b"two", "doze.hcl", true).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"two");
     }
 
     #[test]

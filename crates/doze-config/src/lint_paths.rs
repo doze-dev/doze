@@ -57,11 +57,16 @@ fn is_made(made: &[PathBuf], path: &Path) -> bool {
         .any(|m| m.starts_with(path) || path.starts_with(m))
 }
 
+/// Whether `env_file` is there: a file, or a pipe that a password manager writes to.
+fn can_be_read(env_file: &Path) -> bool {
+    std::fs::metadata(env_file).is_ok_and(|m| !m.is_dir())
+}
+
 /// What the block names that is missing: (what it is, its absolute path, what to add to the message).
 fn missing(inst: &Instance, host: &dyn Host) -> Vec<(&'static str, String, &'static str)> {
     let mut out = Vec::new();
     let is_dir = |p: &str| host.abs(Path::new(p)).is_dir();
-    let is_file = |p: &str| host.abs(Path::new(p)).is_file();
+    let is_file = |p: &str| can_be_read(&host.abs(Path::new(p)));
     match &inst.spec {
         Spec::Command(c) => {
             // A download with no `dir` runs where it lands, which is there once it has run.
@@ -87,7 +92,7 @@ fn in_container(
     mounts: &[Mount],
 ) {
     let at = |p: &str| host.abs(Path::new(p));
-    if !env_file.is_empty() && !at(env_file).is_file() {
+    if !env_file.is_empty() && !can_be_read(&at(env_file)) {
         out.push(("env_file", env_file.to_owned(), MADE_BY_SETUP));
     }
     // A file may be mounted as well as a folder.

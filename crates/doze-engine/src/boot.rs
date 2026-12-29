@@ -242,6 +242,7 @@ fn finish(
     e.run(fx);
     if ok {
         tracing::info!("\"{name}\" ready");
+        crate::saved::started(e, name);
         Ok(ep)
     } else {
         Err(Error::Failed(format!(
@@ -375,52 +376,71 @@ async fn fetched<'a>(
 /// How often a plan that takes long is looked at.
 const LOOK: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// `setup` when this data folder needs it, then the plan, with doze's own variables in every process.
-async fn plan_for(
+/// The plan of a program that doze.hcl names, after its `setup` when this data folder needs it.
+async fn process_plan(
     e: &Engine,
     svc: &Service,
+    spec: &ProcessSpec,
     ctx: &PlanCtx,
     log: &RunLog,
 ) -> Result<Planned, Error> {
     let io = |what: &str, err: std::io::Error| {
         Error::Failed(format!("{what} for \"{}\": {err}", svc.name))
     };
-    let mut planned = match &svc.kind {
-        SvcKind::Process(spec) => {
-            let spec = &*fetched(&svc.name, spec).await?;
-            let private = if spec.proxied() {
-                Some(crate::ports::free_port().map_err(|err| io("a free port", err))?)
-            } else {
-                None
-            };
-            let at = StepEnv {
-                dir: spec.dir.clone(),
-                env: {
-                    let mut env = spec.env_for(ctx, private);
-                    crate::process::with_extra(&mut env, &e.stack().extra_env);
-                    env
-                },
-                pids: Some(e.pids(&svc.name)),
-                cut: Some(step_of(e, &svc.name)),
-            };
-            if steps::setup_needed(&ctx.data_dir, &spec.setup) {
-                let ran = steps::run(Moment::Setup, &spec.setup, &at, log, |r| {
-                    step_event(e, &svc.name, r)
-                })
-                .await;
-                if let Err(msg) = ran {
-                    e.update(|c| c.m.table_mut().set_tainted(&svc.name, true));
-                    return Err(Error::Failed(format!("setup for \"{}\": {msg}", svc.name)));
-                }
-                if let Err(err) = steps::mark_setup_done(&ctx.data_dir, &spec.setup) {
-                    tracing::warn!("could not record setup for \"{}\": {err}", svc.name);
-                }
-            }
-            let planned = spec.planned(ctx, private).map_err(Error::Failed)?;
-            let steps = (spec.on_ready.clone(), spec.stop.clone(), at);
-            e.update(|c| c.live.entry(svc.name.clone()).or_default().steps = Some(steps));
-            planned
+    let spec = &*fetched(&svc.name, spec).await?;
+    let private = if spec.proxied() {
+        Some(crate::ports::free_port().map_err(|err| io("a free port", err))?)
+    } else {
+        None
+    };
+    let at = StepEnv {
+        dir: spec.dir.clone(),
+        env: {
+            let mut env = spec.env_for(ctx, private);
+            crate::process::with_extra(&mut env, &e.stack().extra_env);
+            env
+        },
+        pids: Some(e.pids(&svc.name)),
+        cut: Some(step_of(e, &svc.name)),
+    };
+    if steps::setup_needed(&ctx.data_dir, &spec.setup) {
+        let ran = steps::run(Moment::Setup, &spec.setup, &at, log, |r| {
+            step_event(e, &svc.name, r)
+        })
+        .await;
+        if let Err(msg) = ran {
+            e.update(|c| c.m.table_mut().set_tainted(&svc.name, true));
+            return Err(Error::Failed(format!("setup for \"{}\": {msg}", svc.name)));
         }
+        if let Err(err) = steps::mark_setup_done(&ctx.data_dir, &spec.setup) {
+            tracing::warn!("could not record setup for \"{}\": {err}", svc.name);
+        }
+    }
+    // Read once, after `setup`, which may write it: what the program gets is what a save is compared with.
+    // How the file is comes before: a save in between is then one too many, and never one too few.
+    let before = crate::env_file::before(svc);
+    let from_file = spec.env_file_vars().unwrap_or_default();
+    let planned = spec
+        .planned_with(ctx, private, from_file.clone())
+        .map_err(Error::Failed)?;
+    let steps = (spec.on_ready.clone(), spec.stop.clone(), at);
+    e.update(|c| {
+        let live = c.live.entry(svc.name.clone()).or_default();
+        live.steps = Some(steps);
+        live.env_file.given(from_file, before);
+    });
+    Ok(planned)
+}
+
+/// The plan of a start, with doze's own variables in every process.
+async fn plan_for(
+    e: &Engine,
+    svc: &Service,
+    ctx: &PlanCtx,
+    log: &RunLog,
+) -> Result<Planned, Error> {
+    let mut planned = match &svc.kind {
+        SvcKind::Process(spec) => process_plan(e, svc, spec, ctx, log).await?,
         SvcKind::Planned(p) => {
             // Bounded like a step: a planner that never answers must not hold the start (and every waiter) forever.
             // One that fetches something takes as long as that takes, and those who look see how far it is.
@@ -497,7 +517,7 @@ fn register(
         live.log = Some(log);
         live.supervised = p.supervised;
         live.health = p.plan.processes.first().and_then(|q| q.ready.clone());
-        crate::saved::runs(e, &mut live.saves, svc);
+        crate::saved::runs(e, live, svc);
         r
     });
     if ok {
@@ -549,6 +569,8 @@ async fn on_ready(
         c.m.on_ready_failed(name, boot, &msg, started.elapsed(), Now::current())
     });
     e.run(fx);
+    // The program itself runs.
+    crate::saved::started(e, name);
     Err(Error::Failed(format!("on_ready for \"{name}\": {msg}")))
 }
 

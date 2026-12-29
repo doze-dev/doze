@@ -63,6 +63,37 @@ fn config(dir: &std::path::Path, src: &str) -> doze_config::Config {
     .unwrap()
 }
 
+/// What is asked of the containers before a start opens no `env_file` that is a pipe: that waits for who writes to it.
+#[cfg(unix)]
+#[test]
+fn a_look_opens_no_pipe() {
+    let d = Scratch::new("pipe");
+    let pipe = d.0.join("search.env");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    let block = BLOCK.replace("port ", "env_file = \"search.env\"\n  port ");
+    let cfg = config(&d.0, &block);
+    let i = cfg.instance("search").unwrap();
+    let file = &i.container().unwrap().env_file;
+    assert_eq!(std::path::Path::new(file), pipe);
+    let (sent, done) = std::sync::mpsc::channel();
+    let old = d.0.join("old");
+    let looks = cfg.clone();
+    std::thread::spawn(move || {
+        let names = ["search".to_owned()];
+        let _ = super::inherited_by(&looks);
+        let _ = super::holder(&looks, &old, true);
+        let _ = super::holder(&looks, &old, false);
+        let _ = super::unseen_by(&looks);
+        let held = super::let_go::held(&looks, &names, super::let_go::Asked::Reset);
+        let _ = super::let_go::take(&looks, &held, super::let_go::Asked::Reset);
+        let _ = sent.send(());
+    });
+    // One that opened it waits for ever, in its thread, which ends with the test's process.
+    let within = std::time::Duration::from_secs(30);
+    assert!(done.recv_timeout(within).is_ok(), "one opened the pipe");
+}
+
 fn record(dir: &std::path::Path) -> FirstStart {
     FirstStart::of(&config(dir, BLOCK), "search")
 }
