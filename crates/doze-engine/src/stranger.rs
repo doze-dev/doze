@@ -10,12 +10,12 @@
 //! | a process of the start's own                      | ready                                                       |
 //! | the system does not say                           | ready, as the check says                                    |
 //! | nobody any more (another only tried the port)     | waited for, as before the check                             |
-//! | another, and the program ends within [`STAYS`]    | the end of a start whose port is lost: again, on another    |
-//! | another for all of [`STAYS`], and the program     | [`NotReady::Taken`]: again on another port, when the engine |
+//! | another, and the program ends within `STAYS`      | the end of a start whose port is lost: again, on another    |
+//! | another for all of `STAYS`, and the program       | [`NotReady::Taken`]: again on another port, when the engine |
 //! | listens elsewhere, or the other is doze's own or  | chose this one                                              |
 //! | another block's                                   |                                                             |
-//! | another for all of it, and none of these          | ready, and said as a condition ([`Other::condition`])       |
-//! | the same, and it is one of [`FORWARDERS`]         | ready at once, and nothing is said                          |
+//! | another for all of it, and none of these          | ready, and said as a condition (`Other::condition`)         |
+//! | the same, and it is one of `FORWARDERS`           | ready at once, and nothing is said                          |
 
 use crate::ready::NotReady;
 use doze_module_proto::msg::health::Condition;
