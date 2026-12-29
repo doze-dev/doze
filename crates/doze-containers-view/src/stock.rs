@@ -108,6 +108,7 @@ pub fn image_in_use(asked: &str, users: &[String], inv: &Invocation) -> Option<P
     Some(
         Problem::new(codes::ENGINE_REFUSED, said)
             .note("an image goes once no container uses it")
+            .note(crate::verbs::FILES_GO)
             .fix(inv.cmd(&format!("rm {}", users.join(" ")))),
     )
 }

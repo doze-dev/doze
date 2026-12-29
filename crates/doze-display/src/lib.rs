@@ -88,5 +88,5 @@ pub use tabs::{
     TAB_LAST_RUN, TAB_LOGS, TAB_OVERVIEW, TAB_WEB, Tab, console_body, console_tabs, has_web, tabs,
     web_url,
 };
-pub use usage::usage_said;
+pub use usage::{usage_said, usage_tips};
 pub use words::{because, hint, what};

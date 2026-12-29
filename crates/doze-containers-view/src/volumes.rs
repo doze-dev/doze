@@ -65,7 +65,9 @@ pub fn in_use(v: &VolumeView, containers: &[Container], inv: &Invocation) -> Pro
             Some((stack, block)) => p.fix(format!(
                 "doze reset {block}   (in {stack}'s folder: deletes its data, and it starts empty)"
             )),
-            None => p.fix(inv.cmd(&format!("rm {}   (then remove the volume)", c.name))),
+            None => p
+                .note("files written in a container go with it")
+                .fix(inv.cmd(&format!("rm {}   (then remove the volume)", c.name))),
         },
         None => p,
     }
@@ -192,7 +194,10 @@ mod tests {
         let mut all = vec![db];
         let p = in_use(&v, &all, &Invocation::DZC);
         assert_eq!(p.message, "pgdata is used by db, so it stays");
-        assert_eq!(p.notes, ["it holds 48 MB"]);
+        assert_eq!(
+            p.notes,
+            ["it holds 48 MB", "files written in a container go with it"]
+        );
         assert!(p.fix.unwrap().starts_with("dzc rm db"));
         assert!(writer(&v, &all).is_none(), "one that sleeps writes nothing");
         all[0].phase = ContainerPhase::Dozing;

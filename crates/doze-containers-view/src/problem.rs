@@ -345,6 +345,12 @@ pub fn other_protocol(message: impl Into<String>, inv: &Invocation) -> Problem {
     Problem::new(codes::ENGINE_PROTOCOL, message).fix(inv.cmd("install"))
 }
 
+/// The engine runs and does not answer: `said` by who asked it, with what ends that.
+#[must_use]
+pub fn engine_silent(said: String, fix: String) -> Problem {
+    Problem::new(codes::ENGINE_DOWN, said).fix(fix)
+}
+
 /// The engine answered `op` with a payload of another kind.
 #[must_use]
 pub fn unexpected(op: &str) -> Problem {
@@ -382,7 +388,7 @@ pub fn json_and_quiet() -> Problem {
         codes::JSON_AND_QUIET,
         "-o json and -q ask for opposite things",
     )
-    .fix("pick one: -o json for a program, -q for the exit code alone")
+    .fix("pick one: -o json for a program, -q for ids alone")
 }
 
 /// `-a` with a verb.

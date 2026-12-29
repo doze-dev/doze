@@ -35,6 +35,16 @@ fn only_a_policy_that_starts_it_again_makes_it_restarting() {
     let mut c = ended(few, 1);
     c.failures = 3;
     assert!(is(&c), "the engine says it keeps failing");
+    // The first run and three tries: it is over.
+    c.failures = 4;
+    assert!(!is(&c));
+    assert_eq!(
+        note(&c, &Invocation::DZC).unwrap().plain(),
+        "api failed 4 times in the last minute and is not started again. See why: dzc logs api"
+    );
+    assert_eq!(tries(&c), Some(3));
+    assert_eq!(tries(&ended(few, 0)), None);
+    assert_eq!(tries(&ended(any, 1)), None);
 }
 
 #[test]

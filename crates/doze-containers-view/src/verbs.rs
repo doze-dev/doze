@@ -179,10 +179,15 @@ pub fn no_such(engine_said: &str, inv: &Invocation) -> Problem {
     Problem::new(codes::ENGINE_NO_SUCH, engine_said).fix(inv.cmd("ps -a"))
 }
 
+/// Said wherever a line to type removes a container.
+pub(crate) const FILES_GO: &str = "files written in a container go with it; its volumes stay";
+
 /// `rm` of one that runs, without `-f`.
 #[must_use]
 pub fn rm_running(engine_said: &str, name: &str, inv: &Invocation) -> Problem {
-    Problem::new(codes::ENGINE_REFUSED, engine_said).fix(inv.cmd(&format!("rm -f {name}")))
+    Problem::new(codes::ENGINE_REFUSED, engine_said)
+        .note(FILES_GO)
+        .fix(inv.cmd(&format!("rm -f {name}")))
 }
 
 /// `run -it` or `exec -it` with input that comes from a file or a pipe: a container's terminal has no end of input, so
@@ -243,6 +248,14 @@ pub fn not_running(c: &Container, inv: &Invocation) -> Option<Problem> {
     Some(Problem::new(codes::ENGINE_REFUSED, said).fix(inv.cmd(&format!("start {name}"))))
 }
 
+/// The refusal of a command in the container `name`, which is paused: Docker's client is what resumes it.
+#[must_use]
+pub fn paused(name: &str, inv: &Invocation) -> Problem {
+    let said = format!("{name} is paused, so no command runs in it");
+    let resumes = crate::elsewhere::by_client(&format!("unpause {name}"), inv);
+    Problem::new(codes::ENGINE_REFUSED, said).fix(resumes)
+}
+
 /// The byte stream the engine gave (a container's output, a command's terminal) could not be opened.
 #[must_use]
 pub fn stream_failed(why: &str) -> Problem {
@@ -264,10 +277,12 @@ pub fn name_taken(c: &Container, inv: &Invocation) -> Problem {
         codes::ENGINE_REFUSED,
         format!("there is a container named {name} already, {is}"),
     )
-    .fix(format!(
-        "{}   (or give this one another --name)",
+    .note(format!(
+        "to take its place, remove it first: {}",
         inv.cmd(&format!("rm {force}{name}"))
     ))
+    .note(FILES_GO)
+    .fix("run it again with another --name")
 }
 
 /// After `run -d`: what to type next, as a `Next:` line.
@@ -292,6 +307,21 @@ pub fn no_answer_leave() -> Line {
     Line::of("the containers engine does not answer. Press Ctrl-C again to leave this session")
 }
 
+/// When nothing comes of a command and the engine does not answer for it; `patience`: how long it is waited for.
+#[must_use]
+pub fn no_answer_waits(patience: std::time::Duration) -> Line {
+    Line::of(format!(
+        "the containers engine does not answer. Waiting {} s for it; Ctrl-C ends that",
+        patience.as_secs()
+    ))
+}
+
+/// After [`no_answer_leave`], once the engine answers all the same.
+#[must_use]
+pub fn answers_again() -> Line {
+    Line::of("the containers engine answers again")
+}
+
 /// A session a person left because the engine did not answer.
 #[must_use]
 pub fn no_answer_left(name: &str, inv: &Invocation) -> Problem {
@@ -303,6 +333,21 @@ pub fn no_answer_left(name: &str, inv: &Invocation) -> Problem {
     .fix(inv.cmd("doctor"))
 }
 
+/// What was asked of the container `name` got no answer in `waited`, from an engine that does say hello: what hangs is the
+/// machine its containers run in.
+#[must_use]
+pub fn machine_hangs(name: &str, waited: std::time::Duration, inv: &Invocation) -> Problem {
+    Problem::new(
+        codes::ENGINE_MACHINE,
+        format!(
+            "the engine did not say in {} s that {name} got the signal",
+            waited.as_secs()
+        ),
+    )
+    .note("the machine that the containers run in may hang; stopping it ends all of them")
+    .fix(inv.cmd("engine stop --force"))
+}
+
 /// `stop` of a container that its restart policy starts again and that ends at once each time.
 #[must_use]
 pub fn ends_too_soon(name: &str, inv: &Invocation) -> Problem {
@@ -311,6 +356,7 @@ pub fn ends_too_soon(name: &str, inv: &Invocation) -> Problem {
         format!("{name} ends before it can be stopped, and is started again"),
     )
     .note("it is over once it is removed")
+    .note(FILES_GO)
     .fix(inv.cmd(&format!("rm -f {name}")))
 }
 
@@ -329,6 +375,17 @@ pub fn no_reason(name: &str, inv: &Invocation) -> Problem {
         codes::ENGINE_MACHINE,
         format!("the engine did not say how the command in {name} ended"),
     )
+    .fix(inv.cmd("doctor"))
+}
+
+/// A container under `run` whose end the engine did not say.
+#[must_use]
+pub fn end_unknown(name: &str, inv: &Invocation) -> Problem {
+    Problem::new(
+        codes::ENGINE_MACHINE,
+        format!("the engine did not say how {name} ended"),
+    )
+    .note("what it ran may have failed")
     .fix(inv.cmd("doctor"))
 }
 

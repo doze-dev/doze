@@ -95,7 +95,7 @@ mod why_fix;
 pub mod why_read;
 pub mod worth;
 
-pub use doze_display::{Look, Tone, usage_said};
+pub use doze_display::{Look, Tone, usage_said, usage_tips};
 pub use invocation::{Invocation, Os};
 pub use problem::{Code, Exit, Problem};
 pub use text::{Line, Span};

@@ -72,6 +72,12 @@ pub fn elsewhere(under: &str, word: &str, inv: &Invocation) -> Option<Elsewhere>
     }
 }
 
+/// What to type for `docker <args>` to reach this engine and not whichever the shell points at: two lines.
+#[must_use]
+pub fn by_client(args: &str, inv: &Invocation) -> String {
+    format!("eval \"$({})\"\ndocker {args}", inv.cmd("shell-init"))
+}
+
 /// `word` by Docker's own client, pointed at this engine.
 fn client(word: &str, inv: &Invocation) -> Option<Elsewhere> {
     let more = match word {
@@ -82,14 +88,14 @@ fn client(word: &str, inv: &Invocation) -> Option<Elsewhere> {
         _ => String::new(),
     };
     let docker = match word {
-        "bake" => "docker buildx bake".to_owned(),
-        w => format!("docker {w}"),
+        "bake" => "buildx bake",
+        w => w,
     };
     Some(Elsewhere {
         what: format!(
             "Docker's own client does it, with this engine once this shell points at it{more}"
         ),
-        fix: format!("eval \"$({})\"\n{docker} …", inv.cmd("shell-init")),
+        fix: by_client(&format!("{docker} …"), inv),
     })
 }
 
