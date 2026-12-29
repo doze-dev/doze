@@ -78,7 +78,7 @@ program is started to learn the terminal's size, and there is no size when no st
 A stream that breaks is not one that ends: what came is shown, one line on standard error says why the rest did not, and the
 exit code is not 0. The same holds for standard input that cannot be read to its end, and for output that cannot be written (a full
 disk). When macOS is short of memory for sockets and refuses a read, it is made again. A write that it refuses is never made
-again, for some of it may have gone: that connection ends, and it is an error.
+again, for some of it may have gone: that connection ends, and it is an error. An output that is only full is waited for.
 
 `logs --since` works on whole lines, however long they are.
 

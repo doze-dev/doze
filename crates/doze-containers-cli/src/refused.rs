@@ -1,15 +1,20 @@
 //! Standard output that sends nothing twice. macOS sends a long write to a socket in parts, and may refuse a later one for
 //! want of memory: the whole write fails then, and nobody knows how much of it went. What was refused is never written
-//! again, here or by a buffer above, which would try once more as the program ends.
+//! again, here or by a buffer above, which would try once more as the program ends. An output that is only full is waited for,
+//! also when whoever shares it made it so that it never waits by itself.
 
 use std::io::{self, ErrorKind, Write};
+use std::time::Duration;
 
 /// Whether `e`, of a write, says that nothing was written: what was written before a wait is told as written.
 pub(crate) fn wrote_nothing(e: &io::Error) -> bool {
     matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted)
 }
 
-/// A writer that takes nothing more once a write was refused.
+/// How long until an output that was full is asked again, at first and at most.
+const PAUSES: (Duration, Duration) = (Duration::from_millis(1), Duration::from_millis(20));
+
+/// A writer that waits for as long as it is full, and takes nothing more once a write was refused.
 #[derive(Debug)]
 pub struct Unrepeated<W> {
     to: W,
@@ -22,17 +27,24 @@ impl<W: Write> Unrepeated<W> {
         Unrepeated { to, refused: None }
     }
 
-    fn once<T>(&mut self, what: impl FnOnce(&mut W) -> io::Result<T>) -> io::Result<T> {
+    fn once<T>(&mut self, mut what: impl FnMut(&mut W) -> io::Result<T>) -> io::Result<T> {
         if let Some(why) = self.refused {
             return Err(why.into());
         }
-        let done = what(&mut self.to);
-        if let Err(e) = &done
-            && !wrote_nothing(e)
-        {
-            self.refused = Some(e.kind());
+        let (mut pause, most) = PAUSES;
+        loop {
+            match what(&mut self.to) {
+                Err(e) if wrote_nothing(&e) => {
+                    std::thread::sleep(pause);
+                    pause = (pause * 2).min(most);
+                }
+                Err(e) => {
+                    self.refused = Some(e.kind());
+                    return Err(e);
+                }
+                done => return done,
+            }
         }
-        done
     }
 }
 
@@ -84,6 +96,34 @@ mod tests {
         fn flush(&mut self) -> io::Result<()> {
             Ok(())
         }
+    }
+
+    /// A pipe that never waits, read more slowly than it is filled.
+    #[cfg(unix)]
+    #[test]
+    fn an_output_that_is_only_full_gets_every_line() {
+        let (from, to) = std::os::unix::net::UnixStream::pair().unwrap();
+        to.set_nonblocking(true).unwrap();
+        let reader = std::thread::spawn(move || {
+            let (mut from, mut all, mut buf) = (from, Vec::new(), [0; 4096]);
+            loop {
+                std::thread::sleep(Duration::from_micros(200));
+                match io::Read::read(&mut from, &mut buf).unwrap() {
+                    0 => return all,
+                    n => all.extend_from_slice(buf.get(..n).unwrap()),
+                }
+            }
+        });
+        let mut out = BufWriter::new(Unrepeated::new(to));
+        let mut sent = String::new();
+        for n in 0..60_000 {
+            let line = format!("line {n}\n");
+            out.write_all(line.as_bytes()).unwrap();
+            sent.push_str(&line);
+        }
+        out.flush().unwrap();
+        drop(out);
+        assert!(reader.join().unwrap() == sent.as_bytes());
     }
 
     #[test]

@@ -151,6 +151,7 @@ fn a_terminal_is_not_fed_from_a_pipe() {
     // Detached, no one types; with only one of the two flags there is nothing to wait for.
     assert_eq!(s.dzc(&["run", "-dit", "--name", "web", "alpine"]).0, 0);
     s.term.stdin = true;
+    s.typed = vec![(Duration::from_secs(5), b'x')];
     let (code, _, err) = s.dzc(&["exec", "-it", "web", "cat"]);
     assert_eq!(code, 0, "{err}");
 }
@@ -213,6 +214,8 @@ fn a_session_ends_with_the_terminal_it_is_on() {
         let since = Instant::now();
         let mut s = quiet(&format!("gone-{}", args[0]), &more);
         (s.term.stdout, s.size, s.sizes) = (true, Some((80, 24)), 4);
+        // Whatever else is missed, the test ends.
+        s.told = vec![(Duration::from_secs(4), Signal::Terminate); 2];
         assert_eq!(s.dzc(args).0, 129, "{args:?}");
         // macOS goes on saying its size while its session lives.
         (s.sizes, s.gone) = (usize::MAX, true);
@@ -225,6 +228,28 @@ fn a_session_ends_with_the_terminal_it_is_on() {
         (s.term.stdout, s.size) = (true, Some((80, 24)));
         assert_eq!(s.runs(args, &mut Full, &mut Vec::new()), 129, "{args:?}");
         assert!(since.elapsed() < Duration::from_secs(8), "{args:?}");
+    }
+}
+
+/// The same where only its input is the terminal (`run -it x | tee log`): a raw terminal ends only when it goes. macOS goes on
+/// saying the size.
+#[test]
+fn a_session_ends_with_the_terminal_that_is_typed_at() {
+    let web = container("web", "running", json!({}));
+    let more = [
+        always("container.create", json!({"container": web})),
+        always("container.start", json!({"container": web})),
+        always("container.signal", json!({"done": {}})),
+    ];
+    for args in [
+        &["run", "-it", "--name", "web", "alpine", "x"][..],
+        &["exec", "-it", "web", "x"],
+    ] {
+        let mut s = quiet(&format!("typed-{}", args[0]), &more);
+        (s.term.stdin, s.size) = (true, Some((80, 24)));
+        s.told = vec![(Duration::from_secs(4), Signal::Terminate); 2];
+        assert_eq!(s.dzc(args).0, 129, "{args:?}");
+        assert!(!s.raw.load(Ordering::SeqCst), "{args:?}");
     }
 }
 

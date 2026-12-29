@@ -303,6 +303,8 @@ fn detaches(last: &mut u8, typed: &[u8]) -> bool {
 struct Input {
     /// The keys that leave the session were typed.
     detached: AtomicBool,
+    /// It was typed at a terminal, and has ended: a raw terminal ends only when it goes.
+    gone: AtomicBool,
     /// Why not all of it was read, or sent.
     cut: OnceLock<String>,
 }
@@ -314,23 +316,30 @@ fn unread(e: &io::Error) -> bool {
 }
 
 /// Standard input to `stream` on a thread of its own, until it ends (then the stream's input is closed); `pressed` is told
-/// of each Ctrl-C in it, and `seen` of the rest. `keys`: it is typed at a terminal into one of the container's. Anywhere
+/// of each Ctrl-C in it, and `seen` of the rest. `keys`: it is typed at a terminal (`raw`: in raw mode) into one of the container's. Anywhere
 /// else it is data, in which the keys that leave a session mean nothing.
 fn pump(
     x: &Run<'_, '_>,
     stream: &LocalStream,
-    keys: bool,
+    (keys, raw): (bool, bool),
     (pressed, seen): (mpsc::Sender<()>, Arc<Input>),
 ) {
     let (Some(mut input), Ok(mut to)) = (x.io.host.stdin(), stream.try_clone()) else {
         return;
     };
-    // A terminal that closes fails every read: the end of what is typed.
     let typed_in = x.io.term.stdin;
     std::thread::spawn(move || {
         let (mut chunk, mut last) = ([0u8; 8192], 0);
         let cut = loop {
-            let n = match moment::read(&mut input, &mut chunk) {
+            let read = moment::read(&mut input, &mut chunk);
+            // A terminal that closes ends, or fails every read. One that is not raw also ends by ctrl-d.
+            if keys && (read.is_err() || raw && matches!(read, Ok(0))) {
+                seen.gone.store(true, Ordering::SeqCst);
+                // The session ends for that, which is seen before the end of its input is: a shell ends for the second.
+                std::thread::sleep(TICK * 3);
+                break None;
+            }
+            let n = match read {
                 Ok(n) => n,
                 Err(e) => break (!typed_in).then_some(e),
             };
@@ -501,11 +510,18 @@ pub(crate) fn carry(
     // Before the terminal is changed: from here on nothing ends this run without it being put right.
     let told = (watch || keys).then(|| x.io.host.signals());
     let seen = Arc::<Input>::default();
-    let _raw = (keys && x.io.term.stdin).then(|| x.io.host.raw_terminal());
+    let raw = (keys && x.io.term.stdin)
+        .then(|| x.io.host.raw_terminal())
+        .flatten();
     let (pressed, presses) = mpsc::channel();
     if how.stdin {
         let typed = keys && x.io.term.stdin;
-        pump(x, &stream, typed, (pressed, Arc::clone(&seen)));
+        pump(
+            x,
+            &stream,
+            (typed, raw.is_some()),
+            (pressed, Arc::clone(&seen)),
+        );
     }
     let mut after = how.answers.map(|a| match keys {
         true => After::Keys(WayOut::new(presses, a)),
@@ -534,7 +550,9 @@ pub(crate) fn carry(
         if let Some(over) = heeds(x, came, keys, tick) {
             break over;
         }
-        if how.tty && !resized(x, &mut size, tick) {
+        let left = seen.detached.load(Ordering::SeqCst);
+        let gone = !left && seen.gone.load(Ordering::SeqCst);
+        if how.tty && (gone || !resized(x, &mut size, tick)) {
             break Over::Told(Signal::HangUp);
         }
     };
