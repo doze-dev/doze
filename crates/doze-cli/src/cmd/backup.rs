@@ -103,7 +103,7 @@ fn sets_up(name: &str) -> Diagnostic {
     )
     .note("a copy would stop it in the middle, and nothing was stopped")
     .fix(format!(
-        "doze logs -f {name} shows how far it is · doze sleep {name} ends it where it is, and it can then be copied"
+        "doze logs -f {name} shows how far it is; once it is ready, or its time to start is over and its port is open, it can be copied"
     ))
 }
 

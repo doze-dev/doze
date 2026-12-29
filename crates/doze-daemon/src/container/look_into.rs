@@ -2,19 +2,21 @@
 //! volumes (`unfinished.rs`), and, for one that began and ended, what is in them. That look mounts them in a container of
 //! doze's own for a moment, so it is made only when a first start ended without being ready, and once for each.
 
-use super::first_run::{OUTSIDE, run_of};
+use super::first_run::run_of;
 use super::first_start::VOLUME_LABEL;
 use super::last;
 use super::unfinished::{
-    Came, Copies, Cut, Judged, Keeps, Mark, SCRIPTS, Unfinished, copied, judged,
+    Came, Copies, Cut, Judged, Keeps, Mark, OPEN, OUTSIDE, SCRIPTS, Unfinished, copied, judged,
+    sets_up,
 };
 use super::{ContainerPlanner, engine, kept};
-use doze_containers_proto::control::{ContainerPhase, ContainerView};
+use doze_containers_proto::control::{ContainerPhase, ContainerView, ReadyState};
 use doze_runspec::Mount;
 use doze_volume_copy::Engine;
 use doze_volume_copy::as_made::{self, At};
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 /// How long the look may take. What is not known by then may have been written.
@@ -72,6 +74,11 @@ fn runs(v: Option<&ContainerView>) -> bool {
     v.is_some_and(|v| !matches!(v.phase, Asleep | Created | Exited))
 }
 
+/// It never started.
+fn is_fresh(v: &ContainerView) -> bool {
+    v.phase == ContainerPhase::Created && v.started_ms.is_none()
+}
+
 /// `path` is at, under or above one of `all`.
 fn lies_at(path: &str, all: &[String]) -> bool {
     let path = Path::new(path);
@@ -124,24 +131,35 @@ impl ContainerPlanner {
     pub(super) fn first_begins(&self) -> Result<(), String> {
         self.first.mend();
         let its = self.all_its();
+        let there = self.now().ok().flatten();
+        let up = runs(there.as_ref());
+        let resumes = self.began.resumes.load(Ordering::Relaxed);
+        if resumes {
+            self.first.goes_on(&its)?;
+        } else if !up && let Some(it) = self.unfinished() {
+            // It ended since that was asked.
+            return Err(it.refusal());
+        }
+        let fresh = there.as_ref().is_none_or(is_fresh);
         let marks = self.first.marks(&its);
         let first = |m: &&Mark| !m.settled && matches!(m.came, Came::New | Came::Begun);
         let first: Vec<&Mark> = marks.iter().filter(first).collect();
         if !first.is_empty() {
-            self.first.begins(&its, &self.keeps(&first))?;
+            self.first
+                .begins(&its, &self.keeps(&first, there.as_ref()))?;
         }
-        let new = first.iter().any(|m| m.came == Came::New);
-        self.began.begins(&self.first.marks(&its), new);
+        let new = resumes || first.iter().any(|m| m.came == Came::New);
+        let shown = there.as_ref().map(run_of).unwrap_or_default();
+        let marks = self.first.marks(&its);
+        self.began.begins(&marks, (new, fresh), (shown, up));
+        self.began.resumes.store(false, Ordering::Relaxed);
         Ok(())
     }
 
     /// What its image does with each of these volumes. Asked before its container starts for the first time, and noted; empty
     /// for one that has started, or an engine that does not say.
-    fn keeps(&self, volumes: &[&Mark]) -> BTreeMap<String, Keeps> {
-        let there = self.now().ok().flatten();
-        let fresh =
-            |v: &&ContainerView| v.phase == ContainerPhase::Created && v.started_ms.is_none();
-        let Some(it) = there.as_ref().filter(fresh) else {
+    fn keeps(&self, volumes: &[&Mark], there: Option<&ContainerView>) -> BTreeMap<String, Keeps> {
+        let Some(it) = there.filter(|v| is_fresh(v)) else {
             return BTreeMap::new();
         };
         let engine = self.engine();
@@ -179,17 +197,57 @@ impl ContainerPlanner {
 
     /// What a backup does with its data; and what is said of a first start that was not finished.
     pub(super) fn copies(&self) -> Result<(Copies, Option<Unfinished>), String> {
-        let (now, runs) = self.judge()?;
+        let (now, there) = self.judge()?;
+        let runs = runs(there.as_ref());
         if now == Judged::Goes && !runs {
             return Ok((Copies::AsAny, None));
         }
         let marks = self.noted_there(&self.all_its())?;
+        if let Some(said) = there
+            .filter(|_| runs)
+            .and_then(|v| self.runs_on(&marks, &v))
+        {
+            return Ok((Copies::Named, Some(said)));
+        }
         let does = copied(&marks, runs);
         let said = match now {
             Judged::Refused(volumes, cut) => Some(Unfinished::of(&self.want, volumes, cut)),
             _ => None,
         };
         Ok((does, said))
+    }
+
+    /// One that runs and may be whole though doze did not see it finish: its time to start is over, and its port is open. A
+    /// copy cuts nothing off there. Where nobody can tell of its port, it could be at work still.
+    fn runs_on(&self, marks: &[Mark], v: &ContainerView) -> Option<Unfinished> {
+        let first = |m: &&Mark| sets_up(std::slice::from_ref(*m));
+        let its: Vec<&Mark> = marks.iter().filter(first).collect();
+        let missed = its.iter().map(|m| m.missed.as_str());
+        let how = missed.fold(OUTSIDE, |how, m| if m.is_empty() { how } else { m });
+        let starts = v.ready.as_ref().map(|r| r.state) == Some(ReadyState::Starting);
+        if starts || self.is_open_in(v) != Some(true) {
+            return None;
+        }
+        let cut = Cut {
+            how: how.to_owned(),
+            failed: false,
+            whole: true,
+        };
+        let volumes = its.iter().map(|m| m.volume.clone()).collect();
+        (!its.is_empty()).then(|| Unfinished::of(&self.want, volumes, cut))
+    }
+
+    /// It is about to be stopped for a copy: one that may be whole goes on after that as before it, and nobody is asked.
+    pub(crate) fn is_copied(&self) {
+        let whole = matches!(self.copies(), Ok((Copies::Named, Some(_))));
+        let begun = sets_up(&self.first.marks(&self.all_its()));
+        self.began.copied.store(whole && begun, Ordering::Relaxed);
+    }
+
+    /// The copy is done, and it is about to be started again; `false`: that is over.
+    pub(crate) fn resumes(&self, now: bool) {
+        let was = self.began.copied.swap(false, Ordering::Relaxed);
+        self.began.resumes.store(now && was, Ordering::Relaxed);
     }
 
     fn engine(&self) -> Engine {
@@ -233,23 +291,27 @@ impl ContainerPlanner {
         engine::found(&self.socket, &self.want)
     }
 
-    /// As its volumes are noted, once those that a start began on and nothing runs on are looked into; and whether it runs.
-    fn judge(&self) -> Result<(Judged, bool), String> {
+    /// As its volumes are noted, once those that a start began on and nothing runs on are looked into; and its
+    /// container, as far as it was asked for.
+    fn judge(&self) -> Result<(Judged, Option<ContainerView>), String> {
         let its = self.all_its();
         let marks = self.first.marks(&its);
         // Nothing is asked of the engine for one that was ready once.
-        if judged(&marks, false) == Judged::Goes {
-            return Ok((Judged::Goes, false));
+        if judged(&marks, false) == Judged::Goes || self.began.resumes.load(Ordering::Relaxed) {
+            return Ok((Judged::Goes, None));
         }
         let _looks = crate::lock(&self.looks);
         let there = self.now()?;
         let up = runs(there.as_ref());
+        if let Some(v) = &there {
+            self.opened_since(v)?;
+        }
         let begun = match judged(&self.noted_there(&its)?, up) {
             Judged::Looks(begun) => begun,
-            now => return Ok((now, up)),
+            now => return Ok((now, there)),
         };
         self.look_into(&begun, there.as_ref())?;
-        Ok((judged(&self.noted_there(&its)?, up), up))
+        Ok((judged(&self.noted_there(&its)?, up), there))
     }
 
     /// As those of its volumes are noted that the engine has. One that is gone, or is another one of its name, is not the one
@@ -279,10 +341,12 @@ impl ContainerPlanner {
         let engine = self.engine();
         let written = self.written(&engine, &all);
         let (how, by_itself) = how(there);
+        // The engine keeps which ports listened while it sleeps.
+        let open = there.is_some_and(|v| self.is_open_in(v) == Some(true));
         let cut = Cut {
-            how,
-            failed: by_itself,
-            whole: false,
+            how: if open { OPEN.to_owned() } else { how },
+            failed: by_itself && !open,
+            whole: open,
         };
         let marks = self.first.marks(begun);
         for (a, written) in all.iter().zip(&written) {

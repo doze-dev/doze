@@ -414,6 +414,7 @@ impl Held {
         let mut problems = crate::restores::settle(d, &self.names, &self.containers).await;
         for c in &self.containers {
             c.let_go();
+            c.resumes(true);
         }
         let e = d.engine();
         for n in &self.off {
@@ -430,6 +431,8 @@ impl Held {
                 Err(err) => problems.push(format!("{n} did not wake: {err}")),
             }
         }
+        // A later start of one that did not wake asks as ever.
+        self.containers.iter().for_each(|c| c.resumes(false));
         Response {
             ok: true,
             lines,
@@ -463,6 +466,9 @@ async fn sets_up(all: &[Arc<ContainerPlanner>]) -> Result<(), String> {
     let all = all.to_vec();
     let look = move || {
         let busy = all.iter().find(|c| c.sets_up());
+        if busy.is_none() {
+            all.iter().for_each(|c| c.is_copied());
+        }
         busy.map(|c| not_yet(&c.want().block))
     };
     match doze_os::task::apart("look", look).await? {

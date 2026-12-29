@@ -254,8 +254,12 @@ impl Blocks {
 /// Those of `all` that a copy of the whole project has, and why it has not the others. One whose first start runs would be cut,
 /// and what one that was cut left is copied for who asks for it by name.
 pub(crate) fn finished(all: Vec<Block>) -> (Vec<Block>, Vec<LeftOut>) {
-    let not =
-        |b: &Block| b.data.refused.is_empty() && (b.data.sets_up || !b.data.unfinished.is_empty());
+    // One that may be whole can have a person's data in it: it goes with the others, and that is said.
+    let cut = |b: &Block| {
+        let how = &b.data.unfinished;
+        !how.is_empty() && !doze_daemon::container::unfinished::may_be_whole(how)
+    };
+    let not = |b: &Block| b.data.refused.is_empty() && (b.data.sets_up || cut(b));
     let (out, all): (Vec<Block>, Vec<Block>) = all.into_iter().partition(not);
     let why = |b: &Block| match b.data.sets_up {
         true => "its first start is not finished: once it is, back it up again".to_owned(),

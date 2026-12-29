@@ -275,10 +275,10 @@ impl FirstStart {
         })
     }
 
-    /// doze may miss, for `why`, that the first start on `volumes` is finished.
+    /// doze may miss, for `why`, that the first start on `volumes` is finished. What was seen first stays.
     pub(super) fn missed(&self, volumes: &[String], why: &str) -> Result<(), String> {
         self.change(|all| {
-            for f in begun(all, volumes) {
+            for f in begun(all, volumes).filter(|f| f.missed.is_empty()) {
                 why.clone_into(&mut f.missed);
             }
         })
@@ -290,6 +290,22 @@ impl FirstStart {
         self.change(|all| {
             for f in begun(all, volumes).filter(|f| !run.is_empty() && f.run == run) {
                 f.is_settled();
+            }
+        })
+    }
+
+    /// doze stopped the first start on `volumes` for a moment, to copy what may be whole, and starts it again: that run is
+    /// the one that can finish it now.
+    pub(super) fn goes_on(&self, volumes: &[String]) -> Result<(), String> {
+        self.change(|all| {
+            let its = all.iter_mut().filter(|(name, _)| volumes.contains(name));
+            for f in its.map(|(_, f)| f).filter(|f| !f.settled) {
+                if matches!(&f.came, Came::Half(cut) if cut.whole) {
+                    f.came = Came::Begun;
+                }
+                if f.came == Came::Begun {
+                    f.run.clear();
+                }
             }
         })
     }

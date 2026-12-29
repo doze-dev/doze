@@ -24,6 +24,8 @@ pub mod engine;
 #[cfg(not(unix))]
 #[path = "engine_off.rs"]
 pub mod engine;
+#[cfg(unix)]
+mod first_port;
 #[cfg_attr(not(unix), allow(dead_code))]
 mod first_run;
 pub(crate) use first_run::LEFT_WAITS;
@@ -92,6 +94,8 @@ mod copied;
 mod copied;
 #[cfg(all(test, unix))]
 mod copied_tests;
+#[cfg(unix)]
+mod ready_words;
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) mod reset;
 #[cfg(all(test, unix))]

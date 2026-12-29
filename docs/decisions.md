@@ -24,6 +24,13 @@ container that writes to it by its network address, a client at the container's 
 `docker cp` leave no trace that doze could look for. So a start is refused and a person decides. The price is one more
 command after a Ctrl-C at the wrong moment.
 
+**A first start is never cut by the idle rule.** It has no limit, neither two minutes nor twenty: a long import has no clients,
+and looks idle. The price is that a database on another port than its block says stays awake until that is corrected.
+
+**A check that passes wins over a shut port, after the block's own time.** Some images serve nobody outside on purpose, and doze
+does not know which. The time is the one that the block gives its start, so whoever has a long import has set it higher already.
+Nobody reaches half made data before the port opens, and doze does not note the first start as finished by the check alone.
+
 **Only an image that sets itself up once is refused.** Three things have to be true: something was written into the volume,
 the image declares that path as its data (`VOLUME`), and the image has the folder `/docker-entrypoint-initdb.d`, where images
 keep the scripts that run on the first start alone. All three are read from the image and the volume, so the daemon still

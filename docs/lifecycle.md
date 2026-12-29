@@ -87,8 +87,8 @@ its tables or half of its scripts. So doze notes how far the first start of each
 
 | The first start | The next start |
 |---|---|
-| was ready once, or answered a client that came to doze's address | goes on, whatever happens later |
-| still runs, also after Ctrl-C or a second `doze up` | is waited for |
+| was ready once with its port open, or answered a client that came to doze's address | goes on, whatever happens later |
+| still runs, also after Ctrl-C or a second `doze up` | is waited for, and is not put to sleep for being idle, however long it takes |
 | ended before it wrote anything: no password, a wrong option | goes on as if it were the first |
 | ended after it wrote something, and the image sets itself up only once | **is refused**, with the ways out |
 | the same with any other image | goes on; when that was the image's own data, one line says what happened |
@@ -101,19 +101,32 @@ is seen by comparing the volume with the image's own files; folders do not count
 made once, after a first start that failed.
 
 The refusal says what happened. When the program ended by itself, `doze logs db` says why: its lines are not repeated, for a
-password can be in them. The ways out are `doze reset db` (starts empty and runs every script again), `doze backup db` first
-for a copy, and `doze up --as-is db`, which uses what is there. That is remembered until the volume is reset.
+password can be in them. The ways out are `doze backup db` for a copy, `doze up --as-is db`, which uses what is there and is
+remembered until the volume is reset, and last `doze reset db`, which deletes what is there and runs every script again. Only
+when the program ended by itself with an error is the reset named first. Correcting the `ready` line does not lift a refusal.
+
+**The port decides, beside the check.** While such an image sets itself up it runs a server for its scripts, which listens on a
+socket or on the loopback alone. A check like `exec("pg_isready -U app")` asks that one, and passes. So on the first start of a
+container on a new volume the main port has to listen for others too, which the containers engine sees from inside
+(`container/first_port.rs`). doze says that it waits for the port. When the check still passes at the end of the block's
+`ready_timeout`, counted from when it first passed, the block is awake and a line says that nothing listens on its port. That is
+for an image that listens on another port, on its loopback or on a socket on purpose. It is not noted as finished, and not put to
+sleep, until the port opens. One that serves nobody outside needs no `port`. The check decides alone where nobody can tell: a
+port for UDP, no port, or an engine that does not say what listens. A check `tcp()`, or none, asks for the port anyway.
 
 doze can miss that a first start was finished. Then the refusal says that the volume may be whole, and names the reset last:
 
-- its `ready` check did not pass in its time, and no client came to doze's address meanwhile;
+- its `ready` check did not pass in its time, or not before it was stopped though its port was open, and no client came to
+  doze's address meanwhile;
+- its check passed, but its port was not seen open;
 - it was started without doze, with `docker start` for example. Only the run of the container that began the first start
   finishes it: another one is ready at once, on whatever is there;
 - doze's daemon was killed during it, and it did not finish afterwards while doze could see it. The next daemon gives one that
-  is still at work two minutes before it stops it (`container/first_run.rs`). At a terminal `doze up` asks,
-also with `-y`, and Enter changes nothing. Everywhere else, in the app, with `--json`, for a client's connection and for `wake` and
-`restart`, it is a failure with those words. `doze status`, `doze why` and `doze doctor --look` say it too, also when doze is
-stopped.
+  is still at work two minutes before it stops it (`container/first_run.rs`).
+
+At a terminal `doze up` asks, also with `-y`, and Enter changes nothing. Everywhere else, in the app, with `--json`, for a
+client's connection and for `wake` and `restart`, it is a failure with those words. `doze status`, `doze why` and `doze doctor --look` say it too, also when doze is
+stopped. One that somebody else started on a half made volume is awake, and `doze status` says beside it what it runs on.
 
 `down`, `sleep`, `off` and `restart` say it before they cut a first start short.
 

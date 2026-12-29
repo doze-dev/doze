@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use super::super::reset_tests::*;
-use super::super::unfinished::Unfinished;
+use super::super::unfinished::{OUTSIDE, Unfinished};
 use super::*;
 use doze_containers_client::fake::FakeEngine;
 use serde_json::{Value, json};
@@ -185,7 +185,7 @@ fn one_that_a_killed_daemon_left_is_finished_when_that_is_sure() {
 
 /// Stopped at once it would leave a part of a set-up.
 #[test]
-fn one_at_work_has_time_to_finish_and_that_is_said_once() {
+fn one_at_work_has_time_to_finish_and_that_is_said() {
     let s = Scratch::new("fr-waits");
     let p = began(&s);
     let at_work = on(

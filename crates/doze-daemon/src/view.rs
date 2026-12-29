@@ -138,6 +138,16 @@ pub(crate) fn snapshot(
         if let Some(p) = containers.iter().find(|p| p.want().block == i.name) {
             followed(&mut v, i, &p.said());
             v.pulling = p.pulls();
+            // One that is late says what is missing itself.
+            let first = || p.first_start_said().filter(|_| v.checks.is_empty());
+            if let Some(name) = first().filter(|_| p.seen() == crate::container::Seen::Awake) {
+                v.checks.push(doze_control::CheckView {
+                    id: "first_start".into(),
+                    name,
+                    status: "warn".into(),
+                    ..Default::default()
+                });
+            }
             for shut in p.unopened() {
                 let its = v.ports.iter_mut().find(|port| port.name == shut.name);
                 its.into_iter().for_each(|port| port.unopened = shut.inside);

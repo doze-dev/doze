@@ -201,11 +201,12 @@ fn a_refusal_names_what_happened_then_every_way_out() {
         "the first start of db was not finished: it was stopped before it was ready"
     );
     assert!(
-        lines[1].starts_with("fix: `doze reset db` deletes"),
+        lines[1].starts_with("fix: `doze backup db` keeps a copy"),
         "{why}"
     );
-    assert!(lines[1].contains("doze backup db"), "{why}");
-    assert!(lines[1].contains("doze up --as-is db"), "{why}");
+    // What deletes comes last: doze is not sure what is in it.
+    let at = |what: &str| why.find(what).unwrap_or_else(|| panic!("{what}: {why}"));
+    assert!(at("doze up --as-is db") < at("doze reset db"), "{why}");
     assert!(lines[2].contains("shop-db-data"), "{why}");
     let shared = told(true, cut()).refusal();
     assert!(shared.contains("`doze containers reset db`"), "{shared}");

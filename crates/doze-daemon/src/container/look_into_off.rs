@@ -20,6 +20,14 @@ impl ContainerPlanner {
         false
     }
 
+    pub(crate) fn is_copied(&self) {}
+
+    pub(crate) fn resumes(&self, _now: bool) {}
+
+    pub(crate) fn first_start_said(&self) -> Option<String> {
+        None
+    }
+
     #[allow(clippy::unnecessary_wraps)] // WHY: as the one that writes it down
     pub(crate) fn use_as_it_is(&self) -> Result<(), String> {
         Ok(())

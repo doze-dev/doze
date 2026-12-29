@@ -30,6 +30,15 @@ use super::Want;
 use super::request::is_shared;
 use serde::{Deserialize, Serialize};
 
+/// Why doze may miss that a first start was finished ([`Mark::missed`]).
+pub(super) const LATE: &str = "its ready check did not pass in time";
+pub(super) const OPEN: &str = "its port listened, but its ready check had not passed";
+pub(super) const SHUT: &str = "its ready check passed, but nothing outside it could reach its port";
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(super) const ALONE: &str = "doze's daemon was killed while it ran";
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(super) const OUTSIDE: &str = "it was started without doze too";
+
 /// Where an image has the scripts that run on its first start, and on no later one.
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(super) const SCRIPTS: &str = "/docker-entrypoint-initdb.d";
@@ -232,6 +241,12 @@ pub fn is_refusal(why: &str) -> bool {
     after.is_some_and(|rest| rest.contains(WAS_NOT) || rest.contains(NOT_SEEN))
 }
 
+/// Whether `happened` ([`Unfinished::happened`]) is of one that may be whole: a copy of all there is has it too.
+#[must_use]
+pub fn may_be_whole(happened: &str) -> bool {
+    happened.contains(NOT_SEEN)
+}
+
 /// How a person is told, everywhere in the same words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unfinished {
@@ -293,14 +308,24 @@ impl Unfinished {
             _ => "its volumes",
         };
         let is = match self.cut.whole {
+            true if self.cut.how == SHUT => {
+                "may be whole, with data in it, or only partly set up".to_owned()
+            }
             true => "may be whole, with data in it".to_owned(),
             false => format!(
                 "may be only partly set up, and {} would take that for all of it",
                 self.block
             ),
         };
+        // Whoever finds the mistake in the check mends it, and tries again.
+        let mended = match self.cut.how.as_str() {
+            LATE | OPEN => {
+                ". Correcting the `ready` line does not change this: say once what becomes of it"
+            }
+            _ => "",
+        };
         format!(
-            "{volume} {} {is}. Nothing was started or deleted",
+            "{volume} {} {is}. Nothing was started or deleted{mended}",
             self.volumes.join(", ")
         )
     }
@@ -324,10 +349,14 @@ impl Unfinished {
                 "{there}{as_is}, and {copy}; only if nothing in it is wanted, `{reset}` deletes it and begins again"
             );
         }
-        let after = match (self.cut.failed, self.shared) {
-            (false, _) => String::new(),
-            (true, false) => format!("`doze logs {block}` says why; after correcting that, "),
-            (true, true) => {
+        if !self.cut.failed {
+            return format!(
+                "{there}{copy}, and {as_is}; `{reset}` deletes what is there and begins again"
+            );
+        }
+        let after = match self.shared {
+            false => format!("`doze logs {block}` says why; after correcting that, "),
+            true => {
                 "`doze logs <name>` in a project that uses it says why; after correcting that, "
                     .to_owned()
             }

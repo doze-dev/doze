@@ -35,7 +35,7 @@ exit 1
 stderr:
 | error[DZ0703]: db has not finished its first start: wait for it, or leave it out
 |   a copy would stop it in the middle, and nothing was stopped
-|   fix: doze logs -f db shows how far it is · doze sleep db ends it where it is, and it can then be copied
+|   fix: doze logs -f db shows how far it is; once it is ready, or its time to start is over and its port is open, it can be copied
 json exit 1
 json:
 | {
@@ -50,6 +50,6 @@ json:
 |     "notes": [
 |       "a copy would stop it in the middle, and nothing was stopped"
 |     ],
-|     "fix": "doze logs -f db shows how far it is · doze sleep db ends it where it is, and it can then be copied"
+|     "fix": "doze logs -f db shows how far it is; once it is ready, or its time to start is over and its port is open, it can be copied"
 |   }
 | }
