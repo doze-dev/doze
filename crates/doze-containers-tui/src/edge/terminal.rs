@@ -7,6 +7,7 @@
 //! ever, on a whole processor. And whatever holds a thread or a lock then, the program is over within [`LAST`].
 
 use super::keys::{Source as _, Tty};
+use super::modes;
 use ratatui_crossterm::crossterm::event::{DisableBracketedPaste, EnableBracketedPaste};
 use ratatui_crossterm::crossterm::terminal::{
     Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
@@ -14,12 +15,12 @@ use ratatui_crossterm::crossterm::terminal::{
 use ratatui_crossterm::crossterm::{cursor, execute};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::termios::{QueueSelector, tcdrain, tcflush};
-use signal_hook::consts::{SIGHUP, SIGINT, SIGKILL, SIGTERM};
+use signal_hook::consts::{SIGCONT, SIGHUP, SIGINT, SIGKILL, SIGTERM};
 use signal_hook::low_level;
 use std::io::{self, Write};
 use std::os::unix::net::UnixStream;
-use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, Once, TryLockError};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, Once, TryLockError};
 use std::time::{Duration, Instant};
 
 /// The terminal is as it was found.
@@ -38,6 +39,18 @@ const PATIENCE: Duration = Duration::from_millis(500);
 
 /// How long an end from outside may take. After it the program is ended with nothing waited for.
 const LAST: Duration = Duration::from_millis(1200);
+
+/// What the terminal does not take in is being dropped, and the thread that does so ends the program.
+static DROPS: AtomicBool = AtomicBool::new(false);
+/// How long what is still being written then is dropped.
+const REST: Duration = Duration::from_millis(200);
+
+/// Whether the program was stopped (Ctrl-Z from outside, `kill -STOP`) and goes on: whoever had the terminal meanwhile
+/// has set it to its own ways.
+static WENT_ON: LazyLock<Arc<AtomicBool>> = LazyLock::new(Arc::default);
+
+/// What a program that is cut off in a shell may have left on: colours, the mouse, the arrow and number keys' other codes.
+const PLAIN: &[u8] = b"\x1b[0m\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1l\x1b>";
 
 /// The view's hold on the terminal; dropping it gives the terminal back.
 pub(super) struct Screen(());
@@ -69,15 +82,25 @@ impl Screen {
         let done = shell();
         let _writing = writing();
         STANDS.store(DRAWN, Ordering::SeqCst);
-        let _ = execute!(
-            io::stdout(),
-            EnterAlternateScreen,
-            EnableBracketedPaste,
-            Clear(ClearType::All),
-            cursor::Hide
-        );
+        let _ = io::stdout().write_all(PLAIN);
+        let _ = take_view(&mut io::stdout());
+        modes::forget();
         done
     }
+}
+
+/// Takes the terminal again after the program was stopped and goes on. What was typed meanwhile was not for the view.
+pub(super) fn again() {
+    WENT_ON.store(false, Ordering::SeqCst);
+    // Once more from the start: raw is only set when it is not thought to be on.
+    let _ = disable_raw_mode();
+    let _ = enable_raw_mode();
+    let _ = tcflush(io::stdin(), QueueSelector::IFlush);
+    if STANDS.load(Ordering::SeqCst) != DRAWN {
+        return;
+    }
+    let _writing = writing();
+    let _ = take_view(&mut io::stdout());
 }
 
 impl Drop for Screen {
@@ -104,6 +127,16 @@ fn writing_soon() -> Option<MutexGuard<'static, ()>> {
             Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(5)),
         }
     }
+}
+
+fn take_view(out: &mut impl Write) -> io::Result<()> {
+    execute!(
+        out,
+        EnterAlternateScreen,
+        EnableBracketedPaste,
+        Clear(ClearType::All),
+        cursor::Hide
+    )
 }
 
 fn leave_view(out: &mut impl Write) -> io::Result<()> {
@@ -141,7 +174,12 @@ fn give_back() -> Option<MutexGuard<'static, ()>> {
     match STANDS.swap(FREE, Ordering::SeqCst) {
         DRAWN => drop(leave_view(&mut said)),
         // It is on the person's own screen already; what follows starts a line of its own.
+        // Unless a program in the shell has it on another one.
         LENT => {
+            said.extend_from_slice(PLAIN);
+            if modes::elsewhere() {
+                let _ = execute!(said, LeaveAlternateScreen);
+            }
             let _ = execute!(said, DisableBracketedPaste, cursor::Show);
             said.extend_from_slice(b"\r\n");
         }
@@ -169,6 +207,7 @@ fn watch() -> io::Result<()> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     if !*watched {
+        signal_hook::flag::register(SIGCONT, Arc::clone(&WENT_ON))?;
         end_from_outside()?;
         *watched = true;
     }
@@ -219,6 +258,51 @@ fn end(signal: i32) -> ! {
     std::process::abort()
 }
 
+/// Drops what the terminal has not taken in, until nothing is written any more. A write that waited for room goes on as
+/// soon as there is some, and would fill it once more behind a single drop. What keeps further writes off is given back.
+fn drop_output() -> Option<MutexGuard<'static, ()>> {
+    let until = Instant::now() + REST;
+    let held = loop {
+        let _ = tcflush(io::stdout(), QueueSelector::OFlush);
+        match WRITING.try_lock() {
+            Ok(held) => break Some(held),
+            Err(TryLockError::Poisoned(held)) => break Some(held.into_inner()),
+            Err(TryLockError::WouldBlock) if Instant::now() >= until => break None,
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(1)),
+        }
+    };
+    let _ = tcflush(io::stdout(), QueueSelector::OFlush);
+    held
+}
+
+/// Ends the program as the hang-up does when `e` came of a terminal that is gone: whoever opened the view would say the
+/// error on that terminal, and fail at that too. Not every such error says so: its size may be what was asked for.
+pub(super) fn end_if_gone(e: &io::Error) {
+    use rustix::io::Errno;
+    let of = e.raw_os_error();
+    let says_so = [Errno::IO, Errno::NXIO, Errno::PIPE]
+        .iter()
+        .any(|g| Some(g.raw_os_error()) == of);
+    if says_so || is_gone() {
+        end(SIGHUP);
+    }
+}
+
+/// Whether the terminal's other end is closed.
+pub(super) fn is_gone() -> bool {
+    let stdin = io::stdin();
+    let mut fds = [PollFd::new(&stdin, PollFlags::HUP)];
+    let at_once = Timespec::default();
+    let asked = poll(&mut fds, Some(&at_once)).is_ok();
+    let [now] = fds.map(|f| f.revents());
+    asked && now.intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL)
+}
+
+/// Whether the program was stopped and goes on, and the terminal was not taken again since.
+pub(super) fn goes_on() -> bool {
+    WENT_ON.load(Ordering::SeqCst)
+}
+
 /// A thread that sleeps until the program is ended from outside: it gives the terminal back and ends the program.
 fn end_from_outside() -> io::Result<()> {
     let terminal = Tty::open()?;
@@ -240,7 +324,8 @@ fn end_from_outside() -> io::Result<()> {
         };
         let _ = std::thread::Builder::new().spawn(move || {
             std::thread::sleep(LAST);
-            let _ = tcflush(io::stdout(), QueueSelector::OFlush);
+            DROPS.store(true, Ordering::SeqCst);
+            let _held = drop_output();
             end(signal);
         });
         // There is nothing to give a terminal back to that is gone.
@@ -248,6 +333,10 @@ fn end_from_outside() -> io::Result<()> {
         // What was written is taken in first. macOS does not let a program go before that, however it ends, so that
         // a terminal which takes nothing in would keep it for good: the thread above drops what is left.
         let _ = tcdrain(io::stdout());
+        // Taken in, or dropped for a write that goes on at once: that is not yet the end of it.
+        while DROPS.load(Ordering::SeqCst) {
+            std::thread::park();
+        }
         end(signal);
     });
     Ok(())

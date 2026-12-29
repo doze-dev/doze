@@ -36,6 +36,31 @@ pub fn waking(c: &Container) -> Line {
     )
 }
 
+/// Said when the shell takes a moment to open: the way back.
+#[must_use]
+pub fn opening(c: &Container) -> Line {
+    Line::new().dim(format!(
+        "opening a shell in {} · ctrl-c goes back to the list",
+        c.name
+    ))
+}
+
+/// Said on the terminal when the engine has not answered for long, before the shell opens or while it runs.
+#[must_use]
+pub fn silent() -> Line {
+    let l = Line::new().span(Tone::Warn, "the engine does not answer");
+    l.dim(" · ctrl-c goes back to the list")
+}
+
+/// Said in the list after a shell that was left because nothing answered.
+#[must_use]
+pub fn left_silent(c: &Container) -> String {
+    format!(
+        "the engine does not answer: the shell in {} was left",
+        c.name
+    )
+}
+
 /// `● awake`, and after it the wake as it is said everywhere, when the shell woke the container.
 #[must_use]
 pub fn awake(woke: Option<Line>) -> Line {

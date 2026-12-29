@@ -5,12 +5,14 @@
 //! nothing would change by time alone, and the key reader sleeps until a key, a resize or its stop ([`keys`]), so an
 //! idle view costs a wake-up a minute.
 
+mod carry;
 mod clip;
 mod engine;
 mod files;
 mod inbox;
 mod keys;
 mod logs;
+mod modes;
 mod shelf;
 mod shell;
 mod terminal;
@@ -99,20 +101,40 @@ pub fn run(o: &Options) -> io::Result<()> {
         terminal: Terminal::new(CrosstermBackend::new(io::stdout()))?,
         model,
         drawn: None,
+        lent: false,
         screen,
         engine,
         tx,
         rx,
     };
     let result = open.until_left();
+    if let Err(e) = &result {
+        terminal::end_if_gone(e);
+    }
     if let Some(k) = open.keys.take() {
         k.stop();
     }
     // The terminal first: the person has left.
-    let Open { screen, engine, .. } = open;
+    let Open {
+        screen,
+        engine,
+        terminal,
+        ..
+    } = open;
+    let_go(terminal);
     drop(screen);
     engine.leave();
     result.map_err(io::Error::other)
+}
+
+/// Drops `drawn_on`, which shows the cursor again and says on stderr when it cannot: that is the terminal that is gone
+/// then, and saying it there is a panic.
+fn let_go(mut drawn_on: Terminal<CrosstermBackend<io::Stdout>>) {
+    let _writing = writing();
+    if let Err(e) = drawn_on.show_cursor() {
+        terminal::end_if_gone(&e);
+        std::mem::forget(drawn_on);
+    }
 }
 
 fn read_keys(tx: &Outbox) -> io::Result<keys::Keys> {
@@ -128,6 +150,8 @@ struct Open {
     /// The key reader; none while a shell has the terminal.
     keys: Option<keys::Keys>,
     screen: Screen,
+    /// A shell has had it since the last wait.
+    lent: bool,
     engine: engine::Engine,
     tx: Outbox,
     rx: Inbox,
@@ -136,23 +160,43 @@ struct Open {
 impl Open {
     /// Draws what changed and takes in what happens, until the person leaves.
     fn until_left(&mut self) -> io::Result<()> {
+        let mut ticked = Instant::now();
         loop {
             self.draw()?;
             let drawn = Instant::now();
             self.model.size = self.terminal.size().ok().map(|s| (s.width, s.height));
             let wait = Duration::from_millis(self.model.tick_after_ms());
             let mut came = self.rx.wait(wait, drawn);
-            if came.is_empty() {
+            // Time passes too while a log never stops.
+            if came.is_empty() || ticked.elapsed() >= wait {
+                ticked = Instant::now();
                 came.push(Msg::Tick);
+            }
+            if terminal::goes_on() {
+                terminal::again();
+                self.fresh()?;
             }
             // Everything that has arrived is taken in before the one redraw; what comes meanwhile waits for the next.
             for msg in came {
+                // Typed behind the key that opened a shell: for the shell, and it is over.
+                if self.lent && matches!(msg, Msg::Key(_) | Msg::Pasted(_)) {
+                    continue;
+                }
                 self.take(msg)?;
                 if self.model.quit {
                     return Ok(());
                 }
             }
+            self.lent = false;
         }
+    }
+
+    /// Has every cell drawn again.
+    fn fresh(&mut self) -> io::Result<()> {
+        let new = Terminal::new(CrosstermBackend::new(io::stdout()))?;
+        let_go(std::mem::replace(&mut self.terminal, new));
+        self.drawn = None;
+        Ok(())
     }
 
     fn draw(&mut self) -> io::Result<()> {
@@ -203,8 +247,8 @@ impl Open {
         if let Err(why) = self.screen.lend(shell) {
             self.tell(Msg::Refused(why));
         }
-        self.terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
-        self.drawn = None;
+        self.lent = true;
+        self.fresh()?;
         self.keys = Some(read_keys(&self.tx)?);
         Ok(())
     }

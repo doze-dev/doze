@@ -7,6 +7,7 @@ use super::*;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::process::{Signal, kill_process, setsid};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
+use rustix::termios::{LocalModes, OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
 use std::fs::File;
 use std::io::{Read as _, Write as _};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -46,6 +47,22 @@ fn child_that_runs_the_view() {
             ready();
             std::thread::sleep(Duration::from_secs(60));
         }),
+        // An error that does not say that the terminal is gone, which it is; and a view that only finds out when it
+        // gives the cursor back.
+        "error" | "cursor" => {
+            let mut drawn_on = Terminal::new(CrosstermBackend::new(io::stdout())).unwrap();
+            drawn_on.hide_cursor().unwrap();
+            ready();
+            while !super::terminal::is_gone() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            if at == "cursor" {
+                let_go(drawn_on);
+            } else {
+                super::terminal::end_if_gone(&io::Error::other("no size"));
+            }
+            std::process::exit(8);
+        }
         "flood" => {
             let mut to = File::options().append(true).open(&log).unwrap();
             std::thread::spawn(move || {
@@ -56,8 +73,11 @@ fn child_that_runs_the_view() {
         }
         _ => {}
     }
-    let done = run(&Options {
-        socket: "/nonexistent/doze.sock".into(),
+    let options = Options {
+        socket: match at.as_str() {
+            "asked" | "carried" => log.with_extension("sock"),
+            _ => "/nonexistent/doze.sock".into(),
+        },
         log,
         inv: Invocation::DZC,
         version: "0".into(),
@@ -67,7 +87,11 @@ fn child_that_runs_the_view() {
             ask: Arc::new(|_| Ok(())),
             tell: Arc::new(|_| {}),
         },
-    });
+    };
+    if matches!(at.as_str(), "asked" | "carried") {
+        super::shell::tests::child(&at, &options);
+    }
+    let done = run(&options);
     std::process::exit(if done.is_ok() { 7 } else { 8 });
 }
 
@@ -83,6 +107,17 @@ enum How {
     ToldFull(Signal),
 }
 
+/// Gives the terminal `wide` columns, for which the view draws all of it anew.
+fn resize(ours: &File, wide: u16) {
+    let size = Winsize {
+        ws_row: 90,
+        ws_col: wide,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    tcsetwinsize(ours, size).unwrap();
+}
+
 /// Reads what has been written to the terminal, waiting a moment for something.
 fn read_some(mut ours: &File) {
     let mut fds = [PollFd::new(ours, PollFlags::IN)];
@@ -94,18 +129,28 @@ fn read_some(mut ours: &File) {
 
 /// The view, `at` something, on a new terminal; and our end of that terminal, which is the only one.
 fn started(at: &str, own: bool, log: &std::path::Path) -> (Child, File) {
+    started_with(at, own, log, |_| {})
+}
+
+/// The same; `before` gets the terminal as the view finds it.
+fn started_with(
+    at: &str,
+    own: bool,
+    log: &std::path::Path,
+    before: impl FnOnce(&File),
+) -> (Child, File) {
     let ours = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
     rustix::io::fcntl_setfd(&ours, rustix::io::FdFlags::CLOEXEC).unwrap();
     grantpt(&ours).unwrap();
     unlockpt(&ours).unwrap();
     let name = ptsname(&ours, Vec::new()).unwrap();
-    let open = || {
-        let tty = File::options()
-            .read(true)
-            .write(true)
-            .open(name.to_str().unwrap());
-        Stdio::from(tty.unwrap())
+    let file = || {
+        let mut tty = File::options();
+        tty.read(true).write(true);
+        tty.open(name.to_str().unwrap()).unwrap()
     };
+    before(&file());
+    let open = || Stdio::from(file());
     let mut command = Command::new(std::env::current_exe().unwrap());
     command
         .args([
@@ -165,7 +210,7 @@ fn ended(at: &str, own: bool, how: How) -> ExitStatus {
     std::fs::write(&log, "").unwrap();
     let (mut child, mut ours) = started(at, own, &log);
     let ready = match at {
-        "shell" | "stuck" => "READY",
+        "shell" | "stuck" | "error" | "cursor" => "READY",
         _ => "\x1b[?1049h",
     };
     let (mut wrote, mut buf) = (Vec::new(), [0u8; 4096]);
@@ -179,7 +224,12 @@ fn ended(at: &str, own: bool, how: How) -> ExitStatus {
     // It draws, sleeps or is stuck by now; what it writes meanwhile is read, or not.
     let full = matches!(how, How::ClosedFull | How::ToldFull(_));
     let stop = Instant::now() + Duration::from_millis(300);
+    let mut wide = 200;
     while Instant::now() < stop {
+        if at == "resized" {
+            wide = 390 - wide;
+            resize(&ours, wide);
+        }
         if full {
             std::thread::sleep(Duration::from_millis(20));
         } else {
@@ -232,11 +282,23 @@ fn a_terminal_that_goes_away_ends_the_program() {
         for own in [false, true] {
             for how in [How::Closed, How::ClosedFull] {
                 let status = ended(at, own, how);
-                // Or the write that found it gone was first, which ends the view as well.
-                let over = status.signal() == Some(1) || status.code() == Some(8);
-                assert!(over, "{at}, own {own}, {how:?}: {status}");
+                // Also when a write found it gone first: an error would be said on the terminal that is gone.
+                assert_eq!(
+                    status.signal(),
+                    Some(1),
+                    "{at}, own {own}, {how:?}: {status}"
+                );
             }
         }
+    }
+}
+
+#[test]
+fn an_error_of_a_terminal_that_is_gone_is_said_to_nobody() {
+    use std::os::unix::process::ExitStatusExt as _;
+    for at in ["error", "cursor"] {
+        let status = ended(at, false, How::Closed);
+        assert_eq!(status.signal(), Some(1), "{at}: {status}");
     }
 }
 
@@ -248,7 +310,82 @@ fn a_signal_ends_the_program_whatever_it_is_at() {
             let status = ended(at, true, How::Told(signal));
             assert_eq!(status.signal(), Some(number), "{at}: {status}");
         }
-        let status = ended(at, true, How::ToldFull(Signal::TERM));
-        assert_eq!(status.signal(), Some(15), "{at}, not read: {status}");
     }
+    // Half a frame is written, and its other half waits for room.
+    for at in AT_WHAT.into_iter().chain(["resized"]) {
+        for (signal, number) in [(Signal::TERM, 15), (Signal::HUP, 1)] {
+            let status = ended(at, true, How::ToldFull(signal));
+            assert_eq!(status.signal(), Some(number), "{at}, not read: {status}");
+        }
+    }
+}
+
+/// Reads what is written to the terminal until `what` is.
+fn until(mut ours: &File, what: &str) {
+    let (mut wrote, mut buf) = (Vec::new(), [0u8; 4096]);
+    let from = Instant::now();
+    while !String::from_utf8_lossy(&wrote).contains(what) {
+        let mut fds = [PollFd::new(ours, PollFlags::IN)];
+        let bound = Timespec::try_from(Duration::from_millis(50)).unwrap();
+        if matches!(poll(&mut fds, Some(&bound)), Ok(1..)) {
+            let n = ours.read(&mut buf).unwrap();
+            wrote.extend_from_slice(buf.get(..n).unwrap());
+        }
+        let late = from.elapsed() > Duration::from_secs(20);
+        assert!(
+            !late,
+            "no {what:?} in {:?}",
+            String::from_utf8_lossy(&wrote)
+        );
+    }
+}
+
+/// An engine that does not answer keeps nobody in the shell it was asked for, nor in one that was there before.
+#[test]
+fn ctrl_c_goes_back_from_a_shell_that_nothing_answers() {
+    for at in ["asked", "carried"] {
+        let _one = one_at_a_time();
+        let log = std::env::temp_dir().join(format!("doze-{at}-{}", std::process::id()));
+        std::fs::write(&log, "").unwrap();
+        let (mut child, mut ours) = started(at, true, &log);
+        if at == "carried" {
+            until(&ours, "ctrl-d leaves the shell");
+            // The first one is the shell's.
+            ours.write_all(b"\x03").unwrap();
+        }
+        until(&ours, "ctrl-c goes back to the list");
+        ours.write_all(b"ls\r\x03").unwrap();
+        let status = over(&mut child, Some(&ours), at);
+        for file in [log.with_extension("sock"), log] {
+            let _ = std::fs::remove_file(file);
+        }
+        assert_eq!(status.code(), Some(7), "{at}: {status}");
+    }
+}
+
+/// What a program that was stopped finds when it goes on: a terminal that reads whole lines, with the shell's words on
+/// it. The view takes it again, draws all of itself, and its keys work.
+#[test]
+fn a_view_that_was_stopped_takes_the_terminal_again() {
+    let _one = one_at_a_time();
+    let log = std::env::temp_dir().join(format!("doze-cont-{}", std::process::id()));
+    std::fs::write(&log, "").unwrap();
+    let mut found = None;
+    let (mut child, mut ours) = started_with("list", true, &log, |tty| {
+        found = Some(tcgetattr(tty).unwrap());
+    });
+    resize(&ours, 100);
+    until(&ours, "dzc");
+    tcsetattr(&ours, OptionalActions::Now, &found.unwrap()).unwrap();
+    kill_process(rustix::process::Pid::from_child(&child), Signal::CONT).unwrap();
+    until(&ours, "\x1b[?1049h");
+    let raw = !tcgetattr(&ours)
+        .unwrap()
+        .local_modes
+        .contains(LocalModes::ICANON);
+    ours.write_all(b"q").unwrap();
+    let status = over(&mut child, Some(&ours), "a key after it went on");
+    let _ = std::fs::remove_file(log);
+    assert!(raw);
+    assert_eq!(status.code(), Some(7), "{status}");
 }

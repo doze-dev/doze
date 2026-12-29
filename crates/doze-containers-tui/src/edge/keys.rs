@@ -4,9 +4,12 @@
 //! which parses the bytes and keeps the window's size: the reader only decides when to ask it.
 
 use super::inbox::Outbox;
+use super::terminal::goes_on;
 use crate::msg::{Key, Msg};
 use ratatui_crossterm::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use rustix::event::{PollFd, PollFlags, poll};
+use signal_hook::consts::{SIGCONT, SIGWINCH};
+use signal_hook::low_level::{pipe, unregister};
 use std::io::{self, IsTerminal, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
@@ -70,6 +73,9 @@ impl Source for Tty {
     }
 }
 
+/// Ctrl-C as the terminal gives it.
+pub(super) const INTERRUPT: u8 = 3;
+
 /// How long the reader waits before it asks once more for what it is not told.
 const PAUSE: Duration = Duration::from_millis(50);
 
@@ -86,16 +92,19 @@ impl Keys {
         let (wake, woken) = UnixStream::pair()?;
         wake.set_nonblocking(true)?;
         woken.set_nonblocking(true)?;
-        // A change of window size writes to the wake socket (signal-hook writes from the handler, without blocking).
-        let winch = signal_hook::low_level::pipe::register(
-            signal_hook::consts::SIGWINCH,
-            wake.try_clone()?,
-        )?;
+        // A change of window size writes to the wake socket (signal-hook writes from the handler, without blocking),
+        // and so does the program going on after it was stopped.
+        let mut told = Vec::new();
+        for signal in [SIGWINCH, SIGCONT] {
+            told.push(pipe::register(signal, wake.try_clone()?)?);
+        }
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = Arc::clone(&stop);
         let thread = std::thread::spawn(move || {
             read(source, &woken, &stopped, &tx);
-            signal_hook::low_level::unregister(winch);
+            for signal in told {
+                unregister(signal);
+            }
         });
         Ok(Self { stop, wake, thread })
     }
@@ -145,6 +154,10 @@ fn read(mut source: impl Source, woken: &UnixStream, stop: &AtomicBool, tx: &Out
         if woke {
             let mut sink = [0u8; 64];
             while matches!((&*woken).read(&mut sink), Ok(n) if n > 0) {}
+            // The loop takes the terminal again; it draws as after a resize.
+            if goes_on() && tx.send(Msg::Resize).is_err() {
+                return;
+            }
         }
         // A terminal that has gone is not read once more: crossterm would read its end for ever. `terminal` ends the
         // program then, also when it goes while crossterm reads.
