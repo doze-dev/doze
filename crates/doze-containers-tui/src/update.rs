@@ -47,7 +47,7 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
                 logs.read_again();
             }
         }
-        Msg::LogLines { id, lines } => log_lines(&mut m, &id, lines),
+        Msg::LogLines { id, lines, skipped } => log_lines(&mut m, &id, lines, skipped),
         // Lines read for a container the person has since moved off answer nothing on screen: kept, they would
         // stand in for the selected one's, which would then read as having written nothing.
         Msg::WhyLines { id, lines } => {
@@ -357,11 +357,12 @@ fn on_event(m: &mut Model, event: Event, cmds: &mut Vec<Cmd>) {
 
 /// Lines of container `id`'s log: into the log on screen when it is that container's, else into the log of the
 /// group whose screen reads it.
-fn log_lines(m: &mut Model, id: &str, lines: Vec<String>) {
+fn log_lines(m: &mut Model, id: &str, lines: Vec<String>, skipped: usize) {
     if let Some(logs) = m.logs.as_mut().filter(|l| l.id == id) {
+        logs.skip(skipped);
         logs.add(lines);
     } else {
-        crate::stack::log_lines(m, id, lines);
+        crate::stack::log_lines(m, id, lines, skipped);
     }
 }
 

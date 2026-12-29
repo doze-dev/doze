@@ -8,6 +8,7 @@ use support::*;
 
 fn lines(id_of: &str, text: &[&str]) -> Msg {
     Msg::LogLines {
+        skipped: 0,
         id: id(id_of),
         lines: text.iter().map(|s| (*s).to_owned()).collect(),
     }
@@ -103,6 +104,7 @@ fn board_05_moving_in_a_log() {
     run.keys("l");
     let many: Vec<String> = (1..=30).map(|n| format!("line {n}")).collect();
     run.send(Msg::LogLines {
+        skipped: 0,
         id: id("shop-api-1"),
         lines: many,
     });
@@ -140,6 +142,7 @@ fn board_05_moving_in_a_log() {
     );
     let long = "x".repeat(50) + "END";
     run.send(Msg::LogLines {
+        skipped: 0,
         id: id("shop-api-1"),
         lines: vec![long],
     });
@@ -152,6 +155,7 @@ fn board_05_moving_in_a_log() {
     // Only the last 2,000 lines are kept.
     let flood: Vec<String> = (0..2500).map(|n| format!("f{n}")).collect();
     run.send(Msg::LogLines {
+        skipped: 0,
         id: id("shop-api-1"),
         lines: flood,
     });
@@ -335,7 +339,11 @@ fn a_search_steps_from_match_to_match_among_all_the_lines() {
 fn numbered(from: usize, to: usize) -> Msg {
     let lines = (from..=to).map(|n| format!("line {n}")).collect();
     let id = id("shop-api-1");
-    Msg::LogLines { id, lines }
+    Msg::LogLines {
+        skipped: 0,
+        id,
+        lines,
+    }
 }
 
 /// A paused log stays on what is read however much is written meanwhile, says how much that was, holds no more than
@@ -405,4 +413,32 @@ fn a_short_pause_ends_with_what_is_here() {
     assert_eq!(run.asked.len(), asked, "{:?}", run.asked);
     run.keys("f");
     assert!(matches!(run.asked[asked..], [Cmd::Logs { .. }]));
+}
+
+/// Lines that came faster than they can be drawn are let go before they get here: the log says how many, and one that
+/// is paused keeps nothing after them, for it would stand where they belong.
+#[test]
+fn lines_that_came_too_fast_are_counted() {
+    let mut run = Run::opened(awake(), containers());
+    run.keys("l");
+    let fast = |text: &[&str], skipped| match lines("shop-api-1", text) {
+        Msg::LogLines { id, lines, .. } => Msg::LogLines { id, lines, skipped },
+        other => other,
+    };
+    run.send(fast(&["one", "two"], 0));
+    assert!(!run.text(100, 9).contains("too fast"));
+    run.send(fast(&["three"], 1_204_331));
+    let text = run.text(100, 9);
+    assert!(
+        text.contains("following · 3 lines kept · 1,204,331 too fast to show"),
+        "{text}"
+    );
+    run.keys("f");
+    run.send(fast(&["four"], 0));
+    run.send(fast(&["nine"], 4));
+    let text = run.text(100, 9);
+    assert!(text.contains("paused · 6 new lines"), "{text}");
+    assert!(text.contains("four") && !text.contains("nine"), "{text}");
+    // Following again reads the log anew, and what was let go before is of the reading before.
+    assert!(run.text(60, 9).contains("paused"));
 }

@@ -7,7 +7,7 @@ use crate::screens::Screen;
 use doze_containers_client::control::ContainerPhase;
 use doze_containers_view::logs as words;
 use ratatui_core::layout::Rect;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
 /// The id the engine's own log is read under: no container has it.
 pub(crate) const ENGINE: &str = "";
@@ -37,6 +37,8 @@ pub struct Logs {
     pub(crate) came: usize,
     /// How many of those are not kept: there is no more room under what is being read.
     pub(crate) missed: usize,
+    /// How many lines came too fast to be drawn and were let go before they got here.
+    pub(crate) skipped: usize,
     /// Its container ran again while it was paused: what it wrote since is read when it is followed again.
     pub(crate) behind: bool,
     /// The log is about to be read again from its kept end: what comes next takes the place of what is here.
@@ -63,14 +65,34 @@ impl Logs {
             said: None,
             came: 0,
             missed: 0,
+            skipped: 0,
             behind: false,
             replaced: false,
         }
     }
 
-    /// Whether a line more would take the place of one kept while the person reads: none does.
-    fn full(&self) -> bool {
-        !self.following && self.lines.len() >= words::KEPT + HELD
+    /// How many lines more are kept under what the person reads: none takes the place of one there, and none after one
+    /// that was not kept, which would stand where that one belongs.
+    fn room(&self) -> usize {
+        match self.missed {
+            0 => (words::KEPT + HELD).saturating_sub(self.lines.len()),
+            _ => 0,
+        }
+    }
+
+    /// `n` lines were let go before they got here. Of a log that is followed they are older than all that is kept of
+    /// it, in one that is paused they are missing under what is read.
+    pub(crate) fn skip(&mut self, n: usize) {
+        // They belong to the reading that begins, not to the one whose lines stand here.
+        if n > 0 && std::mem::take(&mut self.replaced) {
+            self.forget();
+        }
+        if self.following {
+            self.skipped += n;
+        } else {
+            self.came += n;
+            self.missed += n;
+        }
     }
 
     /// Drops the oldest lines over what is kept of a log that is followed.
@@ -179,7 +201,7 @@ impl Logs {
             self.forget();
         }
         if !self.following {
-            let room = (words::KEPT + HELD).saturating_sub(self.lines.len());
+            let room = self.room();
             self.came += lines.len();
             self.missed += lines.len().saturating_sub(room);
             lines.truncate(room);
@@ -363,12 +385,32 @@ impl Logs {
         self.up = 0;
         self.came = 0;
         self.missed = 0;
+        self.skipped = 0;
     }
 
-    /// The time the engine stamped a kept line with, as it was sent (RFC 3339 in UTC, which orders as text).
-    fn stamp(line: &str) -> Option<&str> {
-        let stamp = line.split_once(' ').map(|(stamp, _)| stamp)?;
-        words::stamped(line, None).0.map(|_| stamp)
+    /// Where a line of the time `stamp` belongs: behind all that are as old. A line without a time goes to the end: it
+    /// came now.
+    fn place(&self, stamp: Option<&str>) -> usize {
+        let last = self.lines.back().and_then(|l| words::stamp(l));
+        match stamp {
+            Some(stamp) if last.is_some_and(|last| last > stamp) => self
+                .lines
+                .partition_point(|kept| words::stamp(kept).is_none_or(|k| k <= stamp)),
+            _ => self.lines.len(),
+        }
+    }
+
+    /// The kept lines that are as young as the oldest of `lines` or younger: what of `lines` is there already is one of
+    /// them. Many lines have one time, which a program that writes a lot gets for each piece of it.
+    fn not_older(&self, lines: &[String]) -> HashSet<String> {
+        let Some(oldest) = lines.iter().filter_map(|l| words::stamp(l)).min() else {
+            return HashSet::new();
+        };
+        let kept = self.lines.iter().rev();
+        kept.take_while(|l| words::stamp(l).is_none_or(|s| s >= oldest))
+            .filter(|l| words::stamp(l).is_some())
+            .cloned()
+            .collect()
     }
 
     /// Lines of one member of a group, into the log of all of them: each where its time puts it, with `service` in
@@ -377,26 +419,19 @@ impl Logs {
     pub(crate) fn merge(&mut self, service: &str, width: usize, lines: Vec<String>) {
         let want = self.search.text.to_lowercase();
         let all = want.is_empty() || self.mark.is_some();
+        let there = self.not_older(&lines);
         for raw in lines {
-            let stamp = Logs::stamp(&raw);
+            let stamp = words::stamp(&raw);
             let text = stamp.map_or(raw.as_str(), |s| raw.get(s.len() + 1..).unwrap_or_default());
             let line = doze_containers_view::top::stack::merged(stamp, service, width, text);
-            // A line without a time goes to the end: it came now.
-            let at = match stamp {
-                Some(stamp) => self
-                    .lines
-                    .partition_point(|kept| Logs::stamp(kept).is_none_or(|k| k <= stamp)),
-                None => self.lines.len(),
-            };
-            let same_time = |kept: &String| stamp.is_some() && Logs::stamp(kept) == stamp;
-            let before = self.lines.iter().take(at).rev();
-            if before.take_while(|k| same_time(k)).any(|k| *k == line) {
+            if there.contains(&line) {
                 continue;
             }
+            let at = self.place(stamp);
             if at == 0 && self.lines.len() >= words::KEPT {
                 continue;
             }
-            if self.full() {
+            if !self.following && self.room() == 0 {
                 self.came += 1;
                 self.missed += 1;
                 continue;

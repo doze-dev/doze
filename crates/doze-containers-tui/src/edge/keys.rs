@@ -3,6 +3,7 @@
 //! wake socket) and for its stop (a byte written there by [`Keys::stop`]). What woke it is read through crossterm,
 //! which parses the bytes and keeps the window's size: the reader only decides when to ask it.
 
+use super::inbox::Outbox;
 use crate::msg::{Key, Msg};
 use ratatui_crossterm::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use rustix::event::{PollFd, PollFlags, poll};
@@ -11,7 +12,6 @@ use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Sender;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -19,8 +19,9 @@ use std::time::Duration;
 pub(super) trait Source: Send + 'static {
     /// What `poll` waits on.
     fn fd(&self) -> BorrowedFd<'_>;
-    /// Sends every message that has arrived, without waiting. `Err` when the source has gone or the loop has.
-    fn take(&mut self, tx: &Sender<Msg>) -> Result<(), ()>;
+    /// Sends every message that has arrived, without waiting; whether there was anything. `Err` when the source has
+    /// gone or the loop has.
+    fn take(&mut self, tx: &Outbox) -> Result<bool, ()>;
 }
 
 /// The terminal the view runs in, read by crossterm: standard input when it is the terminal, else `/dev/tty` (as
@@ -48,7 +49,8 @@ impl Source for Tty {
         }
     }
 
-    fn take(&mut self, tx: &Sender<Msg>) -> Result<(), ()> {
+    fn take(&mut self, tx: &Outbox) -> Result<bool, ()> {
+        let mut some = false;
         // Everything crossterm holds or can read now; a resize it was told of arrives here too.
         while event::poll(Duration::ZERO).map_err(|_| ())? {
             let msg = match event::read().map_err(|_| ())? {
@@ -60,12 +62,16 @@ impl Source for Tty {
                 _ => None,
             };
             if let Some(m) = msg {
-                tx.send(m).map_err(|_| ())?;
+                tx.send(m)?;
             }
+            some = true;
         }
-        Ok(())
+        Ok(some)
     }
 }
+
+/// How long the reader waits before it asks once more for what it is not told.
+const PAUSE: Duration = Duration::from_millis(50);
 
 /// A running key reader; [`Keys::stop`] ends it.
 pub(super) struct Keys {
@@ -76,7 +82,7 @@ pub(super) struct Keys {
 
 impl Keys {
     /// Starts reading `source` on a thread of its own, sending what arrives to `tx`.
-    pub(super) fn start(source: impl Source, tx: Sender<Msg>) -> io::Result<Self> {
+    pub(super) fn start(source: impl Source, tx: Outbox) -> io::Result<Self> {
         let (wake, woken) = UnixStream::pair()?;
         wake.set_nonblocking(true)?;
         woken.set_nonblocking(true)?;
@@ -104,10 +110,19 @@ impl Keys {
 }
 
 /// The reader's loop: take what has arrived, sleep until something might have, until stopped or gone.
-fn read(mut source: impl Source, woken: &UnixStream, stop: &AtomicBool, tx: &Sender<Msg>) {
+fn read(mut source: impl Source, woken: &UnixStream, stop: &AtomicBool, tx: &Outbox) {
+    // How often in a row there was something and it was not told: half of a key's bytes, or a parser that missed them.
+    let (mut there, mut untold) = (false, 0);
     loop {
-        if stop.load(Ordering::Acquire) || source.take(tx).is_err() {
+        if stop.load(Ordering::Acquire) {
             return;
+        }
+        match source.take(tx) {
+            Ok(some) => untold = if there && !some { untold + 1 } else { 0 },
+            Err(()) => return,
+        }
+        if untold > 3 {
+            std::thread::sleep(PAUSE);
         }
         let (gone, woke) = {
             let fd = source.fd();
@@ -120,6 +135,7 @@ fn read(mut source: impl Source, woken: &UnixStream, stop: &AtomicBool, tx: &Sen
                 Err(_) => return,
             }
             let [tty, wake] = fds;
+            there = tty.revents().contains(PollFlags::IN);
             (
                 tty.revents()
                     .intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL),

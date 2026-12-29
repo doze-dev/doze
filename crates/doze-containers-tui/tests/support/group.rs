@@ -65,6 +65,7 @@ pub(crate) fn kind() -> GroupKind {
 pub(crate) fn lines(run: &mut Run, name: &str, lines: &[&str]) {
     let lines = lines.iter().map(|l| (*l).to_owned()).collect();
     run.send(Msg::LogLines {
+        skipped: 0,
         id: id(name),
         lines,
     });

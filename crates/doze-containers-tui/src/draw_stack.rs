@@ -10,6 +10,7 @@ use crate::model::{Link, Model};
 use crate::paint::Ink;
 use crate::stack::{FileBody, Stack};
 use doze_containers_view::container::GroupKind;
+use doze_containers_view::logs as log_words;
 use doze_containers_view::text::middle;
 use doze_containers_view::top::stack::{self as words, Offers, Part};
 use doze_containers_view::top::{Column, Key, TopRow};
@@ -282,16 +283,23 @@ fn logs(m: &Model, s: &Stack, l: &Layout, pen: &mut Pen<'_>) {
     let focused = s.focus == Part::Logs;
     let found = (!s.logs.search.text.is_empty()).then(|| s.logs.found().len());
     let kept = s.logs.lines.len();
+    // What leaves the panel's edge room for its name.
+    let room = usize::from(r.width).saturating_sub(12);
     let state = match (s.logs.following, s.logs.came) {
         (false, 1..) => {
             let below = s.logs.came - s.logs.missed;
-            let said = doze_containers_view::logs::paused(s.logs.came, below, kept, found);
-            // The one that leaves the panel's edge room for its name.
-            let room = usize::from(r.width).saturating_sub(12);
+            let said = log_words::paused(s.logs.came, below, kept, found);
             let fits = said.iter().find(|s| s.chars().count() <= room);
             fits.or(said.last()).cloned().unwrap_or_default()
         }
-        _ => words::log_state(s.logs.following, kept, found),
+        _ => {
+            let state = words::log_state(s.logs.following, kept, found);
+            let fast = state.clone() + &log_words::too_fast(s.logs.skipped);
+            Some(fast)
+                .filter(|s| s.chars().count() <= room)
+                .filter(|_| s.logs.skipped > 0)
+                .unwrap_or(state)
+        }
     };
     let quiet = words::quiet(&crate::stack::quiet(m, s)).unwrap_or_default();
     titled(pen, l, r, focused, (words::LOGS, &state, &quiet));

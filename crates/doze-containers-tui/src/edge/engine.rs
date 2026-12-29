@@ -2,6 +2,7 @@
 //! (a stream holds its connection until it ends). Reading (`engine.status`, the lists, the streams) wakes nothing;
 //! `engine.wake` and `container.start` are sent only for the [`Cmd`]s a key made.
 
+use super::inbox::Outbox;
 use super::logs::Reading;
 use super::{Options, Stacks};
 use crate::msg::{Address, Cmd, Msg};
@@ -33,7 +34,7 @@ pub(super) struct Reach {
     version: String,
     inv: doze_containers_view::Invocation,
     stacks: Stacks,
-    pub(super) tx: Sender<Msg>,
+    pub(super) tx: Outbox,
     /// Which connection the streams belong to: a reconnect moves it on, and the old streams' threads end.
     round: Arc<AtomicU64>,
     /// How many times [`Cmd::Tell`] was asked: only the last one asks the stacks' daemons.
@@ -423,7 +424,7 @@ pub(super) struct Engine {
 
 impl Engine {
     /// Opens the streams; the events' reads the stored state first.
-    pub(super) fn start(o: &Options, tx: Sender<Msg>) -> Engine {
+    pub(super) fn start(o: &Options, tx: Outbox) -> Engine {
         let reach = Reach {
             socket: o.socket.clone(),
             log: o.log.clone(),

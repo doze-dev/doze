@@ -140,7 +140,7 @@ pub(crate) fn file_read(m: &mut Model, path: &str, answer: Result<String, String
 }
 
 /// Lines of the log of container `id`: merged in when it is a member being read. Whether it was.
-pub(crate) fn log_lines(m: &mut Model, id: &str, lines: Vec<String>) -> bool {
+pub(crate) fn log_lines(m: &mut Model, id: &str, lines: Vec<String>, skipped: usize) -> bool {
     let reading = |s: &&Stack| s.reading.iter().any(|r| r == id);
     let Some(kind) = m.stack.as_ref().filter(reading).map(|s| s.kind.clone()) else {
         return false;
@@ -158,6 +158,7 @@ pub(crate) fn log_lines(m: &mut Model, id: &str, lines: Vec<String>) -> bool {
         if !lines.is_empty() && !s.spoke.iter().any(|r| r == id) {
             s.spoke.push(id.to_owned());
         }
+        s.logs.skip(skipped);
         s.logs.merge(&service, width, lines);
     }
     true

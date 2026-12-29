@@ -3,9 +3,9 @@
 //! the exec; the wait is named while it lasts, and said afterwards as the engine measured it.
 
 use super::engine::Engine;
+use super::inbox::Inbox;
 use super::now_ms;
 use crate::model::Model;
-use crate::msg::Msg;
 use crate::update;
 use doze_containers_client::control::{Answer, ContainerPhase, Exec, Op};
 use doze_containers_client::{Client, LocalStream, StreamTicket};
@@ -16,7 +16,6 @@ use doze_containers_view::{Line, Tone, shell as words, top};
 use ratatui_crossterm::crossterm::terminal;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::io::{self, Read as _, Write as _};
-use std::sync::mpsc::Receiver;
 
 /// How long one wait for a key or output lasts before the window's size is looked at again.
 const BOUND: Timespec = Timespec {
@@ -53,8 +52,8 @@ fn say(color: bool, line: &Line) {
 }
 
 /// Takes in what the engine said while the loop was not looking, so the model is current.
-fn catch_up(model: &mut Model, rx: &Receiver<Msg>) {
-    while let Ok(msg) = rx.try_recv() {
+fn catch_up(model: &mut Model, rx: &Inbox) {
+    for msg in rx.now() {
         let (after, _) = update(model.clone(), msg, now_ms());
         *model = after;
     }
@@ -145,12 +144,7 @@ fn carry(client: &mut Client, ticket: &StreamTicket, stream: &LocalStream) -> Ve
 
 /// Opens a shell in container `id` on this terminal (already out of the view's screen) and returns when it ends.
 /// What could not be done is given back in words.
-pub(super) fn open(
-    engine: &Engine,
-    model: &mut Model,
-    rx: &Receiver<Msg>,
-    id: &str,
-) -> Result<(), String> {
+pub(super) fn open(engine: &Engine, model: &mut Model, rx: &Inbox, id: &str) -> Result<(), String> {
     let Some(c) = model.containers.iter().find(|c| c.id == id).cloned() else {
         return Ok(());
     };

@@ -195,6 +195,7 @@ fn board_13_a_failed_wake_in_the_header() {
     run.keys("L");
     assert_eq!(run.asked.last(), Some(&Cmd::EngineLog));
     run.send(Msg::LogLines {
+        skipped: 0,
         id: String::new(),
         lines: vec!["2026-12-06T17:00:00.000Z boot: the data disk is not APFS".into()],
     });

@@ -79,6 +79,8 @@ pub enum Msg {
         id: String,
         /// The lines, safe to draw.
         lines: Vec<String>,
+        /// How many lines before these came too fast to be drawn, and were let go.
+        skipped: usize,
     },
     /// The last lines of container `id`'s kept log, read once for why it stopped.
     WhyLines {

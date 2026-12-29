@@ -114,7 +114,13 @@ fn head(m: &Model, logs: &Logs, found: usize, pen: &mut Pen<'_>) {
     let state = said
         .or(at)
         .or_else(|| paused(logs, showing.found, &words::state(c, &showing), fits))
-        .unwrap_or_else(|| words::state(c, &showing));
+        .unwrap_or_else(|| {
+            let state = words::state(c, &showing);
+            let fast = state.clone().text(words::too_fast(logs.skipped));
+            Some(fast)
+                .filter(|l| logs.skipped > 0 && fits(l))
+                .unwrap_or(state)
+        });
     if fits(&state) {
         let x = u16::try_from(width - state.width() - 1).unwrap_or(0);
         let drawn = pen.paint.line(&state);

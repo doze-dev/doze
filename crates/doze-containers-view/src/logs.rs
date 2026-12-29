@@ -78,6 +78,12 @@ pub fn state(c: &Container, s: &Showing) -> Line {
     l.text(format!(" · {follow} · {kept}"))
 }
 
+/// After [`state`], of a container that writes faster than its log can be drawn: ` · 1,204,331 too fast to show`.
+#[must_use]
+pub fn too_fast(skipped: usize) -> String {
+    format!(" · {} too fast to show", thousands(skipped))
+}
+
 /// How a log stands that is not followed while lines came all the same, the fullest way to say it first, for the
 /// window to take the first that fits: `paused · 12,431 new lines, the first 2,000 kept below`. `below` is how many of
 /// the `came` are kept under what is read; with a search, `found` of the `kept` lines are shown.
@@ -166,6 +172,29 @@ pub fn stamped(raw: &str, offset_secs: Option<i32>) -> (Option<String>, &str) {
     let Some((stamp, rest)) = raw.split_once(' ') else {
         return (None, raw);
     };
+    let Some(utc) = second_of_day(stamp) else {
+        return (None, raw);
+    };
+    let local = (utc + i64::from(offset_secs.unwrap_or(0))).rem_euclid(86_400);
+    let time = format!(
+        "{:02}:{:02}:{:02}{}",
+        local / 3600,
+        local / 60 % 60,
+        local % 60,
+        if offset_secs.is_some() { "" } else { "Z" }
+    );
+    (Some(time), rest)
+}
+
+/// The engine's stamp in front of `raw`, as it was sent; `None` when there is none. In UTC, so stamps order as text.
+#[must_use]
+pub fn stamp(raw: &str) -> Option<&str> {
+    let (stamp, _) = raw.split_once(' ')?;
+    second_of_day(stamp).map(|_| stamp)
+}
+
+/// The second of the day in UTC that `stamp` names, when it is one of the engine's.
+fn second_of_day(stamp: &str) -> Option<i64> {
     let b = stamp.as_bytes();
     let two = |at: usize| -> Option<i64> {
         let d = stamp.get(at..at + 2)?;
@@ -179,21 +208,11 @@ pub fn stamped(raw: &str, offset_secs: Option<i32>) -> (Option<String>, &str) {
         && b.get(13) == Some(&b':')
         && b.get(16) == Some(&b':')
         && b.last() == Some(&b'Z');
-    match (shaped, two(11), two(14), two(17)) {
-        (true, Some(h), Some(m), Some(sec)) if h < 24 && m < 60 && sec < 61 => {
-            let offset = i64::from(offset_secs.unwrap_or(0));
-            let local = (h * 3600 + m * 60 + sec.min(59) + offset).rem_euclid(86_400);
-            let time = format!(
-                "{:02}:{:02}:{:02}{}",
-                local / 3600,
-                local / 60 % 60,
-                local % 60,
-                if offset_secs.is_some() { "" } else { "Z" }
-            );
-            (Some(time), rest)
-        }
-        _ => (None, raw),
+    if !shaped {
+        return None;
     }
+    let (h, m, sec) = (two(11)?, two(14)?, two(17)?);
+    (h < 24 && m < 60 && sec < 61).then_some(h * 3600 + m * 60 + sec.min(59))
 }
 
 /// A line of a container's output as it can be drawn: escape sequences (colours, cursor moves) and control

@@ -90,7 +90,9 @@ impl Reading {
         let stream = client.open(&ticket).map_err(|e| e.to_string())?;
         self.pass_on(stream, framed, round, |lines| {
             let id = id.to_owned();
-            reach.tx.send(Msg::LogLines { id, lines }).is_ok()
+            let skipped = 0;
+            let lines = Msg::LogLines { id, lines, skipped };
+            reach.tx.send(lines).is_ok()
         })
     }
 
@@ -174,7 +176,8 @@ impl Reading {
                         if lines.is_empty() {
                             continue;
                         }
-                        let send = || tx.send(Msg::LogLines { id, lines }).is_ok();
+                        let skipped = 0;
+                        let send = || tx.send(Msg::LogLines { id, lines, skipped }).is_ok();
                         if !me.give(round, send) {
                             return;
                         }
