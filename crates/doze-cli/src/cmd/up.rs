@@ -20,7 +20,7 @@ use crate::cmd::shares::{self, Agreed};
 use crate::cmd::taken_data::Decided;
 use crate::cmd::{
     dry, let_go, logs, moved_folder, moving, no_volume, old_name, remember, reread, stub,
-    taken_data, twin, verbs,
+    taken_data, turned_off, twin, verbs,
 };
 use crate::config::whole;
 use crate::ctx::Ctx;
@@ -99,11 +99,9 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     };
     let closure = starts(&cfg, &targets);
     if a.dry.dry_run {
-        let snap = snap.unwrap_or_else(|| not_running(&cfg));
-        let (what, starts) = ((&targets[..], &asked[..]), conn.is_none());
-        let plan = dry::wake_as(&moved_folder::command(a), &snap, &closure, what, starts);
-        let known = (&drift, given.as_ref(), &closure[..], &old_data);
-        return planned(ctx, notices, plan, run, known);
+        let known = (&drift, given.as_ref(), closure, &old_data);
+        let (it, named) = ((a, snap, conn.is_none()), (&targets[..], &asked[..]));
+        return planned(ctx, notices, it, run, named, known);
     }
     let agreed = shares::agree(ctx, mode, notices, &cfg, given, shares::UNTOUCHED)?;
     if agreed == Agreed::No {
@@ -133,13 +131,31 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         },
     };
     remember::remember_started(ctx, &dir);
-    let now = as_it_runs(notices, run);
-    let cfg = now.as_ref().unwrap_or(&cfg);
-    let closure = with(cfg, targets, again).unwrap_or(closure);
-    let run = (&stack, cfg);
-    let done = boot(ctx, mode, run, conn, (&closure, a.follow), lock)?;
-    no_volume::once(&stack.run_dir(), cfg, notices);
+    let what = (targets, again, closure);
+    let done = wakes(ctx, mode, notices, (a, run), (conn, lock), what)?;
     crate::after_restart::item::at_up(ctx, &dir, notices);
+    Ok(done)
+}
+
+/// Wakes `closure` in the daemon that runs now, with what a restart put to sleep (`again`), and without what is off when
+/// nothing was named.
+fn wakes(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    notices: &mut Notices,
+    (a, (stack, cfg)): (&Up, (&Stack, &Config)),
+    (conn, lock): (Connection, StackLock),
+    (targets, again, closure): (Vec<String>, Vec<String>, Vec<String>),
+) -> Outcome {
+    let now = as_it_runs(notices, (stack, cfg));
+    let cfg = now.as_ref().unwrap_or(cfg);
+    let mut closure = with(cfg, targets, again).unwrap_or(closure);
+    let plain = a.services.is_empty();
+    if let Some(snap) = stack::snapshot(&conn).ok().filter(|_| plain) {
+        closure = turned_off::without(&ctx.home, notices, (cfg, &snap), closure);
+    }
+    let done = boot(ctx, mode, (stack, cfg), conn, (&closure, a.follow), lock)?;
+    no_volume::once(&stack.run_dir(), cfg, notices);
     Ok(done)
 }
 
@@ -271,6 +287,11 @@ fn warn(
     }
 }
 
+/// Whether what is off stays so when `doze up` has brought the daemon to doze.hcl: a restart of a person's own forgets it.
+fn keeps_off(stack: &Stack, drift: &Drift) -> bool {
+    drift.differs().is_none() || crate::after_restart::runs_asleep(stack.key.dir())
+}
+
 /// What comes up when a restart put `again` to sleep: that comes up with what was asked, if doze.hcl still declares it.
 /// `None` when it put nothing to sleep.
 fn with(cfg: &Config, targets: Vec<String>, again: Vec<String>) -> Option<Vec<String>> {
@@ -302,19 +323,26 @@ fn not_running(cfg: &Config) -> Snapshot {
     }
 }
 
-/// `--dry-run`: what comes before anything wakes, in front of `plan`.
+/// `--dry-run`: what wakes, with what comes before that in front. `snap`: the stack as it runs; `starts`: it does not.
 fn planned(
     ctx: &Ctx<'_>,
     notices: &mut Notices,
-    mut plan: Plan,
+    (a, snap, starts): (&Up, Option<Snapshot>, bool),
     (stack, cfg): (&Stack, &Config),
-    (drift, given, closure, old_data): (&Drift, Option<&Yes>, &[String], &Decided),
+    (targets, asked): (&[String], &[String]),
+    (drift, given, mut closure, old_data): (&Drift, Option<&Yes>, Vec<String>, &Decided),
 ) -> Outcome {
+    let snap = snap.unwrap_or_else(|| not_running(cfg));
+    if asked.is_empty() && keeps_off(stack, drift) {
+        closure = turned_off::without(&ctx.home, notices, (cfg, &snap), closure);
+    }
+    let command = moved_folder::command(a);
+    let mut plan = dry::wake_as(&command, &snap, &closure, (targets, asked), starts);
     reread_step(&mut plan, drift);
     shares::steps(ctx, &mut plan, notices, cfg, given)?;
     moving::steps(&mut plan, stack, &old_data.starts_with(cfg))?;
     moved_folder::steps(ctx, &mut plan, cfg, old_data);
-    let_go::steps(&mut plan, cfg, closure);
+    let_go::steps(&mut plan, cfg, &closure);
     Ok(Done::ok(View::Plan(plan)))
 }
 

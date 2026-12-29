@@ -36,7 +36,9 @@ that nobody sees asleep. To look at the project, with `doze status` or in the ap
 `doze status` names the workers that wait for that.
 
 What `doze off` turned off is off again, and what `doze pin` held is pinned again: it stays awake once something wakes it.
-A `doze up` that gives the project the environment of your terminal, as below, leaves both as they are. A `doze up` after a
+A `doze up` that gives the project the environment of your terminal, as below, leaves both as they are. It starts the
+rest and passes over what is off, and what needs that, with a line for each. Only `doze up` with the name of such a block
+is refused. A `doze up` after a
 `doze down` starts without either, as ever.
 
 What `doze sleep` put to sleep, all of the project or one worker, does not wake with the first use after a restart. It is

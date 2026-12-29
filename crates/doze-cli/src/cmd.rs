@@ -64,6 +64,7 @@ pub(crate) mod task;
 mod trust;
 mod trust_hint;
 mod trust_settle;
+mod turned_off;
 mod twin;
 pub(crate) mod uninstall;
 pub(crate) mod up;
