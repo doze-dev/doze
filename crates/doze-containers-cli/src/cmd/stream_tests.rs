@@ -235,9 +235,10 @@ fn a_session_ends_with_the_terminal_it_is_on() {
 #[test]
 fn a_terminal_that_is_set_to_no_size_is_still_there() {
     let mut s = quiet("no-size", &[always("stream.resize", json!({"done": {}}))]);
-    (s.term.stdout, s.size, s.no_size_after) = (true, Some((80, 24)), 4);
+    (s.term.stdin, s.size, s.no_size_after) = (true, Some((80, 24)), 4);
+    s.typed = vec![(Duration::from_secs(5), b'x')];
     s.told = vec![(Duration::from_millis(1500), Signal::Terminate)];
-    assert_eq!(s.dzc(&["exec", "-t", "web", "x"]).0, 143);
+    assert_eq!(s.dzc(&["exec", "-it", "web", "x"]).0, 143);
     let sizes = s.asked("stream.resize").into_iter();
     assert!(sizes.map(|r| r["cols"].clone()).all(|cols| cols == 80));
 }
@@ -407,6 +408,41 @@ fn a_log_that_breaks_off_is_an_error_and_what_came_is_shown() {
     assert_eq!((code, out.as_str()), (10, "half"), "{err}");
     let said = "not all of web's output came: it ended in the middle of a piece";
     assert!(err.contains(said) && err.lines().count() == 1, "{err}");
+}
+
+/// The engine's word that a stream broke, as a frame of its own kind, as a last line on standard error, and as a last line in
+/// a terminal's output.
+#[test]
+fn a_stream_that_the_engine_says_broke_is_an_error() {
+    let said = "error[DZ0411]: web was cut off: the connection broke\n";
+    let line = "doze-containers: the connection broke";
+    for (n, last) in [json!([3, line]), json!([2, format!("{line}\n")])]
+        .iter()
+        .enumerate()
+    {
+        let frames = json!([[1, "one\n"], last]);
+        let frames =
+            json!({"on": "stream", "when": {"stream": "T1"}, "repeat": true, "frames": frames});
+        let got = logged(&format!("broke-{n}"), frames.clone());
+        assert_eq!(got, (10, "one\n".to_owned(), said.to_owned()));
+        let web = container("web", "running", json!({}));
+        let mut script = known(&web).to_vec();
+        script.push(always("container.exec", json!({"stream": "T1"})));
+        script.push(frames.to_string());
+        // 255 is the engine's own code for it.
+        let code = [0, 255][n];
+        let ended = json!({"seq": 1, "at_ms": 1, "event": "exec-exited", "stream": "T1", "exit_code": code});
+        script.push(json!({"on": "events", "repeat": true, "frames": [{"ok": {"done": {}}}, {"event": ended}]}).to_string());
+        let got = Scripted::new(&format!("broke-exec-{n}"), &script).dzc(&["exec", "web", "x"]);
+        assert_eq!(got, (126, "one\n".to_owned(), said.to_owned()));
+    }
+    let web = container("web", "running", json!({"request": {"tty": true}}));
+    let mut script = known(&web).to_vec();
+    script.push(always("container.logs", json!({"stream": "T1"})));
+    let raw = format!("one\r\n\r\n{line}\r\n");
+    script.push(json!({"on": "stream", "when": {"stream": "T1"}, "raw": raw}).to_string());
+    let (code, _, err) = Scripted::new("broke-tty", &script).dzc(&["logs", "web"]);
+    assert_eq!((code, err.as_str()), (10, said));
 }
 
 #[test]

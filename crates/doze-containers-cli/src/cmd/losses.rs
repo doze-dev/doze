@@ -68,6 +68,9 @@ mod tests {
             assert!(l.seen(), "{line}");
         }
         let mut l = Losses::default();
+        l.piece(b"doze: perhaps the last bytes of output are missing here.\r\n");
+        assert!(l.seen());
+        let mut l = Losses::default();
         l.piece(b"doze: all is well\n");
         l.feed(b"it said: 5 bytes of output are missing here. \ndoze: nothing\n");
         assert!(!l.seen());

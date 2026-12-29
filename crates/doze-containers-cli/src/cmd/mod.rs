@@ -13,6 +13,7 @@ mod ending;
 mod engine_set;
 mod env;
 mod env_file;
+mod frames;
 #[cfg(test)]
 mod ids_tests;
 mod install;

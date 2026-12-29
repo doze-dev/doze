@@ -8,6 +8,7 @@
 
 use super::Run;
 use super::begins::{Begins, PATIENCE};
+use super::frames::{self, Frames};
 use super::losses::Losses;
 use super::moment;
 use super::since::Since;
@@ -90,6 +91,8 @@ pub(crate) struct Carried {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Cut {
     Output(String),
+    /// As the engine said it.
+    Broke(String),
     Input(String),
 }
 
@@ -110,57 +113,6 @@ pub(crate) enum Next {
     Say(Line),
     /// Carries no more.
     Leave,
-}
-
-/// Docker's frames, taken apart as they come; anything that is not a frame at the start (an engine's sentence in
-/// place of a process) is passed on whole, as stderr.
-#[derive(Default)]
-struct Frames {
-    held: Vec<u8>,
-    raw: bool,
-}
-
-impl Frames {
-    fn feed(&mut self, bytes: &[u8], each: &mut impl FnMut(u8, &[u8])) {
-        if self.raw {
-            each(2, bytes);
-            return;
-        }
-        self.held.extend_from_slice(bytes);
-        loop {
-            let Some(head) = self.held.get(..8) else {
-                if self.held.first().is_some_and(|b| *b > 2) {
-                    self.raw = true;
-                    each(2, &std::mem::take(&mut self.held));
-                }
-                return;
-            };
-            if head.first().is_some_and(|b| *b > 2) || head.get(1..4) != Some(&[0, 0, 0]) {
-                self.raw = true;
-                each(2, &std::mem::take(&mut self.held));
-                return;
-            }
-            let len = head
-                .get(4..8)
-                .and_then(|b| <[u8; 4]>::try_from(b).ok())
-                .map_or(0, u32::from_be_bytes);
-            let end = 8 + usize::try_from(len).unwrap_or(usize::MAX - 8);
-            let Some(body) = self.held.get(8..end) else {
-                return;
-            };
-            each(head.first().copied().unwrap_or(1), body);
-            self.held.drain(..end);
-        }
-    }
-
-    /// The beginning of a piece whose rest never came; whether there was one.
-    fn rest(&mut self, each: &mut impl FnMut(u8, &[u8])) -> bool {
-        let held = std::mem::take(&mut self.held);
-        if let (Some(which), Some(body)) = (held.first(), held.get(8..)) {
-            each(*which, body);
-        }
-        !held.is_empty()
-    }
 }
 
 /// Lines held until whole, for `-o json`.
@@ -235,8 +187,10 @@ struct Output {
     since: Option<Since>,
     /// What the engine says is missing, for a log.
     losses: Option<Losses>,
+    /// The end of a terminal's output, where the engine's word that it broke is a line among the rest.
+    tail: Vec<u8>,
     /// Why the stream broke.
-    cut: Option<String>,
+    cut: Option<Cut>,
 }
 
 impl Output {
@@ -250,9 +204,12 @@ impl Output {
             lines,
             since,
             losses,
+            tail,
             ..
         } = self;
         if self.tty {
+            tail.extend_from_slice(bytes);
+            tail.drain(..tail.len().saturating_sub(FIRST));
             let new = since.as_mut().map(|s| s.feed(bytes));
             let new = new.as_deref().unwrap_or(bytes);
             if let Some(l) = losses {
@@ -279,8 +236,14 @@ impl Output {
         let begun = self.frames.rest(&mut |which, body| {
             let _ = write(x, lines, which, body);
         });
-        if begun && ended && self.cut.is_none() {
-            self.cut = Some("it ended in the middle of a piece".to_owned());
+        let broke = self
+            .frames
+            .broke()
+            .or_else(|| last_word(&self.tail, self.losses.is_some()));
+        let half = || "it ended in the middle of a piece".to_owned();
+        if ended && self.cut.is_none() {
+            let half = begun.then(half).map(Cut::Output);
+            self.cut = broke.map(Cut::Broke).or(half);
         }
         if let Some(rest) = self.since.as_mut().map(Since::rest) {
             let _ = write(x, &mut self.lines, 1, &rest);
@@ -289,6 +252,17 @@ impl Output {
             l.finish(x);
         }
     }
+}
+
+/// Why a terminal's output broke, if the engine's word for that is the last line of `tail`. A live stream may have the line on
+/// missing bytes after it. In a log the two are of an earlier break, and the log is whole ([`Losses`]).
+fn last_word(tail: &[u8], log: bool) -> Option<String> {
+    let text = String::from_utf8_lossy(tail);
+    let (begins, has) = verbs::MISSING_HERE;
+    let lines = text.lines().map(str::trim_end);
+    let mut said =
+        lines.filter(|l| !l.is_empty() && !(!log && l.starts_with(begins) && l.contains(has)));
+    frames::why(said.next_back()?.as_bytes())
 }
 
 /// Whether `typed` at a terminal ends a session by ctrl-p ctrl-q; `last`: the key before it.
@@ -480,7 +454,7 @@ fn turn(
 ) -> Result<bool, Over> {
     match rx.recv_timeout(TICK) {
         Ok(Err(e)) => {
-            output.cut = Some(e.to_string());
+            output.cut = Some(Cut::Output(e.to_string()));
             Err(Over::Ended)
         }
         Ok(Ok(bytes)) => match output.show(x, &bytes) {
@@ -489,7 +463,7 @@ fn turn(
             // A terminal refuses only once it has gone.
             Err(_) if x.io.term.stdout => Err(Over::Told(Signal::HangUp)),
             Err(e) => {
-                output.cut = Some(format!("it could not be written: {e}"));
+                output.cut = Some(Cut::Output(format!("it could not be written: {e}")));
                 Err(Over::Unwritten)
             }
         },
@@ -540,6 +514,7 @@ pub(crate) fn carry(
         lines: x.mode.v2.then(Lines::default),
         since: how.since,
         losses: how.reads.then(Losses::default),
+        tail: Vec::new(),
         cut: None,
     };
     let (mut size, quits) = (None, how.reads && !x.mode.quiet);
@@ -566,7 +541,7 @@ pub(crate) fn carry(
     Carried {
         came: told,
         detached: seen.detached.load(Ordering::SeqCst),
-        cut: output.cut.map(Cut::Output).or_else(sent),
+        cut: output.cut.or_else(sent),
         missing: output.losses.is_some_and(|l| l.seen()),
         first: output.first,
         over,

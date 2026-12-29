@@ -128,6 +128,7 @@ const ANSWERS_AFTER: Duration = Duration::from_secs(10);
 fn cut_off(name: &str, cut: Cut) -> Problem {
     match cut {
         Cut::Output(why) => verbs::output_cut(name, &why),
+        Cut::Broke(why) => verbs::broken_off(name, &why),
         Cut::Input(why) => verbs::input_cut(name, &why),
     }
 }
@@ -137,8 +138,14 @@ pub(super) fn whole(name: &str, code: u8, cut: Option<Cut>) -> Result<u8, Proble
     let Some(cut) = cut else {
         return Ok(code);
     };
+    // The engine's own code for a command whose stream broke.
+    let engines = matches!(cut, Cut::Broke(_)) && code == 255;
     let p = cut_off(name, cut);
-    let exit = if code == 0 { CANNOT_RUN } else { code };
+    let exit = match code {
+        0 => CANNOT_RUN,
+        _ if engines => CANNOT_RUN,
+        code => code,
+    };
     Err(Problem {
         code: Code::of(p.code.id, exit, p.code.kind),
         ..p
@@ -318,7 +325,9 @@ pub(super) fn carry_to_end(
     }
     let not_run = String::from_utf8_lossy(&carried.first);
     // The engine says why a program did not start in place of its output, and then nothing of how it ended.
-    let refused = shell::not_started(&not_run) || (!tty && carried.first.first() > Some(&2));
+    let no_frame = carried.first.get(1..4) != Some(&[0, 0, 0]);
+    let refused =
+        shell::not_started(&not_run) || (!tty && no_frame && carried.first.first() > Some(&2));
     let limit = if refused { REFUSED_WAIT } else { EXIT_WAIT };
     let came = carried
         .came
@@ -326,6 +335,7 @@ pub(super) fn carry_to_end(
     Ok(match exec_code(x, place, t, limit, &came) {
         Some(code) => whole(name, code_of(code), carried.cut)?,
         None if shell::is_missing(&not_run) => 127,
+        None if carried.cut.is_some() => whole(name, 0, carried.cut)?,
         None if !refused => {
             let p = verbs::no_reason(name, x.inv);
             return Err(Problem {
