@@ -135,7 +135,7 @@ pub(super) async fn settle_containers(
     for w in watching {
         w.abort();
     }
-    told.waits_for("what the containers engine still has up");
+    told.waits_for(crate::stopping::THE_ENGINES);
     let all = containers.now();
     let owners = crate::container::for_modules::owners(d);
     let up = crate::container::StillUp::of(&all, owners);

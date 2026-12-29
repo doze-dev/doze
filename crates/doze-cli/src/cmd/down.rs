@@ -26,6 +26,7 @@ use crate::stack::Stack;
 use crate::view::View;
 use doze_config::Config;
 use doze_control::{InstanceView, Snapshot};
+use doze_daemon::after_stop::Block;
 use doze_daemon::ctl::StackLock;
 use doze_daemon::left_running::{self, NotStopped, Pace};
 use doze_daemon::stopping;
@@ -236,7 +237,7 @@ fn end_left(
         }
         // A daemon took the stack's lock since the look: the socket and the pid file are its own, and stay.
         Err(NotStopped::Held(why)) => Err(held(&why)),
-        Err(NotStopped::Containers { why, done }) => {
+        Err(NotStopped::Containers { why, done, blocks }) => {
             // The engine's own way out comes after what it says.
             let (why, engine) = match why.split_once("\nfix: ") {
                 Some((why, fix)) => (why, format!("{fix}. Once it answers, ")),
@@ -250,7 +251,9 @@ fn end_left(
                 format!("doze has ended, but its containers may run on: {why}"),
             );
             let d = done.said.into_iter().fold(d, Diagnostic::note);
-            Err(d.fix(format!("{engine}doze down stops them")))
+            Err(d
+                .blocks(blocks)
+                .fix(format!("{engine}doze down stops them")))
         }
     }
 }
@@ -531,6 +534,8 @@ fn wait(
     }
     let of =
         waits_for(key, pid).map_or_else(String::new, |names| format!(": it waits for {names}"));
+    let mut left = stopping::waits_for(key.dir(), pid).unwrap_or_default();
+    left.retain(|name| name != stopping::THE_ENGINES);
     Err(Diagnostic::new(
         ids::TOO_SLOW,
         format!(
@@ -540,7 +545,8 @@ fn wait(
     )
     .note("it is still stopping: doze down again waits on, and cuts nothing short")
     .note("doze down --now kills what has not stopped, and the daemon too; what they had not saved yet may be lost")
-    .fix("doze bug writes a report with its log"))
+    .fix("doze bug writes a report with its log")
+    .blocks(Block::running(left)))
 }
 
 /// What the daemon `pid` of `key` says it still waits for.

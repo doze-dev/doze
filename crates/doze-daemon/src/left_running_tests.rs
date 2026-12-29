@@ -1,6 +1,8 @@
 //! What of a stack's containers is taken for left running, and how it ends, against the scripted engine.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
+use crate::after_stop::State;
+
 use super::{Done, LeftContainer, NotStopped, Pace, look, stop};
 use crate::container::reset_tests::{
     OURS, Scratch, always, asked, done, fault, made, ours, start_in, volumes,
@@ -197,7 +199,7 @@ fn one_that_fails_is_said_with_those_that_ended() {
     );
     lines.push(always("container.stop", &done()));
     let c = with("lr-one", FOUR, &lines);
-    let Err(NotStopped::Containers { why, done }) = stop(
+    let Err(NotStopped::Containers { why, done, blocks }) = stop(
         &c.dir.0.join("data"),
         Some(&c.cfg),
         Pace::InOrder,
@@ -205,6 +207,13 @@ fn one_that_fails_is_said_with_those_that_ended() {
     ) else {
         panic!("all were said to have stopped");
     };
+    let runs: Vec<&str> = blocks
+        .iter()
+        .filter(|b| b.state != State::Stopped)
+        .map(|b| b.name.as_str())
+        .collect();
+    assert_eq!(runs, ["api"], "{blocks:?}");
+    assert_eq!(blocks.len(), 4, "{blocks:?}");
     assert!(
         why.contains("shop-api") && !why.contains("shop-db"),
         "{why}"
@@ -237,7 +246,7 @@ fn an_engine_that_does_not_say_is_said_and_asked_no_more() {
         assert!(left.containers.is_empty());
         assert!(left.unknown.unwrap().contains(says), "{tag}");
         assert_eq!(asked(&c.fake, "container.inspect").len(), 1, "{tag}");
-        let Err(NotStopped::Containers { why, done }) =
+        let Err(NotStopped::Containers { why, done, blocks }) =
             stop(&data, Some(&c.cfg), Pace::InOrder, &mut |_| {})
         else {
             panic!("{tag}: it was said to have stopped");
@@ -248,6 +257,8 @@ fn an_engine_that_does_not_say_is_said_and_asked_no_more() {
             "{why}"
         );
         assert_eq!(done, Done::default());
+        assert_eq!(blocks.len(), 4, "{blocks:?}");
+        assert!(blocks.iter().all(|b| b.state == State::NotKnown));
         assert!(asked(&c.fake, "container.stop").is_empty());
     }
 }
@@ -315,8 +326,9 @@ fn containers_of_an_engine_that_was_killed_are_not_said_to_be_stopped() {
         panic!("it was said to have stopped");
     };
     assert!(why.contains("shop-db"), "{why}");
-    // The machine is gone too, and with it all that ran.
-    drop(machine);
+    // The machine is gone too, and with it all that ran. Said, and not only dropped: a program that another test starts at
+    // this moment has the file too.
+    machine.unlock().unwrap();
     assert_eq!(look(&data, Some(&c.cfg)), super::Left::default());
     stop(&data, Some(&c.cfg), Pace::InOrder, &mut |_| {}).unwrap();
 }

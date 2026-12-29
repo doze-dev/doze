@@ -21,6 +21,8 @@ use std::time::{Duration, Instant};
 const SAID: &str = "doze.stopping";
 const NOW: &str = "doze.stop-now";
 pub(crate) const ASKED: &str = "doze.asked";
+/// What a daemon waits for last, which is no block.
+pub const THE_ENGINES: &str = "what the containers engine still has up";
 /// A daemon that was asked says that it stops within this, or is of an older doze and never does.
 const SAYS_WITHIN: Duration = Duration::from_secs(3);
 /// How often the daemon looks, only while it stops.

@@ -20,13 +20,13 @@
 use crate::container::{ContainerPlanner, Made, engine};
 use crate::ctl::RunDir;
 use crate::not_stopped::{self, MayRun};
-use crate::{LockHolder, stopping};
+use crate::{LockHolder, after_stop, stopping};
 use doze_config::Config;
 use doze_containers_proto::control::{ContainerPhase, ContainerView};
 use doze_engine::graph::Holds;
 use doze_engine::leftovers::{self, Sweep};
 use doze_order::Order as _;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
@@ -66,8 +66,13 @@ pub struct LeftContainer {
 pub enum NotStopped {
     /// A daemon has the stack's lock, or it could not be taken: nothing was stopped.
     Held(String),
-    /// Of each container that did not stop, or may be up, what its engine said; and what was stopped all the same.
-    Containers { why: String, done: Done },
+    /// Of each container that did not stop, or may be up, what its engine said; what was stopped all the same; and what is
+    /// known of each block now.
+    Containers {
+        why: String,
+        done: Done,
+        blocks: Vec<after_stop::Block>,
+    },
 }
 
 /// What [`stop`] did.
@@ -160,6 +165,11 @@ pub fn stop(
         false => STOPS_WITHIN,
     };
     let mut up = up(run.path(), cfg, Asks::Stop(looks));
+    let had = up
+        .known
+        .iter()
+        .map(|c| (c.container.clone(), c.block.clone()));
+    let had: Vec<(String, String)> = had.collect();
     let mut holds = cfg.map(|c| up.holds(c)).unwrap_or_default();
     let mut sweep = Sweep::begin(run.path());
     let patience = match pace {
@@ -187,6 +197,7 @@ pub fn stop(
         stops.and(stopped(&up.socket, now, patience, say));
     }
     let done = said(&sweep.end(say), &stops, &up);
+    let blocks = after_stop::blocks(run.path(), cfg, (&had, &stops, &up));
     let failed = still_up(stops, up);
     if failed.is_empty() {
         let _ = not_stopped::forget(run.path());
@@ -195,6 +206,7 @@ pub fn stop(
     Err(NotStopped::Containers {
         why: in_one(&failed),
         done,
+        blocks,
     })
 }
 
@@ -285,14 +297,16 @@ pub(crate) fn order(run_dir: &Path, cfg: &Config) -> (Holds, Option<String>) {
 
 /// What the engine says of the containers of a stack.
 #[derive(Default)]
-struct Up {
+pub(crate) struct Up {
     /// Where the engine answers.
     socket: PathBuf,
     known: Vec<LeftContainer>,
-    unsure: Vec<(String, String)>,
+    pub(crate) unsure: Vec<(String, String)>,
     unknown: Option<String>,
     /// The containers of which the engine did not say it, by their names.
-    not_said: Vec<String>,
+    pub(crate) not_said: Vec<String>,
+    /// The block of each container of doze.hcl.
+    blocks: BTreeMap<String, String>,
 }
 
 impl Up {
@@ -338,6 +352,10 @@ fn up(run: &Path, cfg: Option<&Config>, asks: Asks) -> Up {
     if !runs && !doze_containers_client::machine_runs(&up.socket) {
         return up;
     }
+    let blocks = own.iter().map(ContainerPlanner::want);
+    up.blocks = blocks
+        .map(|w| (w.container.clone(), w.block.clone()))
+        .collect();
     let names = own.iter().map(|p| p.want().container.clone());
     up.not_said = names.chain(others.iter().map(MayRun::name)).collect();
     let within = match asks {
@@ -389,6 +407,11 @@ fn ask(
 }
 
 impl Up {
+    /// The block of the container `name`, or that name.
+    pub(crate) fn block_of<'a>(&'a self, name: &'a str) -> &'a str {
+        self.blocks.get(name).map_or(name, String::as_str)
+    }
+
     /// The container `v` is up, and has the name of the one of `p`.
     fn is_there(&mut self, p: &ContainerPlanner, v: &ContainerView) {
         let (block, container) = (p.want().block.clone(), &v.name);
@@ -417,8 +440,8 @@ impl LeftContainer {
 
 /// How the stop of some containers went, by their names.
 #[derive(Default)]
-struct Stops {
-    ended: Vec<String>,
+pub(crate) struct Stops {
+    pub(crate) ended: Vec<String>,
     /// Why each that did not stop did not.
     failed: Vec<String>,
     /// Those not waited for any longer.

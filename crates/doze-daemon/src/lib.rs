@@ -14,6 +14,7 @@
 
 pub mod address;
 mod admin;
+pub mod after_stop;
 mod blocks;
 mod ca_env;
 pub mod catalog;

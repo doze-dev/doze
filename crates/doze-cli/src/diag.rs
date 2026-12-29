@@ -34,6 +34,8 @@ pub struct More {
     pub data_asks: Vec<String>,
     /// The data that this project had where its folder was before, when nobody said yet what becomes of it (the same).
     pub old_folder: Option<OldFolder>,
+    /// What is known of each block after a stop that did not end everything (the same).
+    pub blocks: Vec<doze_daemon::after_stop::Block>,
 }
 
 /// `error.old_folder`: a program asks a person which it is, and starts with `--take-data` or `--start-empty`.
@@ -87,6 +89,12 @@ impl Diagnostic {
 
     pub fn note(mut self, note: impl Into<String>) -> Diagnostic {
         self.notes.push(note.into());
+        self
+    }
+
+    /// `error.blocks`.
+    pub(crate) fn blocks(mut self, blocks: Vec<doze_daemon::after_stop::Block>) -> Diagnostic {
+        self.more.get_or_insert_default().blocks = blocks;
         self
     }
 
@@ -149,6 +157,7 @@ impl Diagnostic {
             differs: self.more.as_ref().map_or(&[], |m| &m.differs),
             data_asks: self.more.as_ref().map_or(&[], |m| &m.data_asks),
             old_folder: self.more.as_ref().and_then(|m| m.old_folder.as_ref()),
+            blocks: self.more.as_ref().map_or(&[], |m| &m.blocks),
         }
     }
 }
@@ -175,4 +184,6 @@ pub(crate) struct ErrorBody<'a> {
     data_asks: &'a [String],
     #[serde(skip_serializing_if = "Option::is_none")]
     old_folder: Option<&'a OldFolder>,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    blocks: &'a [doze_daemon::after_stop::Block],
 }

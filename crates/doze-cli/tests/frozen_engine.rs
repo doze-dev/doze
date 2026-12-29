@@ -143,6 +143,16 @@ fn one_that_hangs_from(op: &str, down: (&[&str], Duration)) {
         assert!(text.contains(says), "{says}: {text}");
     }
     assert!(!text.contains("doze stopped"), "{text}");
+    if down.contains(&"--json") {
+        let said: serde_json::Value =
+            serde_json::from_str(&text[text.find("{\n").unwrap()..]).unwrap();
+        let blocks = said["error"]["blocks"].as_array().unwrap();
+        let state = |name| blocks.iter().find(|b| b["name"] == name).unwrap()["state"].clone();
+        assert_eq!(
+            (state("c0"), state("web")),
+            ("not known".into(), "stopped".into())
+        );
+    }
     // Once it answers again the next one knows, and there is nothing left to do.
     w.engine.answer(NONE_THERE).unwrap();
     w.engine.let_go(op);
@@ -159,6 +169,6 @@ fn one_that_greets_nobody_takes_down_nothing_else() {
 #[test]
 fn one_that_greets_and_says_no_more_takes_down_nothing_else() {
     // Told to stop now, it does not wait for the engine to be given up either: 3 s for its stops, 5 s for a last look.
-    let now = (&["down", "--now"][..], Duration::from_secs(14));
+    let now = (&["--json", "down", "--now"][..], Duration::from_secs(14));
     one_that_hangs_from("container.inspect", now);
 }
