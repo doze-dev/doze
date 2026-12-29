@@ -84,6 +84,8 @@ its group with `setsid` escapes this.
 `doze down` stops blocks before what they need, so an app can write its last to the database. It says what it still
 waits for, and it is safe to run twice: a second one only waits. Only `doze down --now` cuts the time short, to two
 seconds each, and says what that may cost. A `doze.hcl` that no longer loads does not keep the project from stopping.
+Neither does a folder that is gone or does not answer within five seconds: the project is found by its name in what doze
+wrote down (`cmd/folder_away.rs`), and its containers are then not looked at. No data is deleted.
 
 At the shutdown of a Mac the desktop app makes macOS wait for this: [restart.md](restart.md).
 

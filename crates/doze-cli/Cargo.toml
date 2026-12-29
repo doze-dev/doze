@@ -70,6 +70,7 @@ hex = "0.4"
 base64ct = { version = "1", features = ["alloc"] }
 
 [dev-dependencies]
+tempfile = "3"
 # The stand-in keychain the trust state table runs every plan against (never the real one).
 doze-names = { path = "../doze-names", features = ["setup", "fake-store"] }
 # tests/parity.rs holds every op of the engine's control protocol to a `doze containers` command (or a reason it has

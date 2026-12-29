@@ -240,9 +240,10 @@ pub(crate) fn not_back(ctx: &Ctx<'_>) -> Vec<Check> {
             item = Some(why);
         } else if let Some(why) = p.not_back() {
             let then = match is_gone(&p) {
-                true => {
-                    "doze up in its new place, or Remove in the app if you deleted it".to_owned()
-                }
+                true => format!(
+                    "doze up in its new place, or if you deleted it: doze down -c {}",
+                    word(&p.config)
+                ),
                 false => format!("doze up in {} starts it", folder(&p).display()),
             };
             out.push(check(format!(
@@ -285,6 +286,15 @@ pub(crate) fn from_now_on(home: &Path) {
         if state_folder::ended(p.dir()) != Ended::Runs {
             let _ = doze_projects::update(p.dir(), Project::ended_by_person);
         }
+    }
+}
+
+/// `path` as one word of a shell.
+fn word(path: &str) -> String {
+    let plain = |c: char| c.is_alphanumeric() || "/._-+@:\\".contains(c);
+    match path.chars().all(plain) {
+        true => path.to_owned(),
+        false => crate::cmd::env::quote(path),
     }
 }
 

@@ -520,6 +520,60 @@ fn a_project_whose_folder_is_gone_is_tried_at_every_login() {
     p.is_back_asleep();
 }
 
+/// Deleted for good: `doze doctor` names the command that ends the wait for it, and its data stays.
+#[test]
+fn a_project_whose_folder_was_deleted_can_be_taken_down() {
+    let c = Computer::new("deleted");
+    let p = c.project("my shop");
+    p.up();
+    let its = p.record();
+    let data = its.dir().join("data/kept");
+    std::fs::create_dir_all(data.parent().unwrap()).unwrap();
+    std::fs::write(&data, "rows").unwrap();
+    p.power_loss();
+    std::fs::remove_dir_all(&p.dir).unwrap();
+    c.restarts();
+    let doctor = || c.doze_in(&c.root, &["doctor", "--look"]).said;
+    let said = doctor();
+    let command = format!("doze down -c '{}'", its.config);
+    assert!(said.contains(&command), "{said}");
+
+    let dry = c.doze_in(&c.root, &["down", "--dry-run", "-c", &its.config]);
+    assert!(dry.ok, "{}", dry.said);
+    assert!(
+        doctor().contains("did not come back"),
+        "a dry run ends nothing"
+    );
+    // By its folder too, as a person has it at hand.
+    let folder = p.dir.to_str().unwrap();
+    let ran = c.doze_in(&c.root, &["down", "-c", folder]);
+    assert!(ran.ok, "{}", ran.said);
+    assert!(!doctor().contains("did not come back"), "{}", doctor());
+    c.restarts();
+    assert!(!doctor().contains("did not come back"), "{}", doctor());
+    assert_eq!(std::fs::read_to_string(&data).unwrap(), "rows");
+
+    let none = c.doze_in(&c.root, &["down", "-c", "nowhere"]);
+    assert!(
+        !none.ok && none.said.contains("no doze.hcl at"),
+        "{}",
+        none.said
+    );
+}
+
+/// Its doze.hcl went while it ran: what runs is stopped by its record.
+#[test]
+fn a_project_that_runs_without_its_file_can_be_taken_down() {
+    let c = Computer::new("nofile");
+    let p = c.project("shop");
+    p.up();
+    let its = p.record();
+    std::fs::remove_file(p.dir.join("doze.hcl")).unwrap();
+    let ran = p.doze(&["down"]);
+    assert!(ran.ok && ran.said.contains("doze stopped"), "{}", ran.said);
+    assert_eq!(doze_daemon::state_folder::identify(its.dir()), None);
+}
+
 /// How often web was started, in a project whose blocks write that down.
 fn starts(p: &On<'_>) -> usize {
     let all = std::fs::read_to_string(p.dir.join("starts")).unwrap_or_default();

@@ -77,8 +77,9 @@ the next login and not before, and `doze up` starts it at any time. The reasons:
 
 - its folder is on a disk that is not plugged in;
 - its folder is gone. If you moved it, `doze up` in the new place. If it comes back, so does the project at the next login.
-  doze never gives it up by itself, for it cannot tell a deleted folder from one that is away. If you deleted it, Remove in
-  the app takes it off the list;
+  doze never gives it up by itself, for it cannot tell a deleted folder from one that is away. If you deleted it,
+  `doze down -c <its folder>` ends that: doze finds the project by what it wrote down, stops what may still run of it, and
+  deletes no data. Remove in the app takes it off the list;
 - `doze.hcl` does not load, or it, a variable it reads or a version in `doze.lock` is not what it was when the project
   ran. Only a person's `doze up` runs something new. A changed comment does not count;
 - the files of a module are not on this computer;

@@ -92,9 +92,23 @@ enum Found {
     Gone(Vec<(PathBuf, &'static str)>),
 }
 
+/// The stack, also when its folder or its doze.hcl is gone. A dry run looks as every command does, and goes by the record
+/// only when that finds nothing.
+fn find(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    a: &Down,
+) -> Result<(Stack, Option<crate::cmd::old_name::Stays>), Diagnostic> {
+    match a.dry.dry_run {
+        true => Stack::find_to_change(ctx, mode, &a.dry)
+            .or_else(|_| super::folder_away::find(ctx, mode)),
+        false => super::folder_away::find(ctx, mode),
+    }
+}
+
 /// `doze down [--now] [--dry-run]`.
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Down, notices: &mut Notices) -> Outcome {
-    let (stack, stays) = Stack::find_to_change(ctx, mode, &a.dry)?;
+    let (stack, stays) = find(ctx, mode, a)?;
     if let Some(stays) = stays {
         stays.say(ctx);
     }
