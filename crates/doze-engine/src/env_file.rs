@@ -237,7 +237,7 @@ pub(crate) fn next(e: &Engine, svc: &Service, file: &Path) -> Next {
     };
     let Some(run) = run else {
         // Nothing runs that could have a condition: what went wrong with it says it too.
-        let failed = match next {
+        let failed = older.map(|_| match next {
             Next::Wait(quiet, _) => format!(
                 "{BESIDES} changed during its last starts; the next try is once that is left alone for {}",
                 crate::spoken::duration(quiet)
@@ -245,8 +245,8 @@ pub(crate) fn next(e: &Engine, svc: &Service, file: &Path) -> Next {
             _ => format!(
                 "{BESIDES} changes during each of its starts, and it is not started for that again"
             ),
-        };
-        e.update(|c| c.m.failed_besides(name, BESIDES, &failed));
+        });
+        e.update(|c| c.m.failed_besides(name, BESIDES, failed.as_deref()));
         return next;
     };
     let said = older.map(|title| Condition {

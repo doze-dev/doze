@@ -260,6 +260,13 @@ async fn one_that_writes_its_own_file_and_fails_is_left_too() {
     assert!(eventually(LONG, || why().contains(said)).await, "{}", why());
     assert!(!why().contains("secret"), "{}", why());
     assert_eq!(lines(&tried), 4);
+    // What the program had, put back: there is nothing to try, and nothing is said of the file any more.
+    let had = std::fs::read_to_string(&tried).unwrap();
+    save(&d, &format!("KEY={}\n", had.lines().last().unwrap()));
+    let quiet = || !why().contains("its env_file");
+    assert!(eventually(LONG, quiet).await, "{}", why());
+    a_while().await;
+    assert!(quiet() && lines(&tried) == 4, "{}", why());
     save(&d, "KEY=right\n");
     let soon = Duration::from_secs(8);
     assert!(eventually(soon, || up(&e)).await, "{}", why());

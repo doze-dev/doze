@@ -9,8 +9,8 @@ use doze_module_proto::msg::health::Condition;
 
 impl Machine {
     /// Adds `more`, which begins with `starts`, to the words that say why `name` failed, in the place of what was added so
-    /// before. Nothing when it did not fail.
-    pub(crate) fn failed_besides(&mut self, name: &str, starts: &str, more: &str) {
+    /// before; `None`: only that is taken away. Nothing when it did not fail.
+    pub(crate) fn failed_besides(&mut self, name: &str, starts: &str, more: Option<&str>) {
         self.table.failed_besides(name, starts, more);
     }
 

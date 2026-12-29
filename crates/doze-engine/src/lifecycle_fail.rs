@@ -132,7 +132,7 @@ impl Table {
     }
 
     /// [`crate::machine::Machine::failed_besides`].
-    pub(crate) fn failed_besides(&mut self, name: &str, starts: &str, more: &str) {
+    pub(crate) fn failed_besides(&mut self, name: &str, starts: &str, more: Option<&str>) {
         let s = self.slot(name);
         if s.view.state != State::Failed && s.view.state != State::Crashing {
             return;
@@ -142,7 +142,8 @@ impl Table {
             None => (s.view.last_error.as_str(), String::new()),
         };
         let first = first.split(&format!("; {starts}")).next().unwrap_or(first);
-        s.view.last_error = with_first_line(&format!("{first}{rest}"), more);
+        let why = format!("{first}{rest}");
+        s.view.last_error = more.map_or(why.clone(), |more| with_first_line(&why, more));
     }
 
     /// Why an automatic wake of `name` is refused now, if it is: braked, or still waiting out a failed start's backoff.
