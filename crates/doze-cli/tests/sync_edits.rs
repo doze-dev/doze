@@ -407,19 +407,10 @@ fn an_env_file_that_is_a_pipe_is_not_opened() {
     std::fs::remove_file(&pipe).unwrap();
     let made = std::process::Command::new("mkfifo").arg(&pipe).status();
     assert!(made.unwrap().success());
-    let (sent, done) = std::sync::mpsc::channel();
-    std::thread::spawn({
-        let pipe = pipe.clone();
-        // A command that opened it is let go, so that the test ends, and fails.
-        move || {
-            let late = done
-                .recv_timeout(std::time::Duration::from_secs(60))
-                .is_err();
-            if late {
-                let _ = std::fs::write(&pipe, "A=1\n");
-            }
-            late
-        }
+    // Commands that open it are let go after a while, so that the test ends, and fails.
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(60));
+        while std::fs::write(&pipe, "A=1\n").is_ok() {}
     });
     let start = std::time::Instant::now();
     for args in [&["lint"][..], &["status"], &["sync"], &["--json", "status"]] {
@@ -430,7 +421,6 @@ fn an_env_file_that_is_a_pipe_is_not_opened() {
     assert_eq!(down.code, 0, "{}{}", down.stdout, down.stderr);
     assert_eq!(w.run(&["status"]).code, 0);
     assert!(start.elapsed() < std::time::Duration::from_secs(50));
-    let _ = sent.send(());
 }
 
 /// doze.lock keeps the pins of modules that are in no block any more: nothing runs those.
