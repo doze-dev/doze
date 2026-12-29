@@ -194,16 +194,23 @@ fn a_start_that_writes_the_same_again_is_not_followed() {
     assert!(matches!(app.change(0, LOG, same), Next::Restart(_)));
 }
 
-/// A log that has another name at each start is one file.
+/// A log that has another name at each start is one file, and so is a database with its journal. Nothing that somebody may
+/// save is another's.
 #[test]
-fn a_file_with_a_number_in_its_name_is_the_same_at_each_start() {
+fn a_log_with_a_number_at_its_end_is_the_same_at_each_start() {
     let mut app = App::new();
     app.proves(1_000, "log/run-1.log");
     assert_eq!(app.held(1_000, "log/run-2.log"), None);
     for (name, counted) in [
-        ("src/run-12.log", "src/run-#.log"),
-        ("src9/3f2a9b_c0.map", "src9/#_#.map"),
-        ("src/page.ts", "src/page.ts"),
+        ("src9/run-12.log", "src9/run.log"),
+        ("app-2026-12-30.log", "app.log"),
+        ("app.log.2", "app.log"),
+        ("app.log.2.gz", "app.log"),
+        ("x.db-journal", "x.db"),
+        ("s3.ts", "s3.ts"),
+        ("page-2.ts", "page-2.ts"),
+        ("001_a.sql", "001_a.sql"),
+        ("auth.log.ts", "auth.log.ts"),
         ("a/..", "a/.."),
     ] {
         assert_eq!(counted_as(Path::new(name)), PathBuf::from(counted));
@@ -265,17 +272,25 @@ fn a_person_starts_the_count_anew() {
     assert!(app.restarts(1_000, LOG));
 }
 
-/// A database's journal is there for a moment at each write, and seen at some of them only: it is counted as the database.
+/// Whatever is held or was written again as it was, a save that came with it is followed.
 #[test]
-fn what_is_made_beside_a_file_is_counted_as_that() {
-    let mut own = App::new().own;
-    let changes = [(PathBuf::from("x.db"), text(Instant::now(), None))].into();
-    own.next(&changes, None);
-    for (name, of) in [
-        ("x.db-journal", "x.db"),
-        ("x.dbx", "x.dbx"),
-        ("other/x.db-journal", "other/x.db-journal"),
+fn a_save_beside_what_is_not_followed_is_followed() {
+    let same = Some(Sum([1; 32]));
+    for (first, print, then) in [
+        ("i18n.ts", same, "s3.ts"),
+        ("run-1.log", same, "run-2.log"),
+        (LOG, None, "s3.ts"),
     ] {
-        assert_eq!(own.counts_as(Path::new(name)), Path::new(of));
+        let mut app = App::new();
+        match print {
+            Some(_) => assert!(matches!(app.change(0, first, print), Next::Restart(_))),
+            None => {
+                app.proves(0, first);
+                app.start();
+            }
+        }
+        let both = [(first, 0, print), (then, 100, None)];
+        let both = both.map(|(f, after, p)| (PathBuf::from(f), text(app.now + ms(after), p)));
+        assert_eq!(app.act(&both.into()), Next::Restart(then.into()), "{first}");
     }
 }

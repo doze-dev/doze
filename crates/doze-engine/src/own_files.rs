@@ -149,6 +149,8 @@ pub(crate) struct Own {
     wrote: Option<u64>,
     /// How many waits there were.
     turns: u64,
+    /// The files that changed since the start and that its programs have open for writing.
+    open: BTreeSet<PathBuf>,
 }
 
 /// What is to be done about changes.
@@ -172,26 +174,23 @@ enum Verdict {
     Hold(When),
 }
 
-/// The name that the changes of `path` are counted under: a program may write another file at each start, whose name has a
-/// number or a hash in it (`run-123.log`).
+/// The name that the changes of `path` are counted under. A program may write another log at each start, with a number or a
+/// date at the end (`run-123.log`, `app.log.1`): those are one. So is what a database makes beside its file and takes away again
+/// (`x.db-journal`), which is seen now and then only, at no moment of its own. Every other file is itself, for somebody may
+/// save it: `s3.ts` is not `i18n.ts`.
 fn counted_as(path: &Path) -> PathBuf {
-    let Some(name) = path.file_name() else {
-        return path.to_owned();
-    };
-    let name = name.to_string_lossy();
-    let (mut out, mut word) = (String::new(), String::new());
-    for c in name.chars().map(Some).chain([None]) {
-        if let Some(c) = c.filter(|c| c.is_alphanumeric()) {
-            word.push(c);
-            continue;
-        }
-        if word.contains(|c: char| c.is_ascii_digit()) {
-            word = "#".into();
-        }
-        out.push_str(&std::mem::take(&mut word));
-        out.extend(c);
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let ends = |c: char| c.is_ascii_digit() || "-_.".contains(c);
+    if let Some((stem, more)) = name.split_once(".log")
+        && more.trim_end_matches(".gz").chars().all(ends)
+    {
+        return path.with_file_name(format!("{}.log", stem.trim_end_matches(ends)));
     }
-    path.with_file_name(out)
+    let mut beside = ["-journal", "-wal", "-shm"].iter();
+    match beside.find_map(|b| name.strip_suffix(b)) {
+        Some(of) => path.with_file_name(of),
+        None => path.to_owned(),
+    }
 }
 
 impl Own {
@@ -211,6 +210,7 @@ impl Own {
                 (Before::Text(_), None) => {}
             }
         }
+        self.open.clear();
         (self.began, self.over, self.ended) = (Some(now), None, None);
         self.wrote = Some(0);
     }
@@ -236,26 +236,9 @@ impl Own {
         self.files.values_mut().for_each(File::forgive);
     }
 
-    /// [`counted_as`], and what a program makes beside a file and takes away again (`x.db-journal`) is counted as that file: it
-    /// is seen now and then only, at no moment of its own.
-    fn counts_as(&self, path: &Path) -> PathBuf {
-        let file = counted_as(path);
-        let beside = |of: &&PathBuf| {
-            let names = file.file_name().zip(of.file_name());
-            file.parent() == of.parent()
-                && names.is_some_and(|(name, of)| {
-                    let (name, of) = (name.to_string_lossy(), of.to_string_lossy());
-                    let more = name.strip_prefix(&*of);
-                    more.is_some_and(|more| more.starts_with(|c: char| !c.is_alphanumeric()))
-                })
-        };
-        let of = self.files.keys().find(beside).cloned();
-        of.unwrap_or(file)
-    }
-
     /// The wait `turn` of `path` is over; whether it was still its latest.
     pub(crate) fn wait_is_over(&mut self, path: &Path, turn: u64) -> bool {
-        let file = self.counts_as(path);
+        let file = counted_as(path);
         let f = self.files.get_mut(&file);
         let f = f.filter(|f| f.turn == Some(turn));
         f.map(|f| f.due = true).is_some()
@@ -264,15 +247,26 @@ impl Own {
     /// The program that runs has read `path` as it is, which may be otherwise than when it was followed.
     pub(crate) fn has_read(&mut self, path: &Path) {
         self.changed_before_the_start(path);
-        let file = self.counts_as(path);
+        let file = counted_as(path);
         if let Some(f) = self.files.get_mut(&file) {
             f.read();
         }
     }
 
+    /// `path` changed, and a program that runs has it open for writing.
+    pub(crate) fn has_open(&mut self, path: PathBuf) {
+        self.has_read(&path);
+        self.open.insert(path);
+    }
+
+    /// Those that changed and are not followed for that.
+    pub(crate) fn open(&self) -> Vec<PathBuf> {
+        self.open.iter().cloned().collect()
+    }
+
     /// `path` changed after it was followed and before the program was started: that has read something else than was followed.
     pub(crate) fn changed_before_the_start(&mut self, path: &Path) {
-        let file = self.counts_as(path);
+        let file = counted_as(path);
         if let Some(f) = self.files.get_mut(&file) {
             f.was = None;
         }
@@ -309,11 +303,17 @@ impl Own {
         let another = first || on_disk.is_none_or(|(was, now)| now > was + SAME_WRITE);
         let waits = f.waits();
         let due = std::mem::take(&mut f.due);
+        let was = if due { f.behind.take() } else { None };
         if due {
-            (f.turn, f.behind) = (None, None);
+            f.turn = None;
         }
         match (&mut f.before, &change.what) {
             (Before::Text(m), What::Text(print)) => {
+                // Two writes may have one time, on a disk that keeps whole seconds.
+                let another = another || print.zip(f.was).is_some_and(|(now, was)| now != was);
+                if !another && !due {
+                    return Verdict::None;
+                }
                 let same = print.is_some() && f.was == *print;
                 if same && first && !change.again && after.over < AT_START {
                     return Verdict::None;
@@ -321,8 +321,8 @@ impl Own {
                 f.was = *print;
                 if another && (after_its_end || nothing_written) {
                     m.forgive();
-                } else if waits {
-                    if another && !m.meanwhile(at, after) {
+                } else if another && waits {
+                    if !m.meanwhile(at, after) {
                         return Verdict::Follow;
                     }
                     if !due {
@@ -330,6 +330,9 @@ impl Own {
                     }
                 }
                 if due {
+                    if was.is_some_and(|h| matches!(h.when, When::Quiet(_))) {
+                        m.is_quiet();
+                    }
                     return Verdict::Follow;
                 }
                 m.change(at, after).map_or(Verdict::Follow, Verdict::Hold)
@@ -359,13 +362,18 @@ impl Own {
         let (mut counted, mut by_a_person) = (BTreeSet::new(), false);
         let (mut followed, mut waited) = (BTreeSet::new(), None);
         for (path, change) in changes {
-            let file = self.counts_as(path);
-            if !counted.insert(file.clone()) {
+            let file = counted_as(path);
+            // Two logs of one name: what the first comes to is for both, unless it was no change at all.
+            if counted.contains(&file) {
                 continue;
             }
             let wait = self.files.get(&file).filter(|f| f.due);
             let wait = wait.and_then(|f| Some(f.behind.as_ref()?.when));
-            match self.verdict(&file, change, wrote) {
+            let verdict = self.verdict(&file, change, wrote);
+            if !matches!(verdict, Verdict::None) {
+                counted.insert(file.clone());
+            }
+            match verdict {
                 Verdict::Follow => {
                     waited = waited.or(wait);
                     followed.insert(file.clone());

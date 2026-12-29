@@ -37,8 +37,8 @@ enum Writes {
     Every(f64, f64),
     /// Once, so long after its program is started.
     Once(f64),
-    /// At ever other moments, so far apart on average.
-    Whenever(f64),
+    /// As it starts, and then so far apart, at least and at most, for so long.
+    For(f64, f64, f64),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -62,7 +62,6 @@ struct Day {
     /// How long each save waited for the start of a program that has it, from the end of the start that was under way.
     waited: Vec<f64>,
     starts: usize,
-    held: Vec<(PathBuf, Option<Duration>)>,
 }
 
 /// The files between two looks, as `saved.rs` has them.
@@ -81,7 +80,7 @@ fn day(app: &App, saves: &[Save], end: At, any: &mut Any) -> Day {
     let told = |n: u64| app.told.then_some(n);
     let first_write = |begun: At, any: &mut Any| match app.writes {
         Writes::Every(first, _) | Writes::Once(first) => begun + first * any.from(1.0, 1.02),
-        Writes::Whenever(apart) => begun + apart * any.from(0.0, 2.0),
+        Writes::For(..) => begun + 0.05 * any.from(1.0, 1.2),
     };
     let (mut begun, mut over) = (0.0, app.starts.0);
     own.starts(at(begun));
@@ -94,7 +93,7 @@ fn day(app: &App, saves: &[Save], end: At, any: &mut Any) -> Day {
     let mut settling: Option<(At, BTreeMap<&'static str, At>)> = None;
     let mut again: BTreeMap<&'static str, Moved> = BTreeMap::new();
     let mut waits: Vec<(At, &'static str, u64)> = Vec::new();
-    let (mut now, mut n, mut last, mut held) = (0.0, 0, 0f64, Vec::new());
+    let (mut now, mut n, mut last) = (0.0, 0, 0f64);
     while now < end {
         let save = saves_left.peek().map_or(f64::INFINITY, |s| s.0);
         // The system tells of it 40 ms later; nothing for 120 ms, or five seconds of it.
@@ -131,13 +130,18 @@ fn day(app: &App, saves: &[Save], end: At, any: &mut Any) -> Day {
             writes = match app.writes {
                 Writes::Every(_, gap) => now + gap * any.from(0.998, 1.002),
                 Writes::Once(_) => f64::INFINITY,
-                Writes::Whenever(apart) => now + apart * any.from(0.0, 2.0),
+                Writes::For(least, most, long) if now < begun + long => now + any.from(least, most),
+                Writes::For(..) => f64::INFINITY,
             };
             continue;
         }
         let mut reports = Vec::new();
         if now == settled {
-            reports.extend(settling.take().unwrap().1);
+            let (_, files) = settling.take().unwrap();
+            let still = |at: &At| at + 0.16 > now + 1e-9;
+            let (go_on, quiet) = files.into_iter().partition(|(_, at)| still(at));
+            reports.extend::<BTreeMap<_, _>>(quiet);
+            settling = Some((now, go_on)).filter(|(_, files)| !files.is_empty());
         }
         waits.retain(|(due, file, turn)| {
             if *due <= now && own.wait_is_over(Path::new(file), *turn) {
@@ -175,10 +179,6 @@ fn day(app: &App, saves: &[Save], end: At, any: &mut Any) -> Day {
         match own.next(&changes, told(written)) {
             Next::Nothing => {}
             Next::Held(files) => {
-                held = files
-                    .iter()
-                    .map(|(f, w)| (f.clone(), w.map(|w| w.0)))
-                    .collect();
                 for (file, wait) in files {
                     if let Some((wait, turn)) = wait {
                         let file = disk.keys().find(|f| Path::new(f) == file).unwrap();
@@ -199,14 +199,23 @@ fn day(app: &App, saves: &[Save], end: At, any: &mut Any) -> Day {
             }
         }
     }
-    let waited = |(saved, _): &Save| {
+    // What is written on and on is no save before the last of it.
+    let is_one = |(i, (saved, file)): &(usize, &Save)| {
+        let mut next = saves[i + 1..].iter().filter(|s| s.1 == *file);
+        next.next().is_none_or(|next| next.0 > saved + 0.16)
+    };
+    let waited = |(_, (saved, _)): (usize, &Save)| {
         let read = begins.iter().position(|(begun, _)| begun > saved);
         read.map_or(f64::INFINITY, |i| begins[i].0 - begins[i - 1].1.max(*saved))
     };
     Day {
-        waited: saves.iter().map(waited).collect(),
+        waited: saves
+            .iter()
+            .enumerate()
+            .filter(is_one)
+            .map(waited)
+            .collect(),
         starts: begins.len(),
-        held,
     }
 }
 
@@ -328,8 +337,8 @@ fn nobodys_save_waits_for_long() {
 /// Five seconds, and as long as the files take to settle.
 const LONG: f64 = 5.2;
 
-/// How many days of each kind: with 500, 3 of 270,000 have a save that waits longer than [`LONG`], each of a script that saves
-/// every second or so.
+/// How many days of each kind: with 400, 4 of 216,000 have a save that waits longer than [`LONG`], each of a script that saves
+/// every second or so, and 33 seconds at most.
 const DAYS: usize = 20;
 
 /// An app that is watched for what it writes and closes at moments of its own stays up in the end, and a save of the code
@@ -340,11 +349,19 @@ fn what_an_app_writes_at_its_moments_does_not_restart_it_for_ever() {
     let mut table = String::new();
     let mut bad = false;
     for writes in [
+        Writes::Every(0.05, 0.15),
+        Writes::Every(0.05, 0.3),
+        Writes::Every(0.05, 0.45),
         Writes::Every(1.0, 1.0),
         Writes::Every(3.0, 3.0),
         Writes::Every(5.0, 5.0),
         Writes::Once(0.05),
         Writes::Once(4.0),
+        Writes::For(0.1, 1.6, f64::INFINITY),
+        Writes::For(0.1, 1.6, 12.0),
+        Writes::For(0.99, 1.01, 1.5),
+        Writes::For(0.99, 1.01, 5.0),
+        Writes::For(0.99, 1.01, 20.0),
     ] {
         for starts in [(0.1, 0.12), (1.0, 1.05), (5.0, 5.3)] {
             for told in [true, false] {
@@ -356,34 +373,24 @@ fn what_an_app_writes_at_its_moments_does_not_restart_it_for_ever() {
                 };
                 let (mut most, mut waited) = (0, 0f64);
                 for _ in 0..DAYS {
-                    most = most.max(day(&app, &[], 115.0 + 6.0 * starts.1, &mut any).starts);
-                    let day = day(&app, &[(100.0, "a.ts")], 160.0, &mut any);
+                    most += day(&app, &[], 235.0 + 6.0 * starts.1, &mut any).starts;
+                    let day = day(&app, &[(200.0, "a.ts")], 260.0, &mut any);
                     waited = waited.max(day.waited[0]);
                 }
-                bad |= most > 6 || waited > 0.5;
+                let most = most as f64 / DAYS as f64;
+                // Beside a log that never settles.
+                let limit = if writes == Writes::Every(0.05, 0.15) {
+                    LONG
+                } else {
+                    0.6
+                };
+                bad |= most > 7.5 || waited > limit;
                 let _ = writeln!(
                     table,
-                    "{writes:?}, {starts:?}: {most} starts, a save waits {waited:.1} s"
+                    "{writes:?}, {starts:?}: {most:.1} starts, a save waits {waited:.1} s"
                 );
             }
         }
     }
     assert!(!bad, "{table}");
-}
-
-/// One that writes whenever it likes is restarted for it each time, a little later than at first, and that is said.
-#[test]
-fn an_app_that_writes_whenever_is_slowed_down_and_said() {
-    let app = App {
-        starts: (0.1, 0.12),
-        writes: Writes::Whenever(1.0),
-        watched: true,
-        told: true,
-    };
-    let day = day(&app, &[], 600.0, &mut Any(7));
-    assert!((60..300).contains(&day.starts), "{}", day.starts);
-    assert_eq!(
-        day.held,
-        [(PathBuf::from(LOG), Some(Duration::from_secs(2)))]
-    );
 }

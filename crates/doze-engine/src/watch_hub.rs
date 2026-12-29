@@ -154,7 +154,7 @@ impl Hub {
         }
         let mut globs: Vec<Glob> = Vec::new();
         for s in st.subs.values().flat_map(|s| &s.sets) {
-            for g in &s.globs {
+            for g in s.looked_for() {
                 let one = (s.dir.clone(), g.clone());
                 if !globs.contains(&one) {
                     globs.push(one);
@@ -173,14 +173,8 @@ impl Hub {
         let mut st = self.lock();
         let (mut gap, mut settling) = (INTERVAL * QUIET_STRIDE, false);
         for sub in st.subs.values_mut() {
-            let wants = |(dir, glob): &Glob| {
-                sub.sets
-                    .iter()
-                    .any(|s| s.dir == *dir && s.globs.contains(glob))
-            };
             let covered = sub.sets.iter().all(|s| {
-                s.globs
-                    .iter()
+                s.looked_for()
                     .all(|g| looked.iter().any(|((d, l), _)| *d == s.dir && l == g))
             });
             if !covered {
@@ -188,8 +182,13 @@ impl Hub {
                 continue;
             }
             let mut cur = Snapshot::new();
-            for (_, snap) in looked.iter().filter(|(g, _)| wants(g)) {
-                cur.extend(snap.iter().map(|(p, sig)| (p.clone(), *sig)));
+            for s in &sub.sets {
+                for ((dir, glob), snap) in looked {
+                    if s.dir == *dir && s.globs.contains(glob) {
+                        let its = snap.iter().filter(|(p, _)| !s.leaves_out(p));
+                        cur.extend(its.map(|(p, sig)| (p.clone(), *sig)));
+                    }
+                }
             }
             let moved = sub.track.look(cur, now);
             let quiet = match seen {

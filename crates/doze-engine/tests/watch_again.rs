@@ -5,7 +5,7 @@ mod common;
 
 use common::*;
 use doze_engine::{Cause, Engine};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// An app that watches `globs` in `src`, takes `delay` ms to start and notes what `src/a.ts` had in it when it did;
@@ -144,8 +144,8 @@ async fn an_app_that_writes_what_it_watches_is_held_and_its_code_is_followed() {
     }
 }
 
-/// What it keeps open for writing, and what it makes beside that, is its own from the first change on: no restart, and nothing
-/// to say. Its code is followed.
+/// What it keeps open for writing, and what it makes beside that, is its own from the first change on: no restart, and only
+/// `doze why` has it. Its code is followed.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn what_an_app_keeps_open_for_writing_restarts_nothing() {
@@ -160,6 +160,7 @@ async fn what_an_app_keeps_open_for_writing_restarts_nothing() {
         let n = starts(&d);
         tokio::time::sleep(NOTICED * 2).await;
         assert_eq!((starts(&d), condition(&e)), (n, None));
+        assert_eq!(e.open_files("api"), [PathBuf::from(own(&d))]);
         save(&d, text);
         assert!(eventually(NOTICED * 4, || loaded(&d) == text).await);
         assert_eq!(starts(&d), n + 1);

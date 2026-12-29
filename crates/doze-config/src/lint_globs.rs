@@ -45,6 +45,10 @@ pub fn warnings(cfg: &Config) -> Vec<String> {
 }
 
 fn finds_nothing(c: &Command, pattern: &str, made: &[PathBuf]) -> bool {
+    // One that leaves files out is of use before there are any.
+    if !c.task && pattern.starts_with('!') {
+        return false;
+    }
     let dir = Path::new(&c.dir);
     let from = crate::paths::clean(&dir.join(inputs::root(pattern).trim_start_matches('/')));
     let comes = |m: &PathBuf| m.starts_with(&from) || from.starts_with(m);

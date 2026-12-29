@@ -12,8 +12,7 @@
 //! - The later changes after the same start are the program's when they come in step with the first, or came so after the last
 //!   few starts too. One that comes at no such moment is followed.
 //! - Somebody who saves without a pause hits every moment. The waits show that too: the file changed during them. Such a
-//!   file is not left out for good, but followed once it was left alone for [`QUIET`].
-//! - A file that restarts the app after each of many starts at no moment of its own slows it down by [`SLOWER`], no more.
+//!   file is followed once more when it was left alone for [`QUIET`], and left out if it changes at its moment after that too.
 
 use super::said::When;
 use std::time::{Duration, Instant};
@@ -47,12 +46,8 @@ const MISSED: Duration = Duration::from_secs(2);
 /// How long a file that changes all the time has to be left alone.
 const QUIET: Duration = Duration::from_secs(10);
 
-/// After how many starts in a row that a file was the reason of it is said, and by how much each is put off then.
-const MANY: usize = 30;
-const SLOWER: Duration = Duration::from_secs(2);
-
-/// A change later than this after a start was over is not one more in a row.
-const SOON: Duration = Duration::from_secs(30);
+/// A file that changes all the time does so no further apart than this, evenly or not.
+const OFTEN: Duration = Duration::from_secs(2);
 
 /// How long after a start a change came: after it began, and after it was over.
 #[derive(Debug, Clone, Copy)]
@@ -135,8 +130,8 @@ pub(super) struct Moments {
     all_the_time: bool,
     /// The latest start was for this file, and not for another.
     for_this: bool,
-    /// How many restarts in a row it was the reason of.
-    restarts: usize,
+    /// It was followed since the row began because it was left alone.
+    was_quiet: bool,
 }
 
 impl Moments {
@@ -144,7 +139,7 @@ impl Moments {
     pub(super) fn starts(&mut self, since: Duration) {
         let missed = |first: &Moment| since > first.began.after + MISSED;
         if self.seen == 0 {
-            (self.restarts, self.for_this) = (0, false);
+            self.for_this = false;
             if self.of.first().is_some_and(missed) {
                 self.of.clear();
             }
@@ -155,6 +150,11 @@ impl Moments {
     /// It is restarted now, for this file or for another.
     pub(super) fn restarted(&mut self, for_this: bool) {
         self.for_this = for_this;
+    }
+
+    /// It is followed now, for it was left alone.
+    pub(super) fn is_quiet(&mut self) {
+        self.was_quiet = true;
     }
 
     /// What came before says nothing of what comes.
@@ -194,19 +194,13 @@ impl Moments {
         }
         if first >= PROVEN {
             let its_own = self.seen == 1 || times >= PROVEN_LATER || in_step;
-            if its_own && self.all_the_time {
-                return Some(When::Quiet(QUIET));
-            }
-            if its_own {
-                return Some(When::Never);
-            }
+            let once_more = self.all_the_time && !self.was_quiet;
+            return its_own.then_some(match once_more {
+                true => When::Quiet(QUIET),
+                false => When::Never,
+            });
         }
-        self.restarts = if after.over < SOON {
-            self.restarts + 1
-        } else {
-            0
-        };
-        (self.restarts > MANY).then_some(When::In(SLOWER))
+        None
     }
 
     /// Notes a change; after how many starts in a row it came at this moment.
@@ -223,7 +217,7 @@ impl Moments {
             self.of.truncate(place);
         }
         if place == 0 {
-            self.all_the_time = false;
+            (self.all_the_time, self.was_quiet) = (false, false);
         }
         if place == self.of.len() && place < KEPT {
             self.of.push(Moment::new(after));
@@ -232,8 +226,7 @@ impl Moments {
     }
 
     /// Notes that a change came at `at`. Whether that was as long after the one before it as that came after the one before, or
-    /// as the first after the start: a program that writes every so often. One that writes all the time is not seen each time, so
-    /// there it may be several times as long.
+    /// as the first after the start: a program that writes every so often. One that writes all the time need not be even.
     fn steps(&mut self, at: Instant) -> bool {
         let gap = self.last.map(|last| at.saturating_duration_since(last));
         let before = std::mem::replace(&mut self.gap, gap);
@@ -241,12 +234,8 @@ impl Moments {
         let first = self.of.first();
         let over = first.and_then(|m| m.over);
         let steps = [before, first.map(|m| m.began.after), over.map(|o| o.after)];
-        let often = self.all_the_time;
-        let is_some_of = |gap: Duration, step: Duration| {
-            let times = (gap.as_secs_f64() / step.as_secs_f64()).round();
-            (times == 1.0 || times > 1.0 && often) && gap.abs_diff(step.mul_f64(times)) <= CLOSE
-        };
         let mut steps = steps.into_iter().flatten().filter(|s| *s >= CLOSE * 2);
-        gap.is_some_and(|gap| steps.any(|step| is_some_of(gap, step)))
+        let often = |gap| self.all_the_time && gap < OFTEN;
+        gap.is_some_and(|gap| often(gap) || steps.any(|step| gap.abs_diff(step) <= CLOSE))
     }
 }

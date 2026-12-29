@@ -26,6 +26,7 @@ fn every_file_that_changed_came_or_went_is_a_difference() {
                 size: *n,
                 modified: None,
                 changed: None,
+                folder: false,
             };
             (PathBuf::from(p), print)
         };

@@ -316,6 +316,62 @@ async fn a_save_before_the_first_look_is_a_change() {
     assert_eq!(count(&seen), 1);
 }
 
+/// So is a file that is removed until then, which no look ever sees.
+#[tokio::test]
+async fn a_file_removed_before_the_first_look_is_a_change() {
+    let (_t, file, seen, sets) = watched();
+    let hub = Hub::that_asks(false);
+    hub.lock().running = true;
+    let looked = || look(&hub.wanted().unwrap(), None, &hub.stir).0;
+    let tick = Duration::from_millis(30);
+    std::thread::sleep(tick);
+    let _a = hub.watch(sets, noting(&seen));
+    std::thread::sleep(tick);
+    std::fs::remove_file(&file).unwrap();
+    // What is put there or removed later is seen itself, and is no change of the folder.
+    for _ in 0..2 {
+        hub.take(&looked(), Seen::OnTimer);
+        write(&file.with_extension("log"), "");
+    }
+    assert_eq!(*lock(&seen), [file.parent().unwrap()]);
+}
+
+/// A pattern that begins with `!` leaves out the files that it matches, and a folder with all that is in it, for the watcher
+/// that has it.
+#[tokio::test]
+async fn what_a_pattern_leaves_out_is_no_change() {
+    let (_t, file, _, _) = watched();
+    let dir = file.parent().unwrap();
+    let (all, some) = (Noted::default(), Noted::default());
+    let hub = Hub::that_asks(false);
+    hub.lock().running = true;
+    let _a = hub.watch(set(dir, &["**/*"]), noting(&all));
+    let but = set(dir, &["**/*", "!**/app.log", "!gen/", "!./a/*.ts"]);
+    let _s = hub.watch(but.clone(), noting(&some));
+    let looked = || look(&hub.wanted().unwrap(), None, &hub.stir).0;
+    hub.take(&looked(), Seen::OnTimer);
+    for (at, left_out) in [
+        ("app.log", true),
+        ("a/app.log", true),
+        ("gen/deep/x.go", true),
+        ("a/b.ts", true),
+        ("a/b/c.ts", false),
+        ("generated.go", false),
+    ] {
+        write(&dir.join(at), "1");
+        for _ in 0..2 {
+            hub.take(&looked(), Seen::OnTimer);
+        }
+        assert_eq!(std::mem::take(&mut *lock(&all)), [dir.join(at)]);
+        assert_eq!(
+            std::mem::take(&mut *lock(&some)).is_empty(),
+            left_out,
+            "{at}"
+        );
+        assert_eq!(but[0].has(&dir.join(at)), !left_out, "{at}");
+    }
+}
+
 /// The same of a file that is moved there and keeps an old time. Windows keeps both times of it.
 #[cfg(unix)]
 #[tokio::test]

@@ -6,7 +6,7 @@
 //! A change is reported once nothing has been told for `SETTLE`, so a save that writes twice, one that writes a new
 //! file and renames it over the old, or a checkout that touches hundreds of files, is one change. In a project where
 //! something is told all the time, each watcher is asked by itself: its files have settled when two looks at least
-//! `SETTLE` apart find them the same. Files that never settle are reported all the same after `LONGEST`.
+//! `SETTLE` apart find them the same. Those that do are reported after `LONGEST`, though others beside them never settle.
 //!
 //! Where the system does not tell (a network's disk, Linux without a watch left to give, Windows), the files are looked
 //! at every `INTERVAL` while an app that is watched is awake, and `QUIET_STRIDE` times less often after a minute with
@@ -15,16 +15,17 @@
 //! An engine looks at all its instances' files in one `Hub`: ten watched apps have one stream and one look, and a
 //! folder they share is listed once.
 
+use crate::tasks::inputs;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 /// How long nothing may happen to the files before what happened to them is one change. Longer than the system gathers
 /// changes before it tells of them, and shorter than anybody waits.
 const SETTLE: Duration = Duration::from_millis(120);
 
-/// How long a change waits for its files to settle, at most: a log that is written without a pause must not keep a save
-/// beside it from being noticed.
+/// How long a change waits for all of its files to settle, at most: a log that is written without a pause must not keep a save
+/// beside it from being noticed. That log itself is no save, for as long as it goes on.
 const LONGEST: Duration = Duration::from_secs(5);
 
 /// How often the files are looked at where the system does not tell.
@@ -46,7 +47,8 @@ fn next_gap(unchanged_for: Duration, settling: bool) -> Duration {
     }
 }
 
-/// One folder and the globs, relative to it, that matter in it.
+/// One folder and the globs, relative to it, that matter in it. One that begins with `!` leaves out what it matches, and what
+/// is in a folder that it matches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Set {
     pub dir: PathBuf,
@@ -54,19 +56,41 @@ pub struct Set {
 }
 
 impl Set {
-    /// Whether one of the globs matches `path`.
-    pub(crate) fn has(&self, path: &std::path::Path) -> bool {
-        let Ok(rel) = path.strip_prefix(&self.dir) else {
-            return false;
+    /// The globs that files are looked for by.
+    fn looked_for(&self) -> impl Iterator<Item = &String> {
+        self.globs.iter().filter(|g| !g.starts_with('!'))
+    }
+
+    /// Whether `path` is a file of this set.
+    pub(crate) fn has(&self, path: &Path) -> bool {
+        let rel = self.within(path);
+        let matches = |rel: &String| {
+            let mut globs = self.looked_for().map(|g| inputs::slashed(g));
+            globs.any(|g| inputs::matches(&g, rel))
         };
-        let rel = rel.to_string_lossy();
-        let rel = rel.replace(std::path::MAIN_SEPARATOR, "/");
-        let mut globs = self.globs.iter().map(|g| crate::tasks::inputs::slashed(g));
-        globs.any(|g| crate::tasks::inputs::matches(&g, &rel))
+        rel.as_ref().is_some_and(matches) && !self.leaves_out(path)
+    }
+
+    /// Whether `path` is left out, though a glob may match it.
+    fn leaves_out(&self, path: &Path) -> bool {
+        let mut globs = self.globs.iter().filter_map(|g| g.strip_prefix('!'));
+        globs.any(|g| {
+            let g = inputs::slashed(g.trim_end_matches('/'));
+            let is = |rel: String| {
+                inputs::matches(&g, &rel) || inputs::matches(&format!("{g}/**"), &rel)
+            };
+            self.within(path).is_some_and(is)
+        })
+    }
+
+    /// `path` as a glob has it.
+    fn within(&self, path: &Path) -> Option<String> {
+        let rel = path.strip_prefix(&self.dir).ok()?.to_string_lossy();
+        Some(rel.replace(std::path::MAIN_SEPARATOR, "/"))
     }
 }
 
-/// A file as a look finds it.
+/// A file as a look finds it, or a folder that was looked into.
 #[derive(Debug, Clone, Copy)]
 struct Print {
     size: u64,
@@ -74,6 +98,8 @@ struct Print {
     /// When it, or its name, last changed ([`crate::saved_since::changed_at`]). It is no part of the comparison, for that is also when
     /// somebody only made it readable, say.
     changed: Option<SystemTime>,
+    /// It says one thing only: that something was put there or removed before the first look.
+    folder: bool,
 }
 
 impl PartialEq for Print {
@@ -88,14 +114,16 @@ type Snapshot = BTreeMap<PathBuf, Print>;
 /// The paths that differ between two looks: changed, added or gone.
 fn changed(prev: &Snapshot, cur: &Snapshot) -> BTreeSet<PathBuf> {
     let other = cur.iter().filter(|(p, sig)| prev.get(*p) != Some(sig));
-    let gone = prev.keys().filter(|p| !cur.contains_key(*p));
-    other.map(|(p, _)| p).chain(gone).cloned().collect()
+    let gone = prev.iter().filter(|(p, _)| !cur.contains_key(*p));
+    let files = other.chain(gone).filter(|(_, print)| !print.folder);
+    files.map(|(p, _)| p.clone()).collect()
 }
 
 /// The files of a settled change, in order, each with when it was last seen to have moved.
 pub(crate) type Moved = Vec<(PathBuf, std::time::Instant)>;
 
-/// The files of a first look that were written, or put there, from `begun` on. A time that is still to come says nothing.
+/// The files of a first look that were written, or put there, from `begun` on, and the folders that one was removed from. A time
+/// that is still to come says nothing.
 fn written_since(begun: SystemTime, cur: &Snapshot) -> BTreeSet<PathBuf> {
     let now = SystemTime::now();
     let since = |print: &Print| print.changed.is_some_and(|t| t > begun && t <= now);
@@ -154,14 +182,18 @@ impl Tracker {
         true
     }
 
-    /// The change that has settled, if there is one: `quiet` says so, or it has waited for [`LONGEST`].
+    /// The change that has settled, if there is one: `quiet` says that all of it has, or it has waited for [`LONGEST`], and some
+    /// of its files have.
     fn settled(&mut self, quiet: bool, now: tokio::time::Instant) -> Option<Moved> {
         let long = now.saturating_duration_since(self.since) >= LONGEST;
         if self.pending.is_empty() || !quiet && !long {
             return None;
         }
-        let moved = std::mem::take(&mut self.pending).into_iter();
-        Some(moved.map(|(p, at)| (p, at.into_std())).collect())
+        let has = |_: &PathBuf, at: &mut tokio::time::Instant| quiet || *at + SETTLE <= now;
+        let settled = self.pending.extract_if(.., has);
+        let settled: Moved = settled.map(|(p, at)| (p, at.into_std())).collect();
+        self.since = now;
+        (!settled.is_empty()).then_some(settled)
     }
 
     /// The wait before its next look, where the files have to be looked at.

@@ -207,11 +207,15 @@ that watches there is no watcher at all.
 - A change counts once nothing has happened to the files for 120 ms. Two writes, a new file renamed over the old one, or
   a branch switch over hundreds of files are one change.
 - Where something is written all the time, each app's own files are asked: they have settled when two looks at least
-  120 ms apart find them the same. Files that never settle restart their app five seconds after the first change.
+  120 ms apart find them the same. A save beside a file that never settles is followed after five seconds at most. The file
+  itself is not a save for as long as it goes on.
 - A save made while the app is built, stopped or started counts too. When the app is ready it is restarted once more,
   unless its program was started after that save and so has read it. The last save is always the one that runs in the end.
 - A file counts when it is written and closed. One that a program holds open and goes on writing is not noticed.
 - A file or folder behind a link is watched where it is.
+
+A pattern in `watch` that begins with `!` leaves files out: `watch = ["src/**/*", "!src/generated"]`, `"!**/app.log"`. When it
+matches a folder, everything in that is left out. The order does not matter. A task's `inputs` have no such patterns.
 
 A pattern does not go into folders that a tool filled, unless it names them. By name: `.git`, `.hg`, `.svn`, `.doze`,
 `node_modules`, `site-packages`, `__pycache__`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `.gradle`, `.terraform`. By
@@ -234,26 +238,29 @@ The evidence, for each file by itself (`crates/doze-engine/src/own_files.rs`):
 
 - **It has the file open for writing.** On macOS and Linux doze asks this of the app's programs, its whole process group,
   when a watched file changed and never else. Such a file restarts nothing from its first change on, and neither does what a
-  database makes beside it (`x.db-wal`, `x.db-shm`, `x.db-journal`). There is nothing to say about it.
+  database makes beside it (`x.db-wal`, `x.db-shm`, `x.db-journal`). `doze why` names it once it changed; `doze status` does
+  not, for with a log that is no news.
 - **It writes the file at the same moment after each start.** This is for files that a program opens, writes and closes. After
   the second restart for the same file at the same moment, the next ones wait: 1.5, 2.2 and 3 seconds. What the app does moves
   along with its starts, and what somebody saves does not, however evenly they save. A change that came at its moment after
   six starts in a row is the app's and is not followed. One at any other moment is, at once.
 
 A wait is never longer because the file is saved again meanwhile, and a save of another file ends it. A file that went on
-changing during the waits may be one that somebody saves without a pause, so it is not left out for good: the app is
-restarted once it was left alone for ten seconds. No row counts what was saved after the program ended, or while none of the
-app's programs wrote anything; macOS and Linux say how much they wrote.
+changing during the waits, every two seconds or faster, may be one that somebody saves without a pause. So it is followed once
+more when it was left alone for ten seconds. If it then changes at its moment again, it is the app's. No row counts what was
+saved after the program ended, or while none of the app's programs wrote anything; macOS and Linux say how much they wrote.
 
-A file that an app writes and closes at ever other moments is not recognised. From the thirty-first restart in a row on, each
-waits two seconds, and that is said. While a restart waits, and when a change is not followed, `doze status` names the file and
-says that the app runs with older files. The cure is to name in `watch` only what is edited, such as
-`watch = ["src/**/*"]`. A pattern cannot leave something out. When the app failed, the words that say why it failed
-add it.
+While a restart waits, and when a change is not followed, `doze status` names the file and says that the app runs with older
+files. The cure is to leave the file out of `watch` with a pattern such as `"!**/app.log"`. When the app failed, the words that
+say why it failed add it.
 
-What this gets wrong: a save of a file that the app has open for writing is not followed, and `doze restart` does it. A script
-that saves one file every second or so, for longer than half a minute, is taken for the app about once in some hundred times;
-its last save then runs ten seconds after it.
+What this gets wrong:
+
+- An app that writes and closes a file at ever other moments after its start is restarted for it each time.
+- A save of a file that the app has open for writing is not followed. `doze why` says so, and `doze restart` does it.
+- A script that saves one file about once a second for a minute may be taken for the app. How often depends on how long the
+  app takes to start and on whether it writes a log all the time: mostly less than once in a hundred times, and at worst, with
+  a start of a second and such a log, once in five. Its last save then runs ten seconds after it.
 
 An `env_file` is saved so seldom that each change of a variable may be the app's, whenever it comes. Three in a row are
 followed at once, the next one when the file was left alone for ten seconds, one more after a minute, and every one after
@@ -263,7 +270,8 @@ file. So an app that writes its `env_file` later than two minutes after each sta
 
 `doze restart` and `doze up` begin every count anew. A start that writes again what was there is no change, unless the file was
 seen to change more than once since the save that was followed: then the app may have read what was there between. Two saves
-within 120 ms are seen as one. A file whose name has another number in it each time (`run-123.log`) counts as one file.
+within 120 ms are seen as one. Logs whose names differ in a number or a date at the end (`run-123.log`, `app.log.1`) count as one file; every other file
+counts by itself.
 
 No value from an `env_file` is ever said, only the file and the names. A line may be no `NAME=value` and have an `=` all the
 same, such as a bare address with a password in it, or the last line of a pasted key. So a name is said only when it is made

@@ -259,6 +259,7 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around
             .cluster_dir(&i.name)
             .to_string_lossy()
             .into_owned(),
+        open_files: open_files(e, &i.name),
         last_error: i.last_error.clone(),
         used_by: shares.map(|s| s.used_by(&i.name)).unwrap_or_default(),
         once_used_by: shares.map(|s| s.once_used(&i.name)).unwrap_or_default(),
@@ -286,6 +287,12 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around
         v.nowhere(why.lines().next().unwrap_or_default());
     }
     v
+}
+
+/// The first few watched files that `name` has open for writing, which is why no change of them restarts it.
+fn open_files(e: &Engine, name: &str) -> Vec<String> {
+    let files = e.open_files(name).into_iter().take(3);
+    files.map(|f| f.to_string_lossy().into_owned()).collect()
 }
 
 /// The condition of a program whose names lead nowhere: `why`.

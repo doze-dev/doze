@@ -440,7 +440,7 @@ app "web" {
   run   = "x"
   dir   = "web"
   after = [task.build]
-  watch = ["scr/**/*.ts", "src/**/*.ts", "gen/*.ts", "gen/deep/a.ts", "none.json"]
+  watch = ["scr/**/*.ts", "src/**/*.ts", "gen/*.ts", "gen/deep/a.ts", "none.json", "!later/**"]
 }
 task "build" {
   run     = "x"

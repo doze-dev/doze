@@ -62,7 +62,7 @@ impl Held {
             title: format!("runs with older {older}: {what}"),
             detail: match &self.variables {
                 None => format!(
-                    "{path}: if the program writes it itself, name in watch only what you edit, such as watch = [\"src/**/*\"]"
+                    "{path}: if the program writes it itself, leave it out with one more pattern in watch: \"!**/{file}\""
                 ),
                 Some(names) => format!("{path}: {names}"),
             },

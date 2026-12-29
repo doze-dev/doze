@@ -108,6 +108,15 @@ impl Saves {
     }
 }
 
+impl Engine {
+    /// The watched files of `name` that changed since it was started, and that restart nothing because its own programs have
+    /// them open for writing.
+    pub fn open_files(&self, name: &str) -> Vec<PathBuf> {
+        let open = |c: &mut Core| c.live.get(name).map(|l| l.saves.own.open());
+        self.update(open).unwrap_or_default()
+    }
+}
+
 /// A person asked for `name`.
 pub(crate) fn asked_for(e: &Engine, name: &str) {
     e.update(|c| {
@@ -255,13 +264,11 @@ async fn decide(e: &Engine, name: &str, mut changed: BTreeMap<PathBuf, Moves>) -
     let read = read.unwrap_or_default();
     let pid = pid(e, name);
     let looked = move || {
-        let (mut new, mut old) = crate::saved_since::unread(changed, &read, &inputs);
+        let (mut new, old) = crate::saved_since::unread(changed, &read, &inputs);
         // What a program of it has open for writing is its own, and nothing that it lacks.
         let files = new.keys().map(PathBuf::as_path);
-        for file in pid.map_or_else(BTreeSet::new, |pid| doze_os::meters::writes_to(pid, files)) {
-            new.remove(&file);
-            old.push(file);
-        }
+        let open = pid.map_or_else(BTreeSet::new, |pid| doze_os::meters::writes_to(pid, files));
+        new.retain(|file, _| !open.contains(file));
         // Never a pipe: reading it would take from the program what somebody writes for it.
         let vars = env_file.and_then(|(f, moves)| {
             let text = doze_os::fs::read_regular(&f).ok()?;
@@ -269,15 +276,16 @@ async fn decide(e: &Engine, name: &str, mut changed: BTreeMap<PathBuf, Moves>) -
                 crate::saved_since::change(&f, moves, What::Variables(String::new(), None));
             Some((f, text, change))
         });
-        (new, old, vars, pid.and_then(doze_os::meters::wrote))
+        (new, (old, open), vars, pid.and_then(doze_os::meters::wrote))
     };
-    let Ok((mut new, old, vars, wrote)) = doze_os::task::blocking(looked).await else {
+    let Ok((mut new, (old, open), vars, wrote)) = doze_os::task::blocking(looked).await else {
         return Next::Nothing;
     };
     let next = e.update(|c| {
         let saves = &mut c.live.entry(name.to_owned()).or_default().saves;
         let own = &mut saves.own;
         old.iter().for_each(|p| own.has_read(p));
+        open.into_iter().for_each(|p| own.has_open(p));
         if let (Some((file, text, mut change)), Kind::Process(spec)) = (vars, &svc.kind) {
             match saves.given.other_in(spec, &text) {
                 None => own.has_read(&file),

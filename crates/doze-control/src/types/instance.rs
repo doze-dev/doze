@@ -135,6 +135,10 @@ pub struct InstanceView {
     /// The most recent boot or crash failure.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub last_error: String,
+    /// Rust daemon, additive: watched files that changed and restart nothing, because its own programs have them open for
+    /// writing: three at most, for `doze why`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub open_files: Vec<String>,
     /// The last convergence failed or did not finish.
     #[serde(skip_serializing_if = "is_false")]
     pub tainted: bool,

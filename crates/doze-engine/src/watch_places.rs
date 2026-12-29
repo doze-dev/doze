@@ -43,9 +43,20 @@ impl Place {
                     size: m.len(),
                     modified: m.modified().ok(),
                     changed: crate::saved_since::changed_at(&m),
+                    folder: false,
                 };
                 files.insert(p, print);
             }
+        }
+        for at in &walk.folders {
+            let m = std::fs::metadata(at).ok();
+            let print = Print {
+                size: 0,
+                modified: None,
+                changed: m.and_then(|m| crate::saved_since::changed_at(&m)),
+                folder: true,
+            };
+            files.insert(at.clone(), print);
         }
         let base = inputs::root(&glob);
         let walked = inputs::start(dir, &base);
@@ -252,7 +263,7 @@ mod tests {
         // A folder behind a link that a glob goes through.
         write(&dir.join("shared/sub/three.env"));
         let (place, files) = Place::look(&dir.join("app"), "all/sub/*.env");
-        assert_eq!(files.len(), 1);
+        assert_eq!(files.values().filter(|p| !p.folder).count(), 1);
         assert!(place.concerns(&dir.join("shared/sub/new.env"), false));
         assert!(place.concerns(&dir.join("app/all"), false));
     }

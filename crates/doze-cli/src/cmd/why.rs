@@ -166,6 +166,12 @@ impl Why {
             if !self.used_by.is_empty() {
                 out.push_str(&format!("  used by {}\n", self.used_by.join(", ")));
             }
+            for file in self.live.iter().flat_map(|v| &v.open_files) {
+                out.push_str(&format!(
+                    "  {file} changed; the app has it open for writing, so it is not restarted (doze restart {})\n",
+                    self.name
+                ));
+            }
             let ports = self.live.iter().flat_map(|v| &v.ports);
             for said in ports.filter_map(|port| port.remark(&self.name)) {
                 out.push_str(&format!("  {said}\n"));
@@ -238,6 +244,13 @@ mod tests {
         let known = said("there is no image \"postgrs\"\nfix: did you mean postgres?");
         let both = "  there is no image \"postgrs\"\n  fix: did you mean postgres?\n";
         assert!(known.contains(both), "{known}");
+        let v = InstanceView {
+            open_files: vec!["/p/x.db".into()],
+            ..InstanceView::default()
+        };
+        let why = Why::of("db", Some((v, String::new())), Vec::new()).human(Paint::new(false));
+        let open = "  /p/x.db changed; the app has it open for writing, so it is not restarted (doze restart db)\n";
+        assert!(why.contains(open), "{why}");
         // Not what the program wrote.
         assert!(!said("exited (1)\npanic\nfix: it").contains("fix:"));
     }
