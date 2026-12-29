@@ -12,6 +12,7 @@ mod keys;
 mod logs;
 mod shelf;
 mod shell;
+mod terminal;
 
 use crate::model::Model;
 use crate::msg::{Cmd, Msg};
@@ -20,16 +21,13 @@ use doze_containers_view::stack::Routed;
 use doze_containers_view::{Container, Invocation, Os};
 use ratatui_core::terminal::Terminal;
 use ratatui_crossterm::CrosstermBackend;
-use ratatui_crossterm::crossterm::event::{DisableBracketedPaste, EnableBracketedPaste};
-use ratatui_crossterm::crossterm::terminal::{
-    Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
-};
-use ratatui_crossterm::crossterm::{cursor, execute};
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{fmt, io};
+use terminal::{Screen, writing};
 
 /// The way to the doze stacks' daemons. Both are called on a thread of their own, so the view keeps drawing while a
 /// daemon works.
@@ -78,35 +76,6 @@ fn now_ms() -> u64 {
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
-/// The terminal in the view's mode; dropping it gives the terminal back as it was.
-struct Screen;
-
-impl Screen {
-    fn enter() -> io::Result<Screen> {
-        enable_raw_mode()?;
-        let screen = Screen;
-        execute!(
-            io::stdout(),
-            EnterAlternateScreen,
-            EnableBracketedPaste,
-            cursor::Hide
-        )?;
-        Ok(screen)
-    }
-}
-
-impl Drop for Screen {
-    fn drop(&mut self) {
-        let _ = execute!(
-            io::stdout(),
-            DisableBracketedPaste,
-            cursor::Show,
-            LeaveAlternateScreen
-        );
-        let _ = disable_raw_mode();
-    }
-}
-
 /// Runs the live view on this terminal until the person leaves it (`q`, Ctrl-C).
 ///
 /// # Errors
@@ -125,7 +94,11 @@ pub fn run(o: &Options) -> io::Result<()> {
     let mut drawn: Option<Model> = None;
     let result = 'view: loop {
         if drawn.as_ref() != Some(&model) {
-            if let Err(e) = terminal.draw(|frame| view(&model, frame)) {
+            let written = {
+                let _writing = writing();
+                terminal.draw(|frame| view(&model, frame)).map(|_| ())
+            };
+            if let Err(e) = written {
                 break Err(e);
             }
             drawn = Some(model.clone());
@@ -153,7 +126,7 @@ pub fn run(o: &Options) -> io::Result<()> {
                 if let Some(k) = keys.take() {
                     k.stop();
                 }
-                terminal = match hand_over(&engine, &mut model, &rx, &id) {
+                terminal = match hand_over(&screen, &engine, &mut model, &rx, &id) {
                     Some(fresh) => fresh,
                     None => terminal,
                 };
@@ -181,32 +154,21 @@ pub fn run(o: &Options) -> io::Result<()> {
 /// `Terminal::clear` would first ask the terminal where its cursor is, and on one that does not answer it gave up
 /// before clearing, leaving the shell's lines under the view.
 fn hand_over(
+    screen: &Screen,
     engine: &engine::Engine,
     model: &mut Model,
     rx: &mpsc::Receiver<Msg>,
     id: &str,
 ) -> Option<Terminal<CrosstermBackend<io::Stdout>>> {
-    let _ = execute!(
-        io::stdout(),
-        DisableBracketedPaste,
-        cursor::Show,
-        LeaveAlternateScreen
-    );
-    if let Err(why) = shell::open(engine, model, rx, id) {
+    if let Err(why) = screen.lend(|| shell::open(engine, model, rx, id)) {
         *model = update(model.clone(), Msg::Refused(why), now_ms()).0;
     }
-    let _ = execute!(
-        io::stdout(),
-        EnterAlternateScreen,
-        EnableBracketedPaste,
-        Clear(ClearType::All),
-        cursor::Hide
-    );
     Terminal::new(CrosstermBackend::new(io::stdout())).ok()
 }
 
 /// Copies `a`'s address to the terminal's clipboard here, where the terminal is written, and says so.
 fn copy(model: Model, a: &crate::msg::Address) -> Model {
+    let _writing = writing();
     let said = clip::copy(a).map_or_else(Msg::Refused, Msg::Said);
     update(model, said, now_ms()).0
 }

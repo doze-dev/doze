@@ -1,0 +1,196 @@
+//! The terminal in the view's mode, and giving it back as it was however the view ends: left with a key, told to go
+//! by a signal (`SIGTERM`, `SIGHUP`, a `SIGINT` from outside), or by a panic of any of its threads. A program that is
+//! killed outright (`SIGKILL`) cannot give anything back.
+
+use ratatui_crossterm::crossterm::event::{DisableBracketedPaste, EnableBracketedPaste};
+use ratatui_crossterm::crossterm::terminal::{
+    Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+};
+use ratatui_crossterm::crossterm::{cursor, execute};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+use signal_hook::low_level;
+use std::io::{self, Read as _, Write};
+use std::os::unix::net::UnixStream;
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, Once, TryLockError};
+use std::time::{Duration, Instant};
+
+/// The terminal is as it was found.
+const FREE: u8 = 0;
+/// The view draws on it: raw, on the alternate screen, no cursor.
+const DRAWN: u8 = 1;
+/// A shell has it: raw, on the person's own screen.
+const LENT: u8 = 2;
+
+/// How the terminal stands. One for the program, which has one terminal.
+static STANDS: AtomicU8 = AtomicU8::new(FREE);
+/// Held while the view writes to the terminal, so that nothing is drawn after it was given back.
+static WRITING: Mutex<()> = Mutex::new(());
+/// How long a signal or a panic waits for a write to end. A terminal that takes nothing in must not hold it for ever.
+const PATIENCE: Duration = Duration::from_millis(500);
+
+/// The view's hold on the terminal; dropping it gives the terminal back.
+pub(super) struct Screen(());
+
+impl Screen {
+    /// Takes the terminal for the view.
+    pub(super) fn enter() -> io::Result<Screen> {
+        watch()?;
+        enable_raw_mode()?;
+        let screen = Screen(());
+        let _writing = writing();
+        STANDS.store(DRAWN, Ordering::SeqCst);
+        execute!(
+            io::stdout(),
+            EnterAlternateScreen,
+            EnableBracketedPaste,
+            cursor::Hide
+        )?;
+        Ok(screen)
+    }
+
+    /// Lends the terminal to `shell`, which has it raw and off the view's screen, and takes it back.
+    pub(super) fn lend<T>(&self, shell: impl FnOnce() -> T) -> T {
+        {
+            let _writing = writing();
+            STANDS.store(LENT, Ordering::SeqCst);
+            let _ = leave_view(&mut io::stdout());
+        }
+        let done = shell();
+        let _writing = writing();
+        STANDS.store(DRAWN, Ordering::SeqCst);
+        let _ = execute!(
+            io::stdout(),
+            EnterAlternateScreen,
+            EnableBracketedPaste,
+            Clear(ClearType::All),
+            cursor::Hide
+        );
+        done
+    }
+}
+
+impl Drop for Screen {
+    fn drop(&mut self) {
+        give_back();
+    }
+}
+
+/// Held around everything the view writes to the terminal.
+pub(super) fn writing() -> MutexGuard<'static, ()> {
+    WRITING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The same, waited for no longer than [`PATIENCE`].
+fn writing_soon() -> Option<MutexGuard<'static, ()>> {
+    let until = Instant::now() + PATIENCE;
+    loop {
+        match WRITING.try_lock() {
+            Ok(held) => return Some(held),
+            Err(TryLockError::Poisoned(held)) => return Some(held.into_inner()),
+            Err(TryLockError::WouldBlock) if Instant::now() >= until => return None,
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(5)),
+        }
+    }
+}
+
+fn leave_view(out: &mut impl Write) -> io::Result<()> {
+    execute!(
+        out,
+        DisableBracketedPaste,
+        cursor::Show,
+        LeaveAlternateScreen
+    )
+}
+
+/// Writes `bytes` to the terminal past the standard library's lock on it, which the command that opened the view
+/// holds for as long as it runs: from another thread `stdout()` would wait for ever. A terminal that takes nothing
+/// in (gone, or held with Ctrl-S) is given up after [`PATIENCE`].
+fn write_past(mut bytes: &[u8]) {
+    let out = io::stdout();
+    let bound = Timespec::try_from(PATIENCE).ok();
+    while !bytes.is_empty() {
+        let mut fds = [PollFd::new(&out, PollFlags::OUT)];
+        if !matches!(poll(&mut fds, bound.as_ref()), Ok(n) if n > 0) {
+            return;
+        }
+        match rustix::io::write(&out, bytes) {
+            Ok(n) if n > 0 => bytes = bytes.get(n..).unwrap_or_default(),
+            _ => return,
+        }
+    }
+}
+
+/// Gives the terminal back as it was found; once, whoever comes first. What it is held with is given back, for a
+/// caller that ends the program: until then nothing more is drawn.
+fn give_back() -> Option<MutexGuard<'static, ()>> {
+    let held = writing_soon();
+    let mut said = Vec::new();
+    match STANDS.swap(FREE, Ordering::SeqCst) {
+        DRAWN => drop(leave_view(&mut said)),
+        // It is on the person's own screen already; what follows starts a line of its own.
+        LENT => {
+            let _ = execute!(said, DisableBracketedPaste, cursor::Show);
+            said.extend_from_slice(b"\r\n");
+        }
+        _ => return held,
+    }
+    write_past(&said);
+    let _ = disable_raw_mode();
+    held
+}
+
+/// Sees to it, once for the program, that a signal and a panic give the terminal back. While the view does not have
+/// it, a panic is said and a signal ends the program as they always did.
+fn watch() -> io::Result<()> {
+    static PANICS: Once = Once::new();
+    static SIGNALS: Mutex<bool> = Mutex::new(false);
+    PANICS.call_once(|| {
+        let before = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            // First the terminal: the message is then read on the person's own screen.
+            drop(give_back());
+            before(info);
+        }));
+    });
+    let mut watched = SIGNALS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !*watched {
+        end_on_signals()?;
+        *watched = true;
+    }
+    Ok(())
+}
+
+/// A thread that sleeps until the first of the signals that end the program, gives the terminal back and lets the
+/// signal end the program, so that whoever started it sees how it ended.
+fn end_on_signals() -> io::Result<()> {
+    let (tell, mut told) = UnixStream::pair()?;
+    tell.set_nonblocking(true)?;
+    let which = Arc::new(AtomicUsize::new(0));
+    for signal in [SIGTERM, SIGHUP, SIGINT] {
+        // In this order: the byte that wakes the thread is written once the number is there.
+        let number = usize::try_from(signal).unwrap_or(0);
+        signal_hook::flag::register_usize(signal, Arc::clone(&which), number)?;
+        low_level::pipe::register(signal, tell.try_clone()?)?;
+    }
+    std::thread::spawn(move || {
+        if told.read(&mut [0u8]).is_err() {
+            return;
+        }
+        let signal = i32::try_from(which.load(Ordering::SeqCst)).unwrap_or(SIGTERM);
+        let _held = give_back();
+        let _ = low_level::emulate_default_handler(signal);
+        // The signal ends the program; should it not, the program still does.
+        std::process::exit(128 + signal);
+    });
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "terminal_tests.rs"]
+mod tests;

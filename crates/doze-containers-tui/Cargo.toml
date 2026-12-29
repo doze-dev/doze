@@ -36,3 +36,7 @@ rustix = { version = "1.1.6", default-features = false, features = ["std", "even
 # The key reader sleeps until a key, its stop or a change of window size: `SIGWINCH` written to its wake socket.
 # Already in the tree through crossterm (its own resize events), so no package is added.
 signal-hook = { version = "0.3.17", default-features = false }
+
+[target.'cfg(unix)'.dev-dependencies]
+# The view on a terminal of its own, ended by a signal and by a panic. Features only, no package.
+rustix = { version = "1.1.6", default-features = false, features = ["std", "process", "pty", "termios"] }
