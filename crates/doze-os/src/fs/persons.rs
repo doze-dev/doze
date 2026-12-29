@@ -51,6 +51,7 @@ fn led_to(path: &Path) -> io::Result<PathBuf> {
 /// [`io::ErrorKind::ResourceBusy`]. The file is as it was.
 pub fn replace(file: &Path, was: &[u8], bytes: &[u8]) -> io::Result<()> {
     let file = std::fs::canonicalize(file)?;
+    clear_leftovers(&file);
     match by_a_new_one(&file, was, bytes) {
         Ok(true) => Ok(()),
         Ok(false) => in_place(&file, was, bytes),
@@ -81,10 +82,8 @@ fn by_a_new_one(file: &Path, was: &[u8], bytes: &[u8]) -> io::Result<bool> {
         return Ok(false);
     }
     let mut beside = file.file_name().unwrap_or_default().to_owned();
-    beside.push(format!(".doze-{}", std::process::id()));
+    beside.push(format!("{BESIDE}{}", std::process::id()));
     let beside = file.with_file_name(beside);
-    // What a doze that was killed left there.
-    let _ = std::fs::remove_file(&beside);
     let written = || {
         let mut new = beside_it(&beside, &old.metadata()?.permissions())?;
         if !same_owner(&old, &new)? || !marks::carried_over(&old, &new) {
@@ -101,9 +100,44 @@ fn by_a_new_one(file: &Path, was: &[u8], bytes: &[u8]) -> io::Result<bool> {
     };
     let done = written();
     if !matches!(done, Ok(true)) {
-        let _ = std::fs::remove_file(&beside);
+        take_away(&beside);
     }
     done
+}
+
+/// What stands between the name of a file and the number of the process that writes the new one beside it.
+const BESIDE: &str = ".doze-";
+
+/// Removes what a doze that was killed left beside `file`: the regular files of exactly that name whose process is gone.
+fn clear_leftovers(file: &Path) {
+    let folder = file.parent().and_then(|dir| std::fs::read_dir(dir).ok());
+    let Some(name) = file.file_name().and_then(|n| n.to_str()) else {
+        return;
+    };
+    for e in folder.into_iter().flatten().flatten() {
+        let beside = e.file_name();
+        let pid = beside.to_str().and_then(|b| writer(name, b));
+        let gone = pid.is_some_and(|p| p == std::process::id() || !crate::process::alive(p));
+        // Of the entry itself: a link is none of doze's.
+        if gone && e.file_type().is_ok_and(|kind| kind.is_file()) {
+            take_away(&e.path());
+        }
+    }
+}
+
+/// The process that `beside` is named after, as [`by_a_new_one`] names the new file of `name`.
+fn writer(name: &str, beside: &str) -> Option<u32> {
+    let number = beside.strip_prefix(name)?.strip_prefix(BESIDE)?;
+    let pid: u32 = number.parse().ok()?;
+    (pid.to_string() == number).then_some(pid)
+}
+
+/// Removes a new file, whatever access list it was given by then: the old one's may say that nobody deletes it.
+fn take_away(beside: &Path) {
+    if std::fs::remove_file(beside).is_err_and(|e| e.kind() == io::ErrorKind::PermissionDenied) {
+        marks::without_list(beside);
+        let _ = std::fs::remove_file(beside);
+    }
 }
 
 /// [`replace`] in the file itself. When it cannot be written to its end, what it had is put back.
@@ -121,11 +155,21 @@ fn in_place(file: &Path, was: &[u8], bytes: &[u8]) -> io::Result<()> {
     done
 }
 
+/// First over all that is there, and then cut to its length. So a doze that is killed between the two leaves the new text and
+/// empty lines, which the next `doze fmt` takes away, and no end of the old text, which would be read as blocks.
 fn write_over(f: &mut File, bytes: &[u8]) -> io::Result<()> {
-    f.seek(SeekFrom::Start(0))?;
-    f.write_all(bytes)?;
+    cover(f, bytes)?;
     f.set_len(bytes.len() as u64)?;
     f.sync_all()
+}
+
+/// Writes `bytes` at once, with a line end in the place of whatever is there after them.
+fn cover(f: &mut File, bytes: &[u8]) -> io::Result<()> {
+    let there = usize::try_from(f.metadata()?.len()).unwrap_or(bytes.len());
+    let mut all = bytes.to_vec();
+    all.resize(there.max(bytes.len()), b'\n');
+    f.seek(SeekFrom::Start(0))?;
+    f.write_all(&all)
 }
 
 /// Whether no other name (a hard link) leads to it: that one would keep the old text.
@@ -199,6 +243,71 @@ mod tests {
         replace(&file, b"saved", b"new").unwrap();
         assert_eq!(std::fs::read(&file).unwrap(), b"new");
         assert_eq!(names(t.path()), ["doze.hcl"], "nothing is left beside it");
+    }
+
+    /// Those of a doze that was killed, and nothing else that is there.
+    #[cfg(unix)]
+    #[test]
+    fn what_a_killed_doze_left_is_cleared() {
+        let t = tempfile::tempdir().unwrap();
+        let mut ended = std::process::Command::new("true").spawn().unwrap();
+        let dead = ended.id();
+        ended.wait().unwrap();
+        let file = t.path().join("doze.hcl");
+        std::fs::write(&file, "old").unwrap();
+        let init = "doze.hcl.doze-1".to_owned();
+        let kept = [
+            init,
+            format!("doze.hcl.doze-{dead}x"),
+            format!("doze.hcl.doze-0{dead}"),
+            format!("doze.hcl.doze-+{dead}"),
+            format!("other.hcl.doze-{dead}"),
+            format!("a.doze.hcl.doze-{dead}"),
+            "doze.hcl.doze-".to_owned(),
+        ];
+        for name in &kept {
+            std::fs::write(t.path().join(name), "a person's").unwrap();
+        }
+        let left = t.path().join(format!("doze.hcl.doze-{dead}"));
+        std::fs::write(&left, "half").unwrap();
+        replace(&file, b"old", b"new").unwrap();
+        assert!(!left.exists());
+        std::os::unix::fs::symlink("doze.hcl", &left).unwrap();
+        replace(&file, b"new", b"newer").unwrap();
+        assert!(left.exists(), "a link is none of doze's");
+        std::fs::remove_file(&left).unwrap();
+        std::fs::create_dir(&left).unwrap();
+        replace(&file, b"newer", b"new").unwrap();
+        assert!(left.is_dir());
+        let there = names(t.path());
+        assert!(kept.iter().all(|k| there.contains(k)), "{there:?}");
+        assert_eq!(there.len(), kept.len() + 2);
+    }
+
+    /// As a kill between the two steps of a write in place leaves it.
+    #[test]
+    fn a_write_in_place_leaves_no_end_of_the_old_text() {
+        let t = tempfile::tempdir().unwrap();
+        let file = t.path().join("doze.hcl");
+        let old = b"app \"a\" {}\napp \"b\" {}\n";
+        for new in [
+            &b"app \"c\" {}\n"[..],
+            b"",
+            b"app \"a\" {}\napp \"b\" {}\n# longer\n",
+        ] {
+            std::fs::write(&file, old).unwrap();
+            let mut f = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&file)
+                .unwrap();
+            cover(&mut f, new).unwrap();
+            let half = std::fs::read(&file).unwrap();
+            assert!(half.starts_with(new));
+            assert!(half.iter().skip(new.len()).all(|b| *b == b'\n'), "{half:?}");
+            write_over(&mut f, new).unwrap();
+            assert_eq!(std::fs::read(&file).unwrap(), new);
+        }
     }
 
     /// From its first moment, not once it is written.
@@ -320,6 +429,7 @@ mod tests {
         assert_eq!(ran("xattr", &["-p", "com.example.tag"]).trim(), "red");
         let listed = ran("ls", &["-le"]);
         assert!(listed.contains("everyone deny delete"), "{listed}");
+        assert_eq!(names(t.path()), ["doze.hcl"], "nothing is left beside it");
         ran("chmod", &["-N"]);
     }
 }

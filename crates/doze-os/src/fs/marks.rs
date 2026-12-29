@@ -15,6 +15,36 @@ pub(super) fn carried_over(old: &File, new: &File) -> bool {
     done == 0
 }
 
+/// Takes the access list from `path`, which is a file of doze's own.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+pub(super) fn without_list(path: &std::path::Path) {
+    use std::ffi::{CString, c_char, c_int, c_void};
+    use std::os::unix::ffi::OsStrExt as _;
+    // <sys/acl.h>, which libc does not have.
+    const ACL_TYPE_EXTENDED: c_int = 0x100;
+    unsafe extern "C" {
+        fn acl_init(count: c_int) -> *mut c_void;
+        fn acl_set_link_np(path: *const c_char, kind: c_int, acl: *mut c_void) -> c_int;
+        fn acl_free(acl: *mut c_void) -> c_int;
+    }
+    let Ok(path) = CString::new(path.as_os_str().as_bytes()) else {
+        return;
+    };
+    // SAFETY: the list is made here, checked, and freed once; the path is a string that ends in a zero and outlives the call.
+    unsafe {
+        let none = acl_init(1);
+        if !none.is_null() {
+            acl_set_link_np(path.as_ptr(), ACL_TYPE_EXTENDED, none);
+            acl_free(none);
+        }
+    }
+}
+
+/// Only a Mac's list says who may delete a file; elsewhere it is the folder's to say.
+#[cfg(not(target_os = "macos"))]
+pub(super) fn without_list(_path: &std::path::Path) {}
+
 /// See above. Nothing is copied here, so it is whether `old` carries nothing. SELinux's label is not counted: every file has
 /// one, and a new file gets that of its folder.
 #[cfg(all(unix, not(target_os = "macos")))]

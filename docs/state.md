@@ -7,7 +7,7 @@ says who writes what, and which rules keep it from being lost.
 
 | | |
 |---|---|
-| `doze.hcl`, `*.doze.hcl` | the project. doze changes them only in `doze init`, `doze fmt` and for a `stack` line that a take-over writes: replaced whole, and never one that was saved since doze read it. Where a new file would not be the same one (a second name, another owner, a folder that may not be written) it is written in place |
+| `doze.hcl`, `*.doze.hcl` | the project. doze changes them only in `doze init`, `doze fmt` and for a `stack` line that a take-over writes: replaced whole, and never one that was saved since doze read it. Where a new file would not be the same one (a second name, another owner, a folder that may not be written) it is written in place: the new text and line ends over all of the old, then cut to its length, so a kill between leaves only empty lines. A `doze.hcl.doze-PID` is the new file of a write that was killed; the next write clears it |
 | `doze.lock` | the version and checksums of each module and download. To be committed |
 | `.doze/state.json` | which tasks ran, with what result. doze ignores it for git |
 
