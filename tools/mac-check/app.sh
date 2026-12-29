@@ -37,7 +37,7 @@ cargo test -p doze-app --features capture
 if [ "${1:-}" = lint ]; then exit 0; fi
 
 # The binary at most 22,900,000 B, and at most 760 packages with the CLI, its live view and the core inside. It may grow to
-# 30 MB, for features (docs/size.md); raise the line here and say why. It is 22,620,336 B with nothing in the app waiting for
+# 30 MB, for features (docs/size.md); raise the line here and say why. It is 22,736,784 B with nothing in the app waiting for
 # what hangs: slow work on threads of its own, a start that can be ended, who does not answer and since when. No new library.
 # The release-app build has no capture.
 step "the app's weight line"
