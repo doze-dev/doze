@@ -56,9 +56,13 @@ const LATELY: u64 = 6;
 /// What a busy machine is late by; on Windows, where files are looked at once a second, what a look is late by.
 const LATE: Duration = Duration::from_millis(if cfg!(windows) { 1500 } else { 300 });
 
-/// How far apart two changes, each so long after its start, are the same moment: a sixteenth, or [`LATE`].
-fn same_moment(a: Duration, b: Duration) -> bool {
-    a.abs_diff(b) <= (a / 16).max(LATE)
+/// Whether two changes, each so long after its start began and was over, came at the same moment: up to a sixteenth apart, or
+/// [`LATE`]. When one start took longer than the other the machine was busier, and what the program does after it is as late.
+fn same_moment(a: (Duration, Duration), b: (Duration, Duration)) -> bool {
+    let took = |(began, over): (Duration, Duration)| began.saturating_sub(over);
+    let busier = took(a).abs_diff(took(b));
+    let near = |a: Duration, b: Duration| a.abs_diff(b) <= (a / 16).max(LATE) + busier;
+    near(a.0, b.0) || near(a.1, b.1)
 }
 
 /// Whether two changes came as long after their starts, in the end: no program takes exactly the same time twice.
@@ -288,16 +292,35 @@ impl Own {
         self.files.values_mut().for_each(File::forgive);
     }
 
+    /// [`counted_as`], and what a program makes beside a file and takes away again (`x.db-journal`) is counted as that file: it
+    /// is seen now and then only, at no moment of its own.
+    fn counts_as(&self, path: &Path) -> PathBuf {
+        let file = counted_as(path);
+        let beside = |of: &&PathBuf| {
+            let names = file.file_name().zip(of.file_name());
+            file.parent() == of.parent()
+                && names.is_some_and(|(name, of)| {
+                    let (name, of) = (name.to_string_lossy(), of.to_string_lossy());
+                    let more = name.strip_prefix(&*of);
+                    more.is_some_and(|more| more.starts_with(|c: char| !c.is_alphanumeric()))
+                })
+        };
+        let of = self.files.keys().find(beside).cloned();
+        of.unwrap_or(file)
+    }
+
     /// The wait `turn` of `path` is over; whether it was still its latest.
     pub(crate) fn wait_is_over(&mut self, path: &Path, turn: u64) -> bool {
-        let f = self.files.get_mut(&counted_as(path));
+        let file = self.counts_as(path);
+        let f = self.files.get_mut(&file);
         let f = f.filter(|f| f.turn == Some(turn));
         f.map(|f| f.due = true).is_some()
     }
 
     /// The program that runs has read `path` as it is, which may be otherwise than when it was followed.
     pub(crate) fn has_read(&mut self, path: &Path) {
-        if let Some(f) = self.files.get_mut(&counted_as(path)) {
+        let file = self.counts_as(path);
+        if let Some(f) = self.files.get_mut(&file) {
             f.was = None;
             f.read();
         }
@@ -389,7 +412,7 @@ impl Own {
             let since = at.saturating_duration_since(f.at);
             return f.held && (something_written && since < SOON || since < AT_START);
         }
-        let same = same_moment(f.after.0, after.0) || same_moment(f.after.1, after.1);
+        let same = same_moment(f.after, after);
         something_written && after.1 < SOON && (starting || same)
     }
 
@@ -398,7 +421,7 @@ impl Own {
         let (mut follow, mut held) = (None, Vec::new());
         let (mut counted, mut by_a_person) = (BTreeSet::new(), false);
         for (path, change) in changes {
-            let file = counted_as(path);
+            let file = self.counts_as(path);
             if !counted.insert(file.clone()) {
                 continue;
             }

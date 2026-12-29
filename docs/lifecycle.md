@@ -233,8 +233,9 @@ file, the changes in a row that may be the app's own. Three are followed at once
 for ten seconds, one more after a minute, and every one after that after two minutes. One change is not followed: a late one
 that comes as long after the start as the changes after the six starts before it, for that is a program. So an app that
 writes the file at each start stays up in the end, and a person whose saves were counted runs the last one at most two
-minutes after it, or at once with `doze restart`. While a change waits, and when it is not followed, `doze status` names the file and says that the app runs with older files or variables.
-When the app failed, the words that say why it failed add it (`crates/doze-engine/src/own_files.rs`).
+minutes after it, or at once with `doze restart`. While a change waits, and when it is not followed, `doze status` names
+the file and says that the app runs with older files or variables. When the app failed, the words that say why it failed
+add it (`crates/doze-engine/src/own_files.rs`).
 
 Which changes are counted:
 
@@ -249,7 +250,8 @@ Which changes are counted:
 
 `doze restart` and `doze up` begin every count anew. A save of another watched file restarts the app at once, but the log
 that it writes at each start stays held then. A start that writes again what was there is no change, and a file whose name
-has another number in it each time (`run-123.log`) counts as one file.
+has another number in it each time (`run-123.log`) counts as one file. What a database makes beside its file and takes away
+again (`x.db-journal`) counts as that file.
 
 An app that writes watched files at ever other moments, or less often than every half minute, is not recognised and goes on
 being restarted. A script that saves one file at the same moment after each start of an app that writes files too is taken

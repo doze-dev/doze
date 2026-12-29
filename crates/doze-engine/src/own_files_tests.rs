@@ -312,3 +312,36 @@ fn a_person_starts_the_count_anew() {
     app.own.forgive();
     assert!(app.restarts(ms(1_000), LOG));
 }
+
+/// A log that is written every second counts as the app's own also on a machine that is busy now and then: a start takes so
+/// long that the second line comes before it is over.
+#[test]
+fn a_start_that_takes_longer_makes_no_person_of_the_app() {
+    let mut app = App::new();
+    for takes in [200, 2_100, 200, 2_100, 200, 200, 200] {
+        // The latest line that was written by then, or the first one after the start.
+        let last = (takes / 1_000).max(1) * 1_000;
+        app.now = app.own.began.unwrap();
+        let at = app.now + ms(last);
+        app.own.is_over(app.now + ms(takes), None);
+        let changes = [(PathBuf::from(LOG), text(at, None))].into();
+        if matches!(app.own.next(&changes, None), Next::Restart(_)) {
+            app.restarts += 1;
+        }
+        app.now = at.max(app.own.over.unwrap());
+        app.own.starts(app.now);
+    }
+    assert_eq!(app.restarts, 3);
+}
+
+/// A database's journal is there for a moment at each write, and seen at some of them only: it is counted as the database.
+#[test]
+fn what_is_made_beside_a_held_file_is_held_with_it() {
+    let mut app = App::new();
+    while app.restarts(ms(5_000), "x.db") {}
+    for pause in [700, 5_000, 1_300, 9_000] {
+        assert!(!app.restarts(ms(pause), "x.db-journal"), "{pause}");
+    }
+    assert!(app.restarts(ms(700), "x.dbx"), "another file");
+    assert!(app.restarts(ms(700), "other/x.db-journal"));
+}
