@@ -119,6 +119,8 @@ doze can miss that a first start was finished. Then the refusal says that the vo
 - its `ready` check did not pass in its time, or not before it was stopped though its port was open, and no client came to
   doze's address meanwhile;
 - its check passed, but its port was not seen open;
+- it was stopped in its first second and finished in the time that the stop left it. The engine calls it asleep, or exited,
+  from the beginning of the stop. Where the port is the check, a port that was open when it fell asleep finishes it;
 - it was started without doze, with `docker start` for example. Only the run of the container that began the first start
   finishes it: another one is ready at once, on whatever is there;
 - doze's daemon was killed during it, and it did not finish afterwards while doze could see it. The next daemon gives one that

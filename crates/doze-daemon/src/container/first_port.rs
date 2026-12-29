@@ -103,7 +103,7 @@ impl ContainerPlanner {
         }
     }
 
-    /// Its check had passed, and only its port was missing: that is open in `v`, of the same run, so it is finished.
+    /// Its check had passed, or is its port, and only that was missing: it is open in `v`, of the same run, so it is finished.
     pub(super) fn opened_since(&self, v: &ContainerView) -> Result<(), String> {
         if self.is_open_in(v) != Some(true) {
             return Ok(());
@@ -111,7 +111,8 @@ impl ContainerPlanner {
         let its = self.all_its();
         let run = run_of(v);
         let first = |m: &Mark| unfinished::sets_up(std::slice::from_ref(m));
-        let waited = |m: &Mark| first(m) && m.missed == SHUT && m.run == run;
+        let is_check = self.want.ready.as_ref().is_none_or(|p| p.kind == "tcp");
+        let waited = |m: &Mark| first(m) && (is_check || m.missed == SHUT) && m.run == run;
         if self.first.marks(&its).iter().any(waited) {
             self.first.used(&its, &run)?;
         }

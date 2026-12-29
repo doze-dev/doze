@@ -18,7 +18,7 @@ use super::{ContainerPlanner, engine};
 use doze_containers_proto::control::{ContainerPhase, ContainerView, ReadyState};
 use doze_engine::leftovers::SAY_EVERY;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 /// How long a first start that a killed daemon left at work is waited for before it is stopped.
@@ -36,6 +36,8 @@ pub(super) struct Began {
     here: AtomicBool,
     /// It may not be finished: a client that is answered finishes it.
     open: AtomicBool,
+    /// Which start of it this is: what still waits for an earlier one leaves this one alone.
+    nth: AtomicU64,
     /// The run before it, which the engine shows for a moment longer.
     before: Mutex<String>,
     /// Its port has to be open before it is finished (`first_port.rs`).
@@ -58,6 +60,7 @@ impl Began {
         (new, fresh): (bool, bool),
         (shown, goes_on): (String, bool),
     ) {
+        self.nth.fetch_add(1, Ordering::Relaxed);
         let sets_up = unfinished::sets_up(marks);
         let begun = marks.iter().any(|m| !m.settled && m.came == Came::Begun);
         let other = |m: &Mark| m.came == Came::Begun && !m.run.is_empty() && m.run != shown;
@@ -86,6 +89,17 @@ impl Began {
     /// Nothing is owed any more: the run is noted, or over.
     pub(super) fn is_noted(&self) {
         self.here.store(false, Ordering::Relaxed);
+    }
+
+    pub(super) fn nth(&self) -> u64 {
+        self.nth.load(Ordering::Relaxed)
+    }
+
+    /// Nobody waits any more for the start `nth`; a later one may have begun meanwhile.
+    pub(super) fn is_over(&self, nth: u64) {
+        if self.nth() == nth {
+            self.is_noted();
+        }
     }
 }
 
@@ -116,6 +130,11 @@ impl ContainerPlanner {
             std::thread::sleep(again);
             again = (again * 2).min(AGAIN_MAX);
         }
+    }
+
+    /// Whether `run` is up in `v`.
+    fn is_up_in(&self, v: &ContainerView, run: &str) -> bool {
+        engine::is_up(v) && v.phase != ContainerPhase::Asleep && run_of(v) == run
     }
 
     /// It is ready: its first start is finished, if this was it.
@@ -203,9 +222,7 @@ impl ContainerPlanner {
         let mut said = None;
         loop {
             let there = engine::found(&self.socket, &self.want).ok().flatten();
-            let up = there.filter(|v| {
-                engine::is_up(v) && v.phase != ContainerPhase::Asleep && run_of(v) == mark.run
-            });
+            let up = there.filter(|v| self.is_up_in(v, &mark.run));
             match up {
                 Some(v) if is_ready(&v) && self.is_open_in(&v) != Some(false) => {
                     return self.is_ready_now();

@@ -176,6 +176,41 @@ async fn a_wait_that_its_check_ends_alone_does_not_finish_it() {
     assert_eq!(mark(&p).missed, SHUT);
 }
 
+/// Stopped at once, and whole all the same: a set-up that takes a second is over before a stop's ten are. The engine calls it
+/// asleep from the beginning of the stop, and says at the end which ports listened: where the port is the check, it passed.
+#[test]
+fn one_whose_check_is_its_port_is_finished_with_that() {
+    for (plus, open, refused) in [
+        ("", Some(PORT), false),
+        ("ready = tcp()", Some(PORT), false),
+        ("", Some(&[][..]), true),
+        ("", None, true),
+        // Nobody asked its check.
+        (CHECK, Some(PORT), true),
+    ] {
+        let s = Scratch::new("fp-stopped");
+        let p = began(&s, plus, true);
+        assert_eq!(next(&s, &p, open).is_some(), refused, "{plus} {open:?}");
+        assert_eq!(mark(&p).settled, !refused, "{plus} {open:?}");
+    }
+}
+
+/// What waited for an earlier start ends late, and takes nothing from the one that has begun since.
+#[test]
+fn the_end_of_an_earlier_wait_leaves_the_next_start_alone() {
+    let s = Scratch::new("fp-nth");
+    let p = began(&s, CHECK, true);
+    let nth = p.began.nth();
+    p.is_copied();
+    p.began.resumes.store(true, Ordering::Relaxed);
+    let _fake = engine_with(&s, &its("asleep", 5, "", Some(PORT)));
+    p.first_begins().unwrap();
+    p.began.is_over(nth);
+    assert!(p.began.is_here(), "its run is still to be noted");
+    p.began.is_over(p.began.nth());
+    assert!(!p.began.is_here());
+}
+
 /// It ended between the look before a start and the start: what it left is looked into, and not begun on again.
 #[test]
 fn one_that_ended_just_before_its_start_is_looked_into() {
