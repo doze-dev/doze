@@ -232,7 +232,7 @@ pub(crate) fn sleep(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
         .collect();
     // What was awake and does not come back with the others.
     let words = doze_control::words::snapshot(Duration::ZERO, &snap.instances);
-    let hand: Vec<&str> = (doze_display::left_asleep(&words).into_iter())
+    let hand: Vec<&str> = (doze_display::by_hand(&words).into_iter())
         .filter(|n| dry::find(&snap, n).is_some_and(|v| crate::cmd::status::awake(&v.state)))
         .collect();
     if let Some(line) = doze_display::wake_by_hand(&hand) {

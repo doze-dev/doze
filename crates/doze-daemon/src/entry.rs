@@ -336,6 +336,9 @@ async fn until_asked(stop: &mut doze_os::signal::Stop, daemon: &Daemon) {
         asked = stop.next() => asked.map_or_else(|e| format!(" ({e})"), |()| " (asked to)".into()),
         () = daemon.left() => String::new(),
     };
+    if let Some(kept) = &daemon.inner.kept {
+        kept.close();
+    }
     crate::say::say(format_args!("stopping{why}"));
 }
 
@@ -372,7 +375,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     catalog.attach(&engine);
     // Loading took a while: one started meanwhile still wins.
     refuse_if_running(&run)?;
-    let info = info_of(&cfg, build);
+    let kept = crate::came_back::Kept::start(&run, &engine).await;
     // The idle reaper and the health prober (Go's `RunReaper`, `RunHealthProber`), and the module pool's own.
     let background = engine.background();
     let modules = doze_os::task::spawn(running::reap_modules(catalog.clone()));
@@ -383,11 +386,12 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
         BTreeMap::new(),
         front.clone(),
     );
-    let daemon = Daemon::new(engine.clone(), labels, info)
+    let daemon = Daemon::new(engine.clone(), labels, info_of(&cfg, build))
         .with_modules(instances)
         .with_containers(containers.clone())
         .with_uses(uses)
         .with_live(live)
+        .with_kept(kept)
         .sharing_if(&cfg, crate::entry::this_program());
     crate::resets_owed::hold(&daemon, resets);
     daemon.answer_front_of(&front, tls, cfg.stack(), PathBuf::from(&cfg.dir));

@@ -82,7 +82,7 @@ pub use series::{
     squeeze, squeeze_timed, stats,
 };
 pub use shared::{REFUSED, SHARED_MARK, STOPPED, UNKNOWN, shared_as, shared_error};
-pub use stays::{RUNS_ON, Stays, left_asleep, stays_up, wake_by_hand};
+pub use stays::{RUNS_ON, Stays, at_first_use, by_hand, left_asleep, stays_up, wake_by_hand};
 pub use streak::{STEADY_AFTER, cause, gave_up, in_streak, tries};
 pub use tabs::{
     TAB_LAST_RUN, TAB_LOGS, TAB_OVERVIEW, TAB_WEB, Tab, console_body, console_tabs, has_web, tabs,

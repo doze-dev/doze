@@ -326,7 +326,11 @@ fn pin(d: &Daemon, name: &str) -> Result<(), Error> {
     if name.is_empty() {
         return Err(Error::Failed("keepawake needs an instance name".into()));
     }
-    d.engine().toggle_pin(name).map(|_| ())
+    let pinned = d.engine().toggle_pin(name)?;
+    if let Some(kept) = &d.inner.kept {
+        kept.pinned(name, pinned);
+    }
+    Ok(())
 }
 
 /// `doze off` and `doze on`. Each holds the name while it runs, as a reset does: an on during work on
@@ -348,6 +352,9 @@ pub(crate) async fn off(d: &Daemon, name: &str, off: bool) -> Result<(), Error> 
     }
     if let Some(why) = half.filter(|_| !off) {
         return Err(Error::Failed(format!("{name} is not turned on: {why}")));
+    }
+    if let Some(kept) = &d.inner.kept {
+        kept.off(name, off);
     }
     d.engine().set_off(name, off).await?;
     if let Some(shares) = &d.inner.shares {
