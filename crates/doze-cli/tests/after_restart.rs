@@ -54,6 +54,7 @@ impl Computer {
             .env("DOZE_ZONE", "off")
             .env("DOCKER_HOST", "unix:///nowhere")
             .env_remove("CI")
+            .env_remove("DOZE_REAL_MACHINE")
             .envs(self.env.borrow().iter().copied())
             .current_dir(dir)
             .args(args)
