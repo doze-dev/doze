@@ -19,6 +19,7 @@
 //! - [`copying`]: a backup or a restore in a doze home, against an uninstall of it.
 //! - [`home`]: where doze keeps its state.
 //! - [`net`]: dial an engine's backend, a Unix socket or loopback TCP, as one stream type.
+//! - [`start`]: make a program to start, which gets none of this process's open files.
 //! - [`detach`]: start the daemon so it outlives its starter (and can still stop engines gently).
 //! - [`dotenv`]: what a `.env` file sets.
 //! - [`foreground`]: run a command in the foreground as a job-control shell does (its signals, the terminal).
@@ -61,6 +62,7 @@ pub mod pty;
 pub mod reader;
 pub mod shell_env;
 pub mod signal;
+pub mod start;
 pub mod task;
 pub mod terminal;
 pub mod tree;
