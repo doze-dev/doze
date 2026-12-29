@@ -228,6 +228,12 @@ pub fn kill_refusal(c: &Container, ends: bool, inv: &Invocation) -> Option<Probl
 #[must_use]
 pub fn not_running(c: &Container, inv: &Invocation) -> Option<Problem> {
     let name = &c.name;
+    if crate::restarting::is(c) {
+        let said = format!("{name} keeps ending and is between two tries, so nothing runs in it");
+        return Some(
+            Problem::new(codes::ENGINE_REFUSED, said).fix(inv.cmd(&format!("logs {name}"))),
+        );
+    }
     let is = match c.phase {
         ContainerPhase::Exited => "is stopped",
         ContainerPhase::Created => "was made and has not been started",
@@ -277,6 +283,17 @@ pub fn no_answer_left(name: &str, inv: &Invocation) -> Problem {
     )
     .note(format!("what ran in {name} may still run"))
     .fix(inv.cmd("doctor"))
+}
+
+/// `stop` of a container that its restart policy starts again and that ends at once each time.
+#[must_use]
+pub fn ends_too_soon(name: &str, inv: &Invocation) -> Problem {
+    Problem::new(
+        codes::ENGINE_REFUSED,
+        format!("{name} ends before it can be stopped, and is started again"),
+    )
+    .note("it is over once it is removed")
+    .fix(inv.cmd(&format!("rm -f {name}")))
 }
 
 /// A command the engine neither ran nor said why.

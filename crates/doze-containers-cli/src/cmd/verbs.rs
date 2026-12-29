@@ -19,6 +19,7 @@ use doze_containers_view::Here;
 use doze_containers_view::left_volumes;
 use doze_containers_view::problem::{self, Problem};
 use doze_containers_view::pull::Pull;
+use doze_containers_view::restarting;
 use doze_containers_view::shared::SharedAct;
 use doze_containers_view::verbs::{self, Did};
 use doze_containers_view::{Invocation, Line};
@@ -201,6 +202,10 @@ fn stop_one(
     };
     let (view, did) = match conn.try_call(op) {
         Ok(a) => (container_of(a, "container.stop")?, Did::Stopped),
+        Err(f) if f.code == ErrorCode::Unchanged && restarting::is(&before) => (
+            super::between_tries::stop(conn, &before, inv)?,
+            Did::Stopped,
+        ),
         Err(f) if f.code == ErrorCode::Unchanged => (before, Did::WasStopped),
         Err(f) => return Err(refused(&f, inv)),
     };

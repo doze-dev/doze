@@ -226,6 +226,7 @@ impl EngineModel {
     fn notice(&mut self, n: &NeedsYouView) -> bool {
         let before = self.notices.clone();
         needs::apply(&mut self.notices, n.clone());
+        crate::restarting::tell(&mut self.containers, &self.notices);
         let failed = needs::Kind::of(&n.kind) == needs::Kind::PullFailed && !n.cleared;
         let dropped = failed && self.pull.take().is_some();
         if let Some(e) = self.engine.as_mut() {

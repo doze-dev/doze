@@ -1,0 +1,64 @@
+//! A container that ends and is started again by its restart policy, over and over: between two tries the engine has it as
+//! exited, which reads as if it were over. Every surface asks here whether it is between tries.
+
+use crate::invocation::Invocation;
+use crate::{Container, Line};
+use doze_containers_proto::control::{ContainerPhase, NeedsYouView};
+use doze_runspec::RestartPolicy;
+
+/// Takes from the engine's notices how often each of `all` failed lately ([`crate::Told::failures`]).
+pub fn tell(all: &mut [Container], notices: &[NeedsYouView]) {
+    for c in all {
+        let mut of_it = notices
+            .iter()
+            .filter(|n| n.kind == "container-keeps-exiting" && n.subject == c.id && !n.cleared);
+        c.told.failures = of_it
+            .find_map(|n| n.details.get("times")?.parse().ok())
+            .unwrap_or(0);
+    }
+}
+
+/// Whether `c` has exited and the engine is about to start it again: its policy says so, and nobody stopped it.
+#[must_use]
+pub fn is(c: &Container) -> bool {
+    let down = crate::container::phase(c) == ContainerPhase::Exited;
+    let stopped = c.stopped_by.as_deref().is_some_and(|by| !by.is_empty());
+    let failed = c.exit_code.is_some_and(|code| code != 0);
+    down && !stopped
+        && match c.request.restart {
+            RestartPolicy::No => false,
+            RestartPolicy::Always | RestartPolicy::UnlessStopped => c.exit_code.is_some(),
+            RestartPolicy::OnFailure { max_retries: 0 } => failed,
+            // Its tries may be used up, which the engine does not say: only while it says that it keeps failing.
+            RestartPolicy::OnFailure { .. } => failed && c.told.failures > 0,
+        }
+}
+
+/// `restarting (1)`, with the code it last ended with; `None` unless it [`is`] between tries.
+#[must_use]
+pub fn state(c: &Container) -> Option<String> {
+    let code = c.exit_code.filter(|_| is(c))?;
+    Some(format!("restarting ({code})"))
+}
+
+/// Under a list: `api failed 5 times in the last minute and is started again each time. See why: dzc logs api`, also
+/// while a try of it runs.
+#[must_use]
+pub fn note(c: &Container, inv: &Invocation) -> Option<Line> {
+    if c.told.failures == 0 || c.request.restart == RestartPolicy::No {
+        return None;
+    }
+    let (name, n) = (&c.name, c.told.failures);
+    Some(
+        Line::of(format!(
+            "{name} failed {n} times in the last minute and is started again each time. See why: "
+        ))
+        .cool(inv.cmd(&format!("logs {name}")))
+        .text(", or end it: ")
+        .cool(inv.cmd(&format!("stop {name}"))),
+    )
+}
+
+#[cfg(test)]
+#[path = "restarting_tests.rs"]
+mod tests;

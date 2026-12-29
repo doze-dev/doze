@@ -145,10 +145,12 @@ pub fn word(c: &Container) -> &'static str {
     }
 }
 
-/// The state word of `c` where an exit is said by how it ended: [`ending`], else [`crate::container::state_word`].
+/// The state word of `c` where an exit is said by how it ended: `restarting (1)` between two tries, [`ending`], else [`crate::container::state_word`].
 #[must_use]
 pub fn state(c: &Container) -> String {
-    ending(c).unwrap_or_else(|| crate::container::state(c).to_owned())
+    crate::restarting::state(c)
+        .or_else(|| ending(c))
+        .unwrap_or_else(|| crate::container::state(c).to_owned())
 }
 
 #[cfg(test)]
