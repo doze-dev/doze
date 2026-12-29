@@ -63,6 +63,8 @@ pub(crate) enum Over {
     Unanswered,
     /// Nobody reads this run's output any more: the container or its command may still run.
     ReaderGone,
+    /// This run's output could not be written, as [`Carried::cut`] says: the same.
+    Unwritten,
 }
 
 /// What asks this run to end ([`crate::Host::signals`]). Taken over once for the whole of a run: a signal that comes twice
@@ -176,8 +178,7 @@ fn json_line(x: &mut Run<'_, '_>, which: u8, line: &[u8]) -> io::Result<()> {
         "source": if which == 2 { "stderr" } else { "stdout" },
         "text": line.trim_end_matches(['\n', '\r']),
     });
-    writeln!(x.io.out, "{}", text(doc, false))?;
-    x.io.out.flush()
+    moment::write_all(x.io.out, format!("{}\n", text(doc, false)).as_bytes())
 }
 
 impl Lines {
@@ -290,7 +291,7 @@ impl Output {
     }
 }
 
-/// Whether `typed` ends a session by ctrl-p ctrl-q; `last`: the key before it.
+/// Whether `typed` at a terminal ends a session by ctrl-p ctrl-q; `last`: the key before it.
 fn detaches(last: &mut u8, typed: &[u8]) -> bool {
     typed
         .iter()
@@ -306,15 +307,21 @@ struct Input {
     cut: OnceLock<String>,
 }
 
-/// Whether `e`, of a write into a container, only says that nobody there reads on (`yes | dzc exec -i web head`).
+/// Whether `e`, of a write, only says that nobody reads on (`yes | dzc exec -i web head`).
 fn unread(e: &io::Error) -> bool {
     use io::ErrorKind::{BrokenPipe, ConnectionReset, NotConnected};
     matches!(e.kind(), BrokenPipe | ConnectionReset | NotConnected)
 }
 
 /// Standard input to `stream` on a thread of its own, until it ends (then the stream's input is closed); `pressed` is told
-/// of each Ctrl-C in it, and `seen` of the rest.
-fn pump(x: &Run<'_, '_>, stream: &LocalStream, pressed: mpsc::Sender<()>, seen: Arc<Input>) {
+/// of each Ctrl-C in it, and `seen` of the rest. `keys`: it is typed at a terminal into one of the container's. Anywhere
+/// else it is data, in which the keys that leave a session mean nothing.
+fn pump(
+    x: &Run<'_, '_>,
+    stream: &LocalStream,
+    keys: bool,
+    (pressed, seen): (mpsc::Sender<()>, Arc<Input>),
+) {
     let (Some(mut input), Ok(mut to)) = (x.io.host.stdin(), stream.try_clone()) else {
         return;
     };
@@ -323,7 +330,7 @@ fn pump(x: &Run<'_, '_>, stream: &LocalStream, pressed: mpsc::Sender<()>, seen: 
     std::thread::spawn(move || {
         let (mut chunk, mut last) = ([0u8; 8192], 0);
         let cut = loop {
-            let n = match moment::again(|| input.read(&mut chunk)) {
+            let n = match moment::read(&mut input, &mut chunk) {
                 Ok(n) => n,
                 Err(e) => break (!typed_in).then_some(e),
             };
@@ -331,7 +338,7 @@ fn pump(x: &Run<'_, '_>, stream: &LocalStream, pressed: mpsc::Sender<()>, seen: 
             if ctrl_c(typed) {
                 let _ = pressed.send(());
             }
-            if detaches(&mut last, typed) {
+            if keys && detaches(&mut last, typed) {
                 seen.detached.store(true, Ordering::SeqCst);
             }
             if n == 0 {
@@ -457,7 +464,11 @@ fn turn(
         }
         Ok(Ok(bytes)) => match output.show(x, &bytes) {
             Ok(()) => Ok(true),
-            Err(_) => Err(Over::ReaderGone),
+            Err(e) if unread(&e) => Err(Over::ReaderGone),
+            Err(e) => {
+                output.cut = Some(format!("it could not be written: {e}"));
+                Err(Over::Unwritten)
+            }
         },
         Err(mpsc::RecvTimeoutError::Timeout) if quits && x.io.host.reader_gone() => {
             Err(Over::ReaderGone)
@@ -484,7 +495,8 @@ pub(crate) fn carry(
     let _raw = (keys && x.io.term.stdin).then(|| x.io.host.raw_terminal());
     let (pressed, presses) = mpsc::channel();
     if how.stdin {
-        pump(x, &stream, pressed, Arc::clone(&seen));
+        let typed = keys && x.io.term.stdin;
+        pump(x, &stream, typed, (pressed, Arc::clone(&seen)));
     }
     let mut after = how.answers.map(|a| match keys {
         true => After::Keys(WayOut::new(presses, a)),

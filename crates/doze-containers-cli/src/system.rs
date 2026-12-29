@@ -270,7 +270,8 @@ pub fn process(inv: &Invocation, version: &str) -> u8 {
     #[cfg(not(target_os = "macos"))]
     let refused: Option<io::Error> = None;
     let argv: Vec<OsString> = std::env::args_os().collect();
-    let (mut out, mut err) = (io::stdout().lock(), io::stderr());
+    let mut out = io::LineWriter::new(crate::stdout());
+    let mut err = io::stderr();
     let home = home(&system);
     let mut io = Io {
         host: &system,

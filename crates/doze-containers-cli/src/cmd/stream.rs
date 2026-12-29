@@ -98,6 +98,9 @@ pub(crate) fn logs(x: &mut Run<'_, '_>, l: &Logs) -> Outcome {
     });
     let code = match carried.over {
         Over::ReaderGone => READER_GONE,
+        Over::Unwritten => carried
+            .cut
+            .map_or(Ok(0), |cut| Err(cut_off(&c.name, cut)))?,
         Over::Told(signal) => signal.exit(),
         Over::Left | Over::Unanswered => 0,
         Over::Ended => {
@@ -308,6 +311,7 @@ pub(super) fn carry_to_end(
     });
     match carried.over {
         Over::ReaderGone => return Ok(READER_GONE),
+        Over::Unwritten => return whole(name, 0, carried.cut),
         Over::Told(signal) => return Ok(signal.exit()),
         Over::Unanswered => return Err(verbs::no_answer_left(name, x.inv)),
         Over::Ended | Over::Left => {}

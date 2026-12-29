@@ -24,6 +24,9 @@ pub(super) struct Listening {
     gone: Receiver<()>,
 }
 
+/// How long a program that ends by the keys that leave a session has to be seen ended.
+const SETTLES: Duration = Duration::from_millis(300);
+
 /// How a run ended.
 pub(super) enum End {
     Code(i32),
@@ -76,16 +79,30 @@ pub(super) fn of(
     ends: &Listening,
     mut now: Meanwhile<'_>,
 ) -> Result<End, Problem> {
-    let runs = detached.then(|| kept(x, place, made)).flatten();
-    if let Some(c) = runs.filter(container::is_awake) {
-        return Ok(End::Detached(Box::new(c)));
-    }
-    let end = code(x, place, made, &ends.code, &mut now)?;
+    let end = match detached
+        .then(|| settled(x, place, made, &ends.code))
+        .flatten()
+    {
+        Some(end) => end,
+        None => code(x, place, made, &ends.code, &mut now)?,
+    };
     if rm && matches!(end, End::Code(_)) {
         let to = format!("to remove {}", made.name);
         wait::heard(x, &to, &ends.gone, GONE, now.came);
     }
     Ok(end)
+}
+
+/// How a session ended in which the keys that leave it were typed. The program may have read them itself, or ended just
+/// then: it was left only when it is awake a moment later too, and no code was heard.
+fn settled(x: &Run<'_, '_>, place: &Place, made: &Container, from: &Receiver<i32>) -> Option<End> {
+    match from.recv_timeout(SETTLES) {
+        Ok(code) => return Some(End::Code(code)),
+        Err(RecvTimeoutError::Disconnected) => std::thread::sleep(SETTLES),
+        Err(RecvTimeoutError::Timeout) => {}
+    }
+    let c = kept(x, place, made).filter(container::is_awake)?;
+    Some(End::Detached(Box::new(c)))
 }
 
 /// Waits for the code, for as long as the program runs. Nothing is said of that; only of an engine that is late to say how

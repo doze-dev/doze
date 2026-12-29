@@ -255,13 +255,44 @@ fn a_program_that_writes_elsewhere_and_ignores_the_signal_is_left_at_the_second(
     }
 }
 
+/// The keys that leave a session, in data that is not typed: they mean nothing, and all of it arrives.
+#[test]
+fn input_that_is_no_terminal_leaves_nothing_whatever_is_in_it() {
+    let web = scripted("web", "running", json!({}));
+    let mut script = [vec![ended("web", 5)], known(&web).to_vec()].concat();
+    for op in ["container.create", "container.start"] {
+        script.push(always(op, json!({"container": web})));
+    }
+    script.push(always("container.attach", json!({"stream": "T1"})));
+    script.push(
+        json!({"on": "stream", "when": {"stream": "T1"}, "repeat": true, "takes": true})
+            .to_string(),
+    );
+    let mut s = Scripted::new("keys-in-data", &script);
+    let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut random = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed.to_le_bytes()
+    };
+    let mut much: Vec<u8> = (0..1 << 17).flat_map(|_| random()).collect();
+    much[8191..8193].copy_from_slice(&[0x10, 0x11]);
+    for input in [b"a\x10\x11b\n".to_vec(), much] {
+        s.input = input;
+        let (code, _, err) = s.dzc(&["run", "--rm", "-i", "alpine", "x"]);
+        assert_eq!((code, err.as_str()), (5, ""));
+        assert!(s.engine.taken() == s.input, "all of it, as it was");
+    }
+}
+
 /// With a terminal, output that is over is no sign that the session was left: only the keys for it are.
 #[test]
 fn a_session_is_left_by_its_keys_and_not_by_a_program_that_writes_elsewhere() {
     let ends = [ended_after("container.inspect", "web", 5)];
     let s = writes_elsewhere("else-tty", &ends);
     assert_eq!(s.dzc(&["run", "-t", "alpine", "x"]).0, 5);
-    let mut s = Scripted::new("left-by-keys", &{
+    let by_keys = |tag: &str, end: String| {
         let mut script = known(&scripted("web", "running", json!({}))).to_vec();
         for op in ["container.create", "container.start"] {
             script.push(always(
@@ -270,14 +301,17 @@ fn a_session_is_left_by_its_keys_and_not_by_a_program_that_writes_elsewhere() {
             ));
         }
         script.push(always("container.attach", json!({"stream": "T9"})));
-        script.push(no_end());
-        script
-    });
-    s.term.stdin = true;
-    s.typed = [16, 17]
-        .map(|key| (Duration::from_millis(100), key))
-        .to_vec();
-    let (code, _, err) = s.dzc(&["run", "-it", "alpine", "x"]);
+        script.push(end);
+        let mut s = Scripted::new(tag, &script);
+        s.term.stdin = true;
+        s.typed = [16, 17]
+            .map(|key| (Duration::from_millis(100), key))
+            .to_vec();
+        s.dzc(&["run", "-it", "alpine", "x"])
+    };
+    // A program that ended just then, or that read the keys itself: its code, though the record still has it awake.
+    assert_eq!(by_keys("ends-by-keys", ended("web", 5)).0, 5);
+    let (code, _, err) = by_keys("left-by-keys", no_end());
     assert_eq!(code, 0, "{err}");
     assert!(err.contains("dzc logs -f web"), "{err}");
 }

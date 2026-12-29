@@ -265,8 +265,7 @@ pub fn main(argv: Vec<OsString>) -> u8 {
         stdout: io::stdout().is_terminal(),
         stderr: io::stderr().is_terminal(),
     };
-    let stdout = io::stdout();
-    let mut out = BufWriter::new(stdout.lock());
+    let mut out = BufWriter::new(doze_containers_cli::stdout());
     let mut err = io::stderr();
     let exit = match as_person(&argv).and_then(|()| surroundings()) {
         Ok((home, cwd, registry)) => {

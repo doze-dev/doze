@@ -81,6 +81,8 @@ pub(crate) struct Scripted {
     pub(crate) gone: bool,
     /// The keys typed, and when, counted from the first read; the input ends a second after the last.
     pub(crate) typed: Vec<(Duration, u8)>,
+    /// What standard input is, when nothing is typed.
+    pub(crate) input: Vec<u8>,
     /// Standard input fails before its end.
     pub(crate) input_breaks: bool,
     pub(crate) size: Option<(u16, u16)>,
@@ -128,6 +130,18 @@ impl Write for Head {
         self.left = self.left.checked_sub(1).ok_or(ErrorKind::BrokenPipe)?;
         self.read.push_str(&String::from_utf8_lossy(bytes));
         Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// An output that takes nothing, for a reason that is not its reader's.
+pub(crate) struct Full;
+
+impl Write for Full {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::other("the disk is full"))
     }
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
@@ -189,7 +203,7 @@ impl Host for Machine<'_> {
         }
         let typed = self.0.typed.clone();
         Some(match typed.is_empty() {
-            true => Box::new(std::io::empty()),
+            true => Box::new(std::io::Cursor::new(self.0.input.clone())),
             false => Box::new(Typed(Instant::now(), typed.into_iter())),
         })
     }
@@ -228,6 +242,7 @@ impl Scripted {
             raw: Arc::default(),
             gone: false,
             typed: Vec::new(),
+            input: Vec::new(),
             input_breaks: false,
             size: None,
         }

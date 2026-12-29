@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use crate::Signal;
-use crate::cmd::scripted::{Head, Scripted, always, container, id, known, refuses};
+use crate::cmd::scripted::{Full, Head, Scripted, always, container, id, known, refuses};
 use serde_json::json;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -97,6 +97,24 @@ fn a_reader_that_leaves_ends_the_run_at_once_with_a_broken_pipes_code() {
     let err = String::from_utf8(err).unwrap();
     assert_eq!(err, "  web still runs. End it: dzc stop web\n");
     assert!(s.asked("container.remove").is_empty());
+}
+
+#[test]
+fn an_output_that_cannot_be_written_is_said_and_never_0() {
+    let s = writes("full");
+    let said = "not all of web's output came: it could not be written: the disk is full";
+    for (args, exit) in [
+        (&["logs", "web"][..], 10),
+        (&["-o", "json", "logs", "web"], 10),
+        (&["exec", "web", "yes"], 126),
+        (&["run", "--name", "web", "alpine", "yes"], 126),
+    ] {
+        let mut err = Vec::new();
+        assert_eq!(s.runs(args, &mut Full, &mut err), exit, "{args:?}");
+        let err = String::from_utf8(err).unwrap();
+        assert!(err.contains(said) || args[0] == "-o", "{args:?}: {err}");
+        assert_eq!(err.contains("web still runs"), args[0] == "run", "{err}");
+    }
 }
 
 #[test]

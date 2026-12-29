@@ -4,8 +4,8 @@
 //! ctrl-q leaves it running). With `-d` it is started and named, and the run ends.
 
 use super::Run;
-use super::carry::{self, How, Next, Over, READER_GONE, Tick};
-use super::ending::{self, End, Meanwhile};
+use super::carry::{self, Carried, How, Next, Over, READER_GONE, Tick};
+use super::ending::{self, End, Listening, Meanwhile};
 use super::stream::{code_of, exited, not_started, whole};
 use super::verbs::{find, pull_image};
 use super::wait::{self, NOTICEABLE, millis};
@@ -358,24 +358,39 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
     };
     let mut tick = attended(conn, &made);
     let carried = carry::carry(x, stream, how, true, &mut tick);
+    over(x, (&place, &made, a.rm), carried, &ends, &mut tick)
+}
+
+/// What a run whose output is over ends with.
+fn over(
+    x: &mut Run<'_, '_>,
+    (place, made, rm): (&Place, &Container, bool),
+    carried: Carried,
+    ends: &Listening,
+    tick: &mut dyn FnMut(Tick) -> Next,
+) -> Outcome {
     match carried.over {
-        Over::ReaderGone => left(x, &place, &made, READER_GONE),
+        Over::ReaderGone => left(x, place, made, READER_GONE),
+        Over::Unwritten => {
+            left(x, place, made, 0)?;
+            whole(&made.name, 0, carried.cut).map(|code| exited(i32::from(code)))
+        }
         Over::Unanswered => Err(verbs::no_answer_left(&made.name, x.inv)),
-        Over::Left => left(x, &place, &made, codes::INTERRUPTED.exit),
-        Over::Told(signal) => told(x, &place, &made, signal),
+        Over::Left => left(x, place, made, codes::INTERRUPTED.exit),
+        Over::Told(signal) => told(x, place, made, signal),
         Over::Ended => {
             let now = Meanwhile {
                 came: &carried.came.unwrap_or_else(|| x.io.host.signals()),
-                tick: &mut tick,
+                tick,
             };
-            let made_so = (&made, a.rm, carried.detached);
-            match ending::of(x, &place, made_so, &ends, now)? {
+            let made_so = (made, rm, carried.detached);
+            match ending::of(x, place, made_so, ends, now)? {
                 End::Code(code) => {
                     let code = whole(&made.name, code_of(code), carried.cut)?;
                     Ok(exited(i32::from(code)))
                 }
-                End::Left => left(x, &place, &made, codes::INTERRUPTED.exit),
-                End::Told(signal) => told(x, &place, &made, signal),
+                End::Left => left(x, place, made, codes::INTERRUPTED.exit),
+                End::Told(signal) => told(x, place, made, signal),
                 End::Detached(c) => {
                     let line = verbs::ran_detached(&c, x.inv);
                     let _ = write!(x.io.err, "{}", x.mode.err().block(&[line]));
