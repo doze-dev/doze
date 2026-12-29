@@ -65,28 +65,41 @@ impl Run {
     }
 }
 
-/// However long it takes to start, and wherever in the first seconds it writes: it is left running in the end.
+/// However long it takes to start, and however long after that it writes: it is left running in the end.
 #[test]
 fn a_program_that_writes_its_own_file_stays_up_in_the_end() {
-    for takes in [0, 12, 40, 300].map(|n| SEC * n) {
-        for writes_after in [0, 1, 8, 25].map(|n| SEC * n) {
+    for takes in [0, 12, 40, 300, 900].map(|n| SEC * n) {
+        for writes_after in [0, 1, 8, 25, 31, 35, 61, 120, 300, 590].map(|n| SEC * n) {
             let mut run = Run::new(takes);
             loop {
                 run.pass(writes_after, takes);
-                if !run.change(takes) && !run.pass(SEC * 600, takes) {
+                if !run.change(takes) && !run.pass(SEC * 3600, takes) {
                     break;
                 }
                 assert!(run.starts < 20, "{takes:?} {writes_after:?}: for ever");
             }
-            assert_eq!(run.starts, 6, "{takes:?} {writes_after:?}");
+            assert_eq!(run.starts, 7, "{takes:?} {writes_after:?}");
         }
+    }
+}
+
+/// One that writes again and again, with or without a start, is not started for each for ever either.
+#[test]
+fn a_program_that_goes_on_writing_stays_up_in_the_end() {
+    for every in [2, 35, 90, 300, 590].map(|n| SEC * n) {
+        let mut run = Run::new(SEC);
+        for _ in 0..200 {
+            run.pass(every, SEC);
+            run.change(SEC);
+        }
+        assert!(run.starts <= 7, "{every:?}: {}", run.starts);
     }
 }
 
 /// However often they save, the last one is what runs once they stop, and it is started for it once.
 #[test]
 fn a_person_who_saves_often_gets_the_last_one() {
-    for gap in [1, 3, 5, 9, 12, 20, 31, 45].map(|n| SEC * n) {
+    for gap in [1, 3, 5, 9, 12, 20, 31, 45, 61, 120, 300, 599, 601, 3000].map(|n| SEC * n) {
         for saves in 1..=12 {
             let mut run = Run::new(SEC);
             let mut applied = false;
@@ -95,10 +108,11 @@ fn a_person_who_saves_often_gets_the_last_one() {
                 applied = run.change(SEC);
             }
             let before = run.starts;
-            let later = run.pass(SEC * 120, SEC);
+            let later = run.pass(SEC * 600, SEC);
             assert!(applied != later, "{gap:?} {saves}: once, now or later");
             assert_eq!(run.starts, before + usize::from(later));
-            assert!(!run.pass(SEC * 600, SEC), "{gap:?} {saves}: and not again");
+            assert!(!run.pass(SEC * 3600, SEC), "{gap:?} {saves}: and not again");
+            assert!(run.change(SEC), "{gap:?} {saves}: it was left alone");
         }
     }
 }
@@ -117,6 +131,20 @@ fn a_wait_that_is_no_longer_the_latest_does_nothing() {
     assert!(!run.given.wait_is_over(turn));
     run.given.forgive();
     assert!(run.change(SEC), "a person started it again");
+}
+
+/// What is saved while nothing runs is a person's, and what was written before the end may be the program's.
+#[test]
+fn whose_save_it_is_when_nothing_runs() {
+    let mut given = Given::default();
+    let end = SystemTime::now();
+    assert!(!given.is_a_persons(Some(end)), "it did not end");
+    given.ends(end);
+    assert!(given.is_a_persons(Some(end + SEC)));
+    assert!(!given.is_a_persons(Some(end - SEC)));
+    assert!(!given.is_a_persons(None));
+    given.starts();
+    assert!(!given.is_a_persons(Some(end + SEC)));
 }
 
 /// Nothing that is printed of it has a value, or what may be one.

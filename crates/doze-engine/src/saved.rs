@@ -70,11 +70,20 @@ pub(crate) fn started(e: &Engine, name: &str) {
 }
 
 fn start_is_over(e: &Engine, name: &str) {
+    of_its_env_file(e, name, |given| given.is_over(std::time::Instant::now()));
+}
+
+fn of_its_env_file(e: &Engine, name: &str, act: impl FnOnce(&mut crate::env_file::Given)) {
     e.update(|c| {
         if let Some(l) = c.live.get_mut(name) {
-            l.env_file.is_over(std::time::Instant::now());
+            act(&mut l.env_file);
         }
     });
+}
+
+/// A person asked for `name`.
+pub(crate) fn asked_for(e: &Engine, name: &str) {
+    of_its_env_file(e, name, crate::env_file::Given::forgive);
 }
 
 /// A start of `svc` begins: what is saved from now on counts, should it fail.
@@ -96,6 +105,7 @@ pub(crate) fn runs(e: &Engine, saves: &mut Saves, svc: &Service) {
 /// Its start failed: what was saved meanwhile is acted on now.
 pub(crate) fn start_failed(e: &Engine, name: &str) {
     start_is_over(e, name);
+    of_its_env_file(e, name, |given| given.ends(std::time::SystemTime::now()));
     let path = e.update(|c| {
         let saves = &mut c.live.get_mut(name)?.saves;
         if saves.busy { None } else { saves.again.take() }
@@ -163,6 +173,15 @@ async fn saved(e: Engine, name: String, path: PathBuf) {
             l.saves.busy = false;
         }
     });
+    // How often that one is followed is decided by what its program has of it, so its last save is never left out.
+    if let Some(path) = next.filter(|p| is_env_file(&e, &name, p)) {
+        look_anew(&e, &name, path);
+    }
+}
+
+/// Acts on `path` in a task of its own.
+fn look_anew(e: &Engine, name: &str, path: PathBuf) {
+    doze_os::task::spawn(saved(e.clone(), name.to_owned(), path));
 }
 
 /// Whether `path` is the `env_file` of `name`, and not looked at for `watch` too.
@@ -189,6 +208,8 @@ async fn act(e: &Engine, name: &str, mut path: PathBuf) {
             Next::Nothing => return,
             Next::Wait(quiet, turn) => return look_again(e, name, path, (quiet, turn)),
         }
+    } else {
+        asked_for(e, name);
     }
     let mut back = Vec::new();
     if let Some(run) = e.run_of(name) {

@@ -197,6 +197,76 @@ async fn one_that_writes_its_own_file_is_not_restarted_for_ever() {
     e.shutdown().await;
 }
 
+/// [`with_file`], of a program that first runs `script` in a shell, where `$0` is the file `said`, and goes on when that does.
+#[cfg(unix)]
+fn after(d: &Dir, script: &str, said: &str) -> ProcessSpec {
+    let mut spec = with_file(d, listener(d, 0));
+    let said = d.file(said).to_string_lossy().into_owned();
+    let script = format!("{script}; exec \"$@\"");
+    let shell = ["sh", "-c", &script, &said].map(str::to_owned);
+    spec.run.splice(0..0, shell);
+    spec
+}
+
+/// While it does not run, each save is tried at once, however many were wrong.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn every_save_of_one_that_does_not_run_is_tried() {
+    let d = Dir::new("envwrong");
+    save(&d, "KEY=wrong0\n");
+    let wrong = "echo $KEY >> \"$0\"; test $KEY = right || exit 1";
+    let spec = after(&d, wrong, "tried");
+    let e = Engine::builder("t", d.path())
+        .service(svc("api", spec))
+        .build()
+        .unwrap();
+    e.wake("api", Cause::Command).await.unwrap_err();
+    let is_tried = |value: &str| {
+        let text = std::fs::read_to_string(d.file("tried")).unwrap_or_default();
+        text.lines().any(|l| l == value)
+    };
+    for n in 1..=7 {
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        save(&d, &format!("KEY=wrong{n}\n"));
+        let soon = Duration::from_secs(6);
+        assert!(
+            eventually(soon, || is_tried(&format!("wrong{n}"))).await,
+            "{n}"
+        );
+    }
+    save(&d, "KEY=right\n");
+    assert!(eventually(LONG, || is_tried("right") && up(&e)).await);
+    e.shutdown().await;
+}
+
+/// One that writes its file and then fails is not started again for that for ever, and why it failed says so. A person's
+/// save is still tried at once.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_that_writes_its_own_file_and_fails_is_left_too() {
+    let d = Dir::new("envownfails");
+    save(&d, "KEY=one\n");
+    let writes =
+        "echo $KEY >> \"$0.tried\"; test $KEY = right || { echo KEY=secret$$ > \"$0\"; exit 1; }";
+    let spec = after(&d, writes, "app.env");
+    let tried = d.file("app.env.tried");
+    let e = Engine::builder("t", d.path())
+        .service(svc("api", spec))
+        .build()
+        .unwrap();
+    e.wake("api", Cause::Command).await.unwrap_err();
+    let why = || e.get("api").unwrap().last_error;
+    let said = "its env_file changed during its last starts; the next try is once that is left alone for 10s";
+    assert!(eventually(LONG, || why().contains(said)).await, "{}", why());
+    assert!(!why().contains("secret"), "{}", why());
+    assert_eq!(lines(&tried), 4);
+    save(&d, "KEY=right\n");
+    let soon = Duration::from_secs(8);
+    assert!(eventually(soon, || up(&e)).await, "{}", why());
+    assert_eq!(lines(&tried), 5);
+    e.shutdown().await;
+}
+
 /// A person who saves one value after the other: the last one is what runs in the end, and nothing is said any more. So it
 /// is when they put back what the program has.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

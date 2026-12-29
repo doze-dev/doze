@@ -8,7 +8,11 @@
 //! The values are secrets: they are compared here, and no text says one, nor a name that may be a part of one
 //! ([`doze_os::dotenv::said`]).
 //!
-//! A program may write its own `env_file` when it starts. That is told from a person's save by when it comes ([`Given::next`]).
+//! A program may write its own `env_file`, soon after each start or long after it, and nothing on this side tells that from a
+//! person who saves once after each start. So the changes in a row are counted ([`Given::next`]): the first few are followed at
+//! once, those after them when the file was left alone for a while, longer each time, and then none, which its condition says.
+//! The count starts anew once the file was left alone for [`ALONE`], or a person did something else: a restart, an `up`, a save
+//! of another file, or of this one while nothing runs that could have written it.
 
 use crate::engine::Engine;
 use crate::stack::{Kind, Service};
@@ -16,18 +20,19 @@ use crate::watch::Set;
 use doze_module_proto::msg::health::{Condition, Level};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
-/// A change this soon after a start was over, or while it went on, may be the program's own.
-const SOON: Duration = Duration::from_secs(30);
+/// A file that nobody changed for this long, counted from the end of the start, has no changes in a row any more.
+const ALONE: Duration = Duration::from_secs(600);
 
-/// How many changes in a row that come that soon are followed at once. A program that writes another value into its own
+/// How many changes in a row are followed at once. A program that writes another value into its own
 /// `env_file` at each start (the address of a tunnel) would be started again for ever.
 const FOLLOWED: usize = 3;
 
 /// How long the file has to be left alone before the ones after that are followed, each in its turn; then none is. A person
-/// who saves often gets the last one so, and a program that writes at each start stays up in the end.
-const QUIET: [Duration; 2] = [Duration::from_secs(10), Duration::from_secs(60)];
+/// who saves often gets the last one so, whatever the time between two saves: with more than the longest of these they are no
+/// changes in a row. A program that writes after each start stays up in the end.
+const QUIET: [Duration; 3] = [Duration::from_secs(10), Duration::from_secs(60), ALONE];
 
 /// What the latest start of an instance got of its `env_file`, and how the changes since came.
 #[derive(Default)]
@@ -36,7 +41,11 @@ pub(crate) struct Given {
     vars: Option<BTreeMap<String, String>>,
     /// When that start was over; `None`: it goes on.
     over: Option<Instant>,
-    /// How many changes in a row were followed at once, each [`SOON`].
+    /// When the program of the latest start ended, or that start failed.
+    ended: Option<SystemTime>,
+    /// When it was last changed, or started again for that.
+    changed: Option<Instant>,
+    /// How many changes in a row were followed at once.
     followed: usize,
     /// How many of those after them were, once the file was left alone.
     waited: usize,
@@ -45,6 +54,9 @@ pub(crate) struct Given {
     /// The latest wait is over.
     due: bool,
 }
+
+/// How the words begin that are added to why it failed.
+const BESIDES: &str = "its env_file";
 
 /// What is to be done about a change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,7 +81,7 @@ impl std::fmt::Debug for Given {
 impl Given {
     /// A start begins.
     pub(crate) fn starts(&mut self) {
-        (self.vars, self.over) = (None, None);
+        (self.vars, self.over, self.ended) = (None, None, None);
         self.leave();
     }
 
@@ -81,6 +93,16 @@ impl Given {
     /// The start is over, however it went.
     pub(crate) fn is_over(&mut self, now: Instant) {
         self.over = Some(now);
+    }
+
+    /// Nothing of it runs any more: from now on it writes nothing.
+    pub(crate) fn ends(&mut self, now: SystemTime) {
+        self.ended = Some(now);
+    }
+
+    /// Whether what was `saved` then is no program's doing: nothing ran by then.
+    fn is_a_persons(&self, saved: Option<SystemTime>) -> bool {
+        saved.zip(self.ended).is_some_and(|(at, end)| at > end)
     }
 
     /// A person stops it, or starts it again: what came before says nothing of what comes.
@@ -112,14 +134,14 @@ impl Given {
 
     /// What a change that is there `now` comes to.
     fn next(&mut self, now: Instant) -> Next {
+        let last = self.changed.replace(now).max(self.over);
         if std::mem::take(&mut self.due) {
             self.waited += 1;
             return Next::Restart;
         }
-        let soon = |over: Instant| now.saturating_duration_since(over) < SOON;
-        if !self.over.is_none_or(soon) {
+        let alone = |last: Instant| now.saturating_duration_since(last) >= ALONE;
+        if self.over.is_some() && last.is_some_and(alone) {
             self.forgive();
-            return Next::Restart;
         }
         if self.followed < FOLLOWED {
             self.followed += 1;
@@ -179,6 +201,7 @@ pub(crate) fn next(e: &Engine, svc: &Service, file: &Path) -> Next {
     let now = spec.gets_of(doze_os::dotenv::parse(&text));
     let name = &svc.name;
     let run = e.run_of(name);
+    let saved = std::fs::metadata(file).and_then(|m| m.modified()).ok();
     let (names, next) = e.update(|c| {
         let given = &mut c.live.entry(name.clone()).or_default().env_file;
         let differ = given.differing(&now);
@@ -186,6 +209,9 @@ pub(crate) fn next(e: &Engine, svc: &Service, file: &Path) -> Next {
         if names.is_empty() && given.vars.is_some() {
             given.leave();
             return (names, Next::Nothing);
+        }
+        if run.is_none() && given.is_a_persons(saved) {
+            given.forgive();
         }
         (names, given.next(Instant::now()))
     });
@@ -196,17 +222,32 @@ pub(crate) fn next(e: &Engine, svc: &Service, file: &Path) -> Next {
             return next;
         }
         Next::Nothing if names.is_empty() => None,
-        Next::Wait(..) => Some(
-            "runs with older variables: its env_file changed after each of its last starts, and it is restarted when that stops".to_owned(),
-        ),
+        Next::Wait(quiet, _) => Some(format!(
+            "runs with older variables: its env_file changed after each of its last starts, and it is restarted once that is left alone for {} (doze restart {name} does it now)",
+            crate::spoken::duration(quiet)
+        )),
         Next::Nothing => {
             tracing::warn!(
-                "\"{name}\" is not restarted again: {shown} changes each time it starts ({names})"
+                "\"{name}\" is not restarted again: {shown} changes after each start ({names})"
             );
             Some(format!(
-                "runs with older variables: its env_file changes each time it starts (doze restart {name})"
+                "runs with older variables: its env_file changes after each of its starts (doze restart {name})"
             ))
         }
+    };
+    let Some(run) = run else {
+        // Nothing runs that could have a condition: what went wrong with it says it too.
+        let failed = match next {
+            Next::Wait(quiet, _) => format!(
+                "{BESIDES} changed during its last starts; the next try is once that is left alone for {}",
+                crate::spoken::duration(quiet)
+            ),
+            _ => format!(
+                "{BESIDES} changes during each of its starts, and it is not started for that again"
+            ),
+        };
+        e.update(|c| c.m.failed_besides(name, BESIDES, &failed));
+        return next;
     };
     let said = older.map(|title| Condition {
         id: "behind_env_file".into(),
@@ -216,12 +257,10 @@ pub(crate) fn next(e: &Engine, svc: &Service, file: &Path) -> Next {
         fix: None,
         doc: None,
     });
-    if let Some(run) = run {
-        let fx = e.update(|c| {
-            c.m.report(name, run, "env_file", said.into_iter().collect())
-        });
-        e.run(fx);
-    }
+    let fx = e.update(|c| {
+        c.m.report(name, run, "env_file", said.into_iter().collect())
+    });
+    e.run(fx);
     next
 }
 

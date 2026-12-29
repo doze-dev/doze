@@ -324,6 +324,9 @@ pub(crate) async fn watch(e: Engine, name: String, generation: u64, handle: Hand
     let fx = e.update(|c| {
         let fx =
             c.m.exited(&name, generation, success, &text, Now::current());
+        if let Some(l) = c.live.get_mut(&name) {
+            l.env_file.ends(std::time::SystemTime::now());
+        }
         // One that failed is watched on: the next save may be what mends it.
         if c.m.table().state(&name) == Some(State::Reaped) {
             unwatch(c, &name);

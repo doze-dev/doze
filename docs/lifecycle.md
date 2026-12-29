@@ -162,11 +162,14 @@ replaces it. A task that fails leaves the old program running.
 A save of an app's or a service's `env_file` does the same, with or without `watch`, when a variable that the program got
 of it has another value, is new or is gone. A comment restarts nothing, and neither does a variable that the block's
 `env` sets too. What sleeps, is off or was stopped stays so, and reads the file when it next starts. A program that
-changes its own `env_file` when it starts must not be restarted for ever. So of the changes that come within half a minute
-of a start, three in a row are followed at once, the next one when the file was left alone for ten seconds, one more
-after a minute, and then none: the program stays up, and `doze status` says that it has older variables. A person who
-saves often gets the last value the same way. A later change, or a `doze restart`, begins anew
-(`crates/doze-engine/src/env_file.rs`).
+changes its own `env_file` after each start must not be restarted for ever, and doze cannot tell it from a person who saves
+once after each start. So three changes in a row are followed at once, the next one when the file was left alone for ten
+seconds, one more after a minute, one more after ten minutes, and then none. While one waits, and when none is followed any
+more, `doze status` says that the program has older variables. A person who saves often gets the last value the same way, or
+at once with `doze restart`. The count begins anew when the file was left alone for ten minutes, and when a person did
+something else: a `doze restart`, a `doze up`, a save of a watched file. While the program does not run, because it failed,
+nothing but a person can have saved the file, so each save is tried at once. Only what was saved during a start that failed
+is counted, and why the program failed then says when the next try is (`crates/doze-engine/src/env_file.rs`).
 
 No value from an `env_file` is ever said, only the file and the names. A line may be no `NAME=value` and have an `=` all the
 same, such as a bare address with a password in it, or the last line of a pasted key. So a name is said only when it is made
