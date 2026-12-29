@@ -284,11 +284,7 @@ impl Drift {
             [one] => Some(format!("{one} is not made yet")),
             [all @ .., last] => Some(format!("{} and {last} are not made yet", all.join(", "))),
         };
-        let edits = self.edits();
-        let why = match edits.is_empty() {
-            true => self.urls_reason()?,
-            false => edits.join("; "),
-        };
+        let why = self.not_applied()?;
         let d = match not_yet {
             Some(what) => Diagnostic::new(ids::EDITED_SINCE, what).note(why),
             None => Diagnostic::new(
@@ -297,6 +293,15 @@ impl Drift {
             ),
         };
         Some(d.fix("doze up"))
+    }
+
+    /// What `doze up` would apply, in words; `None`: the daemon has what doze.hcl says.
+    pub(crate) fn not_applied(&self) -> Option<String> {
+        let edits = self.edits();
+        match edits.is_empty() {
+            true => self.urls_reason(),
+            false => Some(edits.join("; ")),
+        }
     }
 
     /// What the daemon reads that is another now, and whether it is one.

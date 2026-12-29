@@ -14,7 +14,7 @@
 
 use crate::cli::args::Status;
 use crate::cmd::crashed::{self, Crashed};
-use crate::cmd::{declared, stopped, watch};
+use crate::cmd::{declared, stopped, unapplied, watch};
 use crate::ctx::Ctx;
 use crate::notice::Notices;
 use crate::output::{Done, Mode, Outcome};
@@ -36,18 +36,21 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, _notices: &mut Not
     if a.watch {
         return watch::run(ctx, mode, &stack, a.graph);
     }
-    let mut report = match stack.read()? {
+    let (mut report, cfg) = match stack.read()? {
         Some(c) => {
             let mut r = Report::of(&stack::snapshot(&c)?, ctx.now);
             shared::fold(&ctx.home, &mut r.views, true);
             r.daemon = Some(c.daemon().cloned().unwrap_or_default());
             r.crashed = crashes(ctx, &stack, &r.views);
+            // A file that does not load now has nothing to say here.
+            let read = || crate::config::shape_of(ctx, mode, &stack.project).ok();
+            let cfg = (mode.json || !a.graph).then(read).flatten();
+            r.unapplied = (cfg.as_ref()).and_then(|cfg| unapplied::of(&stack, cfg, &c));
             if mode.json {
-                // What the file writes, for the app: a file that does not load now leaves it out.
-                let cfg = crate::config::shape_of(ctx, mode, &stack.project).ok();
+                // What the file writes, for the app.
                 r.written = cfg.as_ref().map(declared::written).unwrap_or_default();
             }
-            r
+            (r, cfg)
         }
         None => {
             let cfg = crate::config::shape_of(ctx, mode, &stack.project)?;
@@ -57,14 +60,13 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, _notices: &mut Not
             r.strangers(ctx.host, &cfg.stack());
             r.module_ports = declared::module_ports(&cfg);
             r.written = declared::written(&cfg);
-            r
+            (r, Some(cfg))
         }
     };
     if !mode.json && !a.graph {
         // One line when names, or https:// for them, are not set up here: a refused https says nothing at the client.
-        report.hint = crate::config::shape_of(ctx, mode, &stack.project)
-            .ok()
-            .and_then(|cfg| crate::cmd::trust_hint::status_line(&cfg, &ctx.home, mode.out()));
+        report.hint =
+            cfg.and_then(|cfg| crate::cmd::trust_hint::status_line(&cfg, &ctx.home, mode.out()));
     }
     Ok(Done::ok(if a.graph {
         View::Graph(Box::new(report))
@@ -95,6 +97,8 @@ pub struct Report {
     pub(crate) module_ports: Vec<String>,
     /// A line under the table about this machine (https:// for the names not set up), when there is one.
     pub(crate) hint: Option<String>,
+    /// What of doze.hcl the running stack does not have yet ([`unapplied`]).
+    pub(crate) unapplied: Option<String>,
     /// The doze the daemon said it runs in its hello (an empty version: it predates saying it); `None` when stopped.
     pub(crate) daemon: Option<doze_control::Build>,
     /// What doze.hcl writes of each instance (`--json` only), by name.
@@ -115,6 +119,7 @@ impl Report {
             views: go_order(stack::declared(snap).cloned().collect()),
             module_ports: Vec::new(),
             hint: None,
+            unapplied: None,
             daemon: None,
             written: std::collections::BTreeMap::new(),
             crashed: Vec::new(),
@@ -132,6 +137,7 @@ impl Report {
             views,
             module_ports: Vec::new(),
             hint: None,
+            unapplied: None,
             daemon: None,
             written: std::collections::BTreeMap::new(),
             crashed: Vec::new(),
@@ -191,6 +197,10 @@ impl Report {
         if let Some(h) = &self.hint {
             out.push_str(h);
             out.push('\n');
+        }
+        if let Some(why) = &self.unapplied {
+            let why = p.warn(&format!("not applied yet: {why}")).into_owned();
+            out.push_str(&format!("{why} · {} applies it\n", p.cmd("doze up")));
         }
         out
     }
@@ -295,6 +305,7 @@ impl Report {
             daemon: Daemon {
                 running: self.running,
                 skew: self.skew(),
+                unapplied: self.unapplied.as_deref(),
             },
             services: self
                 .views
@@ -425,16 +436,19 @@ pub(crate) fn human_bytes(b: i64) -> String {
 /// Go's `statusJSON`: field names are a published contract.
 #[derive(Debug, Serialize)]
 pub(crate) struct Json<'a> {
-    daemon: Daemon,
+    daemon: Daemon<'a>,
     services: Vec<Service<'a>>,
 }
 
 #[derive(Debug, Serialize)]
-struct Daemon {
+struct Daemon<'a> {
     running: bool,
     /// Set when it runs an older doze than this one (its hello said which), with the fix.
     #[serde(skip_serializing_if = "Option::is_none")]
     skew: Option<doze_control::skew::Skew>,
+    /// What of doze.hcl changed since it started, in words: `doze up` applies it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unapplied: Option<&'a str>,
 }
 
 #[derive(Debug, Serialize)]

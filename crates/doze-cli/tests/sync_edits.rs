@@ -114,6 +114,37 @@ fn what_changes_nothing_that_runs_is_no_edit() {
     w.goes_on(&["sync", "web"]);
 }
 
+/// `doze status` says what `doze sync` does, in a line and a field, and nothing when the stack has it all.
+#[test]
+fn status_says_what_is_not_applied_yet() {
+    if !setup::sockets() {
+        return;
+    }
+    let w = World::new();
+    let status = || {
+        let ran = w.run(&["status"]);
+        assert_eq!(ran.code, 0, "{}", ran.stderr);
+        ran.stdout
+    };
+    let field = || {
+        let ran = w.run(&["--json", "status"]);
+        let all: serde_json::Value = serde_json::from_str(&ran.stdout).unwrap();
+        all["data"]["daemon"]["unapplied"].clone()
+    };
+    assert!(!status().contains("not applied"), "doze is not running");
+    w.up();
+    w.write(&format!("# said\n{APPS}"));
+    assert!(!status().contains("not applied"), "{}", status());
+    assert!(field().is_null());
+    w.write(&APPS.replace("run = \"sleep 600\"\n}", "run = \"sleep 601\"\n}"));
+    let said = status();
+    let line = "not applied yet: mail changed in doze.hcl · doze up applies it";
+    assert_eq!(said.trim_end().lines().last(), Some(line), "{said}");
+    assert_eq!(field(), "mail changed in doze.hcl");
+    w.up();
+    assert!(!status().contains("not applied"), "{}", status());
+}
+
 /// Two builds from one folder say the same of who they are, and an older one says nothing of what it read.
 #[test]
 fn another_build_of_doze_is_said_and_is_no_edit() {
