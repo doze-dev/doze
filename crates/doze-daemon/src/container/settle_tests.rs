@@ -1,7 +1,12 @@
 //! A stack container's end against the scripted engine: put to sleep when its process is stopped (stopped instead by
 //! an engine that cannot), and stopped at the daemon's end only while it sleeps. Each is a table over what the engine
 //! says, and each is asked twice: the second time changes nothing.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic
+)]
 
 use super::engine::stop_if_up;
 use super::run::sleep_it;
@@ -146,4 +151,67 @@ fn one_up_is_stopped_and_only_once() {
     let fake = engine(&s, &[gone]);
     stop_if_up(fake.socket(), NAME).unwrap();
     assert_eq!(fake.ops(), ["container.inspect"]);
+}
+
+/// `doze down --now`: what still runs there is killed, also while it is being stopped or put to sleep. One asleep has no
+/// process, and is only stopped.
+#[test]
+fn one_that_takes_too_long_is_killed() {
+    let table = [
+        ("running", true),
+        ("waking", true),
+        ("dozing", true),
+        ("asleep", false),
+        ("exited", false),
+        ("created", false),
+    ];
+    for (phase, kills) in table {
+        let s = Scratch::new("kill");
+        let first = answer("container.inspect", &view(phase));
+        let kill = answer("container.signal", r#"{"ok": {"done": {}}}"#);
+        let fake = engine(&s, &[first, kill]);
+        super::engine::kill_if_up(fake.socket(), NAME).unwrap();
+        let mut want = vec!["container.inspect"];
+        if kills {
+            want.push("container.signal");
+            assert!(fake.seen().iter().any(|l| l.contains("SIGKILL")));
+        }
+        assert_eq!(fake.ops(), want, "{phase}");
+    }
+    // It ended by itself in between.
+    let s = Scratch::new("kill-late");
+    let first = answer("container.inspect", &view("running"));
+    let kill = answer("container.signal", &err("conflict", "not running"));
+    let fake = engine(&s, &[first, kill]);
+    super::engine::kill_if_up(fake.socket(), NAME).unwrap();
+}
+
+/// The stop that takes too long keeps its turn (`ends.rs`), and the kill does not wait for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_kill_does_not_wait_for_the_stop_it_cuts_short() {
+    use super::reset_tests::{DB, OURS, always, done, made, ours, planner, start};
+    let s = super::reset_tests::Scratch::new("cutshort");
+    let p = planner(&s.0, DB);
+    let mut up = made(OURS, "shop-db", &ours());
+    up["ok"]["container"]["phase"] = "running".into();
+    let fake = start(
+        &s.0,
+        &[
+            always("container.inspect", &up),
+            always("container.stop", &done()),
+            always("container.signal", &done()),
+        ],
+    );
+    fake.hold("container.stop");
+    let all = [p];
+    let stops = super::stop_all_left(&all);
+    let cut = super::cut_short(&all);
+    let since = std::time::Instant::now();
+    tokio::select! {
+        () = stops => panic!("nothing let the stop go"),
+        () = cut => {}
+    }
+    assert!(since.elapsed() < std::time::Duration::from_secs(10));
+    assert!(fake.ops().contains(&"container.signal".to_owned()));
+    fake.let_go("container.stop");
 }

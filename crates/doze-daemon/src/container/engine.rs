@@ -138,6 +138,7 @@ pub fn ensure(
     {
         super::kept::settle(first.folder(), v)?;
         super::last::note(first.folder(), want, v, &[]);
+        super::create::unnamed(want, v, first)?;
         return Ok(Prepared {
             private: published(v, want),
             id: v.id.clone(),
@@ -319,6 +320,28 @@ pub fn stop_if_up(socket: &Path, name: &str) -> Result<(), String> {
         Ok(_) => Ok(()),
         Err(f) if matches!(f.code, ErrorCode::Unchanged | ErrorCode::NotFound) => Ok(()),
         Err(f) => Err(said(&format!("stopping {name}"), &f)),
+    }
+}
+
+/// Kills what runs in the container `name`, also while it is being stopped or put to sleep.
+///
+/// # Errors
+/// The engine does not say that it did.
+pub fn kill_if_up(socket: &Path, name: &str) -> Result<(), String> {
+    use ContainerPhase::{Asleep, Created, Exited};
+    let mut c = connect(socket)?;
+    match inspect(&mut c, name)? {
+        Some(v) if !matches!(v.phase, Asleep | Created | Exited) => {}
+        _ => return Ok(()),
+    }
+    match c.call(Op::ContainerSignal {
+        container: name.to_owned(),
+        signal: "SIGKILL".into(),
+    }) {
+        Ok(_) => Ok(()),
+        // It ended meanwhile.
+        Err(f) if matches!(f.code, ErrorCode::Conflict | ErrorCode::NotFound) => Ok(()),
+        Err(f) => Err(said(&format!("killing {name}"), &f)),
     }
 }
 

@@ -78,6 +78,39 @@ seconds and handed over in order. A port has 1,024 sessions at most, and the qui
 - **The program listens on another port** than it was given. After some seconds doze says which, and goes on waiting
   until the start's own time is over.
 
+## A first start that was not finished
+
+A database image sets itself up only while its volume is empty. Cut off in the middle, by a stop, a crash or a mistake in
+a script of your own, it leaves files there, takes them for a whole database the next time, and is ready without its user,
+its tables or half of its scripts. So doze notes how far the first start of each volume came
+(`container/unfinished.rs`), before the program can write to it, and starts nothing on one that was left half made:
+
+| The first start | The next start |
+|---|---|
+| was ready once | goes on, whatever happens later |
+| still runs, also after Ctrl-C or a second `doze up` | is waited for |
+| ended before it wrote anything: no password, a wrong option | goes on as if it were the first |
+| ended after it wrote something, and the image sets itself up only once | **is refused**, with the ways out |
+| the same with any other image | goes on; when that was the image's own data, one line says what happened |
+| was begun by an older doze, or the volume is not doze's | goes on |
+
+An image that sets itself up only once declares where its data is (`VOLUME`) and has the folder
+`/docker-entrypoint-initdb.d`. doze asks the image before the container first starts, so scripts that you mount there count
+for nothing, and it needs no list of databases. What it cannot ask, it does not refuse. What was written
+is seen by comparing the volume with the image's own files; folders do not count. That look takes about a second and is
+made once, after a first start that failed.
+
+The refusal says what happened and, when the program ended by itself, its last three lines. The ways out are
+`doze reset db` (starts empty and runs every script again), `doze backup db` first for a copy, and
+`doze up --as-is db`, which uses what is there. That is remembered until the volume is reset. At a terminal `doze up` asks,
+and Enter changes nothing. Everywhere else, in the app, with `--json`, for a client's connection and for `wake` and
+`restart`, it is a failure with those words. `doze status`, `doze why` and `doze doctor --look` say it too, also when doze is
+stopped.
+
+Only that block is held back. What does not need it starts, and what does is named with what it waits for.
+
+doze deletes nothing here by itself, in no case. [decisions.md](decisions.md) says why.
+
 ## Stopping
 
 `sleep`, `down`, `restart` and `reset` stop a block in the same way. Its `stop` steps run, ten seconds at most.
@@ -88,7 +121,8 @@ its group with `setsid` escapes this.
 
 `doze down` stops blocks before what they need, so an app can write its last to the database. It says what it still
 waits for, and it is safe to run twice: a second one only waits. Only `doze down --now` cuts the time short, to two
-seconds each, and says what that may cost. It always ends. A daemon that is not gone after 15 seconds is killed, but only
+seconds each, and says what that may cost. A container has its own stop time in the engine, so one that still runs after
+those two seconds is killed there too (`settle::cut_short`). It always ends. A daemon that is not gone after 15 seconds is killed, but only
 the process that is proven to hold the project's daemon lock at that moment (`state_folder::kill`), and what it left is
 stopped as [below](#when-the-daemon-was-killed), still with two seconds each. It waits five seconds for another `doze up`
 or `doze down` that has the project's lock, and then goes on without it. It

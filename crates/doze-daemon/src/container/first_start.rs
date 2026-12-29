@@ -14,6 +14,9 @@
 //! | settled                                   | left                                                    |
 //! | from before doze kept these               | no values, and nothing is said of them                  |
 //!
+//! How far its first start came is noted too ([`super::unfinished::Came`]): written down, and flushed, before a program
+//! can write to it.
+//!
 //! The record also names the image that last became ready on the volume: what is in it is that program's, whatever doze.hcl
 //! says by now. A backup says it of its data. One that started and was never ready is not named.
 //!
@@ -24,6 +27,7 @@
 //! equal, but a short password can be guessed from one: it is no more open than doze.hcl beside it.
 
 use super::Want;
+use super::unfinished::{Came, Cut, Keeps, Mark};
 use doze_order::Keyed;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -47,6 +51,10 @@ struct Filled {
     /// The id its values were hashed with, when that is another: of the volume this one was restored from.
     salt: String,
     settled: bool,
+    /// How far its first start came; nothing is meant by it once it is settled.
+    came: Came,
+    /// What the image does with it, as it was asked before its first start; nothing is meant by it once it is settled.
+    keeps: Keeps,
     /// Each variable's hash; `None`: it was filled before doze kept these.
     values: Option<BTreeMap<String, String>>,
     /// The image that last became ready on it, and its digest; empty: not known.
@@ -68,6 +76,10 @@ impl Filled {
         let Some(all) = v.as_object_mut() else {
             return v;
         };
+        if let Some(came) = self.came.json().filter(|_| !self.settled) {
+            all.insert("first".into(), came);
+            all.insert("keeps".into(), serde_json::json!(self.keeps));
+        }
         if let Some(values) = &self.values {
             all.insert("values".into(), serde_json::json!(values));
         }
@@ -96,6 +108,11 @@ impl Filled {
             digest: said("digest").to_owned(),
             id: f.get("id")?.as_str()?.to_owned(),
             settled: f.get("settled")?.as_bool()?,
+            came: Came::read(f.get("first"))?,
+            keeps: match f.get("keeps") {
+                Some(keeps) => serde_json::from_value(keeps.clone()).ok()?,
+                None => Keeps::default(),
+            },
             values,
         })
     }
@@ -149,67 +166,134 @@ impl FirstStart {
         volumes: &[(&str, &str, &str)],
         copies: &serde_json::Value,
     ) -> Result<(), String> {
-        let mut all = self.to_change()?;
-        let before = all.clone();
-        for (copy, volume, id) in volumes {
-            all.remove(*volume);
-            if let Some(mut f) = copies.get(*copy).and_then(Filled::read) {
-                let was = std::mem::replace(&mut f.id, (*id).to_owned());
-                if f.salt.is_empty() {
-                    f.salt = was;
+        self.change(|all| {
+            for (copy, volume, id) in volumes {
+                all.remove(*volume);
+                if let Some(mut f) = copies.get(*copy).and_then(Filled::read) {
+                    let was = std::mem::replace(&mut f.id, (*id).to_owned());
+                    if f.salt.is_empty() {
+                        f.salt = was;
+                    }
+                    f.came = f.came.restored(f.keeps);
+                    all.insert((*volume).to_owned(), f);
                 }
-                all.insert((*volume).to_owned(), f);
             }
-        }
-        self.write(&before, &all)
+        })
     }
 
     /// The container is made from `want`; `made` are the volumes made for it just now, with their ids.
     pub(super) fn begin(&self, want: &Want, made: &BTreeMap<String, String>) -> Result<(), String> {
-        let mut all = self.to_change()?;
-        let before = all.clone();
-        for (name, id) in made {
-            let filled = Filled {
-                id: id.clone(),
-                ..Filled::default()
-            };
-            all.insert(name.clone(), filled);
+        self.change(|all| {
+            for (name, id) in made {
+                let filled = Filled {
+                    id: id.clone(),
+                    came: Came::New,
+                    ..Filled::default()
+                };
+                all.insert(name.clone(), filled);
+            }
+            for f in all.values_mut().filter(|f| !f.settled) {
+                f.salt.clear();
+                f.values = Some(hashed(&f.id, want));
+            }
+        })
+    }
+
+    /// The unnamed volumes `names` were made for a container that has not started: each is new, unless it is noted.
+    pub(super) fn unnamed(&self, names: &[String]) -> Result<(), String> {
+        if names.is_empty() {
+            return Ok(());
         }
-        for f in all.values_mut().filter(|f| !f.settled) {
-            f.salt.clear();
-            f.values = Some(hashed(&f.id, want));
-        }
-        self.write(&before, &all)
+        self.change(|all| {
+            for name in names {
+                // It has no word of doze's on it, and its name is one nobody else has.
+                all.entry(name.clone()).or_insert_with(|| Filled {
+                    id: name.clone(),
+                    came: Came::New,
+                    ..Filled::default()
+                });
+            }
+        })
+    }
+
+    /// How far the first start of each of `volumes` came, as far as it is noted.
+    ///
+    /// # Errors
+    /// The record does not read.
+    pub(super) fn marks(&self, volumes: &[String]) -> Result<Vec<Mark>, String> {
+        let all = self.known()?;
+        let of = |n: &String| {
+            all.get(n).map(|f| Mark {
+                volume: n.clone(),
+                id: f.id.clone(),
+                settled: f.settled,
+                came: f.came.clone(),
+                keeps: f.keeps,
+            })
+        };
+        Ok(volumes.iter().filter_map(of).collect())
+    }
+
+    /// Each of `volumes` whose first start is not finished is `to(what it was)` from here on. It is on the disk once this
+    /// answers.
+    pub(super) fn came(&self, volumes: &[String], to: impl Fn(Came) -> Came) -> Result<(), String> {
+        self.change(|all| {
+            for name in volumes {
+                if let Some(f) = all.get_mut(name).filter(|f| !f.settled) {
+                    f.came = to(std::mem::take(&mut f.came));
+                }
+            }
+        })
+    }
+
+    /// Each of `volumes` was looked into, once the program that began on it had ended ([`Came::looked`]).
+    pub(super) fn looked(
+        &self,
+        volumes: &[String],
+        written: bool,
+        cut: &Cut,
+    ) -> Result<(), String> {
+        self.change(|all| {
+            for name in volumes {
+                if let Some(f) = all.get_mut(name).filter(|f| !f.settled) {
+                    f.came = std::mem::take(&mut f.came).looked(f.keeps, written, cut);
+                }
+            }
+        })
+    }
+
+    /// A program is about to be started on `volumes`; `keeps`: what its image does with each, where the image was asked now.
+    /// It is on the disk once this answers.
+    pub(super) fn begins(
+        &self,
+        volumes: &[String],
+        keeps: &BTreeMap<String, Keeps>,
+    ) -> Result<(), String> {
+        self.change(|all| {
+            for name in volumes {
+                let Some(f) = all.get_mut(name).filter(|f| !f.settled) else {
+                    continue;
+                };
+                f.came = std::mem::take(&mut f.came).begins();
+                if let Some(now) = keeps.get(name) {
+                    f.keeps = *now;
+                }
+            }
+        })
     }
 
     /// The container is ready: what its volumes hold was made with the values recorded, and is what `ran` writes; `None`:
-    /// the engine does not say which that is.
+    /// the engine does not say which that is. One that is known to be half made stays so: a program that starts on it makes
+    /// it no more whole.
     pub(super) fn settle(&self, want: &Want, ran: Option<&Ran>) -> Result<(), String> {
         super::last::ran(self.folder(), want);
-        let mut all = self.to_change()?;
-        let before = all.clone();
-        all.values_mut().for_each(|f| f.settled = true);
-        for name in &want.volumes {
-            let Some((id, ran)) = ran.and_then(|r| Some((r.volumes.get(name)?, r))) else {
-                if let Some(f) = all.get_mut(name) {
-                    f.image.clear();
-                    f.digest.clear();
-                }
-                continue;
-            };
-            let f = all.entry(name.clone()).or_default();
-            if f.id != *id {
-                // What was noted is of another one.
-                *f = Filled {
-                    id: id.clone(),
-                    settled: true,
-                    ..Filled::default()
-                };
+        self.change(|all| {
+            for f in all.values_mut().filter(|f| !f.came.is_half()) {
+                f.settled = true;
+                f.came = Came::default();
             }
-            f.image.clone_from(&ran.image);
-            f.digest.clone_from(&ran.digest);
-        }
-        self.write(&before, &all)
+            written_by(all, want, ran);
+        })
     }
 
     /// The image that was last ready on those of its volumes that are `volumes`: it may have had others before. `None`: which
@@ -245,7 +329,10 @@ impl FirstStart {
                 "{file} does not read ({why}). It says which volumes held data of {block}, and {missing} is not in the containers engine: doze does not know whether it did. Nothing was started. If {block} had no data, or may start empty, delete that file and start again; else put the volume back first (the engine's data may have been moved or restored, or `doze restore` has a backup)"
             )
         })?;
-        let held = |n: &String| all.get(n).is_some_and(|f| f.settled);
+        let held = |n: &String| {
+            let f = all.get(n);
+            f.is_some_and(|f| f.settled || f.came == Came::AsItIs)
+        };
         Ok(names.into_iter().filter(held).collect())
     }
 
@@ -254,12 +341,11 @@ impl FirstStart {
         &self,
         names: impl IntoIterator<Item = &'a String>,
     ) -> Result<(), String> {
-        let mut all = self.to_change()?;
-        let before = all.clone();
-        for name in names {
-            all.remove(name);
-        }
-        self.write(&before, &all)
+        self.change(|all| {
+            for name in names {
+                all.remove(name);
+            }
+        })
     }
 
     /// The image that what is in all of `volumes` (each with its id) was last ready for, and its digest; `None`: it is not
@@ -324,6 +410,16 @@ impl FirstStart {
             .keyed())
     }
 
+    /// Reads it, changes it and writes it, with nobody else of this program doing so meanwhile.
+    fn change(&self, to: impl FnOnce(&mut Record)) -> Result<(), String> {
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _one = crate::lock(&ONE);
+        let mut all = self.to_change()?;
+        let before = all.clone();
+        to(&mut all);
+        self.write(&before, &all)
+    }
+
     /// What it says, to be written again; one that does not read is kept beside, for a person.
     fn to_change(&self) -> Result<Record, String> {
         self.known().or_else(|_| {
@@ -347,6 +443,33 @@ impl FirstStart {
             doze_fs::fs::write_durably_private(&doze_fs::fs::RealFs, &self.0, text.as_bytes())
         };
         put().map_err(|e| format!("noting what its volume is filled with: {e}"))
+    }
+}
+
+/// Notes in `all` that what the volumes of `want` hold is what `ran` writes.
+fn written_by(all: &mut Record, want: &Want, ran: Option<&Ran>) {
+    for name in &want.volumes {
+        let Some((id, ran)) = ran.and_then(|r| Some((r.volumes.get(name)?, r))) else {
+            if let Some(f) = all.get_mut(name) {
+                f.image.clear();
+                f.digest.clear();
+            }
+            continue;
+        };
+        let f = all.entry(name.clone()).or_default();
+        if f.id != *id {
+            // What was noted is of another one.
+            *f = Filled {
+                id: id.clone(),
+                settled: true,
+                ..Filled::default()
+            };
+        }
+        if !f.settled {
+            continue;
+        }
+        f.image.clone_from(&ran.image);
+        f.digest.clone_from(&ran.digest);
     }
 }
 

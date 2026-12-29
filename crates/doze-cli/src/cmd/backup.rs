@@ -21,6 +21,7 @@ use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
 use crate::paint::Paint;
 use crate::plan::{Op, Plan};
+use crate::stack;
 use crate::view::View;
 use doze_backup::manifest::Manifest;
 use doze_backup::shelf;
@@ -35,7 +36,12 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Backup) -> Outcome {
     if a.list {
         return list::list(ctx, mode);
     }
-    let blocks = gather(ctx, mode, &a.names, "doze backup")?;
+    let mut blocks = gather(ctx, mode, &a.names, "doze backup")?;
+    if a.names.is_empty() {
+        blocks.without_unfinished();
+    } else if let Some(b) = blocks.all.iter().find(|b| b.data.sets_up) {
+        return Err(sets_up(&b.name));
+    }
     if let Some(b) = blocks.all.iter().find(|b| !b.data.half_restored.is_empty()) {
         return Err(half_restored(b).note("nothing was stopped or copied"));
     }
@@ -48,7 +54,11 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Backup) -> Outcome {
         .fix("doze backup <name…> copies the others"));
     }
     if blocks.all.iter().all(|b| b.parts().next().is_none()) {
-        let none = Diagnostic::new(ids::NOTHING_TO_DO, "there is no data to copy yet");
+        let none = match blocks.unfinished.is_empty() {
+            true => "there is no data to copy yet",
+            false => "nothing was copied: no first start is finished yet",
+        };
+        let none = Diagnostic::new(ids::NOTHING_TO_DO, none);
         let left = blocks.left_out();
         let said = left.iter().map(|l| format!("{}: {}", l.block, l.why));
         return Err(said.fold(none, Diagnostic::note));
@@ -74,7 +84,37 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Backup) -> Outcome {
         },
     )?;
     copied.elsewhere = a.to.is_some();
-    Ok(Done::ok(View::Backup(copied)))
+    let problem = not_all(&copied);
+    Ok(Done {
+        view: View::Backup(copied),
+        problem,
+    })
+}
+
+fn sets_up(name: &str) -> Diagnostic {
+    Diagnostic::new(
+        ids::DAEMON_REFUSED,
+        format!("{name} has not finished its first start: wait for it, or leave it out"),
+    )
+    .note("a copy would stop it in the middle, and nothing was stopped")
+    .fix(format!(
+        "doze logs -f {name} shows how far it is · doze sleep {name} ends it where it is, and it can then be copied"
+    ))
+}
+
+/// A file was written, and there is data of the project that is not in it.
+fn not_all(copied: &Copied) -> Option<Diagnostic> {
+    let first = copied.unfinished.first()?;
+    let names = stack::unique(&copied.unfinished);
+    let what = format!(
+        "not all was copied: {} is not in the backup",
+        listed(&names)
+    );
+    Some(
+        Diagnostic::new(ids::DAEMON_REFUSED, what)
+            .note("the first start of a container has to be finished before its data is whole")
+            .fix(format!("doze why {first}")),
+    )
 }
 
 /// Held until the copy is done, wherever it goes: nobody takes doze or its data away meanwhile.
@@ -231,6 +271,9 @@ pub struct Copied {
     pub(crate) bytes: u64,
     pub(crate) blocks: Vec<Line>,
     pub(crate) left_out: Vec<doze_backup::manifest::LeftOut>,
+    /// The blocks that are not in it, for their first start is not finished.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) unfinished: Vec<String>,
     /// What a restore of it will have to do without, each a sentence.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) notes: Vec<String>,

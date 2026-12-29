@@ -44,6 +44,9 @@ fn is_zero(n: &u64) -> bool {
 #[derive(Debug, Default, Serialize)]
 pub struct Report {
     pub(crate) results: Vec<Outcome>,
+    /// What was not started, for its first start was not finished.
+    #[serde(skip)]
+    pub(crate) refused: crate::cmd::unfinished::Refused,
     #[serde(skip)]
     print: bool,
     #[serde(skip)]
@@ -55,6 +58,7 @@ impl Report {
     pub(crate) fn new(mode: &Mode) -> Report {
         Report {
             results: Vec::new(),
+            refused: Default::default(),
             print: !mode.json && !mode.quiet,
             paint: Some(mode.out()),
         }

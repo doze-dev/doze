@@ -20,7 +20,7 @@ use crate::cmd::shares::{self, Agreed};
 use crate::cmd::taken_data::Decided;
 use crate::cmd::{
     dry, let_go, logs, moved_folder, moving, no_volume, old_name, remember, reread, stub,
-    taken_data, twin, verbs,
+    taken_data, twin, unfinished, verbs,
 };
 use crate::config::whole;
 use crate::ctx::Ctx;
@@ -67,7 +67,7 @@ fn find(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up) -> Result<(Stack, Config), Diagn
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices) -> Outcome {
     one_answer(mode, a)?;
     let (stack, cfg) = find(ctx, mode, a)?;
-    let asked = stack::unique(&a.services);
+    let asked = stack::unique(&[&a.services[..], &a.as_is[..]].concat());
     check(&cfg, &asked, a)?;
     stack.fits(&cfg)?;
     let conn = stack.open(mode.timeout)?;
@@ -135,7 +135,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let cfg = now.as_ref().unwrap_or(&cfg);
     let closure = with(cfg, targets, again).unwrap_or(closure);
     let run = (&stack, cfg);
-    let done = boot(ctx, mode, run, conn, (&closure, a.follow), lock)?;
+    let done = boot(ctx, mode, run, conn, (&closure, a), lock)?;
     no_volume::once(&stack.run_dir(), cfg, notices);
     Ok(done)
 }
@@ -491,10 +491,11 @@ fn boot(
     mode: &Mode,
     (stack, cfg): (&Stack, &Config),
     conn: Connection,
-    (closure, follows): (&[String], bool),
+    (closure, a): (&[String], &Up),
     lock: StackLock,
 ) -> Outcome {
     let ask = Asker::new(conn, ctx, mode);
+    unfinished::use_as_is(ctx, mode, &ask, &a.as_is)?;
     let mut lock = BootLock::of(stack, lock);
     let label = |name: &str| {
         if cfg.task(name).is_some() {
@@ -506,6 +507,22 @@ fn boot(
     let under = (stack, &ask, Some(&mut lock));
     let mut done = verbs::timed_under(ctx, mode, under, Verb::Up, closure, &label)?;
     done.problem = done.problem.map(|d| unless_stopped(d, &lock));
+    if ctx.interactive()
+        && !mode.json
+        && let View::Verbs(r) = &mut done.view
+        && !r.refused.is_empty()
+    {
+        // A `down` elsewhere waits for nobody's answer.
+        drop(lock);
+        let again = r.refused.clone().ask(ctx, mode, &ask, r)?;
+        if again.is_empty() {
+            return Ok(done);
+        }
+        lock = BootLock::of(stack, stack::lock(ctx, stack)?);
+        let under = (stack, &ask, Some(&mut lock));
+        done = verbs::timed_under(ctx, mode, under, Verb::Up, &again, &label)?;
+        done.problem = done.problem.map(|d| unless_stopped(d, &lock));
+    }
     let (View::Verbs(r), None) = (&done.view, &done.problem) else {
         return Ok(done);
     };
@@ -515,7 +532,7 @@ fn boot(
             r.say(ctx.out, &line);
         }
     }
-    if !follows {
+    if !a.follow {
         let line = format!(
             "{} up — supervised in the background. {}",
             p.dim("›"),

@@ -149,6 +149,7 @@ mod against_a_daemon {
                 stack: "shop".into(),
                 project: dir.clone(),
                 all: app(&data),
+                unfinished: Vec::new(),
             };
             let to = To::File(dir.join(format!("{holds}.tar")));
             let copy = Copy {
@@ -175,4 +176,48 @@ mod against_a_daemon {
         assert_eq!(left.len(), 2, "{left:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// What a copy of the whole project does with one whose first start (runs, was cut off, neither), and one that is refused
+/// for another reason stays: that reason is said.
+#[test]
+fn a_first_start_that_is_not_finished_is_left_out_of_a_whole_copy_and_said() {
+    const HOW: &str = "the first start of db was not finished: it was stopped before it was ready";
+    let table = [
+        (false, "", "", None),
+        (true, "", "", Some("once it is, back it up again")),
+        (
+            false,
+            HOW,
+            "",
+            Some("`doze backup db` copies what is there"),
+        ),
+        (true, HOW, "", Some("once it is, back it up again")),
+        (true, "", "the engine says nothing", None),
+        (false, HOW, "the engine says nothing", None),
+    ];
+    for (sets_up, unfinished, refused, left) in table {
+        let mut b = Block::for_tests("db", "container", "postgres:18");
+        b.data.sets_up = sets_up;
+        b.data.unfinished = unfinished.into();
+        b.data.refused = refused.into();
+        let other = Block::for_tests("cache", "container", "valkey:9");
+        let (all, out) = super::super::blocks::finished(vec![b, other]);
+        let case = format!("{sets_up} {unfinished:?} {refused:?}");
+        assert_eq!(all.len(), if left.is_some() { 1 } else { 2 }, "{case}");
+        assert_eq!(out.first().is_some(), left.is_some(), "{case}");
+        if let (Some(l), Some(words)) = (out.first(), left) {
+            assert_eq!(l.block, "db");
+            assert!(l.why.contains(words), "{case}: {}", l.why);
+        }
+    }
+}
+
+/// The copy says of itself that it is no whole database, for who restores it later.
+#[test]
+fn a_copy_of_a_half_made_one_says_so_in_its_own_record() {
+    let mut b = Block::for_tests("db", "container", "postgres:18");
+    assert_eq!(entry(&b, false).unfinished, "");
+    b.data.unfinished = "the first start of db was not finished: it was killed".into();
+    assert_eq!(entry(&b, false).unfinished, b.data.unfinished);
 }

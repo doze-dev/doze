@@ -1,0 +1,19 @@
+# A container whose first start was not finished is not started, and says every way out. What does not need it starts, what
+# does says why it does not. A person at a terminal is asked: Enter changes nothing, 1 starts it empty, 2 uses it as it is.
+@ project bare
+@ file project/doze.hcl stack = "shop"\ncontainer "db" {\n  image = "postgres:18"\n  port = 5432\n  volume "data" { path = "/var/lib/postgresql" }\n}\ncontainer "files" {\n  image = "minio/minio"\n  port = 9000\n  volume "data" { path = "/data" }\n}\napp "web" { run = "sleep 1" }\napp "api" {\n  run = "sleep 1"\n  needs = [container.db]\n}\napp "front" {\n  run = "sleep 1"\n  needs = [app.api]\n}\n
+@ unix
+@ daemon up-unfinished
+@ tty
+@ types
+@ types
+@ types 1
+@ types 2
+
+$ doze up
+
+$ doze up front
+
+$ doze up files
+
+$ doze up --as-is db front

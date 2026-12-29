@@ -72,6 +72,7 @@ pub(crate) fn leftovers_said(swept: &[doze_engine::pidfile::Swept]) -> String {
 /// stopped at once, and what has not exited 2 s later is killed.
 pub(super) async fn shut_down(
     engine: &doze_engine::Engine,
+    containers: &crate::container::Containers,
     mut stop: doze_os::signal::Stop,
     told: &crate::stopping::Stopping,
 ) {
@@ -89,6 +90,8 @@ pub(super) async fn shut_down(
                 hurried = true;
                 say(format_args!("told to stop now: stopping everything still running at once"));
                 engine.hurry();
+                let all = containers.now();
+                doze_os::task::spawn(async move { crate::container::cut_short(&all).await });
             }
         }
     }
@@ -151,8 +154,17 @@ pub(super) async fn settle_containers(
     ));
     // Another round: one whose turn had not come is asked for now, too.
     let modules = crate::container::for_modules::stop_all_now(d);
+    let asked = async { tokio::join!(modules, crate::container::stop_all_left(&all)) };
+    // One that is still being stopped then is killed, as is every process of the stack.
+    let cut = async {
+        crate::container::cut_short(&all).await;
+        std::future::pending::<()>().await;
+    };
     let _ = tokio::time::timeout(ASKED_WITHIN, async {
-        tokio::join!(modules, crate::container::stop_all_left(&all))
+        tokio::select! {
+            _ = asked => {}
+            () = cut => {}
+        }
     })
     .await;
 }

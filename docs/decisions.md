@@ -16,6 +16,34 @@ with its own time.
 itself up are not faults. What says nothing at all is. So doze says what it waits for and since when, gives up what is
 silent, and leaves the rest to the person, who can press Ctrl-C.
 
+**A half made database is never deleted by itself.** When the first start of a database was cut off, starting again from an
+empty volume would nearly always be right. Nearly is not enough. A person's rows can be in there: a database that is
+complete but listens on another port than `doze.hcl` says is never ready for doze, and can be in use for weeks. doze
+cannot find out that nobody used it, for the engine does not report it: a program in another container that writes to it by
+its network address, a client at the container's own published port, or a file put there with `docker cp` leave no trace
+that doze could look for. So a start is refused and a person decides. The price is one more command after a Ctrl-C at the
+wrong moment.
+
+**Only an image that sets itself up once is refused.** Three things have to be true: something was written into the volume,
+the image declares that path as its data (`VOLUME`), and the image has the folder `/docker-entrypoint-initdb.d`, where images
+keep the scripts that run on the first start alone. All three are read from the image and the volume, so the daemon still
+has no list of databases. The first two alone were tried and also refused a blog whose database was down. An image without
+the folder starts on what is there, with one line that says so. Measured on 29 December 2026:
+
+| Image | Declares its data | Has the folder | First start fails | First start cut off |
+|---|---|---|---|---|
+| `postgres:16`, `postgres:18` | yes | yes | no password: nothing written. A wrong value of an option: refused, the user's database is missing | refused; broken, or whole when it was cut late |
+| `mysql:8.4` | yes | yes | no password: nothing written. A wrong option: refused, it never starts on that volume again | refused; broken |
+| `mariadb:11.8` | yes | yes | no password, a wrong option: nothing written | refused; broken |
+| `mongo:8.0` | yes | yes | no password, a wrong option: nothing written | refused; its user is missing |
+| `clickhouse/clickhouse-server` (latest) | yes | yes | a wrong option: nothing written | refused; was whole, so asked without need |
+| `rabbitmq:4`, `ghost:5`, `wordpress` (latest) | yes | no | starts, with the line when it wrote something | the same |
+| `redis:8`, `valkey/valkey:9`, `elasticsearch:9.0.0` | no | no | starts | starts |
+| `minio` | no | no | starts | starts |
+
+MinIO was measured on another build of it (`cgr.dev/chainguard/minio`), for the official image could not be fetched. A
+database whose image lacks the folder gets only the line, also when it is half made.
+
 **`doze down --now` may kill the daemon.** There has to be a way out that needs no `ps` and no `kill`. Plain `doze down`
 never does it: databases keep their whole time.
 

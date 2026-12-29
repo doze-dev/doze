@@ -15,6 +15,7 @@
 //! lets its ports go. Each step is idempotent: a container already stopped, awake or gone is left as it is.
 
 use super::{ContainerPlanner, Containers};
+use doze_engine::HURRY_GRACE;
 use doze_engine::events::Kind;
 use std::sync::Arc;
 use tokio::sync::broadcast::error::RecvError;
@@ -63,6 +64,29 @@ pub async fn stop_all_left(all: &[Arc<ContainerPlanner>]) {
         }));
     }
     while each.join_next().await.is_some() {}
+}
+
+/// `doze down --now`: what the containers engine still has up of `all` [`HURRY_GRACE`] from now is killed there. The
+/// process of the stack beside a container is killed by then, but the container has its own stop time, minutes if its block
+/// says so, and the engine takes no shorter one for a stop that it has begun.
+pub async fn cut_short(all: &[Arc<ContainerPlanner>]) {
+    tokio::time::sleep(HURRY_GRACE).await;
+    let mut each = tokio::task::JoinSet::new();
+    for p in all {
+        let p = p.clone();
+        // Not in its turn (`ends.rs`): what has that is the stop that takes too long.
+        each.spawn(doze_os::task::apart("kill", move || {
+            if p.is_anothers() {
+                return Ok(());
+            }
+            super::engine::kill_if_up(&p.socket, &p.want.container)
+        }));
+    }
+    while let Some(done) = each.join_next().await {
+        if let Ok(Ok(Err(e)) | Err(e)) = done {
+            crate::say::say(format_args!("{e}"));
+        }
+    }
 }
 
 /// Stops the container of `p`, while that is still `wanted` (`ends.rs`) and unless it is another's (`namesake.rs`).

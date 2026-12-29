@@ -151,6 +151,11 @@ pub fn usage(_socket: &Path) -> Option<BTreeMap<String, Sampled>> {
 }
 
 /// Nothing to stop: no container runs here.
+pub fn kill_if_up(_socket: &Path, _name: &str) -> Result<(), String> {
+    Ok(())
+}
+
+/// Nothing of it runs here.
 pub fn stop_if_up(_socket: &Path, _name: &str) -> Result<(), String> {
     Ok(())
 }

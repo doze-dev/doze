@@ -54,6 +54,9 @@ pub struct Up {
     /// The same, for what this list says and no more: the "data_asks" of a refusal, as a person was shown it
     #[arg(long, value_name = "JSON", hide = true, conflicts_with = "data_agreed")]
     pub data_agreed_as: Option<String>,
+    /// Start this container on what its unfinished first start left in its volume, and do not ask about it again
+    #[arg(long, value_name = "service", add = clap_complete::ArgValueCandidates::new(crate::complete::services))]
+    pub as_is: Vec<String>,
     /// The project's folder was moved: take over the data it had under its old name; where more than one state folder may be
     /// its own, the one that is named
     #[arg(

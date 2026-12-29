@@ -199,6 +199,9 @@ fn progress_line(line: &str) -> bool {
     if line.contains(doze_config::error::UNREACHED) {
         return false;
     }
+    if doze_daemon::container::unfinished::is_warning(line) {
+        return true;
+    }
     [
         "downloading",
         "verifying",

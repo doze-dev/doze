@@ -11,6 +11,7 @@
 //! |--------------------------------------------------------|---------------------------------------------------|
 //! | each name is claimed, as for a reset                   | nothing was stopped: what holds it is said        |
 //! | no task is at work on the data                         | the same                                          |
+//! | to copy: no first start of a container runs            | the same                                          |
 //! | what uses the data stops, then the blocks              | all of it goes back                               |
 //! | to replace: the containers go, their volumes stay      | the same                                          |
 //! | **held**: the client copies                            |                                                   |
@@ -339,6 +340,9 @@ impl Held {
             held.claims.push(claim);
         }
         at_work(d, names)?;
+        if !replaces {
+            sets_up(&held.containers).await?;
+        }
         let up = |n: &&String| crate::data::awake(d, n).contains(n);
         held.awake.extend(names.iter().filter(up).cloned());
         match held.stop(d, names, replaces).await {
@@ -452,6 +456,24 @@ async fn woken(d: &Daemon, name: &str) -> Result<(), doze_engine::Error> {
             Err(_) => tokio::time::sleep(Duration::from_millis(500)).await,
         }
     }
+}
+
+/// Refuses while the first start of one of them runs: a stop would cut it, and a copy of a part is of no use.
+async fn sets_up(all: &[Arc<ContainerPlanner>]) -> Result<(), String> {
+    let all = all.to_vec();
+    let look = move || {
+        let busy = all.iter().find(|c| c.sets_up());
+        busy.map(|c| not_yet(&c.want().block))
+    };
+    match doze_os::task::apart("look", look).await? {
+        Some(why) => Err(why),
+        None => Ok(()),
+    }
+}
+
+/// Why a block whose first start runs is not copied.
+fn not_yet(block: &str) -> String {
+    format!("{block} has not finished its first start: wait for it, or leave it out")
 }
 
 /// Refuses while a task is at work on the data of one of `names`: what it did would be in the copy in part.

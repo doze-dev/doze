@@ -1,0 +1,9 @@
+# A first start that runs is not cut for a copy, and what one that was cut left is copied only for who names it.
+@ project bare
+@ file project/doze.hcl stack = "shop"\ncontainer "db" {\n  image = "postgres:18"\n  port = 5432\n  volume "data" { path = "/var/lib/postgresql" }\n}\ncontainer "files" {\n  image = "minio/minio"\n  port = 9000\n  volume "data" { path = "/data" }\n}\napp "web" { run = "sleep 1" }\napp "api" {\n  run = "sleep 1"\n  needs = [container.db]\n}\napp "front" {\n  run = "sleep 1"\n  needs = [app.api]\n}\n
+@ unix
+@ daemon backup-unfinished
+
+$ doze backup
+
+$ doze backup db

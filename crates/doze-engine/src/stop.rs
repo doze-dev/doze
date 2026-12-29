@@ -19,7 +19,7 @@ use tokio::task::JoinHandle;
 pub const SHUTDOWN_LIMIT: Duration = Duration::from_secs(120);
 /// The grace of a stop made in a hurry ([`Engine::hurry`]): no stop steps, no patience,
 /// and this long after the signal before the kill.
-pub(crate) const HURRY_GRACE: Duration = Duration::from_secs(2);
+pub const HURRY_GRACE: Duration = Duration::from_secs(2);
 /// After the deadline, how long the rest gets: the most one may declare, and room for its `stop` steps.
 pub const REST_WAIT: Duration = MAX_STOP_GRACE.saturating_add(Duration::from_secs(20));
 /// How long the last kills get to be reaped and said.

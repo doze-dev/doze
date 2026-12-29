@@ -406,7 +406,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     modules.abort();
     meters.abort();
     drop((background, shared));
-    running::shut_down(&engine, stop, &stopping).await;
+    running::shut_down(&engine, &containers, stop, &stopping).await;
     running::settle_containers(settling, &containers, (&daemon, owned), &stopping).await;
     daemon.last_words().await;
     front.close();

@@ -53,6 +53,17 @@ impl Drop for Over {
     }
 }
 
+impl ContainerPlanner {
+    /// It is ready: its first start is finished, if this was it.
+    fn is_ready_now(&self) {
+        // Not knowing what it runs is no reason to say that it is not ready.
+        let ran = engine::ran(&self.socket, &self.want).ok();
+        if let Err(e) = self.first.settle(&self.want, ran.as_ref()) {
+            crate::say::say(format_args!("container {}: {e}", self.want.block));
+        }
+    }
+}
+
 impl Readiness for ContainerPlanner {
     fn wait(&self) -> BoxFuture<'_, Result<Readied, NotReady>> {
         let over = Arc::new(AtomicBool::new(false));
@@ -66,8 +77,7 @@ impl Readiness for ContainerPlanner {
             until: Instant::now() + self.want.ready_timeout.unwrap_or(ENGINES_OWN) + PATIENCE,
             over: over.clone(),
         };
-        let (first, block) = (self.first.clone(), self.want.block.clone());
-        let want = self.want.clone();
+        let (me, want) = (self.clone(), self.want.clone());
         let slow = super::awaited::watch(wait.socket.clone(), want.clone(), Pace::USUAL);
         let slow = async {
             let what = slow.await;
@@ -86,11 +96,7 @@ impl Readiness for ContainerPlanner {
                     e => e,
                 });
                 if said.is_ok() {
-                    // Not knowing what it runs is no reason to say that it is not ready.
-                    let ran = engine::ran(&wait.socket, &want).ok();
-                    if let Err(e) = first.settle(&want, ran.as_ref()) {
-                        crate::say::say(format_args!("container {block}: {e}"));
-                    }
+                    me.is_ready_now();
                 }
                 said
             };
@@ -114,6 +120,7 @@ impl Readiness for ContainerPlanner {
     fn late_now(&self, known: Option<Late>) -> BoxFuture<'_, Option<Late>> {
         let mut said = self.seen.subscribe();
         let main = matches!(Decides::of(&self.want), Decides::Port(_));
+        let me = self.clone();
         let (socket, name, judged) = (
             self.socket.clone(),
             self.want.container.clone(),
@@ -126,8 +133,13 @@ impl Readiness for ContainerPlanner {
             };
             let now = said.wait_for(news).await.map(|h| h.late.clone());
             match now {
-                Ok(None) if main => {
-                    let ask = move || ask_again(&socket, name, judged);
+                Ok(None) => {
+                    let ask = move || {
+                        if main {
+                            let _ = ask_again(&socket, name, judged);
+                        }
+                        me.is_ready_now();
+                    };
                     let _ = doze_os::task::apart("ready", ask).await;
                     None
                 }

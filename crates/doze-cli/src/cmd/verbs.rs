@@ -9,7 +9,7 @@
 //! doze.hcl, the daemon's start first, and starts nothing. `sleep`, `off` and `on` do not start it (Go's did not).
 
 use crate::cli::args::{Names, SomeNames};
-use crate::cmd::ask::Asker;
+use crate::cmd::ask::{Asker, Stop};
 use crate::cmd::dry;
 use crate::cmd::progress::Boot;
 use crate::cmd::ready::Ready;
@@ -116,10 +116,21 @@ pub(crate) fn timed_under(
     label: &dyn Fn(&str) -> (&'static str, &'static str),
 ) -> Outcome {
     let mut r = Report::new(mode);
+    let mut stack_is = None;
     let mut ready = Ready::watch(stack);
     // `up` says each boot as it goes (Go `bootOne`); the others say only the result.
     let log = (verb == Verb::Up).then(|| (stack.run_dir().log_file(), ctx.term.stderr));
     for (at, name) in targets.iter().enumerate() {
+        if !r.refused.is_empty() {
+            let all = stack_is.get_or_insert_with(|| {
+                let snap = ask.conn.snapshot();
+                snap.map(|s| s.instances).unwrap_or_default()
+            });
+            if let Some(on) = r.refused.needed_by(name, all) {
+                r.refused.waits.push((name.clone(), on));
+                continue;
+            }
+        }
         let start = Instant::now();
         let asked = match &log {
             Some(log) => {
@@ -139,6 +150,13 @@ pub(crate) fn timed_under(
             None => ask.verb_told(ctx.err, verb, name),
         };
         if let Err(stop) = asked {
+            // Only a person can say what becomes of that one; the others do not wait for it.
+            if let (Verb::Up, Stop::Failed(e)) = (verb, &stop)
+                && r.refused.takes(name, e)
+            {
+                r.stopped(name, &stop);
+                continue;
+            }
             ready.stop();
             let d = r.stopped(name, &stop);
             let rest = targets.get(at + 1..).unwrap_or_default();
@@ -160,7 +178,11 @@ pub(crate) fn timed_under(
         r.ok(ctx.out, name, state, line, took);
     }
     ready.stop();
-    Ok(Done::ok(View::Verbs(r)))
+    let problem = r.refused.said();
+    Ok(Done {
+        view: View::Verbs(r),
+        problem,
+    })
 }
 
 /// `d` with each of `rest` whose address something else has too, so that all are mended at once; and the others.
