@@ -119,6 +119,27 @@ fn a_shell_that_says_nothing_opens() {
     assert!(asked.elapsed() > Duration::from_secs(2), "it was not quiet");
 }
 
+/// Its end is told while the hub's connection is away, and nobody tells it again: the shell ends all the same.
+#[test]
+fn a_shell_that_ends_while_the_engine_is_away_ends_here_too() {
+    let run = run_dir("away");
+    let exec = line(
+        "container.exec",
+        json!({}),
+        json!([{"ok": {"stream": "T2"}}]),
+    );
+    let engine = FakeEngine::start(&run, &script(&[exec], "")).unwrap();
+    let h = hub(&engine, &run);
+    until("connected", || h.engine().reach == Reach::Connected);
+    let link = h.container_shell("blog-api-1", (100, 30));
+    assert_eq!(next(&link.from), ShellOut::Began("bash".into()));
+    engine.hang_up();
+    assert_eq!(next(&link.from), ShellOut::Ended(None));
+    until("connected again", || {
+        h.engine().readings == 2 && h.engine().reach == Reach::Connected
+    });
+}
+
 #[test]
 fn bash_is_tried_first_then_sh_and_the_engine_says_how_it_ended() {
     let run = run_dir("sh");

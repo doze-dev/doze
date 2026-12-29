@@ -150,3 +150,48 @@ fn the_first_view_brings_the_notices_that_stand() {
     s.set_engine(v, NOW);
     assert_eq!(s.notices.len(), 1);
 }
+
+/// What is kept beside the fold follows a new reading: another engine's containers bring none of the last one's figures,
+/// and a pull it told of does not stand for ever.
+#[test]
+fn a_new_reading_keeps_only_what_is_of_the_containers_it_holds() {
+    let mut s = evening();
+    let (gone, kept) = (s.containers[0].id.clone(), s.containers[1].view.clone());
+    let figures = |id: &str| -> doze_containers_client::control::StatsView {
+        serde_json::from_value(
+            json!({"containers": [{"id": id, "memory_bytes": 1, "cpu_usec": 0, "pids": 1}]}),
+        )
+        .unwrap()
+    };
+    s.meters.clear();
+    s.measured(&figures(&gone), NOW);
+    s.measured(&figures(&kept.id), NOW);
+    s.known.pull = day().known.pull;
+    let before = s.readings;
+    s.lost();
+    assert_eq!(s.still(before), Err(crate::containers::last_word::NOT_SENT));
+    s.read_anew(
+        Snapshot {
+            engine: s.known.engine.clone().unwrap(),
+            containers: vec![kept.clone()],
+            images: Vec::new(),
+            volumes: Vec::new(),
+            disk: None,
+            reclaimable: None,
+        },
+        NOW + 5,
+    );
+    assert_eq!((s.reach, s.heard_ms), (Reach::Connected, NOW + 5));
+    assert_eq!(s.known.pull, None);
+    let ids: Vec<&str> = s.meters.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, [kept.id.as_str()]);
+    assert_eq!(
+        (s.history.of(&gone).len(), s.history.of(&kept.id).len()),
+        (0, 1)
+    );
+    assert_eq!(
+        s.still(before),
+        Err(crate::containers::last_word::READ_AGAIN)
+    );
+    assert_eq!(s.still(s.readings), Ok(()));
+}

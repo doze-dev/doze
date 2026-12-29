@@ -268,8 +268,8 @@ fn a_projects_head_acts_on_the_project_and_folds(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert!(blog(vcx).is_none(), "every member leaves while Undo shows");
     let pending = vcx.update(|_, cx| c.read(cx).pending.clone()).unwrap();
-    assert_eq!(pending.1.len(), 3);
-    assert_eq!(pending.2.as_deref(), Some("blog"));
+    assert_eq!(pending.names.len(), 3);
+    assert_eq!(pending.project.as_deref(), Some("blog"));
     vcx.update(|_, cx| c.update(cx, |v, cx| v.undo(cx)));
 }
 

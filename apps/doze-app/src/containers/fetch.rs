@@ -11,6 +11,11 @@ use gpui::Context;
 use super::{ContainersView, routed};
 use crate::aside::Aside as _;
 
+/// The engine's refusal `why` of the container `id`, by the name the page calls it.
+pub(super) fn named(why: &str, id: &str, name: &str) -> String {
+    why.replace(id, name)
+}
+
 impl ContainersView {
     /// What the page needs that the engine's events do not bring: Docker's side on the Engine page, the open
     /// container's log. Each is read once per visit, off the UI thread.
@@ -56,8 +61,34 @@ impl ContainersView {
 
     /// Asks the engine for `ask` on `target` (`force`: the person said yes to what it stops), off the UI thread; a
     /// doze stack's Sleep and Wake go to its stack's daemon instead ([`routed`]). A Start or a Stop says so on its
-    /// row and its page until the engine shows it done; pressed again meanwhile, it asks nothing more.
+    /// row and its page until the engine shows it done; pressed again meanwhile, it asks nothing more. The engine is
+    /// asked for the very container on the page ([`Self::id_of`]): one of the same name in another engine is not it.
     pub(crate) fn ask(&mut self, ask: Ask, target: &str, force: bool, cx: &mut Context<Self>) {
+        let id = self.id_of(ask, target);
+        self.ask_by(ask, target, id, force, cx);
+    }
+
+    /// What the engine is asked for: the id of the container `target` that the page shows. A name stands for itself where
+    /// the page knows no such container, and for what has no id (a volume).
+    pub(super) fn id_of(&self, ask: Ask, target: &str) -> String {
+        let held = match ask {
+            Ask::Start | Ask::Sleep | Ask::Stop | Ask::Remove => {
+                self.state.containers.iter().find(|c| c.name == target)
+            }
+            Ask::WakeEngine | Ask::SleepEngine | Ask::Clean | Ask::RemoveVolume => None,
+        };
+        held.map_or_else(|| target.to_owned(), |c| c.id.clone())
+    }
+
+    /// [`Self::ask`] of the container `id`, which the page calls `target`.
+    pub(super) fn ask_by(
+        &mut self,
+        ask: Ask,
+        target: &str,
+        id: String,
+        force: bool,
+        cx: &mut Context<Self>,
+    ) {
         if routed::to_stack(&self.hub, ask, target, cx) {
             return;
         }
@@ -75,13 +106,13 @@ impl ContainersView {
         }
         let (hub, target) = (self.hub.clone(), target.to_owned());
         cx.spawn(async move |this, cx| {
-            let who = target.clone();
+            let who = id.clone();
             let asked = cx
                 .background_executor()
                 .aside(move || hub.engine_ask(ask, &who, force))
                 .await;
             let _ = this.update(cx, |v, cx| match asked {
-                Err(why) => v.refused(&target, why, cx),
+                Err(why) => v.refused(&target, named(&why, &id, &target), cx),
                 // A container started from the app: the moment the board offers the default-Docker question, once.
                 Ok(()) if ask == Ask::Start => v.offer_default_once(cx),
                 Ok(()) => {}
@@ -166,8 +197,9 @@ impl ContainersView {
         if !self.press(name, Busy::Restarting, cx) {
             return;
         }
-        let (hub, target) = (self.hub.clone(), name.to_owned());
-        let who = target.clone();
+        let (hub, who) = (self.hub.clone(), name.to_owned());
+        let id = self.id_of(Ask::Stop, name);
+        let target = id.clone();
         cx.spawn(async move |this, cx| {
             let asked = cx
                 .background_executor()
@@ -178,7 +210,7 @@ impl ContainersView {
                 .await;
             let _ = this.update(cx, |v, cx| {
                 if let Err(why) = asked {
-                    v.refused(&who, why, cx);
+                    v.refused(&who, named(&why, &id, &who), cx);
                 }
             });
         })

@@ -75,6 +75,11 @@ impl History {
             .map_or(&[], |(_, rs)| rs.as_slice())
     }
 
+    /// Forgets every container but those that `held` says are there.
+    pub fn keep(&mut self, held: impl Fn(&str) -> bool) {
+        self.by.retain(|(id, _)| held(id));
+    }
+
     /// Forgets the container `id` (it was removed).
     pub fn forget(&mut self, id: &str) {
         self.by.retain(|(x, _)| x != id);

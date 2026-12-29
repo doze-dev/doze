@@ -12,6 +12,7 @@ use doze_desk::containers::{Ask, ListGroup};
 use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 
 use super::ContainersView;
+use super::fetch::named;
 use super::row_menu::Pop;
 use crate::aside::Aside as _;
 use crate::kit::{Btn, btn, btn_led, s};
@@ -32,16 +33,17 @@ impl ContainersView {
             return;
         }
         let ours = |n: &String| pressed.contains(n);
-        let asks: Vec<(Ask, String)> = run
+        let asks: Vec<(Ask, String, String)> = run
             .stop
             .into_iter()
             .filter(ours)
             .map(|n| (Ask::Stop, n))
             .chain(run.start.into_iter().filter(ours).map(|n| (Ask::Start, n)))
+            .map(|(ask, n)| (ask, self.id_of(ask, &n), n))
             .collect();
         self.refresh(cx);
         cx.spawn(async move |this, cx| {
-            for (i, (ask, name)) in asks.iter().enumerate() {
+            for (i, (ask, id, name)) in asks.iter().enumerate() {
                 let clock = ask == &Ask::Start || act != ProjectAct::RestartAll;
                 let Ok(hub) = this.update(cx, |v, cx| {
                     if clock {
@@ -52,14 +54,15 @@ impl ContainersView {
                 }) else {
                     return;
                 };
-                let (ask, n) = (*ask, name.clone());
+                let (ask, who) = (*ask, id.clone());
                 let asked = cx
                     .background_executor()
-                    .aside(move || hub.engine_ask(ask, &n, false))
+                    .aside(move || hub.engine_ask(ask, &who, false))
                     .await;
                 if let Err(why) = asked {
                     let rest: Vec<String> =
-                        asks.iter().skip(i + 1).map(|(_, n)| n.clone()).collect();
+                        asks.iter().skip(i + 1).map(|(_, _, n)| n.clone()).collect();
+                    let why = named(&why, id, name);
                     let _ = this.update(cx, |v, cx| v.halt(act, name, why, &rest, cx));
                     return;
                 }
