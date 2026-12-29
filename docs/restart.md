@@ -29,9 +29,9 @@ The projects that were running come back at the next login, all asleep. Their ad
 connection wakes a block with what it needs. Until then no block runs, no task runs, no image or module is
 downloaded and the container engine is not started. Nothing is asked and no window opens.
 
-A block that no connection can wake, such as a worker without a port, or an app with `sleep = "never"` that holds its
-port itself, does not start either. `doze status` and the app name those, with the command that wakes them.
-`doze up --last` wakes what ran before. Blocks that `doze off` turned off stay off, and pins stay.
+What always runs otherwise does not start by itself either: an app with `sleep = "never"` starts at its first
+connection, and a worker without a port waits for a person, since no connection can wake it. `doze status` and the app
+name those, with the command that wakes them. `doze up --last` wakes what ran before. Blocks that `doze off` turned off stay off, and pins stay.
 
 | The project | At the next login |
 |---|---|
@@ -72,9 +72,9 @@ stays for it.
 
 The first `doze up` that works puts it there and says so once. It is never put there in CI, or for a `DOZE_HOME` that is
 not `~/.doze`. When the program it runs is gone, because the app was moved or a package was removed, the next
-`doze up` or the app's next start puts it there anew. `doze uninstall` lists and removes it. It has nothing to do with "Open at
-login", which opens the app: each works with or without the other. Both may be at work at once, since a project's lock
-lets one of them start it.
+`doze up` or the app's next start puts it there anew. `doze uninstall` lists and removes it. It has nothing to do with
+"Open at login", which opens the app: each works with or without the other. Both may be at work at once, since a
+project's lock lets one of them start it.
 
 On Linux the daemons it started are ended when the person's last session ends. A machine that nobody logs in to needs
 `loginctl enable-linger`.
@@ -88,6 +88,6 @@ project. Turned on again, it brings back only what runs from then on.
 
 The stop is `crates/doze-desk/src/power_off` and `apps/doze-app/src/power_off.rs`. Which project comes back is decided
 in `crates/doze-projects/src/after_restart.rs`, from its record and the system's boot id. What is looked at before one
-starts is in `crates/doze-cli/src/after_restart/judge.rs`, and the login item in `crates/doze-os/src/after_restart.rs`. The
-daemon starts with `--asleep`, for its whole life: what it would have prepared ahead for containers is done at their
-first wake.
+starts is in `crates/doze-cli/src/after_restart/judge.rs`, and the login item in `crates/doze-os/src/after_restart.rs`.
+The daemon starts with `--asleep`, for its whole life: what it would have prepared ahead for containers is done at
+their first wake.
