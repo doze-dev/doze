@@ -171,11 +171,12 @@ impl LocalStream {
         }
     }
 
-    /// How long a read waits before failing with `WouldBlock` or `TimedOut` (`None`: for ever).
+    /// How long a read waits before failing with `WouldBlock` or `TimedOut` (`None`: for ever). It is no error that the peer
+    /// has closed: what it said before that is there to be read, and no read waits any more.
     pub fn set_read_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
         #[cfg(unix)]
         {
-            self.inner.set_read_timeout(timeout)
+            unless_closed(self.inner.set_read_timeout(timeout))
         }
         #[cfg(not(unix))]
         {
@@ -188,7 +189,7 @@ impl LocalStream {
     pub fn set_write_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
         #[cfg(unix)]
         {
-            self.inner.set_write_timeout(timeout)
+            unless_closed(self.inner.set_write_timeout(timeout))
         }
         #[cfg(not(unix))]
         {
@@ -308,5 +309,16 @@ impl LocalListener {
         }
         #[cfg(not(unix))]
         match self.inner {}
+    }
+}
+
+/// macOS refuses to set anything on a socket whose peer has closed (`EINVAL`); a limit of zero, which is refused with no
+/// error of the system's, stays an error.
+#[cfg(unix)]
+fn unless_closed(set: io::Result<()>) -> io::Result<()> {
+    const EINVAL: i32 = 22;
+    match set {
+        Err(e) if cfg!(target_os = "macos") && e.raw_os_error() == Some(EINVAL) => Ok(()),
+        set => set,
     }
 }
