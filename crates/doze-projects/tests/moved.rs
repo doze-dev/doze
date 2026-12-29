@@ -178,9 +178,12 @@ fn a_folder_whose_place_and_data_another_took_is_still_known() {
         assert_eq!(found, how.map(|how| (dir.clone(), how)));
     };
     see(&b, Some(How::Moved));
-    // The first clone there, and many after it.
-    for _ in 0..40 {
-        let _ = std::fs::remove_dir_all(&a);
+    // The first clone there, and many after it. Each is kept: one that is made within milliseconds of a deleted one may get its
+    // number and its time on Linux.
+    for n in 0..40 {
+        if n > 0 {
+            std::fs::rename(&a, t.path().join(format!("clone{n}"))).unwrap();
+        }
         ran(&home, &a, "a", "db", false);
         see(&b, Some(How::Used));
         let own = look(&home, &a, "a", &["db"]);
