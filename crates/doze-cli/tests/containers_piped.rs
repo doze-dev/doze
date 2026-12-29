@@ -57,23 +57,32 @@ fn much_output_without_a_terminal_starts_no_program_and_is_quick() {
     }
     // With a terminal in the container this one's size is asked for at every turn, and the bytes come as they are.
     for (tty, size) in [(None, MB << 20), (Some("-t"), (MB << 20) + MB * 256 * 8)] {
-        let took = run_it(&sb, (&run, &bin, &out), tty);
+        let used = run_it(&sb, (&run, &bin, &out), tty);
         assert_eq!(std::fs::metadata(&out).unwrap().len(), size as u64);
         let started = std::fs::read_to_string(&started).unwrap_or_default();
         assert_eq!(started.lines().count(), 0, "programs were started");
-        // A second or so in a debug build; it was nine with two programs for each piece.
-        assert!(took < Duration::from_secs(6), "{took:?}");
+        // A second or so of a processor in a debug build; two programs for each piece took nine.
+        assert!(used < Duration::from_secs(4), "{used:?}");
     }
 }
 
-/// How long `exec web cat big` takes, its output in the last of these.
+/// Times what it is given and writes that to the file `$0`: its own time and, on the second line, what it started used of a
+/// processor. That does not grow with what else the machine does, as the clock does.
+const TIMED: &str = r#""$@"; code=$?; times > "$0"; exit $code"#;
+
+/// The processor time `exec web cat big` takes with every program it starts, its output in the last of these.
 fn run_it(
     sb: &fixture::Sandbox,
     (run, bin, out): (&Path, &Path, &Path),
     tty: Option<&str>,
 ) -> Duration {
-    let mut cmd = fixture::program::doze(&sb.home());
-    cmd.args(["containers", "exec"])
+    let times = sb.project().join("times");
+    let mut cmd = std::process::Command::new("/bin/sh");
+    cmd.args(["-c", TIMED])
+        .arg(&times)
+        .arg(fixture::program::BUILT)
+        .envs(fixture::program::own(&sb.home()))
+        .args(["containers", "exec"])
         .args(tty)
         .args(["web", "cat", "big"])
         .env("DOZE_CONTAINERS_RUN", run)
@@ -88,12 +97,22 @@ fn run_it(
         if let Some(ended) = child.try_wait().unwrap() {
             break ended;
         }
-        if since.elapsed() > Duration::from_secs(60) {
+        // Only against a hang.
+        if since.elapsed() > Duration::from_secs(180) {
             child.kill().unwrap();
-            panic!("not over after a minute");
+            panic!("not over after three minutes");
         }
         std::thread::sleep(Duration::from_millis(20));
     };
     assert_eq!(ended.code(), Some(0));
-    since.elapsed()
+    let times = std::fs::read_to_string(times).unwrap();
+    let of_children = times.lines().nth(1).unwrap();
+    of_children.split_whitespace().map(minutes).sum()
+}
+
+/// `0m1.25s` as the shell writes a time.
+fn minutes(said: &str) -> Duration {
+    let (m, s) = said.strip_suffix('s').unwrap().split_once('m').unwrap();
+    Duration::from_secs(60 * m.parse::<u64>().unwrap())
+        + Duration::from_secs_f64(s.replace(',', ".").parse().unwrap())
 }
