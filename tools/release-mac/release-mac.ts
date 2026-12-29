@@ -110,6 +110,30 @@ export function personalPaths(bytes: Uint8Array, home: string): boolean {
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).includes(`${home}/`);
 }
 
+/** What holds for the files of every recipe, once they are made: each check goes into the manifest. */
+async function checked(b: Build, version: string, home: string, who?: Identity) {
+  const app = recipe.app?.(version);
+  await b.check("each program's oldest macOS is not newer than before, and it is signed", () => {
+    const wrong = recipe.programs(b.out, version).flatMap((p) => unfit(p.name, p.bytes, p.newestMacos));
+    if (wrong.length) throw new Error(wrong.join("\n"));
+  });
+  // On what is in the files, not on what was signed: packing may not have changed it.
+  await b.check(`each program is signed ${who ? `by team ${who.team}, with a secure timestamp` : "ad hoc"}, with the hardened runtime, its own identifier and no entitlement but its own`, () => {
+    const wrong = parts(asOwner, { dir: b.out, programs: recipe.programs(b.out, version), app }, b.dir("signed")).flatMap((p) => faults(asOwner, p.what, p.path, who?.team));
+    if (app) wrong.push(...faults(asOwner, { name: app.image, identifier: app.imageIdentifier }, join(b.out, app.image), who?.team));
+    if (wrong.length) throw new Error(wrong.join("\n"));
+  });
+  if (app)
+    await b.check(`${app.image} holds the very ${app.name} of ${app.zip}`, () => {
+      const wrong = imageHolds(asOwner, b.out, app);
+      if (wrong.length) throw new Error(wrong.join("\n"));
+    });
+  await b.check("no program holds a path of this Mac's owner", () => {
+    const bad = recipe.programs(b.out, version).filter((p) => personalPaths(p.bytes, home));
+    if (bad.length) throw new Error(`${bad.map((p) => p.name).join(", ")} holds a path under ${home}`);
+  });
+}
+
 async function build(tag: string, version: string, commit: string, dryRun: boolean, out: string, who?: Identity): Promise<MacBuild> {
   const parent = process.env;
   const work = realpathSync(mkdtempSync(join(parent.TMPDIR ?? "/tmp", "dzr.")));
@@ -135,28 +159,8 @@ async function build(tag: string, version: string, commit: string, dryRun: boole
     const used = tools(b);
     console.log(`${recipe.repository} ${version} at ${commit}${dryRun ? " (a dry run)" : ""}, in ${work}`);
 
-    const app = recipe.app?.(version);
     await recipe.build(b);
-
-    await b.check("each program's oldest macOS is not newer than before, and it is signed", () => {
-      const wrong = recipe.programs(b.out, version).flatMap((p) => unfit(p.name, p.bytes, p.newestMacos));
-      if (wrong.length) throw new Error(wrong.join("\n"));
-    });
-    // On what is in the files, not on what was signed: packing may not have changed it.
-    await b.check(`each program is signed ${who ? `by team ${who.team}, with a secure timestamp` : "ad hoc"}, with the hardened runtime, its own identifier and no entitlement but its own`, () => {
-      const wrong = parts(asOwner, { dir: b.out, programs: recipe.programs(b.out, version), app }, join(work, "signed")).flatMap((p) => faults(asOwner, p.what, p.path, who?.team));
-      if (app) wrong.push(...faults(asOwner, { name: app.image, identifier: app.imageIdentifier }, join(b.out, app.image), who?.team));
-      if (wrong.length) throw new Error(wrong.join("\n"));
-    });
-    if (app)
-      await b.check(`${app.image} holds the very ${app.name} of ${app.zip}`, () => {
-        const wrong = imageHolds(asOwner, b.out, app);
-        if (wrong.length) throw new Error(wrong.join("\n"));
-      });
-    await b.check("no program holds a path of this Mac's owner", () => {
-      const bad = recipe.programs(b.out, version).filter((p) => personalPaths(p.bytes, parent.HOME ?? "/Users/unknown"));
-      if (bad.length) throw new Error(`${bad.map((p) => p.name).join(", ")} holds a path under ${parent.HOME}`);
-    });
+    await checked(b, version, parent.HOME ?? "/Users/unknown", who);
     // A build that changed its own source (Cargo.lock, say) did not build the commit.
     const changed = git(src, "status", "--porcelain");
     if (changed !== "") throw new Error(`the build changed the source it was built from:\n${changed}`);
