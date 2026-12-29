@@ -21,7 +21,14 @@ fn quiet_files_are_looked_at_less_often_until_they_change() {
 #[test]
 fn every_file_that_changed_came_or_went_is_a_difference() {
     let snap = |files: &[(&str, u64)]| -> Snapshot {
-        let one = |(p, n): &(&str, u64)| (PathBuf::from(p), (*n, None));
+        let one = |(p, n): &(&str, u64)| {
+            let print = Print {
+                size: *n,
+                modified: None,
+                changed: None,
+            };
+            (PathBuf::from(p), print)
+        };
         files.iter().map(one).collect()
     };
     let was = snap(&[("b", 1), ("c", 1)]);

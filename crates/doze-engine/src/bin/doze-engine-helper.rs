@@ -4,7 +4,8 @@
 //!   then exits 0 (after `$LINGER_MS`, when asked). Each start appends a line to `$STARTS` when set, and writes the
 //!   `$PORT` it was given to `$PORT_FILE` (before the delay) when set. While the file `$BUSY_WHILE` is there it computes.
 //!   What is in the file `$LOADS` when it starts goes to `$LOADED`; it appends a line to `$WRITES` when it starts and,
-//!   when set, every `$WRITES_EVERY` ms.
+//!   when set, every `$WRITES_EVERY` ms. With `$WRITES_OPEN` it keeps the file open for that, and makes a file beside it each
+//!   time and takes it away again, as a database does.
 //! - `listenif <file>`: `listen`, or exits 1 while the file is not there.
 //! - `exit <code> [after_ms]`: exits with the code.
 //! - `exitwhen <dir> <code>`: run `n` of this folder (its pid is line `n` of `<dir>/runs`) exits with the code once
@@ -119,10 +120,21 @@ fn load_and_write() -> std::io::Result<()> {
         if every.is_none() {
             append_line(&f, "started")?;
         }
+        let kept = std::env::var("WRITES_OPEN").is_ok();
+        let kept = kept.then(|| std::fs::File::options().create(true).append(true).open(&f));
+        let mut kept = kept.transpose()?;
         std::thread::spawn(move || {
             while let Some(every) = every {
                 std::thread::sleep(Duration::from_millis(every));
-                let _ = append_line(&f, "still here");
+                let _ = match &mut kept {
+                    None => append_line(&f, "still here"),
+                    Some(kept) => {
+                        let beside = format!("{f}-journal");
+                        let _ = std::fs::write(&beside, "x");
+                        let _ = std::fs::remove_file(&beside);
+                        writeln!(kept, "still here")
+                    }
+                };
             }
         });
     }

@@ -316,6 +316,27 @@ async fn a_save_before_the_first_look_is_a_change() {
     assert_eq!(count(&seen), 1);
 }
 
+/// The same of a file that is moved there and keeps an old time. Windows keeps both times of it.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_file_moved_there_before_the_first_look_is_a_change() {
+    let (_t, file, seen, sets) = watched();
+    let from = file.with_extension("moved");
+    write(&from, "package main // moved");
+    let hour_ago = std::time::SystemTime::now() - Duration::from_secs(3600);
+    let old = std::fs::File::options().write(true).open(&from).unwrap();
+    old.set_modified(hour_ago).unwrap();
+    let hub = Hub::that_asks(false);
+    hub.lock().running = true;
+    let looked = || look(&hub.wanted().unwrap(), None, &hub.stir).0;
+    let tick = Duration::from_millis(30);
+    std::thread::sleep(tick);
+    let _a = hub.watch(sets, noting(&seen));
+    std::thread::sleep(tick);
+    std::fs::rename(from, &file).unwrap();
+    assert!(hub.take(&looked(), Seen::OnTimer).1);
+}
+
 /// A look for a new watcher that comes upon another's file in the middle of a save does not report it: that is for the
 /// look after it has settled.
 #[tokio::test]

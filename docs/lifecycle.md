@@ -228,34 +228,42 @@ next starts.
 ### Files that an app writes itself
 
 An app may write a file that it is restarted for: a log or a database under its own `watch`, something generated at each
-start, an address that it puts into its `env_file`. The system does not say who wrote a file. So doze counts, for each
-file, the changes in a row that may be the app's own. Three are followed at once, the next one when the file was left alone
-for ten seconds, one more after a minute, and every one after that after two minutes. One change is not followed: a late one
-that comes as long after the start as the changes after the six starts before it, for that is a program. So an app that
-writes the file at each start stays up in the end, and a person whose saves were counted runs the last one at most two
-minutes after it, or at once with `doze restart`. While a change waits, and when it is not followed, `doze status` names
-the file and says that the app runs with older files or variables. When the app failed, the words that say why it failed
-add it (`crates/doze-engine/src/own_files.rs`).
+start, an address that it puts into its `env_file`. The system does not say who wrote a file. A save is followed unless
+there is evidence that the app wrote that file: an app that is restarted too often costs less than code that does not run.
+The evidence, for each file by itself (`crates/doze-engine/src/own_files.rs`):
 
-Which changes are counted:
+- **It has the file open for writing.** On macOS and Linux doze asks this of the app's programs, its whole process group,
+  when a watched file changed and never else. Such a file restarts nothing from its first change on, and neither does what a
+  database makes beside it (`x.db-wal`, `x.db-shm`, `x.db-journal`). There is nothing to say about it.
+- **It writes the file at the same moment after each start.** This is for files that a program opens, writes and closes. After
+  the second restart for the same file at the same moment, the next ones wait: 1.5, 2.2 and 3 seconds. What the app does moves
+  along with its starts, and what somebody saves does not, however evenly they save. A change that came at its moment after
+  six starts in a row is the app's and is not followed. One at any other moment is, at once.
 
-- None that was saved after the program ended. While it does not run, because it failed, each save is tried at once.
-- Of a watched file, those that come at the same moment after each start: while the app starts, or as long after as the
-  last time, within half a minute. When none of the app's programs wrote anything since the last look, it was somebody
-  else; macOS and Linux say how much they wrote, but not where. So a person who saves often is followed each time, also
-  while the file is held.
-- Of an `env_file`, each change of a variable, whenever it comes. The count begins anew when the file was left alone for
-  two minutes, and when a person saved a watched file. So an app that writes its `env_file` later than two minutes after
-  each start is restarted each time.
+A wait is never longer because the file is saved again meanwhile, and a save of another file ends it. A file that went on
+changing during the waits may be one that somebody saves without a pause, so it is not left out for good: the app is
+restarted once it was left alone for ten seconds. No row counts what was saved after the program ended, or while none of the
+app's programs wrote anything; macOS and Linux say how much they wrote.
 
-`doze restart` and `doze up` begin every count anew. A save of another watched file restarts the app at once, but the log
-that it writes at each start stays held then. A start that writes again what was there is no change, and a file whose name
-has another number in it each time (`run-123.log`) counts as one file. What a database makes beside its file and takes away
-again (`x.db-journal`) counts as that file.
+A file that an app writes and closes at ever other moments is not recognised. From the thirty-first restart in a row on, each
+waits two seconds, and that is said. While a restart waits, and when a change is not followed, `doze status` names the file and
+says that the app runs with older files. The cure is to name in `watch` only what is edited, such as
+`watch = ["src/**/*"]`. A pattern cannot leave something out. When the app failed, the words that say why it failed
+add it.
 
-An app that writes watched files at ever other moments, or less often than every half minute, is not recognised and goes on
-being restarted. A script that saves one file at the same moment after each start of an app that writes files too is taken
-for the app.
+What this gets wrong: a save of a file that the app has open for writing is not followed, and `doze restart` does it. A script
+that saves one file every second or so, for longer than half a minute, is taken for the app about once in some hundred times;
+its last save then runs ten seconds after it.
+
+An `env_file` is saved so seldom that each change of a variable may be the app's, whenever it comes. Three in a row are
+followed at once, the next one when the file was left alone for ten seconds, one more after a minute, and every one after
+that after two minutes. One change is not followed: a late one that comes as long after the start as the changes after the
+six starts before it. The count begins anew when the file was left alone for two minutes, and when a person saved a watched
+file. So an app that writes its `env_file` later than two minutes after each start is restarted each time.
+
+`doze restart` and `doze up` begin every count anew. A start that writes again what was there is no change, unless the file was
+seen to change more than once since the save that was followed: then the app may have read what was there between. Two saves
+within 120 ms are seen as one. A file whose name has another number in it each time (`run-123.log`) counts as one file.
 
 No value from an `env_file` is ever said, only the file and the names. A line may be no `NAME=value` and have an `=` all the
 same, such as a bare address with a password in it, or the last line of a pasted key. So a name is said only when it is made

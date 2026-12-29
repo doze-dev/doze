@@ -228,8 +228,10 @@ enum Seen {
     Stirred(Instant),
 }
 
-/// The longest wait between two looks while something is told all the time, after a look that took `took`: they never
-/// cost more than a tenth of a core, and a change is not kept waiting for that.
+/// The longest wait between two looks while something is told all the time, after a look that took `took`: ten times that,
+/// so that the looks cost a tenth of a core, but no longer than [`INTERVAL`]. So where one look takes longer than a tenth of a second
+/// they cost more: about a third of a core with 30,000 files. A save beside such noise is noticed after two looks, and that
+/// matters more.
 fn at_latest(took: Duration) -> Duration {
     (took * 10).clamp(SETTLE * 2, INTERVAL)
 }

@@ -1,7 +1,7 @@
 //! Where on the disk a glob is watched, and whether something the system tells of can matter to it. The system names
 //! real paths, so everything here is one: `/tmp/x` is told as `/private/tmp/x` on a Mac.
 
-use super::Snapshot;
+use super::{Print, Snapshot};
 use crate::tasks::inputs::{self, Walk};
 use std::path::{Component, Path, PathBuf};
 
@@ -39,7 +39,12 @@ impl Place {
             if let Ok(m) = std::fs::metadata(&p)
                 && (m.is_file() || m.is_dir())
             {
-                files.insert(p, (m.len(), m.modified().ok()));
+                let print = Print {
+                    size: m.len(),
+                    modified: m.modified().ok(),
+                    changed: crate::saved_since::changed_at(&m),
+                };
+                files.insert(p, print);
             }
         }
         let base = inputs::root(&glob);

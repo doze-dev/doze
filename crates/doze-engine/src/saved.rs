@@ -21,12 +21,12 @@ use crate::env_file::{self, Given};
 use crate::error::Error;
 use crate::events::Cause;
 use crate::own_files::{Next, Own, What};
-use crate::saved_since::Read;
+use crate::saved_since::{Moves, Read};
 use crate::stack::{Kind, Service, When};
 use crate::state::State;
 use crate::watch::{React, Set, Watching};
 use doze_module_proto::msg::health::{Condition, Level};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -50,8 +50,8 @@ pub(crate) struct Saves {
     busy: bool,
     /// The one that runs is being replaced for a save: that it stops does not end the look.
     replacing: bool,
-    /// The files that moved and were not acted on so far, each with when it did last.
-    again: BTreeMap<PathBuf, Instant>,
+    /// The files that moved and were not acted on so far.
+    again: BTreeMap<PathBuf, Moves>,
     /// What it needs that could not be woken, of its last start.
     failed_on: Option<String>,
     /// When its latest start read the files.
@@ -63,6 +63,15 @@ pub(crate) struct Saves {
 }
 
 impl Saves {
+    /// `path` moved, as a look saw `at`.
+    fn moved(&mut self, path: PathBuf, at: Instant) {
+        let moves = self.again.entry(path).or_default();
+        moves.times += 1;
+        if self.own.is_since_the_start(at) {
+            moves.first.get_or_insert(at);
+        }
+    }
+
     /// Not watched any more: it is stopped, or was put to sleep.
     pub(crate) fn end(&mut self) {
         self.watching = None;
@@ -133,6 +142,10 @@ pub(crate) fn runs(e: &Engine, name: &str) {
         if let Some(l) = c.live.get_mut(name) {
             l.saves.read.by_program = Some(SystemTime::now());
             l.saves.own.starts(Instant::now());
+            for (path, moves) in &mut l.saves.again {
+                moves.first = None;
+                l.saves.own.changed_before_the_start(path);
+            }
         }
     });
 }
@@ -154,8 +167,10 @@ pub(crate) fn start_is_over(e: &Engine, name: &str) {
         if pid.is_none() {
             saves.ended();
         }
-        if let Some(file) = env_file.filter(|_| saves.given.0.is_some()) {
-            saves.again.entry(file).or_insert_with(Instant::now);
+        if let Some(file) = env_file.filter(|_| saves.given.0.is_some())
+            && !saves.again.contains_key(&file)
+        {
+            saves.moved(file, Instant::now());
         }
         (!saves.busy && !saves.again.is_empty()).then_some(())
     });
@@ -200,7 +215,9 @@ async fn saved(e: Engine, name: String, paths: Vec<(PathBuf, Instant)>) {
         if saves.watching.is_none() {
             return false;
         }
-        saves.again.extend(paths);
+        for (path, at) in paths {
+            saves.moved(path, at);
+        }
         if saves.busy || starting {
             return false;
         }
@@ -218,7 +235,7 @@ async fn saved(e: Engine, name: String, paths: Vec<(PathBuf, Instant)>) {
 }
 
 /// What was saved since the last look at this. `None`: nothing, and nothing is acted on any more.
-fn again(e: &Engine, name: &str) -> Option<BTreeMap<PathBuf, Instant>> {
+fn again(e: &Engine, name: &str) -> Option<BTreeMap<PathBuf, Moves>> {
     e.update(|c| {
         let saves = &mut c.live.get_mut(name)?.saves;
         saves.busy = !saves.again.is_empty();
@@ -227,22 +244,29 @@ fn again(e: &Engine, name: &str) -> Option<BTreeMap<PathBuf, Instant>> {
 }
 
 /// What is to be done about the files that `changed`.
-async fn decide(e: &Engine, name: &str, mut changed: BTreeMap<PathBuf, Instant>) -> Next {
+async fn decide(e: &Engine, name: &str, mut changed: BTreeMap<PathBuf, Moves>) -> Next {
     let Ok(svc) = e.service(name) else {
         return Next::Nothing;
     };
     let inputs = crate::tasks::task_sets(&e.stack(), &svc);
     let env_file = looked_at(e, &svc).1;
-    let env_file = env_file.and_then(|f| changed.remove(&f).map(|at| (f, at)));
+    let env_file = env_file.and_then(|f| changed.remove(&f).map(|moves| (f, moves)));
     let read = e.update(|c| Some(c.live.get(name)?.saves.read.clone()));
     let read = read.unwrap_or_default();
     let pid = pid(e, name);
     let looked = move || {
-        let (new, old) = crate::saved_since::unread(changed, &read, &inputs);
+        let (mut new, mut old) = crate::saved_since::unread(changed, &read, &inputs);
+        // What a program of it has open for writing is its own, and nothing that it lacks.
+        let files = new.keys().map(PathBuf::as_path);
+        for file in pid.map_or_else(BTreeSet::new, |pid| doze_os::meters::writes_to(pid, files)) {
+            new.remove(&file);
+            old.push(file);
+        }
         // Never a pipe: reading it would take from the program what somebody writes for it.
-        let vars = env_file.and_then(|(f, at)| {
+        let vars = env_file.and_then(|(f, moves)| {
             let text = doze_os::fs::read_regular(&f).ok()?;
-            let change = crate::saved_since::change(&f, at, What::Variables(String::new(), None));
+            let change =
+                crate::saved_since::change(&f, moves, What::Variables(String::new(), None));
             Some((f, text, change))
         });
         (new, old, vars, pid.and_then(doze_os::meters::wrote))
@@ -387,9 +411,16 @@ fn moved(e: &Engine, svc: &Service) -> bool {
         let Some(l) = c.live.get_mut(&svc.name) else {
             return false;
         };
-        let all = l.saves.again.len();
-        l.saves.again.retain(|p, _| Some(p) == env_file.as_ref());
-        l.saves.again.len() < all
+        let saves = &mut l.saves;
+        let all = saves.again.len();
+        saves.again.retain(|p, _| {
+            let is_env_file = Some(p) == env_file.as_ref();
+            if !is_env_file {
+                saves.own.changed_before_the_start(p);
+            }
+            is_env_file
+        });
+        saves.again.len() < all
     })
 }
 

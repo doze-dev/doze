@@ -108,11 +108,15 @@ fn own(d: &Dir) -> String {
     d.file("src").join("app.log").to_string_lossy().into_owned()
 }
 
-/// Waits until it says that it is held, and then for a while: it is not started again. How often it was.
+/// Waits until it says that it is not restarted any more for that, and then for a while. How often it was started.
 async fn held(d: &Dir, e: &Engine) -> usize {
-    assert!(eventually(Duration::from_secs(40), || condition(e).is_some()).await);
-    let title = condition(e).unwrap();
-    assert!(title.contains("app.log"), "{title}");
+    let for_good = |t: &str| t.contains("changes after each") || t.contains("left alone");
+    let said = || condition(e).is_some_and(|t| t.contains("app.log") && for_good(&t));
+    assert!(
+        eventually(Duration::from_secs(60), said).await,
+        "{:?}",
+        condition(e)
+    );
     let n = starts(d);
     tokio::time::sleep(Duration::from_secs(4)).await;
     assert_eq!(starts(d), n, "started again though it is held");
@@ -129,12 +133,36 @@ async fn an_app_that_writes_what_it_watches_is_held_and_its_code_is_followed() {
         env.extend(every.map(|n| ("WRITES_EVERY", n.to_owned())));
         let e = app(&d, 0, &["**/*"], &env).await;
         let n = held(&d, &e).await;
-        assert!((3..=5).contains(&n), "{every:?}: {n} starts");
+        // Six, and more only where a machine is too busy for even times.
+        assert!((6..=12).contains(&n), "{every:?}: {n} starts");
         save(&d, "saved");
         let runs = eventually(NOTICED * 4, || loaded(&d) == "saved").await;
         assert!(runs, "{every:?}");
-        assert!(held(&d, &e).await <= n + 2, "{every:?}");
+        assert!(held(&d, &e).await <= n + 6, "{every:?}");
         assert!(Path::new(&own(&d)).exists());
         e.shutdown().await;
     }
+}
+
+/// What it keeps open for writing, and what it makes beside that, is its own from the first change on: no restart, and nothing
+/// to say. Its code is followed.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_an_app_keeps_open_for_writing_restarts_nothing() {
+    let d = Dir::new("watchopen");
+    let env = [
+        ("WRITES", own(&d)),
+        ("WRITES_EVERY", "400".to_owned()),
+        ("WRITES_OPEN", "1".to_owned()),
+    ];
+    let e = app(&d, 0, &["**/*"], &env).await;
+    for text in ["one", "two"] {
+        let n = starts(&d);
+        tokio::time::sleep(NOTICED * 2).await;
+        assert_eq!((starts(&d), condition(&e)), (n, None));
+        save(&d, text);
+        assert!(eventually(NOTICED * 4, || loaded(&d) == text).await);
+        assert_eq!(starts(&d), n + 1);
+    }
+    e.shutdown().await;
 }

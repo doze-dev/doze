@@ -8,6 +8,13 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
+/// How often a file was seen to change, and when first since the program was started.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Moves {
+    pub(crate) first: Option<Instant>,
+    pub(crate) times: usize,
+}
+
 /// How many changed files are read, and how large each may be, to see whether a start wrote what was there: something
 /// generated is a few files, and a branch switch is not read.
 const READ: (usize, u64) = (32, 1 << 20);
@@ -27,13 +34,13 @@ pub(crate) struct Read {
 /// Of the files that `changed`, those that the start of `read` did not have as they are, with when they were written and
 /// what is in them; and the others. `inputs` are those of the tasks it waits for. It reads the disk.
 pub(crate) fn unread(
-    changed: BTreeMap<PathBuf, Instant>,
+    changed: BTreeMap<PathBuf, Moves>,
     read: &Read,
     inputs: &[Set],
 ) -> (Changes, Vec<PathBuf>) {
     let small = changed.len() <= READ.0;
     let (mut new, mut old) = (Changes::new(), Vec::new());
-    for (path, at) in changed {
+    for (path, moves) in changed {
         let by = if inputs.iter().any(|s| s.has(&path)) {
             read.by_tasks
         } else {
@@ -44,7 +51,7 @@ pub(crate) fn unread(
             old.push(path);
         } else {
             let print = if small { print(&path) } else { None };
-            let change = change(&path, at, What::Text(print));
+            let change = change(&path, moves, What::Text(print));
             new.insert(path, change);
         }
     }
@@ -87,15 +94,17 @@ fn whole(t: SystemTime) -> bool {
         .is_ok_and(|d| d.subsec_nanos() == 0)
 }
 
-/// The change of `path` that a look saw `at`, a moment after it was written. It is said to have been then, where the disk
-/// does not say it to the point.
-pub(crate) fn change(path: &Path, at: Instant, what: What) -> Change {
+/// The change of `path` that the looks saw as `moves`, each a moment after it was written. It is said to have been then, where
+/// the disk does not say it to the point.
+pub(crate) fn change(path: &Path, moves: Moves, what: What) -> Change {
+    let at = moves.first.unwrap_or_else(Instant::now);
     let time = std::fs::metadata(path).ok().and_then(|m| changed_at(&m));
     let ago = time.and_then(|t| SystemTime::now().duration_since(t).ok());
     let not_before = ago.and_then(|ago| Instant::now().checked_sub(ago));
     let exact = not_before.filter(|_| !time.is_some_and(whole));
     Change {
         at: exact.map_or(at, |then| then.min(at)),
+        again: moves.times > 1,
         not_before,
         what,
     }
@@ -103,14 +112,14 @@ pub(crate) fn change(path: &Path, at: Instant, what: What) -> Change {
 
 /// When the file, or its name, last changed: one that is moved here keeps the time of its text.
 #[cfg(unix)]
-fn changed_at(m: &std::fs::Metadata) -> Option<SystemTime> {
+pub(crate) fn changed_at(m: &std::fs::Metadata) -> Option<SystemTime> {
     use std::os::unix::fs::MetadataExt;
     let since = Duration::new(m.ctime().try_into().ok()?, m.ctime_nsec().try_into().ok()?);
     SystemTime::UNIX_EPOCH.checked_add(since)
 }
 
 #[cfg(not(unix))]
-fn changed_at(m: &std::fs::Metadata) -> Option<SystemTime> {
+pub(crate) fn changed_at(m: &std::fs::Metadata) -> Option<SystemTime> {
     Some(m.modified().ok()?.max(m.created().ok()?))
 }
 
@@ -152,7 +161,7 @@ mod tests {
             std::fs::rename(at("moved-from"), at("moved")).unwrap();
             names.push("moved");
         }
-        let changed: BTreeMap<_, _> = names.iter().map(|f| (at(f), Instant::now())).collect();
+        let changed: BTreeMap<_, _> = names.iter().map(|f| (at(f), Moves::default())).collect();
         let inputs = [Set {
             dir: t.path().into(),
             globs: vec!["./*.in".into(), "in".into()],

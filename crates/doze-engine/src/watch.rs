@@ -66,8 +66,24 @@ impl Set {
     }
 }
 
-/// Every matched file and its size and modification time.
-type Snapshot = BTreeMap<PathBuf, (u64, Option<SystemTime>)>;
+/// A file as a look finds it.
+#[derive(Debug, Clone, Copy)]
+struct Print {
+    size: u64,
+    modified: Option<SystemTime>,
+    /// When it, or its name, last changed ([`crate::saved_since::changed_at`]). It is no part of the comparison, for that is also when
+    /// somebody only made it readable, say.
+    changed: Option<SystemTime>,
+}
+
+impl PartialEq for Print {
+    fn eq(&self, other: &Print) -> bool {
+        (self.size, self.modified) == (other.size, other.modified)
+    }
+}
+
+/// Every matched file.
+type Snapshot = BTreeMap<PathBuf, Print>;
 
 /// The paths that differ between two looks: changed, added or gone.
 fn changed(prev: &Snapshot, cur: &Snapshot) -> BTreeSet<PathBuf> {
@@ -79,11 +95,11 @@ fn changed(prev: &Snapshot, cur: &Snapshot) -> BTreeSet<PathBuf> {
 /// The files of a settled change, in order, each with when it was last seen to have moved.
 pub(crate) type Moved = Vec<(PathBuf, std::time::Instant)>;
 
-/// The files of a first look that were written from `begun` on. A time that is still to come says nothing.
+/// The files of a first look that were written, or put there, from `begun` on. A time that is still to come says nothing.
 fn written_since(begun: SystemTime, cur: &Snapshot) -> BTreeSet<PathBuf> {
     let now = SystemTime::now();
-    let since = |sig: &(u64, Option<SystemTime>)| sig.1.is_some_and(|t| t > begun && t <= now);
-    let new = cur.iter().filter(|(_, sig)| since(sig));
+    let since = |print: &Print| print.changed.is_some_and(|t| t > begun && t <= now);
+    let new = cur.iter().filter(|(_, print)| since(print));
     new.map(|(p, _)| p.clone()).collect()
 }
 
@@ -121,7 +137,7 @@ impl Tracker {
             None => written_since(self.begun, &cur),
         };
         let just = |p: &PathBuf| {
-            let written = cur.get(p).and_then(|sig| sig.1);
+            let written = cur.get(p).and_then(|print| print.modified);
             let ago = written.and_then(|t| t.elapsed().ok());
             ago.is_some_and(|ago| ago < SETTLE)
         };

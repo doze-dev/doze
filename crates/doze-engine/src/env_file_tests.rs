@@ -12,6 +12,7 @@ fn variables(at: Instant, value: usize) -> Change {
     print[..8].copy_from_slice(&value.to_le_bytes());
     Change {
         at,
+        again: false,
         not_before: Some(at),
         what: What::Variables("KEY".into(), Some(Sum(print))),
     }
