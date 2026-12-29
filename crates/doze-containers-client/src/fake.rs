@@ -395,7 +395,9 @@ fn waits(shared: &Mutex<Shared>, op: &str) -> bool {
 /// Whether `op` was asked for, or the engine has gone.
 fn asked(shared: &Mutex<Shared>, op: &str) -> bool {
     let s = lock(shared);
-    let of = |l: &String| serde_json::from_str::<Value>(l).is_ok_and(|r| r["op"] == op);
+    let of = |l: &String| {
+        serde_json::from_str::<Value>(l).is_ok_and(|r| r.get("op").is_some_and(|o| o == op))
+    };
     s.gone || s.seen.iter().any(of)
 }
 

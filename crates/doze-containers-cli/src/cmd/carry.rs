@@ -254,10 +254,9 @@ impl Output {
 
 /// Whether `typed` ends a session by ctrl-p ctrl-q; `last`: the key before it.
 fn detaches(last: &mut u8, typed: &[u8]) -> bool {
-    typed.iter().any(|key| {
-        let left = (std::mem::replace(last, *key), *key) == (0x10, 0x11);
-        left
-    })
+    typed
+        .iter()
+        .any(|key| (std::mem::replace(last, *key), *key) == (0x10, 0x11))
 }
 
 /// Standard input to `stream` on a thread of its own, until it ends (then the stream's input is closed); `pressed` is told
