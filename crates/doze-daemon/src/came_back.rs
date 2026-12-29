@@ -18,6 +18,7 @@ use crate::ctl::RunDir;
 use doze_engine::events::Kind;
 use doze_engine::{Cause, Engine, State};
 use std::collections::BTreeSet;
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast::error::RecvError;
@@ -121,12 +122,17 @@ impl Kept {
         kept
     }
 
-    /// Best effort: without it a block that was off is asleep after a restart.
+    /// Written whole and on the disk, for the power may go. Best effort: without it a block that was off is asleep after a
+    /// restart.
     fn write(&self, said: &Before) {
-        let new = self.file.with_extension("new");
-        if let Err(e) =
-            std::fs::write(&new, said.text()).and_then(|()| std::fs::rename(&new, &self.file))
-        {
+        let new = self.file.with_extension("tmp");
+        let whole = || {
+            let mut to = std::fs::File::create(&new)?;
+            to.write_all(said.text().as_bytes())?;
+            to.sync_all()?;
+            std::fs::rename(&new, &self.file)
+        };
+        if let Err(e) = whole() {
             crate::say::say(format_args!("{}: {e}", self.file.display()));
         }
     }

@@ -353,10 +353,10 @@ pub(crate) async fn off(d: &Daemon, name: &str, off: bool) -> Result<(), Error> 
     if let Some(why) = half.filter(|_| !off) {
         return Err(Error::Failed(format!("{name} is not turned on: {why}")));
     }
+    d.engine().set_off(name, off).await?;
     if let Some(kept) = &d.inner.kept {
         kept.off(name, off);
     }
-    d.engine().set_off(name, off).await?;
     if let Some(shares) = &d.inner.shares {
         shares.keep_off(name, off).await.map_err(Error::Failed)?;
     }
