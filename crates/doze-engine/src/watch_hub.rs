@@ -275,6 +275,18 @@ async fn next(h: &Hub, mut due: Option<Instant>, most: Duration) -> Why {
     }
 }
 
+#[cfg(test)]
+impl Hub {
+    /// No look is made until [`Hub::go_on`]: as on a machine that is too busy for it.
+    pub(crate) fn hold(&self) {
+        self.lock().running = true;
+    }
+
+    pub(crate) fn go_on(self: &Arc<Hub>) {
+        doze_os::task::spawn(hub_loop(Arc::downgrade(self)));
+    }
+}
+
 async fn hub_loop(hub: std::sync::Weak<Hub>) {
     let mut due = None;
     let mut notice = None;

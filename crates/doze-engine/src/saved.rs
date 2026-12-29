@@ -137,12 +137,15 @@ pub(crate) fn runs(e: &Engine, name: &str) {
     });
 }
 
-/// Its start is over, however it went: what was saved meanwhile is acted on now.
+/// Its start is over, however it went: what was saved meanwhile is acted on now. What it was given of its `env_file` is
+/// compared with that in any case, for a program may write it and end before the first look at the files, which comes late on a
+/// busy machine.
 pub(crate) fn start_is_over(e: &Engine, name: &str) {
     let watched = |c: &mut Core| Some(c.live.get(name)?.saves.watching.is_some());
     if e.update(watched) != Some(true) {
         return;
     }
+    let env_file = e.service(name).ok().and_then(|svc| looked_at(e, &svc).1);
     let pid = pid(e, name);
     let wrote = pid.and_then(doze_os::meters::wrote);
     let some = e.update(|c| {
@@ -150,6 +153,9 @@ pub(crate) fn start_is_over(e: &Engine, name: &str) {
         saves.own.is_over(Instant::now(), wrote);
         if pid.is_none() {
             saves.ended();
+        }
+        if let Some(file) = env_file.filter(|_| saves.given.0.is_some()) {
+            saves.again.entry(file).or_insert_with(Instant::now);
         }
         (!saves.busy && !saves.again.is_empty()).then_some(())
     });
@@ -454,3 +460,7 @@ fn waited_for(c: &mut Core, on: &str) -> Vec<String> {
     }
     out
 }
+
+#[cfg(all(test, unix))]
+#[path = "saved_tests.rs"]
+mod tests;
