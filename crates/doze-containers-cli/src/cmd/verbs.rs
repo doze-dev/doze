@@ -22,15 +22,25 @@ use doze_containers_view::shared::SharedAct;
 use doze_containers_view::verbs::{self, Did};
 use doze_containers_view::{Invocation, Line};
 
-/// The engine's refusal of something done to `name`, said with what to do about it.
-pub(crate) fn refused(f: &Fault, name: &str, inv: &Invocation) -> Problem {
+/// The engine's refusal of something done to a container. What to do about it goes by its code, never by a word in its
+/// message: "running" is in the refusal of a removal and in that of a command in a stopped container.
+pub(crate) fn refused(f: &Fault, inv: &Invocation) -> Problem {
     match f.code {
         ErrorCode::NotFound => verbs::no_such(&f.message, inv),
-        ErrorCode::Conflict if f.message.contains("running") => {
-            verbs::rm_running(&f.message, name, inv)
-        }
         _ => problem::fault(f),
     }
+}
+
+/// The refusal of something that only a running container does, its state looked at again: one that is stopped is said to
+/// be, with how it is started.
+pub(crate) fn needs_running(conn: &mut Conn, (f, id): (&Fault, &str), inv: &Invocation) -> Problem {
+    if f.code == ErrorCode::Conflict
+        && let Ok(c) = find(conn, id, inv)
+        && let Some(stopped) = verbs::not_running(&c, inv)
+    {
+        return stopped;
+    }
+    refused(f, inv)
 }
 
 pub(crate) fn container_of(a: Answer, op: &str) -> Result<Container, Problem> {
@@ -47,7 +57,7 @@ pub(crate) fn find(conn: &mut Conn, name: &str, inv: &Invocation) -> Result<Cont
     };
     match conn.try_call(op) {
         Ok(a) => container_of(a, "container.inspect"),
-        Err(f) => Err(refused(&f, name, inv)),
+        Err(f) => Err(refused(&f, inv)),
     }
 }
 
@@ -126,7 +136,7 @@ fn start_one(x: &mut Run<'_, '_>, place: &Place, name: &str) -> Result<Turned, P
             if asleep { Did::Woke } else { Did::Started },
         ),
         Err(f) if f.code == ErrorCode::Unchanged => (before, Did::WasRunning),
-        Err(f) => return Err(refused(&f, name, x.inv)),
+        Err(f) => return Err(refused(&f, x.inv)),
     };
     let took_ms = (wakes && took >= NOTICEABLE).then_some(millis(took));
     Ok((Acted { view, did, took_ms }, Vec::new()))
@@ -166,7 +176,7 @@ fn stop_one(
     let (view, did) = match conn.try_call(op) {
         Ok(a) => (container_of(a, "container.stop")?, Did::Stopped),
         Err(f) if f.code == ErrorCode::Unchanged => (before, Did::WasStopped),
-        Err(f) => return Err(refused(&f, name, inv)),
+        Err(f) => return Err(refused(&f, inv)),
     };
     let acted = Acted {
         view,
@@ -248,7 +258,12 @@ pub(crate) fn rm(x: &mut Run<'_, '_>, r: &RmArgs) -> Outcome {
                 force: r.force,
                 volumes: r.volumes,
             };
-            conn.try_call(op).map_err(|f| refused(&f, name, x.inv))?;
+            conn.try_call(op).map_err(|f| match f.code {
+                ErrorCode::Conflict if !r.force && verbs::not_running(&view, x.inv).is_none() => {
+                    verbs::rm_running(&f.message, name, x.inv)
+                }
+                _ => refused(&f, x.inv),
+            })?;
             Ok(view)
         });
         if let Ok(view) = &gone

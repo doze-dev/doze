@@ -165,7 +165,7 @@ fn answer(from: Heard<'_>) -> io::Result<Body<BufReader<Heard<'_>>>> {
 /// The body of the answer on `from`, or what the engine refused with.
 ///
 /// # Errors
-/// It is no HTTP answer, or a refusal.
+/// It is no HTTP answer, or a refusal: `NotFound` for what the engine does not have, with no system error in it.
 pub fn read_answer<R: BufRead>(mut from: R) -> io::Result<Body<R>> {
     let bad = |why: &str| io::Error::new(io::ErrorKind::InvalidData, why.to_owned());
     let mut head = (&mut from).take(HEAD_MOST);
@@ -208,9 +208,11 @@ pub fn read_answer<R: BufRead>(mut from: R) -> io::Result<Body<R>> {
     let _ = (&mut body).take(HEAD_MOST).read_to_end(&mut said);
     let words = serde_json::from_slice::<serde_json::Value>(&said).ok();
     let words = words.and_then(|v| v.get("message")?.as_str().map(str::to_owned));
-    Err(io::Error::other(words.unwrap_or_else(|| {
-        format!("the containers engine answered {status}")
-    })))
+    let words = words.unwrap_or_else(|| format!("the containers engine answered {status}"));
+    Err(match status {
+        404 => io::Error::new(io::ErrorKind::NotFound, words),
+        _ => io::Error::other(words),
+    })
 }
 
 impl<R: BufRead> Body<R> {

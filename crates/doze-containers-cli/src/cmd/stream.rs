@@ -138,16 +138,17 @@ pub(super) fn begin(
     let mut conn = Conn::open(x, place)?;
     let c = find(&mut conn, asked, x.inv)?;
     let engine = conn.status()?;
-    let op = Op::ContainerExec(Box::new(make(c.id.clone())));
+    let id = c.id.clone();
+    let op = Op::ContainerExec(Box::new(make(id.clone())));
     let wakes = c.phase == ContainerPhase::Asleep || engine.vm != VmPhase::Awake;
     let (answer, _) = super::wait::said(x, wakes, engine.wakes_in_ms, move || {
         let a = conn.try_call(op);
         (conn, a)
     })?;
-    let (conn, answer) = answer;
+    let (mut conn, answer) = answer;
     match answer {
         Ok(a) => Ok((conn, ticket(a, "container.exec")?)),
-        Err(f) => Err(super::verbs::refused(&f, asked, x.inv)),
+        Err(f) => Err(super::verbs::needs_running(&mut conn, (&f, &id), x.inv)),
     }
 }
 
@@ -182,3 +183,7 @@ pub(super) fn carry_to_end(
         None => 126,
     })
 }
+
+#[cfg(test)]
+#[path = "stream_tests.rs"]
+mod tests;

@@ -7,7 +7,7 @@ use crate::place::Place;
 use doze_containers_client::docker::{Docker, Ends};
 use doze_containers_view::problem::{Problem, codes};
 use doze_runspec::{ContainerRequest, NetworkMode};
-use std::io::Read;
+use std::io::{self, ErrorKind, Read};
 
 /// The network the container is made on, and those it is on besides.
 pub(super) fn read(
@@ -71,7 +71,8 @@ pub(super) fn there(
             .get(&format!("/networks/{name}"), ends)
             .and_then(|mut body| body.read_to_end(&mut Vec::new()));
         // Any other trouble is the engine's to say when it makes the container.
-        if looked.is_err_and(|e| e.to_string().contains("not found")) {
+        let unknown = |e: io::Error| e.kind() == ErrorKind::NotFound && e.raw_os_error().is_none();
+        if looked.is_err_and(unknown) {
             return Err(missing(name, &x.inv.cmd("env")));
         }
     }

@@ -165,6 +165,20 @@ pub fn rm_running(engine_said: &str, name: &str, inv: &Invocation) -> Problem {
     Problem::new(codes::ENGINE_REFUSED, engine_said).fix(inv.cmd(&format!("rm -f {name}")))
 }
 
+/// Something only a running container does, asked of one that is stopped (or was made and never started). `None`: it is
+/// not stopped, so that is not why.
+#[must_use]
+pub fn not_running(c: &Container, inv: &Invocation) -> Option<Problem> {
+    let name = &c.name;
+    let is = match c.phase {
+        ContainerPhase::Exited => "is stopped",
+        ContainerPhase::Created => "was made and has not been started",
+        _ => return None,
+    };
+    let said = format!("{name} {is}, so nothing runs in it");
+    Some(Problem::new(codes::ENGINE_REFUSED, said).fix(inv.cmd(&format!("start {name}"))))
+}
+
 /// The byte stream the engine gave (a container's output, a command's terminal) could not be opened.
 #[must_use]
 pub fn stream_failed(why: &str) -> Problem {

@@ -30,6 +30,8 @@ mod pin;
 mod power;
 mod request;
 mod run;
+#[cfg(test)]
+mod scripted;
 mod settings;
 mod shared;
 mod sleep;
