@@ -31,6 +31,30 @@ fn nothing_is_counted_before_the_engine_has_said_anything() {
     assert!(run.text(80, 24).contains("not answering"));
 }
 
+/// One that says hello and answers a knock, and never the first reading: that nothing comes is said all the same.
+#[test]
+fn a_first_reading_that_never_comes_is_said() {
+    let mut run = Run::new();
+    for _ in 0..4 {
+        run.after(3000);
+        run.send(Msg::Answered);
+        run.send(Msg::Stats(stats()));
+    }
+    for (width, height) in SIZES {
+        let text = run.text(width, height);
+        assert!(
+            text.contains(" ! the engine has not answered for 12s"),
+            "{text}"
+        );
+    }
+    run.send(Run::snapshot(awake(), containers()));
+    let text = run.text(80, 24);
+    assert!(
+        !text.contains("not answered") && text.contains("shop-api-1"),
+        "{text}"
+    );
+}
+
 /// While containers run the engine says every other second what they use. When that stops it is asked whether it is
 /// there; until it answers, what is on screen is what it last said, and so it is called.
 #[test]

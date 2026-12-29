@@ -109,6 +109,9 @@ fn heard(m: &mut Model, msg: &Msg) {
     match msg {
         Msg::Asked => m.waiting = m.waiting.or(Some(m.now_ms)),
         Msg::Lost(_) => m.waiting = None,
+        // The first reading is still owed, whatever else is answered.
+        Msg::Status(_) | Msg::Answered | Msg::Event(_) | Msg::Stats(_) | Msg::Sampled { .. }
+            if m.engine.is_none() => {}
         Msg::Snapshot(_)
         | Msg::Status(_)
         | Msg::Answered
