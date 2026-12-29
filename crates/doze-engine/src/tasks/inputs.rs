@@ -12,6 +12,25 @@ use std::path::{Path, PathBuf};
 /// Folders a pattern walks into only by naming them.
 const SKIPPED: [&str; 3] = [".git", "node_modules", ".doze"];
 
+/// Folders that tools fill, which a look for saved files leaves alone too, unless the pattern names them: nobody writes
+/// there by hand. Names that people also give to folders of their own (`dist`, `build`, `out`, `vendor`, `target`)
+/// are not here: such a folder is left alone only when it says itself what it is ([`MARKS`]).
+const MADE: [&str; 9] = [
+    "__pycache__",
+    ".next",
+    ".nuxt",
+    ".svelte-kit",
+    ".turbo",
+    ".gradle",
+    ".terraform",
+    ".hg",
+    ".svn",
+];
+
+/// The files by which a folder says that a tool filled it: the mark of a cache (<https://bford.info/cachedir/>: Cargo's
+/// `target`, the caches of pytest, mypy and ruff), and what is in every virtual environment of Python.
+const MARKS: [&str; 2] = ["CACHEDIR.TAG", "pyvenv.cfg"];
+
 // fuzz:parser fuzz_glob
 /// Whether the slash-separated relative path `name` matches `pattern`.
 pub fn matches(pattern: &str, name: &str) -> bool {
@@ -215,7 +234,7 @@ fn escaped(p: &[char]) -> Option<(char, &[char])> {
 }
 
 /// The folder a pattern can match under: its segments before the first with a wildcard.
-fn root(pattern: &str) -> String {
+pub(crate) fn root(pattern: &str) -> String {
     let keep: Vec<&str> = pattern
         .split('/')
         .take_while(|seg| !seg.contains(['*', '?', '[']))
@@ -233,37 +252,31 @@ pub fn files(dir: &Path, patterns: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// What [`files`] finds, keyed by the relative path's bytes (a name that is not UTF-8 is kept as Go keeps it;
-/// it is matched as text with its invalid bytes replaced), with where each file is.
+/// What [`files`] finds, with where each file is.
 fn found(dir: &Path, patterns: &[String]) -> BTreeMap<Vec<u8>, PathBuf> {
-    let mut found = BTreeMap::new();
+    let mut walk = Walk::default();
     for pat in patterns {
-        // Go's `filepath.ToSlash`: only where a backslash is the separator; elsewhere it escapes the next character.
-        let pat = if std::path::MAIN_SEPARATOR == '\\' {
-            pat.replace('\\', "/")
-        } else {
-            pat.clone()
-        };
-        let pat = pat.strip_prefix("./").unwrap_or(&pat);
-        let base = root(pat);
-        // Go's `filepath.Join`: a pattern is always under the folder, a leading `/` included, and on
-        // Windows a drive letter too (`C:/x` is a name under the folder, not another drive): appended, never joined,
-        // since a joined absolute path would replace the folder.
-        let start = under(dir, base.trim_start_matches('/'));
-        let Ok(meta) = std::fs::metadata(&start) else {
-            continue; // nothing there yet: nothing matches
-        };
-        // Go's `WalkDir` does not walk into a root that is a link: it is matched as itself.
-        let link = std::fs::symlink_metadata(&start).is_ok_and(|m| m.file_type().is_symlink());
-        if !meta.is_dir() || link {
-            if matches(pat, &base) {
-                found.insert(base.clone().into_bytes(), start);
-            }
-            continue;
-        }
-        walk(&start, base.as_bytes(), pat, &mut found);
+        walk.of(dir, &slashed(pat));
     }
-    found
+    walk.files
+}
+
+/// A pattern as it is matched. Go's `filepath.ToSlash`: a backslash is turned only where it is the separator; elsewhere
+/// it escapes the next character.
+pub(crate) fn slashed(pat: &str) -> String {
+    let pat = if std::path::MAIN_SEPARATOR == '\\' {
+        pat.replace('\\', "/")
+    } else {
+        pat.to_owned()
+    };
+    pat.strip_prefix("./").unwrap_or(&pat).to_owned()
+}
+
+/// Where a pattern's walk starts, for its [`root`]. Go's `filepath.Join`: a pattern is always under the folder, a leading
+/// `/` included, and on Windows a drive letter too (`C:/x` is a name under the folder, not another drive): appended,
+/// never joined, since a joined absolute path would replace the folder.
+pub(crate) fn start(dir: &Path, base: &str) -> PathBuf {
+    under(dir, base.trim_start_matches('/'))
 }
 
 /// `rel` (slash-separated) under `dir`, whatever it looks like.
@@ -277,26 +290,89 @@ fn under(dir: &Path, rel: &str) -> PathBuf {
     PathBuf::from(s)
 }
 
-fn walk(at: &Path, rel: &[u8], pat: &str, found: &mut BTreeMap<Vec<u8>, PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(at) else {
-        return;
-    };
-    for e in entries.flatten() {
-        let os = e.file_name();
-        let name = os.to_string_lossy();
-        let mut child = rel.to_vec();
-        if !rel.is_empty() {
-            child.push(b'/');
-        }
-        child.extend_from_slice(os.as_encoded_bytes());
-        let is_dir = e.file_type().is_ok_and(|t| t.is_dir());
-        if is_dir {
-            if !(SKIPPED.contains(&name.as_ref()) && !pat.contains(name.as_ref())) {
-                walk(&e.path(), &child, pat, found);
+/// A walk over what patterns can match.
+#[derive(Debug, Default)]
+pub(crate) struct Walk {
+    /// It is for files that somebody saves: what tools fill is left alone ([`MADE`], [`MARKS`]), and the folders are
+    /// noted. A hash of inputs reads those too, as it always did: with other files it would be another hash, and every
+    /// task that was done would run again.
+    pub(crate) saves: bool,
+    /// The files that match, keyed by the relative path's bytes (a name that is not UTF-8 is kept as Go keeps it; it is
+    /// matched as text with its invalid bytes replaced), with where each is.
+    pub(crate) files: BTreeMap<Vec<u8>, PathBuf>,
+    /// Those of them that are links.
+    pub(crate) links: Vec<PathBuf>,
+    /// Every folder that was looked into.
+    pub(crate) folders: Vec<PathBuf>,
+    /// Every folder that was left alone.
+    pub(crate) skipped: Vec<PathBuf>,
+}
+
+impl Walk {
+    /// Takes in what `pat` ([`slashed`]) matches under `dir`.
+    pub(crate) fn of(&mut self, dir: &Path, pat: &str) {
+        let base = root(pat);
+        let start = start(dir, &base);
+        let Ok(meta) = std::fs::metadata(&start) else {
+            return; // nothing there yet: nothing matches
+        };
+        // Go's `WalkDir` does not walk into a root that is a link: it is matched as itself.
+        let link = std::fs::symlink_metadata(&start).is_ok_and(|m| m.file_type().is_symlink());
+        if !meta.is_dir() || link {
+            if matches(pat, &base) {
+                self.matched(base.into_bytes(), start, link);
             }
-        } else if matches(pat, &String::from_utf8_lossy(&child)) {
-            found.insert(child, e.path());
+            return;
         }
+        self.folder(&start, base.as_bytes(), pat, true);
+    }
+
+    fn matched(&mut self, rel: Vec<u8>, at: PathBuf, link: bool) {
+        if link && self.saves {
+            self.links.push(at.clone());
+        }
+        self.files.insert(rel, at);
+    }
+
+    /// Takes in the folder `at`. One the pattern starts at is named by it.
+    fn folder(&mut self, at: &Path, rel: &[u8], pat: &str, named: bool) {
+        let Ok(entries) = std::fs::read_dir(at) else {
+            return;
+        };
+        let entries: Vec<std::fs::DirEntry> = entries.flatten().collect();
+        if self.saves {
+            let marked = |e: &std::fs::DirEntry| MARKS.iter().any(|m| e.file_name() == *m);
+            if !named && entries.iter().any(marked) {
+                self.skipped.push(at.to_path_buf());
+                return;
+            }
+            self.folders.push(at.to_path_buf());
+        }
+        for e in entries {
+            let os = e.file_name();
+            let name = os.to_string_lossy();
+            let mut child = rel.to_vec();
+            if !rel.is_empty() {
+                child.push(b'/');
+            }
+            child.extend_from_slice(os.as_encoded_bytes());
+            let kind = e.file_type().ok();
+            if kind.is_some_and(|t| t.is_dir()) {
+                let named = pat.contains(name.as_ref());
+                if named || !self.leaves(&name) {
+                    self.folder(&e.path(), &child, pat, named);
+                } else if self.saves {
+                    self.skipped.push(e.path());
+                }
+            } else if matches(pat, &String::from_utf8_lossy(&child)) {
+                self.matched(child, e.path(), kind.is_some_and(|t| t.is_symlink()));
+            }
+        }
+    }
+
+    /// Whether a folder of this name is left alone by a pattern that does not name it.
+    fn leaves(&self, name: &str) -> bool {
+        SKIPPED.contains(&name) || self.saves && MADE.contains(&name)
     }
 }
 

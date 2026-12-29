@@ -18,6 +18,7 @@
 //! - [`copying`]: a backup or a restore in a doze home, against an uninstall of it.
 //! - [`home`]: where doze keeps its state.
 //! - [`net`]: dial an engine's backend, a Unix socket or loopback TCP, as one stream type.
+//! - [`notice`]: being told by the system that something under some folders changed.
 //! - [`detach`]: start the daemon so it outlives its starter (and can still stop engines gently).
 //! - [`dotenv`]: what a `.env` file sets.
 //! - [`foreground`]: run a command in the foreground as a job-control shell does (its signals, the terminal).
@@ -49,6 +50,7 @@ pub mod local_async;
 pub mod log_line;
 pub mod meters;
 pub mod net;
+pub mod notice;
 pub mod privilege;
 pub mod process;
 pub mod pty;

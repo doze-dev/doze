@@ -154,6 +154,33 @@ removed just before the command starts: if the daemon dies in the middle, the ta
 With `watch`, a changed file runs the tasks the block waits for while the old program still runs, and only then
 replaces it. A task that fails leaves the old program running.
 
+## Watched files
+
+The system tells doze when something happened under the folders that a `watch` or an `inputs` pattern can match in:
+FSEvents on macOS, inotify on Linux (`doze_os::notice`). While nobody saves, nothing of this runs, and with no app awake
+that watches there is no watcher at all.
+
+- What is told is only a reason to look. Whether a file changed is decided by comparing the size and the time of each
+  matching file with the last look, so something told twice or too late restarts nothing. When the system says that it
+  lost some of it, everything is looked at.
+- A change counts once nothing has happened to the files for 120 ms. Two writes, a new file renamed over the old one, or
+  a branch switch over hundreds of files are one change.
+- What an app writes while it starts is no save: the files are looked at afresh when it is ready.
+- A file counts when it is written and closed. One that a program holds open and goes on writing is not noticed.
+- A file or folder behind a link is watched where it is.
+
+A pattern does not go into folders that a tool filled, unless it names them. By name: `.git`, `.hg`, `.svn`, `.doze`,
+`node_modules`, `__pycache__`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `.gradle`, `.terraform`. By what is in it: a
+folder with a `CACHEDIR.TAG` (Cargo's `target`, many caches) or a `pyvenv.cfg` (a Python environment, whatever it is
+called). `dist`, `build`, `out`, `vendor` and a `target` without the tag are watched, for people also give these names to
+folders of their own. The hash of a task's `inputs` leaves out only `.git`, `node_modules` and `.doze`: with other files it
+would be another hash, and every task that is done would run again.
+
+Where the system does not tell, the matching files are looked at every second, and every three after a quiet minute:
+on Windows, on a network's disk or a folder shared into a virtual machine, and on Linux when the limit
+`fs.inotify.max_user_watches` is reached (one watch for each folder a pattern goes into). `run/doze.log` says so once, with
+the reason. One such folder in a project is enough for all of that project.
+
 ## What is written down
 
 | | Where | Kept |

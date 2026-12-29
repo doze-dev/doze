@@ -1,17 +1,21 @@
 //! One task for every `watch` of an engine (see [`Hub`]).
 
-use super::{DEFAULT_INTERVAL, QUIET_STRIDE, Set, Snapshot, Tracker, snapshot};
+use super::places::Place;
+use super::{INTERVAL, QUIET_STRIDE, SETTLE, Set, Snapshot, Tracker};
+use doze_os::notice::{Notice, Tell, Told};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
+use tokio::time::Instant;
+
+/// How often one look is made again because a folder came to it that was not watched yet. Each time more is watched, so
+/// it ends by itself; a program that makes folders without end does not hold it.
+const ROUNDS: usize = 4;
 
 /// The next look aligned to `epoch`: `t`, moved later to the first multiple of `gap` after `epoch`. The quiet stride is
 /// a whole number of intervals, so a quiet look also falls on an instant a busy one would.
-fn aligned(
-    t: tokio::time::Instant,
-    gap: Duration,
-    epoch: tokio::time::Instant,
-) -> tokio::time::Instant {
+fn aligned(t: Instant, gap: Duration, epoch: Instant) -> Instant {
     let gap_ns = gap.as_nanos().max(1);
     let since = t.saturating_duration_since(epoch).as_nanos();
     let steps = since.div_ceil(gap_ns);
@@ -35,16 +39,56 @@ struct HubState {
     running: bool,
 }
 
-/// Every watcher of one engine, looked at by one task: one wakeup, one blocking look and one stat per file a gap, however
-/// many apps watch (market's seven Go and Python apps all watch `platform/**/*.go`: seven pollers stat'ed it seven
-/// times, each on a timer and a blocking thread of its own). Each watcher keeps its own settling and quiet stride; the
-/// hub looks at the shortest gap any of them wants, on the engine's grid ([`aligned`]). With no watcher there is no task
-/// and no timer.
+/// What the system told of last, and where that has to be to matter. Its own lock: it is told on a thread of the
+/// system's, which must not wait for a look.
+#[derive(Default)]
+struct Stir {
+    places: Mutex<Vec<Place>>,
+    last: Mutex<Option<Instant>>,
+    came: tokio::sync::Notify,
+}
+
+impl Stir {
+    fn told(&self, what: Told<'_>) {
+        let places = lock(&self.places);
+        let matters = match what {
+            Told::Anything => true,
+            Told::File(at) => places.iter().any(|p| p.concerns(at, false)),
+            Told::Folder(at) => places.iter().any(|p| p.concerns(at, true)),
+        };
+        drop(places);
+        if matters {
+            self.now();
+        }
+    }
+
+    fn now(&self) {
+        *lock(&self.last) = Some(Instant::now());
+        self.came.notify_one();
+    }
+
+    fn last(&self) -> Option<Instant> {
+        *lock(&self.last)
+    }
+}
+
+fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
+    of.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Every watcher of one engine, served by one task: one stream of what the system tells, one blocking look and one stat
+/// per file for a change, however many apps watch (market's seven Go and Python apps all watch `platform/**/*.go`). Each
+/// watcher keeps its own memory of the files. With no watcher there is no task, no stream and no timer.
 pub(crate) struct Hub {
-    state: std::sync::Mutex<HubState>,
+    state: Mutex<HubState>,
     /// A watcher came (its baseline is taken at once) or went.
     poke: tokio::sync::Notify,
-    epoch: tokio::time::Instant,
+    stir: Arc<Stir>,
+    /// The system is asked to tell; tests of the looks on a timer say no.
+    asks: bool,
+    /// It was said that the files are looked at on a timer, and why. Said once.
+    said: std::sync::Once,
+    epoch: Instant,
 }
 
 impl std::fmt::Debug for Hub {
@@ -54,22 +98,27 @@ impl std::fmt::Debug for Hub {
 }
 
 impl Hub {
-    pub(crate) fn new() -> std::sync::Arc<Hub> {
-        std::sync::Arc::new(Hub {
-            state: std::sync::Mutex::new(HubState::default()),
+    pub(crate) fn new() -> Arc<Hub> {
+        Hub::that_asks(true)
+    }
+
+    fn that_asks(asks: bool) -> Arc<Hub> {
+        Arc::new(Hub {
+            state: Mutex::new(HubState::default()),
             poke: tokio::sync::Notify::new(),
-            epoch: tokio::time::Instant::now(),
+            stir: Arc::default(),
+            asks,
+            said: std::sync::Once::new(),
+            epoch: Instant::now(),
         })
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HubState> {
-        self.state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    fn lock(&self) -> MutexGuard<'_, HubState> {
+        lock(&self.state)
     }
 
     /// Watches `sets` until the returned [`Watching`] drops; `react` gets each settled change's first path.
-    pub(crate) fn watch(self: &std::sync::Arc<Hub>, sets: Vec<Set>, react: React) -> Watching {
+    pub(crate) fn watch(self: &Arc<Hub>, sets: Vec<Set>, react: React) -> Watching {
         let id = {
             let mut st = self.lock();
             let id = st.next_id;
@@ -78,129 +127,218 @@ impl Hub {
                 id,
                 Sub {
                     sets,
-                    track: Tracker::new(tokio::time::Instant::now()),
+                    track: Tracker::new(Instant::now()),
                     react,
                 },
             );
             if !st.running {
                 st.running = true;
-                doze_os::task::spawn(hub_loop(std::sync::Arc::downgrade(self)));
+                doze_os::task::spawn(hub_loop(Arc::downgrade(self)));
             }
             id
         };
         self.poke.notify_one();
         Watching {
-            hub: std::sync::Arc::downgrade(self),
+            hub: Arc::downgrade(self),
             id,
         }
     }
 
     /// Every distinct folder and glob any watcher wants, one glob each (a glob is walked from its own root, so splitting
     /// costs nothing, and a glob two apps share is walked once), or `None` (and the task is to end) with no watcher left.
-    fn wanted(&self) -> Option<Vec<Set>> {
+    fn wanted(&self) -> Option<Vec<Glob>> {
         let mut st = self.lock();
         if st.subs.is_empty() {
             st.running = false;
             return None;
         }
-        let mut sets: Vec<Set> = Vec::new();
+        let mut globs: Vec<Glob> = Vec::new();
         for s in st.subs.values().flat_map(|s| &s.sets) {
             for g in &s.globs {
-                let one = Set {
-                    dir: s.dir.clone(),
-                    globs: vec![g.clone()],
-                };
-                if !sets.contains(&one) {
-                    sets.push(one);
+                let one = (s.dir.clone(), g.clone());
+                if !globs.contains(&one) {
+                    globs.push(one);
                 }
             }
         }
-        Some(sets)
+        Some(globs)
     }
 
-    /// Hands each watcher its part of a look; the gap before the next look. A watcher that came while the look was under
-    /// way, wanting a glob it did not cover, is left for the next look (in an interval): half a baseline would make every
-    /// file it missed look added a look later, and restart its app for nothing.
-    fn take(&self, looked: &[(Set, Snapshot)], interval: Duration) -> Duration {
-        let now = tokio::time::Instant::now();
+    /// Hands each watcher its part of a look, and reports what has settled: by `settled` where the system tells, and
+    /// otherwise (`None`) what this look found no further change to. The gap before the next look on a timer, and whether
+    /// a change is still settling. A watcher that came while the look was under way, wanting a glob it did not cover, is
+    /// left for the next look: half a baseline would make every file it missed look added a look later, and restart its
+    /// app for nothing.
+    fn take(&self, looked: &[(Glob, Snapshot)], settled: Option<bool>) -> (Duration, bool) {
+        let now = Instant::now();
         let mut st = self.lock();
-        let mut gap = interval * QUIET_STRIDE;
+        let (mut gap, mut settling) = (INTERVAL * QUIET_STRIDE, false);
         for sub in st.subs.values_mut() {
+            let wants = |(dir, glob): &Glob| {
+                sub.sets
+                    .iter()
+                    .any(|s| s.dir == *dir && s.globs.contains(glob))
+            };
             let covered = sub.sets.iter().all(|s| {
-                s.globs.iter().all(|g| {
-                    looked
-                        .iter()
-                        .any(|(l, _)| l.dir == s.dir && l.globs.contains(g))
-                })
+                s.globs
+                    .iter()
+                    .all(|g| looked.iter().any(|((d, l), _)| *d == s.dir && l == g))
             });
             if !covered {
-                gap = interval;
+                gap = INTERVAL;
                 continue;
             }
             let mut cur = Snapshot::new();
-            for (set, snap) in looked {
-                if sub
-                    .sets
-                    .iter()
-                    .any(|s| s.dir == set.dir && s.globs.iter().any(|g| set.globs.contains(g)))
-                {
-                    cur.extend(snap.iter().map(|(p, sig)| (p.clone(), *sig)));
-                }
+            for (_, snap) in looked.iter().filter(|(g, _)| wants(g)) {
+                cur.extend(snap.iter().map(|(p, sig)| (p.clone(), *sig)));
             }
-            if let Some(path) = sub.track.look(cur, now) {
+            let moved = sub.track.look(cur, now);
+            if settled.unwrap_or(!moved)
+                && let Some(path) = sub.track.pending.take()
+            {
                 (sub.react)(path);
             }
-            gap = gap.min(sub.track.gap(interval, now));
+            settling |= sub.track.pending.is_some();
+            gap = gap.min(sub.track.gap(now));
         }
-        gap
+        (gap, settling)
+    }
+
+    /// Says, the first time, that the files are looked at on a timer.
+    fn say_why(&self, why: &std::io::Error) {
+        self.said.call_once(|| {
+            tracing::info!(
+                "watched files are looked at every second, for nothing tells of a change: {why}"
+            );
+        });
     }
 }
+
+/// A folder and one glob in it.
+type Glob = (PathBuf, String);
 
 /// When the look after one due at `due` falls: a gap on from `due`, on the grid; a look that ran late (past that) goes to
 /// the next grid point after now. Stepping from the due instant, not from when the look ended, keeps a look that took a
 /// few milliseconds from rounding up a whole extra gap.
-fn next_look(
-    due: tokio::time::Instant,
-    now: tokio::time::Instant,
-    gap: Duration,
-    epoch: tokio::time::Instant,
-) -> tokio::time::Instant {
+fn next_look(due: Instant, now: Instant, gap: Duration, epoch: Instant) -> Instant {
     aligned((due + gap).max(now), gap, epoch)
 }
 
+/// Why a look is made.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Why {
+    /// Its time has come.
+    Due,
+    /// A watcher came or went.
+    Poked,
+}
+
+/// Waits for the next look: `due`, or a watcher that comes or goes, or [`SETTLE`] after the last thing told.
+async fn next(h: &Hub, mut due: Option<Instant>) -> Why {
+    loop {
+        let time = async {
+            match due {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            () = time => return Why::Due,
+            () = h.poke.notified() => return Why::Poked,
+            () = h.stir.came.notified() => due = h.stir.last().map(|t| t + SETTLE),
+        }
+    }
+}
+
 async fn hub_loop(hub: std::sync::Weak<Hub>) {
-    let mut next: Option<tokio::time::Instant> = None;
+    let mut due = None;
+    let mut notice = None;
     loop {
         let Some(h) = hub.upgrade() else {
             return;
         };
-        // The instant this look is for: the one it was set for, or now when a watcher came or went.
-        let due = match next {
-            None => tokio::time::Instant::now(),
-            Some(at) => tokio::select! {
-                () = tokio::time::sleep_until(at) => at,
-                () = h.poke.notified() => tokio::time::Instant::now(),
-            },
-        };
-        let Some(sets) = h.wanted() else {
+        let why = next(&h, due).await;
+        let Some(globs) = h.wanted() else {
             return;
         };
-        let looked = doze_os::task::blocking(move || {
-            sets.into_iter()
-                .map(|s| {
-                    let snap = snapshot(std::slice::from_ref(&s));
-                    (s, snap)
-                })
-                .collect::<Vec<_>>()
-        })
-        .await;
+        let began = Instant::now();
+        // One that was refused is asked for again when the watchers change, not at each look on the timer.
+        if notice.is_none() && why == Why::Poked {
+            notice = open(&h);
+        }
+        let stir = h.stir.clone();
+        let look = doze_os::task::blocking(move || {
+            let looked = look(&globs, notice.as_mut(), &stir);
+            (notice, looked)
+        });
         // A look that failed (it panicked) says nothing: an empty one would read as every file deleted.
-        let gap = match looked {
-            Ok(looked) => h.take(&looked, DEFAULT_INTERVAL),
-            Err(_) => DEFAULT_INTERVAL,
+        let Ok((kept, (looked, refused))) = look.await else {
+            notice = None;
+            due = Some(Instant::now() + INTERVAL);
+            continue;
         };
-        next = Some(next_look(due, tokio::time::Instant::now(), gap, h.epoch));
+        notice = kept;
+        if let Some(e) = refused {
+            h.say_why(&e);
+            notice = None;
+        }
+        due = if notice.is_some() {
+            // A look for a new watcher can come upon half a change of another's files, before that is told.
+            let last = h.stir.last();
+            let quiet = why == Why::Due && last.is_none_or(|t| t + SETTLE <= began);
+            let (_, settling) = h.take(&looked, Some(quiet));
+            settling.then(|| last.map_or(began, |t| t.max(began)) + SETTLE)
+        } else {
+            let (gap, _) = h.take(&looked, None);
+            let was = due.filter(|_| why == Why::Due).unwrap_or(began);
+            Some(next_look(was, Instant::now(), gap, h.epoch))
+        };
     }
+}
+
+/// Asks the system to tell. `None`, and said, when it does not.
+fn open(h: &Hub) -> Option<Notice> {
+    if !h.asks {
+        return None;
+    }
+    let stir = h.stir.clone();
+    let tell: Tell = Arc::new(move |what| stir.told(what));
+    Notice::new(tell).map_err(|e| h.say_why(&e)).ok()
+}
+
+/// Looks at every glob, with every folder of it watched before it is listed. Why not all of it can be watched, if so.
+fn look(
+    globs: &[Glob],
+    mut notice: Option<&mut Notice>,
+    stir: &Stir,
+) -> (Vec<(Glob, Snapshot)>, Option<std::io::Error>) {
+    for round in 1.. {
+        let mut looked = Vec::new();
+        let mut places = Vec::new();
+        for g in globs {
+            let (place, files) = Place::look(&g.0, &g.1);
+            looked.push((g.clone(), files));
+            places.push(place);
+        }
+        let Some(notice) = notice.as_deref_mut() else {
+            return (looked, None);
+        };
+        let tops: Vec<PathBuf> = places.iter().flat_map(|p| p.tops.clone()).collect();
+        let under: Vec<PathBuf> = places.iter().flat_map(|p| p.under.clone()).collect();
+        *lock(&stir.places) = places;
+        match notice.cover(&tops, &under) {
+            Ok(true) if round < ROUNDS => {}
+            Ok(more) => {
+                if more {
+                    // What came last was not looked at once more: a little later, then.
+                    stir.now();
+                }
+                return (looked, None);
+            }
+            Err(e) => return (looked, Some(e)),
+        }
+    }
+    (Vec::new(), None)
 }
 
 /// One watcher of a [`Hub`]; dropping it stops the watching.
@@ -225,157 +363,5 @@ impl Drop for Watching {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
-    use super::*;
-    use std::sync::{Arc, Mutex};
-
-    fn write(p: &std::path::Path, body: &str) {
-        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-        std::fs::write(p, body).unwrap();
-    }
-
-    fn watched() -> (tempfile::TempDir, PathBuf, Arc<Mutex<usize>>, Vec<Set>) {
-        let t = tempfile::tempdir().unwrap();
-        let file = t.path().join("main.go");
-        write(&file, "package main");
-        let sets = vec![Set {
-            dir: t.path().to_path_buf(),
-            globs: vec!["*.go".into()],
-        }];
-        (t, file, Arc::new(Mutex::new(0)), sets)
-    }
-
-    /// Two watchers of the same files share one hub: one change reaches each once; with both gone the hub's task ends,
-    /// and a new watcher starts it again.
-    #[tokio::test(start_paused = true)]
-    async fn one_hub_serves_every_watcher_and_ends_with_the_last() {
-        let (_t, file, a, sets) = watched();
-        let b = Arc::new(Mutex::new(0usize));
-        let hub = Hub::new();
-        let count = |n: &Arc<Mutex<usize>>| -> React {
-            let n = n.clone();
-            Box::new(move |_| *n.lock().unwrap() += 1)
-        };
-        let wa = hub.watch(sets.clone(), count(&a));
-        let wb = hub.watch(sets.clone(), count(&b));
-        // The baselines are taken at once, on the poke.
-        tokio::time::sleep(DEFAULT_INTERVAL / 2).await;
-        write(&file, "package main // edited");
-        tokio::time::sleep(DEFAULT_INTERVAL * 4).await;
-        assert_eq!((*a.lock().unwrap(), *b.lock().unwrap()), (1, 1));
-        drop((wa, wb));
-        tokio::time::sleep(DEFAULT_INTERVAL * 4).await;
-        assert!(!hub.lock().running, "no watcher, no task");
-        let wc = hub.watch(sets, count(&a));
-        tokio::time::sleep(DEFAULT_INTERVAL / 2).await;
-        write(&file, "package main // edited again");
-        tokio::time::sleep(DEFAULT_INTERVAL * 4).await;
-        assert_eq!(*a.lock().unwrap(), 2, "a new watcher started it again");
-        drop(wc);
-    }
-
-    /// A glob two watchers share is looked at once: market's apps all watch `platform/**/*.go` beside globs of their own.
-    #[tokio::test]
-    async fn a_shared_glob_is_walked_once() {
-        let hub = Hub::new();
-        let set = |globs: &[&str]| Set {
-            dir: PathBuf::from("/nonexistent"),
-            globs: globs.iter().map(|g| (*g).to_string()).collect(),
-        };
-        let _a = hub.watch(
-            vec![set(&["a/**/*.go", "platform/**/*.go"])],
-            Box::new(|_| {}),
-        );
-        let _b = hub.watch(
-            vec![set(&["b/**/*.go", "platform/**/*.go"])],
-            Box::new(|_| {}),
-        );
-        let globs: Vec<Vec<String>> = hub.wanted().unwrap().into_iter().map(|s| s.globs).collect();
-        assert_eq!(
-            globs,
-            [["a/**/*.go"], ["platform/**/*.go"], ["b/**/*.go"]]
-                .map(|g| g.map(String::from).to_vec())
-        );
-    }
-
-    /// Looks fall on the engine's grid: on a multiple of their gap after the epoch, never earlier than asked, so two
-    /// pollers (one quiet, one not) wake together on every quiet look.
-    #[test]
-    fn looks_are_aligned_to_the_engines_grid() {
-        let epoch = tokio::time::Instant::now();
-        let s = Duration::from_secs;
-        let ms = Duration::from_millis;
-        assert_eq!(aligned(epoch + ms(1300), s(1), epoch), epoch + s(2));
-        assert_eq!(
-            aligned(epoch + s(2), s(1), epoch),
-            epoch + s(2),
-            "on the grid stays"
-        );
-        assert_eq!(aligned(epoch + ms(3100), s(3), epoch), epoch + s(6));
-        // Before the epoch (cannot happen, but must not panic or go back): the epoch itself.
-        assert_eq!(aligned(epoch, s(3), epoch), epoch);
-    }
-
-    /// A look that took a few milliseconds (or woke a little late) is still followed a gap later, not two: the next
-    /// look steps from the instant this one was due. One that ran past its successor's instant goes to the next point.
-    #[test]
-    fn a_slow_look_does_not_skip_a_gap() {
-        let epoch = tokio::time::Instant::now();
-        let s = Duration::from_secs;
-        let ms = Duration::from_millis;
-        let due = epoch + s(1);
-        assert_eq!(next_look(due, due + ms(5), s(1), epoch), epoch + s(2));
-        assert_eq!(
-            next_look(epoch + s(3), epoch + ms(3020), s(3), epoch),
-            epoch + s(6)
-        );
-        assert_eq!(next_look(due, due + ms(1500), s(1), epoch), epoch + s(3));
-        // A poke between grid points: the next look is the first grid point a gap or more on.
-        assert_eq!(
-            next_look(epoch + ms(400), epoch + ms(410), s(1), epoch),
-            epoch + s(2)
-        );
-    }
-
-    /// A watcher that comes while a look is under way is not handed that look (its globs were not in it): its baseline
-    /// is the next look, so nothing it watches reads as added and its app is not restarted for nothing.
-    #[tokio::test]
-    async fn a_watcher_added_during_a_look_waits_for_the_next() {
-        let (_t, _, first, sets) = watched();
-        let other = tempfile::tempdir().unwrap();
-        write(&other.path().join("lib.go"), "package lib");
-        let late_sets = vec![Set {
-            dir: other.path().to_path_buf(),
-            globs: vec!["*.go".into()],
-        }];
-        let late = Arc::new(Mutex::new(0usize));
-        let hub = Hub::new();
-        // Drive the looks by hand: no task of the hub's own.
-        hub.lock().running = true;
-        let count = |n: &Arc<Mutex<usize>>| -> React {
-            let n = n.clone();
-            Box::new(move |_| *n.lock().unwrap() += 1)
-        };
-        let look = |sets: Vec<Set>| -> Vec<(Set, Snapshot)> {
-            sets.into_iter()
-                .map(|s| {
-                    let snap = snapshot(std::slice::from_ref(&s));
-                    (s, snap)
-                })
-                .collect()
-        };
-        let _a = hub.watch(sets, count(&first));
-        let in_flight = look(hub.wanted().unwrap());
-        let _b = hub.watch(late_sets, count(&late));
-        assert_eq!(
-            hub.take(&in_flight, DEFAULT_INTERVAL),
-            DEFAULT_INTERVAL,
-            "the newcomer is looked at again in an interval"
-        );
-        for _ in 0..3 {
-            hub.take(&look(hub.wanted().unwrap()), DEFAULT_INTERVAL);
-        }
-        assert_eq!((*first.lock().unwrap(), *late.lock().unwrap()), (0, 0));
-    }
-}
+#[path = "watch_hub_tests.rs"]
+mod tests;

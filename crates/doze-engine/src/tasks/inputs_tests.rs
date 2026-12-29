@@ -106,6 +106,53 @@ fn heavy_folders_are_skipped_unless_named() {
     assert_eq!(files(dir, &pats(&["./src/a.js"])), ["src/a.js"]);
 }
 
+/// What a tool filled is no place for a save, by its name or by what it says of itself, unless the pattern names it; a
+/// folder that only has the name of such a one is looked into, and a hash reads all of them as it always did.
+#[test]
+fn a_look_for_saves_leaves_out_what_tools_filled() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.path();
+    for f in [
+        "src/a.js",
+        "dist/b.js",
+        "target/c.js",
+        "vendor/target/d.js",
+        "vendor/target/CACHEDIR.TAG",
+        "env/lib/e.js",
+        "env/pyvenv.cfg",
+        "web/.next/f.js",
+        "node_modules/g.js",
+    ] {
+        write(dir, f, "x");
+    }
+    let saves = |pat: &str| {
+        let mut walk = Walk {
+            saves: true,
+            ..Walk::default()
+        };
+        walk.of(dir, pat);
+        let names = walk.files.into_keys();
+        names
+            .map(|n| String::from_utf8(n).unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(saves("**/*.js"), ["dist/b.js", "src/a.js", "target/c.js"]);
+    assert_eq!(saves("vendor/target/*.js"), ["vendor/target/d.js"]);
+    assert_eq!(saves("env/**/*.js"), ["env/lib/e.js"]);
+    assert_eq!(saves("web/.next/*.js"), ["web/.next/f.js"]);
+    assert_eq!(
+        files(dir, &pats(&["**/*.js"])),
+        [
+            "dist/b.js",
+            "env/lib/e.js",
+            "src/a.js",
+            "target/c.js",
+            "vendor/target/d.js",
+            "web/.next/f.js"
+        ]
+    );
+}
+
 /// Many stars against a long name answer at once (a naive backtracker took 9.4 s at 50).
 #[test]
 fn many_stars_are_linear() {
