@@ -3,6 +3,8 @@
 //! and what tells an edit from another reading of the same file (`run/inputs.prints`). `doze up` restarts the daemon for
 //! it, and `doze sync` says it.
 
+mod env_files;
+
 use crate::diag::{Diagnostic, ids};
 use crate::stack::Stack;
 use doze_config::inputs::Edited;
@@ -81,31 +83,6 @@ impl Drift {
         let env_files = edited.as_ref().map(|e| e.env_files.clone());
         d.recorded_by((conn.daemon(), &crate::ctx::build()), edited)
             .with_env_files(cfg, env_files.unwrap_or_default())
-    }
-
-    /// With the containers whose `env_file` was saved with other variables. Every build notes those alike.
-    fn with_env_files(
-        mut self,
-        cfg: &doze_config::Config,
-        of: std::collections::BTreeMap<String, Vec<String>>,
-    ) -> Drift {
-        for (name, variables) in of {
-            let Some(file) = cfg.instance(&name).and_then(|i| i.container_env_file()) else {
-                continue;
-            };
-            let file = std::path::Path::new(file);
-            let near = file.strip_prefix(&cfg.dir).unwrap_or(file);
-            let printed = self.changes.iter().any(|(n, ..)| *n == name);
-            if !printed {
-                self.unchanged = self.unchanged.saturating_sub(1);
-            } else if self.same_text && self.variables.is_empty() {
-                // The print of a shared container has the file's variables in it: nothing else of it changed.
-                self.changes.retain(|(n, ..)| *n != name);
-            }
-            let near = near.display().to_string();
-            self.env_files.push((name, near, variables.join(", ")));
-        }
-        self
     }
 
     /// With what the record of the doze that `said` who it is can tell. A print holds good within one build
@@ -304,6 +281,19 @@ impl Drift {
         }
     }
 
+    /// [`Self::not_applied`], for `doze status`: without what differs because a variable has another value here than where the
+    /// stack was started (`--var`, or that shell). Nobody edited anything then, and `doze up` would take it away.
+    pub(crate) fn edits_not_applied(mut self) -> Option<String> {
+        if self.same_text && !self.dotenv && !self.variables.is_empty() {
+            self.changes.clear();
+            self.settings.clear();
+            self.urls.clear();
+            self.unnamed = false;
+        }
+        self.variables.clear();
+        self.not_applied()
+    }
+
     /// What the daemon reads that is another now, and whether it is one.
     fn edited(&self) -> (String, &'static str) {
         match self.variables() {
@@ -441,30 +431,6 @@ impl Drift {
         ));
         out.push_str(&self.env_files_human(p));
         out.push_str(&self.pins_human(p));
-        out
-    }
-
-    /// The containers whose `env_file` gives them other variables: nothing when none does.
-    fn env_files_human(&self, p: crate::paint::Paint) -> String {
-        if self.env_files.is_empty() {
-            return String::new();
-        }
-        let mut out = String::from(
-            "an env_file has other variables than the running daemon started with:\n\n",
-        );
-        for (name, file, variables) in &self.env_files {
-            out.push_str(&format!(
-                "  {} {name:<14} {file}  {}\n",
-                p.warn("~"),
-                p.dim(variables)
-            ));
-        }
-        out.push_str(&format!(
-            "\n{}{}{}\n\n",
-            p.dim("  a container gets its variables when it is made: "),
-            p.cmd("doze up"),
-            p.dim(" makes it again (data is kept)")
-        ));
         out
     }
 

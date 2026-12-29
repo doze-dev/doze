@@ -5,7 +5,10 @@
 //! that is written again as it was, and not a variable that the block's `env` sets anyway. A file that is gone, or cannot be
 //! read, says nothing: an editor may be about to write it.
 //!
-//! The values are secrets: they are compared here, and no text says one.
+//! The values are secrets: they are compared here, and no text says one, nor a name that may be a part of one
+//! ([`doze_os::dotenv::said`]).
+//!
+//! A program may write its own `env_file` when it starts. That is told from a person's save by when it comes ([`Given::next`]).
 
 use crate::engine::Engine;
 use crate::stack::{Kind, Service};
@@ -15,30 +18,50 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// A save this soon after the start may be the program's own.
-const SOON: Duration = Duration::from_secs(10);
+/// A change this soon after a start was over, or while it went on, may be the program's own.
+const SOON: Duration = Duration::from_secs(30);
 
-/// How many times in a row a save that soon is followed. A program that writes another value into its own `env_file` at each
-/// start (the address of a tunnel) would be started again for ever.
+/// How many changes in a row that come that soon are followed at once. A program that writes another value into its own
+/// `env_file` at each start (the address of a tunnel) would be started again for ever.
 const FOLLOWED: usize = 3;
 
-/// What the latest start of an instance got of its `env_file`.
+/// How long the file has to be left alone before the ones after that are followed, each in its turn; then none is. A person
+/// who saves often gets the last one so, and a program that writes at each start stays up in the end.
+const QUIET: [Duration; 2] = [Duration::from_secs(10), Duration::from_secs(60)];
+
+/// What the latest start of an instance got of its `env_file`, and how the changes since came.
 #[derive(Default)]
 pub(crate) struct Given {
     /// `None`: the start did not come so far.
     vars: Option<BTreeMap<String, String>>,
-    at: Option<Instant>,
-    /// How many saves in a row came [`SOON`] after a start.
-    soon: usize,
+    /// When that start was over; `None`: it goes on.
+    over: Option<Instant>,
+    /// How many changes in a row were followed at once, each [`SOON`].
+    followed: usize,
+    /// How many of those after them were, once the file was left alone.
+    waited: usize,
+    /// Which wait is the latest: another change, or a start, ends the one before.
+    turn: u64,
+    /// The latest wait is over.
+    due: bool,
+}
+
+/// What is to be done about a change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Next {
+    Nothing,
+    Restart,
+    /// Look again after this long, if this wait is still the latest then.
+    Wait(Duration, u64),
 }
 
 impl std::fmt::Debug for Given {
-    /// Without the values.
+    /// Without the values, and the names, which may be parts of one.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let names = self.vars.as_ref().map(|v| v.keys().collect::<Vec<_>>());
         f.debug_struct("Given")
-            .field("vars", &names)
-            .field("soon", &self.soon)
+            .field("vars", &self.vars.as_ref().map(BTreeMap::len))
+            .field("followed", &self.followed)
+            .field("waited", &self.waited)
             .finish_non_exhaustive()
     }
 }
@@ -46,30 +69,70 @@ impl std::fmt::Debug for Given {
 impl Given {
     /// A start begins.
     pub(crate) fn starts(&mut self) {
-        self.vars = None;
+        (self.vars, self.over) = (None, None);
+        self.leave();
     }
 
     /// The program is started with these.
     pub(crate) fn given(&mut self, vars: BTreeMap<String, String>) {
         self.vars = Some(vars);
-        self.at = Some(Instant::now());
     }
 
-    /// The names whose value is another in `now`, or that are in one of the two only.
-    fn differing(&self, now: &BTreeMap<String, String>) -> Vec<String> {
-        let Some(then) = &self.vars else {
-            return now.keys().cloned().collect();
-        };
+    /// The start is over, however it went.
+    pub(crate) fn is_over(&mut self, now: Instant) {
+        self.over = Some(now);
+    }
+
+    /// A person stops it, or starts it again: what came before says nothing of what comes.
+    pub(crate) fn forgive(&mut self) {
+        (self.followed, self.waited) = (0, 0);
+    }
+
+    /// Nothing waits any more.
+    fn leave(&mut self) {
+        self.turn += 1;
+        self.due = false;
+    }
+
+    /// The wait `turn` is over; whether it was still the latest.
+    pub(crate) fn wait_is_over(&mut self, turn: u64) -> bool {
+        self.due = self.turn == turn;
+        self.due
+    }
+
+    /// Those whose value is another in `now`, or that are in one of the two only: each with the value it has there. One that
+    /// is gone has none: what it was may be a secret whole ([`may_be_said`](doze_os::dotenv::may_be_said)).
+    fn differing<'a>(&'a self, now: &'a BTreeMap<String, String>) -> Vec<(&'a str, &'a str)> {
+        static NONE: BTreeMap<String, String> = BTreeMap::new();
+        let then = self.vars.as_ref().unwrap_or(&NONE);
         let gone = then.keys().filter(|name| !now.contains_key(*name));
         let other = now.iter().filter(|(name, v)| then.get(*name) != Some(v));
-        other.map(|(name, _)| name).chain(gone).cloned().collect()
+        other
+            .map(|(name, v)| (name.as_str(), v.as_str()))
+            .chain(gone.map(|name| (name.as_str(), "")))
+            .collect()
     }
 
-    /// Whether a save now is one too many ([`FOLLOWED`]).
-    fn too_many(&mut self) -> bool {
-        let soon = self.at.is_some_and(|at| at.elapsed() < SOON);
-        self.soon = if soon { self.soon + 1 } else { 0 };
-        self.soon > FOLLOWED
+    /// What a change that is there `now` comes to.
+    fn next(&mut self, now: Instant) -> Next {
+        if std::mem::take(&mut self.due) {
+            self.waited += 1;
+            return Next::Restart;
+        }
+        let soon = |over: Instant| now.saturating_duration_since(over) < SOON;
+        if !self.over.is_none_or(soon) {
+            self.forgive();
+            return Next::Restart;
+        }
+        if self.followed < FOLLOWED {
+            self.followed += 1;
+            return Next::Restart;
+        }
+        self.leave();
+        match QUIET.get(self.waited) {
+            Some(quiet) => Next::Wait(*quiet, self.turn),
+            None => Next::Nothing,
+        }
     }
 }
 
@@ -107,45 +170,64 @@ pub(crate) fn set(file: &Path) -> Option<Set> {
     })
 }
 
-/// Whether the save of `file`, the `env_file` of `svc`, has to start its program again.
-pub(crate) fn counts(e: &Engine, svc: &Service, file: &Path) -> bool {
+/// What the save of `file`, the `env_file` of `svc`, comes to.
+pub(crate) fn next(e: &Engine, svc: &Service, file: &Path) -> Next {
     let Kind::Process(spec) = &svc.kind else {
-        return false;
+        return Next::Nothing;
     };
-    let Ok(now) = spec.env_file_vars() else {
-        return false;
+    // Never a pipe: reading it would take from the program what somebody writes for it.
+    let Ok(text) = doze_os::fs::read_regular(file) else {
+        return Next::Nothing;
     };
+    let now = spec.gets_of(doze_os::dotenv::parse(&text));
     let name = &svc.name;
     let run = e.run_of(name);
-    let (names, too_many, never) = e.update(|c| {
+    let (names, next) = e.update(|c| {
         let given = &mut c.live.entry(name.clone()).or_default().env_file;
-        let names = given.differing(&now);
-        let too_many = run.is_some() && !names.is_empty() && given.too_many();
-        (names, too_many, given.vars.is_none())
+        let differ = given.differing(&now);
+        let names = doze_os::dotenv::said(differ, &text);
+        if names.is_empty() && given.vars.is_some() {
+            given.leave();
+            return (names, Next::Nothing);
+        }
+        (names, given.next(Instant::now()))
     });
-    if names.is_empty() && !never {
-        return false;
-    }
-    let names = names.join(", ");
-    let file = file.display();
-    let Some(run) = run.filter(|_| too_many) else {
-        tracing::info!("\"{name}\": {file} has other variables now ({names})");
-        return true;
+    let shown = file.display();
+    let older = match next {
+        Next::Restart => {
+            tracing::info!("\"{name}\": {shown} has other variables now ({names})");
+            return next;
+        }
+        Next::Nothing if names.is_empty() => None,
+        Next::Wait(..) => Some(
+            "runs with older variables: its env_file changed after each of its last starts, and it is restarted when that stops".to_owned(),
+        ),
+        Next::Nothing => {
+            tracing::warn!(
+                "\"{name}\" is not restarted again: {shown} changes each time it starts ({names})"
+            );
+            Some(format!(
+                "runs with older variables: its env_file changes each time it starts (doze restart {name})"
+            ))
+        }
     };
-    tracing::warn!(
-        "\"{name}\" is not restarted again: {file} changes each time it starts ({names})"
-    );
-    let what = Condition {
+    let said = older.map(|title| Condition {
         id: "behind_env_file".into(),
         level: Some(Level::Warn),
-        title: format!(
-            "runs with older variables: its env_file changed after each of the last {FOLLOWED} restarts (doze restart {name})"
-        ),
-        detail: format!("{file}: {names}"),
+        title,
+        detail: format!("{shown}: {names}"),
         fix: None,
         doc: None,
-    };
-    let fx = e.update(|c| c.m.report(name, run, "env_file", vec![what]));
-    e.run(fx);
-    false
+    });
+    if let Some(run) = run {
+        let fx = e.update(|c| {
+            c.m.report(name, run, "env_file", said.into_iter().collect())
+        });
+        e.run(fx);
+    }
+    next
 }
+
+#[cfg(test)]
+#[path = "env_file_tests.rs"]
+mod tests;

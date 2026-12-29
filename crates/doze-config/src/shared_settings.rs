@@ -52,9 +52,14 @@ impl std::fmt::Debug for SharedSettings {
         f.debug_struct("SharedSettings")
             .field("image", &self.container.image)
             .field("port", &self.port)
-            .field("env", &self.container.env.keys().collect::<Vec<_>>())
+            .field("env", &names(&self.container.env))
             .finish_non_exhaustive()
     }
+}
+
+/// The names of `env`, as they may be said.
+fn names(env: &BTreeMap<String, String>) -> String {
+    doze_os::dotenv::said(env.iter().map(|(k, v)| (k.as_str(), v.as_str())), "")
 }
 
 /// `protocol` as doze.hcl's word.
@@ -202,7 +207,17 @@ impl SharedSettings {
         }));
         let names: BTreeSet<&String> = env.keys().chain(o.env.keys()).distinct();
         let changed = names.into_iter().filter(|n| env.get(*n) != o.env.get(*n));
-        out.extend(changed.cloned());
+        let may = |n: &String| {
+            let values = [env.get(n), o.env.get(n)];
+            values
+                .iter()
+                .flatten()
+                .all(|v| doze_os::dotenv::may_be_said(n, v))
+        };
+        let (names, others): (Vec<_>, Vec<_>) = changed.partition(|n| may(n));
+        out.extend(names.into_iter().cloned());
+        // Never what such a line says, which may be a secret.
+        out.extend((!others.is_empty()).then(|| "a line that is not NAME=value".to_owned()));
         out
     }
 
@@ -246,12 +261,9 @@ impl SharedSettings {
                 return Err(format!("{word} is empty"));
             }
         }
-        if let Some(bad) = c
-            .env
-            .keys()
-            .find(|k| k.is_empty() || k.contains(['=', '\0']))
-        {
-            return Err(format!("{} is no name of a variable", go_quote(bad)));
+        let bad = |k: &String| k.is_empty() || k.contains(['=', '\0']);
+        if c.env.keys().any(bad) {
+            return Err("one of its variables has what is no name of a variable".into());
         }
         container::check_platform(&c.platform)?;
         container::check_workdir(&c.workdir)?;

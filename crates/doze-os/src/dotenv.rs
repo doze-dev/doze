@@ -1,26 +1,78 @@
 //! The text of a `.env` file, read in one way wherever doze reads one (docs/doze-hcl.md).
 
+use doze_order::Keyed as _;
 use std::collections::BTreeMap;
 
 /// The names `text` sets, with their values. It never fails: a line that sets nothing is skipped.
 // fuzz:parser fuzz_dotenv
 #[must_use]
 pub fn parse(text: &str) -> BTreeMap<String, String> {
-    let mut out = BTreeMap::new();
+    let set = |(_, name, value): (usize, &str, String)| (name.to_owned(), value);
+    lines(text).into_iter().map(set).keyed()
+}
+
+/// Each line that sets a name: its number, the name and the value.
+fn lines(text: &str) -> Vec<(usize, &str, String)> {
+    let mut out = Vec::new();
     let mut rest = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut number = 1;
     while !rest.is_empty() {
+        let (at, before) = (number, rest);
         let (line, after) = rest.split_once('\n').unwrap_or((rest, ""));
         let Some((name, value)) = setting(line) else {
             rest = after;
+            number += 1;
             continue;
         };
         let from_value = rest.get(line.len() - value.len()..).unwrap_or_default();
         let (value, after) =
             quoted(from_value).unwrap_or_else(|| (unquoted(value).to_owned(), after));
-        out.insert(name.to_owned(), value);
+        out.push((at, name, value));
         rest = after;
+        let read = before.len() - rest.len();
+        number += before.get(..read).unwrap_or_default().matches('\n').count();
     }
     out
+}
+
+/// Whether `name`, which a file gives `value`, may be said and written down. A file may have a line that is none of
+/// `NAME=value`, and has an `=` all the same: a bare `postgres://admin:secret@db/app?sslmode=require`, or the end of a key in
+/// base64 whose other lines have none. What stands before the `=` is then a secret, or a part of one.
+#[must_use]
+pub fn may_be_said(name: &str, value: &str) -> bool {
+    let starts = name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let as_base64_ends = match value {
+        "=" => true,
+        "" => !name.contains('_') && name.contains(|c: char| c.is_ascii_lowercase()),
+        _ => false,
+    };
+    starts && name.chars().all(word) && !as_base64_ends
+}
+
+/// The names of `vars`, names with their values, as they are said of a file that has `text` now; of a line that is no
+/// `NAME=value` ([`may_be_said`]) where it is, and never what it says. The one place that puts such names into words.
+#[must_use]
+pub fn said<'a>(vars: impl IntoIterator<Item = (&'a str, &'a str)>, text: &str) -> String {
+    let (names, others): (Vec<_>, Vec<_>) = vars
+        .into_iter()
+        .partition(|(name, value)| may_be_said(name, value));
+    let mut all: Vec<String> = names.iter().map(|(name, _)| (*name).to_owned()).collect();
+    if !others.is_empty() {
+        let odd = lines(text)
+            .into_iter()
+            .filter(|(_, name, value)| !may_be_said(name, value));
+        let at: Vec<String> = odd.map(|(at, ..)| at.to_string()).collect();
+        all.push(match at.as_slice() {
+            [] => "a line that is not NAME=value".to_owned(),
+            [one] => format!("line {one}, which is not NAME=value"),
+            [many @ .., last] => format!(
+                "lines {} and {last}, which are not NAME=value",
+                many.join(", ")
+            ),
+        });
+    }
+    all.join(", ")
 }
 
 /// The name a line sets, and everything after its `=`.
@@ -81,7 +133,44 @@ fn unquoted(value: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::parse;
+    use super::{may_be_said, parse, said};
+
+    #[test]
+    fn a_line_that_is_no_setting_is_said_by_its_number() {
+        let text = "\u{feff}A=1\nKEY=\"one\ntwo\"\n\npostgres://admin:hunter5@db/app?sslmode=require\r\n# no\nnothing\nhUnter7Zz==\nhUnter8Zz=\nLAST=\n";
+        let vars = parse(text);
+        let all = vars.iter().map(|(k, v)| (k.as_str(), v.as_str()));
+        let words = said(all.clone(), text);
+        assert_eq!(
+            words,
+            "A, KEY, LAST, lines 5, 8 and 9, which are not NAME=value"
+        );
+        // The file has another text by now.
+        let gone = said(all, "A=1\n");
+        assert_eq!(gone, "A, KEY, LAST, a line that is not NAME=value");
+        assert_eq!(
+            said([("x:y", "1")], "x:y=1"),
+            "line 1, which is not NAME=value"
+        );
+    }
+
+    #[test]
+    fn which_names_may_be_said() {
+        for (name, value) in [("A", ""), ("_a9", "x"), ("apiKey", "x"), ("next_url", "")] {
+            assert!(may_be_said(name, value), "{name}");
+        }
+        for (name, value) in [
+            ("", "x"),
+            ("9A", "x"),
+            ("a.b", "x"),
+            ("a-b", "x"),
+            ("ß", "x"),
+            ("QUJD", "="),
+            ("Zm9v", ""),
+        ] {
+            assert!(!may_be_said(name, value), "{name}");
+        }
+    }
 
     /// `text` sets these and nothing else.
     fn sets(text: &str, want: &[(&str, &str)]) {

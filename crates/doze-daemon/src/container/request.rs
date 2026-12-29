@@ -106,6 +106,16 @@ pub(super) fn is_shared(stack: &str) -> bool {
 }
 
 impl Want {
+    /// [`Self::new`] for who starts nothing: without what an `env_file` that is a pipe gives. Opening one waits for who writes
+    /// to it, and takes what is meant for the start.
+    pub(crate) fn to_look(cfg: &Config, i: &Instance, c: &Container) -> Want {
+        let mut c = c.clone();
+        if is_pipe(&c) {
+            c.env_file.clear();
+        }
+        Want::new(cfg, i, &c)
+    }
+
     pub fn new(cfg: &Config, i: &Instance, c: &Container) -> Want {
         let stack = cfg.stack();
         let container = name_of(&stack, &i.name);
@@ -347,6 +357,11 @@ fn others(cfg: &Config, stack: &str, i: &Instance) -> BTreeMap<String, String> {
                 .map(|v| (v, o.name.clone()))
         })
         .keyed()
+}
+
+/// Whether its `env_file` is there and is no file.
+pub(super) fn is_pipe(c: &Container) -> bool {
+    !c.env_file.is_empty() && std::fs::metadata(&c.env_file).is_ok_and(|m| !m.is_file())
 }
 
 /// `env_file`'s variables, then the block's `env` over them, as `KEY=VALUE`.

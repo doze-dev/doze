@@ -39,6 +39,8 @@ fn a_secret_value_and_an_addresss_password_are_masked_and_nothing_else() {
         "CACHE_URL=redis://cache:6379",
         "EMPTY_TOKEN=",
         "HOME_DIR",
+        "discovery.type=single-node",
+        "postgres://admin:s3cret@db/app?sslmode=require",
     ]
     .map(str::to_owned)
     .to_vec();
@@ -56,6 +58,8 @@ fn a_secret_value_and_an_addresss_password_are_masked_and_nothing_else() {
             ("CACHE_URL", "redis://cache:6379", false),
             ("EMPTY_TOKEN", "", false),
             ("HOME_DIR", "taken from the shell that made it", false),
+            ("discovery.type", "single-node", false),
+            ("a line that is not NAME=value", MASK, true),
         ]
     );
     assert_eq!(env[1].value, "s3cret", "the value is kept for Reveal");

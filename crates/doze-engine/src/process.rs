@@ -202,11 +202,15 @@ impl ProcessSpec {
         let Some(file) = &self.env_file else {
             return Ok(BTreeMap::new());
         };
-        let mut vars = read_env_file(file)?;
+        Ok(self.gets_of(read_env_file(file)?))
+    }
+
+    /// What its program gets of the `vars` of its `env_file`.
+    pub(crate) fn gets_of(&self, mut vars: BTreeMap<String, String>) -> BTreeMap<String, String> {
         let dozes =
             |name: &str| name == "DATA" || self.proxied() && ["PORT", "HOST"].contains(&name);
         vars.retain(|name, _| !self.env.contains_key(name) && !dozes(name));
-        Ok(vars)
+        vars
     }
 
     fn ready_check(&self, port: Option<u16>) -> Option<Ready> {

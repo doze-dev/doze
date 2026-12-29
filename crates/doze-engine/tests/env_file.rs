@@ -158,7 +158,8 @@ async fn a_failed_one_is_started_by_the_save_that_mends_it() {
     e.shutdown().await;
 }
 
-/// A program that writes another value into its own file at each start is followed three times, and then said.
+/// A program that writes another value into its own file at each start is followed three times, and then said. Once the file
+/// is left alone it is started once more. How it ends is `env_file_tests.rs`'s, where no time has to pass.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn one_that_writes_its_own_file_is_not_restarted_for_ever() {
@@ -180,11 +181,81 @@ async fn one_that_writes_its_own_file_is_not_restarted_for_ever() {
     let said = || e.get("api").unwrap().conditions;
     assert!(eventually(LONG, || !said().is_empty()).await);
     let said = said();
-    assert!(said[0].title.contains("doze restart api"), "{said:?}");
+    assert!(
+        said[0].title.starts_with("runs with older variables"),
+        "{said:?}"
+    );
     assert!(said[0].detail.ends_with("app.env: KEY"), "{said:?}");
     assert!(!format!("{said:?}").contains("secret"), "{said:?}");
     a_while().await;
     assert_eq!(lines(&d.file("starts")), 4);
     assert!(up(&e), "it runs on");
+    assert!(eventually(LONG, || lines(&d.file("starts")) == 5 && up(&e)).await);
+    a_while().await;
+    a_while().await;
+    assert_eq!(lines(&d.file("starts")), 5);
+    e.shutdown().await;
+}
+
+/// A person who saves one value after the other: the last one is what runs in the end, and nothing is said any more. So it
+/// is when they put back what the program has.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_last_of_many_saves_is_applied_once() {
+    let d = Dir::new("envmany");
+    save(&d, "KEY=0\n");
+    let e = Engine::builder("t", d.path())
+        .service(svc("api", with_file(&d, listener(&d, 0))))
+        .build()
+        .unwrap();
+    e.wake("api", Cause::Command).await.unwrap();
+    let behind = || !e.get("api").unwrap().conditions.is_empty();
+    for n in 1..=5 {
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        save(&d, &format!("KEY={n}\n"));
+        if n < 4 {
+            assert!(eventually(LONG, || got(&d).len() == n + 1 && up(&e)).await);
+        } else {
+            assert!(eventually(LONG, behind).await, "{n} waits");
+        }
+    }
+    save(&d, "KEY=3\n");
+    assert!(eventually(LONG, || !behind()).await, "it has that one");
+    save(&d, "KEY=5\n");
+    assert!(eventually(LONG, || got(&d).len() == 5 && up(&e)).await);
+    assert_eq!(got(&d), ["0", "1", "2", "3", "5"]);
+    assert!(eventually(LONG, || !behind()).await);
+    a_while().await;
+    assert_eq!(lines(&d.file("starts")), 5);
+    e.shutdown().await;
+}
+
+/// A password manager's: it is read when the program starts, and by nobody else.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pipe_is_read_by_the_start_alone() {
+    let d = Dir::new("envpipe");
+    let pipe = d.file("app.env");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    let reads = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = reads.clone();
+    // Each write waits for a reader. The thread ends with the test's process.
+    std::thread::spawn(move || {
+        while std::fs::write(&pipe, "KEY=one\n").is_ok() {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    });
+    let e = Engine::builder("t", d.path())
+        .service(svc("api", with_file(&d, listener(&d, 0))))
+        .build()
+        .unwrap();
+    e.wake("api", Cause::Command).await.unwrap();
+    let now = || reads.load(std::sync::atomic::Ordering::SeqCst);
+    let at_the_start = now();
+    a_while().await;
+    a_while().await;
+    assert_eq!(now(), at_the_start, "nobody read it since");
+    assert_eq!(got(&d), ["one"]);
     e.shutdown().await;
 }

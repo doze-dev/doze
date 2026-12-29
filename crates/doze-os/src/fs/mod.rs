@@ -7,6 +7,7 @@ use std::path::Path;
 
 mod disks;
 mod folder;
+mod marks;
 mod persons;
 mod shown;
 mod watch;
@@ -113,6 +114,18 @@ pub fn open_lock_to_look(path: &Path) -> io::Result<File> {
         true => Ok(file),
         false => Err(io::Error::other("it is not a file")),
     }
+}
+
+/// The text of the file `path`. Only of a file: a pipe is not opened, for that alone waits for who writes to it, or takes
+/// what was meant for another reader.
+///
+/// # Errors
+/// It is not there, cannot be read, or is no file or no text.
+pub fn read_regular(path: &Path) -> io::Result<String> {
+    if !std::fs::metadata(path)?.is_file() {
+        return Err(io::Error::other("it is not a file"));
+    }
+    io::read_to_string(open_lock_to_look(path)?)
 }
 
 /// Whether `file`, opened by the name `path`, is what has that name still: a lock on one whose folder got another name

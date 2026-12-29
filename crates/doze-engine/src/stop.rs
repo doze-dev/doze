@@ -34,6 +34,9 @@ impl Engine {
         self.ours(name)?;
         let fx = self.update(|c| {
             unwatch(c, name);
+            if let (Cause::Command, Some(l)) = (&cause, c.live.get_mut(name)) {
+                l.env_file.forgive();
+            }
             c.m.stop(name, cause)
         })?;
         for w in self.run(fx) {

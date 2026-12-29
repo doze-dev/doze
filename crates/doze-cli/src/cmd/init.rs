@@ -183,6 +183,7 @@ fn must_read(
 fn write(path: &Path, bytes: &[u8], shown: &str, force: bool) -> Result<(), Diagnostic> {
     let written = match std::fs::read(path) {
         Ok(was) if force => doze_os::fs::replace(path, &was, bytes),
+        Err(e) if force && e.kind() != std::io::ErrorKind::NotFound => Err(e),
         _ => doze_os::fs::create_new(path, bytes),
     };
     written.map_err(|e| {

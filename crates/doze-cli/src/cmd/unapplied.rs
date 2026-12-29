@@ -2,6 +2,7 @@
 //! ([`Drift`]), in a line.
 
 use crate::cmd::drift::Drift;
+use crate::paint::Paint;
 use crate::stack::Stack;
 use doze_config::Config;
 use doze_control::Connection;
@@ -9,9 +10,42 @@ use doze_order::Order;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-/// What differs in `cfg`, read just now, from what the daemon on `conn` started with; `None`: nothing.
-pub(crate) fn of(stack: &Stack, cfg: &Config, conn: &Connection) -> Option<String> {
-    Drift::of(stack, cfg, conn).not_applied()
+/// What the running stack does not have.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Unapplied {
+    /// These edits, in words.
+    Edits(String),
+    /// Whatever was edited: doze.hcl does not load as it is now.
+    Unreadable,
+}
+
+impl Unapplied {
+    /// What it is, for `--json`.
+    pub(crate) fn why(&self) -> &str {
+        match self {
+            Unapplied::Edits(why) => why,
+            Unapplied::Unreadable => "doze.hcl does not load as it is now",
+        }
+    }
+
+    /// The line under the table.
+    pub(crate) fn line(&self, p: Paint) -> String {
+        let why = self.why();
+        let (said, way, does) = match self {
+            Unapplied::Edits(_) => (format!("not applied yet: {why}"), "doze up", "applies it"),
+            Unapplied::Unreadable => (why.to_owned(), "doze lint", "says why"),
+        };
+        format!("{} · {} {does}\n", p.warn(&said), p.cmd(way))
+    }
+}
+
+/// What the daemon on `conn` does not have of `cfg`, read just now (`None`: it does not load); `None`: it has it all.
+pub(crate) fn of(stack: &Stack, cfg: Option<&Config>, conn: &Connection) -> Option<Unapplied> {
+    let Some(cfg) = cfg else {
+        return Some(Unapplied::Unreadable);
+    };
+    let edits = Drift::of(stack, cfg, conn).edits_not_applied();
+    edits.map(Unapplied::Edits)
 }
 
 /// [`of`], asked for each frame of `status -w`: the config is only read when a file it is made of was saved.
@@ -22,7 +56,7 @@ pub(crate) struct Followed<'a> {
     /// `url`.
     beside: Vec<PathBuf>,
     files: Files,
-    said: Option<String>,
+    said: Option<Unapplied>,
 }
 
 impl<'a> Followed<'a> {
@@ -36,16 +70,17 @@ impl<'a> Followed<'a> {
         }
     }
 
-    /// What is not applied now. While the file does not load, what was said last.
-    pub(crate) fn now(&mut self) -> Option<String> {
+    /// What is not applied now.
+    pub(crate) fn now(&mut self) -> Option<Unapplied> {
         // Looked at before the read, so a save during it is seen the next time.
-        if self.files.saved(&self.stack.project.dir, &self.beside)
-            && let Ok(cfg) = self.stack.loader.shape(&self.stack.project)
-        {
-            let env_files = cfg.instances.iter().filter_map(|i| i.container_env_file());
-            self.beside.truncate(1);
-            self.beside.extend(env_files.map(PathBuf::from));
-            self.said = of(self.stack, &cfg, self.conn);
+        if self.files.saved(&self.stack.project.dir, &self.beside) {
+            let cfg = self.stack.loader.shape(&self.stack.project).ok();
+            if let Some(cfg) = &cfg {
+                let env_files = cfg.instances.iter().filter_map(|i| i.container_env_file());
+                self.beside.truncate(1);
+                self.beside.extend(env_files.map(PathBuf::from));
+            }
+            self.said = of(self.stack, cfg.as_ref(), self.conn);
         }
         self.said.clone()
     }

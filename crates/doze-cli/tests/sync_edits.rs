@@ -247,6 +247,192 @@ fn an_env_file_with_other_variables_is_an_edit() {
     w.goes_on(&["sync"]);
 }
 
+/// Following "doze up" would take away what `--var` or the shell gave, and nobody edited anything.
+#[test]
+fn status_does_not_say_that_a_variable_was_given() {
+    if !setup::sockets() {
+        return;
+    }
+    let mut w = World::new();
+    let head = "variable \"word\" {\n  default = \"a\"\n}\n";
+    w.write(&format!(
+        "{head}{}",
+        APPS.replace(
+            "env(\"DZ_WORD\", \"none\")",
+            "\"${var.word}${env(\"DZ_WORD\", \"none\")}\""
+        )
+    ));
+    w.host.env.insert("DZ_WORD".into(), "two".into());
+    let up = w.run(&["up", "--all", "--var", "word=b"]);
+    assert_eq!(up.code, 0, "{}{}", up.stdout, up.stderr);
+    w.host.env.clear();
+    w.fails(&["sync"], "the variable word is not what it was");
+    let status = w.run(&["status"]);
+    assert_eq!(status.code, 0, "{}", status.stderr);
+    assert!(!status.stdout.contains("not applied"), "{}", status.stdout);
+    // An edit is still said, and in one line.
+    w.write(&format!("{head}{APPS}"));
+    let said = w.run(&["status"]).stdout;
+    assert!(
+        said.contains("not applied yet: web changed in doze.hcl · doze up"),
+        "{said}"
+    );
+}
+
+#[test]
+fn status_says_that_the_file_does_not_load() {
+    if !setup::sockets() {
+        return;
+    }
+    let w = World::new();
+    w.up();
+    w.write("app \"web\" {\n");
+    let status = w.run(&["status"]);
+    assert_eq!(status.code, 0, "{}", status.stderr);
+    let line = "doze.hcl does not load as it is now · doze lint says why";
+    let last = status.stdout.trim_end().lines().last();
+    assert_eq!(last, Some(line), "{}", status.stdout);
+    assert!(status.stdout.contains("mail"), "what runs is shown");
+    let json = w.run(&["--json", "status"]).stdout;
+    assert!(
+        json.contains("\"doze.hcl does not load as it is now\""),
+        "{json}"
+    );
+}
+
+/// Every file under `dir` that has `text` in it.
+fn with(dir: &std::path::Path, text: &str, found: &mut Vec<PathBuf>) {
+    for e in std::fs::read_dir(dir).unwrap().flatten() {
+        let kind = e.file_type().unwrap();
+        if kind.is_dir() {
+            with(&e.path(), text, found);
+        } else if kind.is_file() {
+            let read = std::fs::read(e.path()).unwrap_or_default();
+            if String::from_utf8_lossy(&read).contains(text) {
+                found.push(e.path());
+            }
+        }
+    }
+}
+
+/// A line of an env file that is no variable is never said or written down: not of a container, nor of an app that is
+/// started again for it, nor from the record of an earlier doze.
+#[test]
+fn a_secret_on_a_line_of_its_own_is_nowhere() {
+    if !setup::sockets() {
+        return;
+    }
+    const BARE: &str = "canary9";
+    let w = World::new();
+    let project = w.sb.project();
+    let save = |n: u32| {
+        let text =
+            format!("A={n}\npostgres://admin:{BARE}{n}@db/app?sslmode=require\n{BARE}Key{n}==\n");
+        for file in ["db.env", "web.env"] {
+            std::fs::write(project.join(file), &text).unwrap();
+        }
+    };
+    save(1);
+    w.write(&format!(
+        "{}container \"db\" {{\n  image = \"nowhere.invalid/db:1\"\n  env_file = \"db.env\"\n}}\n",
+        APPS.replace("app \"web\" {", "app \"web\" {\n  env_file = \"web.env\"")
+    ));
+    let up = w.run(&["up", "web", "mail"]);
+    assert_eq!(up.code, 0, "{}{}", up.stdout, up.stderr);
+    let mut said = String::new();
+    let mut run = |args: &[&str]| {
+        let ran = w.run(args);
+        said += &format!("{}{}", ran.stdout, ran.stderr);
+        ran.stdout + &ran.stderr
+    };
+    save(2);
+    let line = "db.env changed (db: A, lines 2 and 3, which are not NAME=value)";
+    assert!(run(&["status"]).contains(line));
+    let sync = run(&["sync"]);
+    assert!(sync.replace('\n', " ").contains("lines 2 and 3"), "{sync}");
+    run(&["--json", "status"]);
+    run(&["--json", "sync"]);
+    run(&["lint"]);
+    // The app is started for each, until that is too often: then its status says so.
+    let mut n = 2;
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !run(&["--json", "status"]).contains("runs with older variables") {
+        assert!(
+            std::time::Instant::now() < end,
+            "the app is not said to be behind"
+        );
+        n += 1;
+        save(n);
+        std::thread::sleep(std::time::Duration::from_secs(4));
+    }
+    run(&["why", "web"]);
+    // The record of an earlier build, with the lines as names.
+    let record = std::fs::read_to_string(w.at("inputs.prints")).unwrap();
+    assert!(record.contains(" env_file db =\n"), "{record}");
+    let old = format!(
+        "00000000 env_file db postgres://admin:{BARE}1@db/app?sslmode\n00000000 env_file db {BARE}Key1\n"
+    );
+    let kept: String = record
+        .lines()
+        .filter(|l| !l.ends_with(" ="))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    std::fs::write(w.at("inputs.prints"), kept + &old).unwrap();
+    run(&["status"]);
+    run(&["sync"]);
+    let up = run(&["up", "web"]);
+    assert!(up.contains("restarted the doze daemon"), "{up}");
+    run(&["bug"]);
+    assert!(!said.contains(BARE), "{said}");
+    let mut found = Vec::new();
+    with(&w.sb.root, BARE, &mut found);
+    found.retain(|f| f != &project.join("db.env") && f != &project.join("web.env"));
+    assert_eq!(found, Vec::<PathBuf>::new());
+}
+
+/// Whoever opens a pipe waits for its writer, or takes what is meant for the program.
+#[test]
+fn an_env_file_that_is_a_pipe_is_not_opened() {
+    if !setup::sockets() {
+        return;
+    }
+    let w = World::new();
+    w.write(&format!(
+        "{APPS}container \"db\" {{\n  image = \"nowhere.invalid/postgres:18\"\n  env_file = \"db.env\"\n}}\n"
+    ));
+    let pipe = w.sb.project().join("db.env");
+    std::fs::write(&pipe, "A=1\n").unwrap();
+    let up = w.run(&["up", "web", "mail"]);
+    assert_eq!(up.code, 0, "{}{}", up.stdout, up.stderr);
+    std::fs::remove_file(&pipe).unwrap();
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    let (sent, done) = std::sync::mpsc::channel();
+    std::thread::spawn({
+        let pipe = pipe.clone();
+        // A command that opened it is let go, so that the test ends, and fails.
+        move || {
+            let late = done
+                .recv_timeout(std::time::Duration::from_secs(60))
+                .is_err();
+            if late {
+                let _ = std::fs::write(&pipe, "A=1\n");
+            }
+            late
+        }
+    });
+    let start = std::time::Instant::now();
+    for args in [&["lint"][..], &["status"], &["sync"], &["--json", "status"]] {
+        let ran = w.run(args);
+        assert_eq!(ran.code, 0, "{args:?}: {}{}", ran.stdout, ran.stderr);
+    }
+    let down = w.run(&["down"]);
+    assert_eq!(down.code, 0, "{}{}", down.stdout, down.stderr);
+    assert_eq!(w.run(&["status"]).code, 0);
+    assert!(start.elapsed() < std::time::Duration::from_secs(50));
+    let _ = sent.send(());
+}
+
 /// doze.lock keeps the pins of modules that are in no block any more: nothing runs those.
 #[test]
 fn a_pin_that_no_block_has_is_nothing() {

@@ -2012,6 +2012,7 @@ dependencies = [
  "doze-display",
  "doze-names",
  "doze-order",
+ "doze-os",
  "doze-runspec",
  "serde_json",
 ]

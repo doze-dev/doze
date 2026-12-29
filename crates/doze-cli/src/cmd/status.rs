@@ -42,10 +42,13 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, _notices: &mut Not
             shared::fold(&ctx.home, &mut r.views, true);
             r.daemon = Some(c.daemon().cloned().unwrap_or_default());
             r.crashed = crashes(ctx, &stack, &r.views);
-            // A file that does not load now has nothing to say here.
-            let read = || crate::config::shape_of(ctx, mode, &stack.project).ok();
-            let cfg = (mode.json || !a.graph).then(read).flatten();
-            r.unapplied = (cfg.as_ref()).and_then(|cfg| unapplied::of(&stack, cfg, &c));
+            // The graph has no line for it. A file that does not load now is said, and what runs is shown all the same.
+            let read = mode.json || !a.graph;
+            let cfg = read.then(|| crate::config::shape_of(ctx, mode, &stack.project).ok());
+            r.unapplied = cfg
+                .as_ref()
+                .and_then(|cfg| unapplied::of(&stack, cfg.as_ref(), &c));
+            let cfg = cfg.flatten();
             if mode.json {
                 // What the file writes, for the app.
                 r.written = cfg.as_ref().map(declared::written).unwrap_or_default();
@@ -98,7 +101,7 @@ pub struct Report {
     /// A line under the table about this machine (https:// for the names not set up), when there is one.
     pub(crate) hint: Option<String>,
     /// What of doze.hcl the running stack does not have yet ([`unapplied`]).
-    pub(crate) unapplied: Option<String>,
+    pub(crate) unapplied: Option<unapplied::Unapplied>,
     /// The doze the daemon said it runs in its hello (an empty version: it predates saying it); `None` when stopped.
     pub(crate) daemon: Option<doze_control::Build>,
     /// What doze.hcl writes of each instance (`--json` only), by name.
@@ -198,9 +201,8 @@ impl Report {
             out.push_str(h);
             out.push('\n');
         }
-        if let Some(why) = &self.unapplied {
-            let why = p.warn(&format!("not applied yet: {why}")).into_owned();
-            out.push_str(&format!("{why} · {} applies it\n", p.cmd("doze up")));
+        if let Some(it) = &self.unapplied {
+            out.push_str(&it.line(p));
         }
         out
     }
@@ -305,7 +307,7 @@ impl Report {
             daemon: Daemon {
                 running: self.running,
                 skew: self.skew(),
-                unapplied: self.unapplied.as_deref(),
+                unapplied: self.unapplied.as_ref().map(unapplied::Unapplied::why),
             },
             services: self
                 .views

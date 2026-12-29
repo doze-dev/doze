@@ -48,7 +48,10 @@ fn snapshot(sets: &[Set]) -> Snapshot {
     for s in sets {
         for rel in inputs::files(&s.dir, &s.globs) {
             let p = s.dir.join(&rel);
-            if let Ok(m) = std::fs::metadata(&p) {
+            // A pipe has another time after each read of it, which is no save.
+            if let Ok(m) = std::fs::metadata(&p)
+                && m.is_file()
+            {
                 out.insert(p, (m.len(), m.modified().ok()));
             }
         }

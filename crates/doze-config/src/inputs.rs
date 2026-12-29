@@ -5,6 +5,7 @@
 use crate::files::Files;
 use crate::model::{Instance, Spec};
 use doze_order::Keyed;
+use doze_os::dotenv::may_be_said;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -18,6 +19,9 @@ const FILES: &str = "files";
 const ENV: &str = "env ";
 const VAR: &str = "var ";
 const ENV_FILE: &str = "env_file ";
+/// In the place of a variable's name: all lines of the `env_file` together that are no `NAME=value`, whose text may be a
+/// secret ([`may_be_said`]). No variable can be called so.
+pub const NO_NAMES: &str = "=";
 
 /// Long enough to see that it is another one. It does not hide a value that can be guessed: who has the print can try each
 /// guess, and a short one only makes a wrong guess likelier to pass. So the file with them is its owner's alone.
@@ -45,10 +49,15 @@ pub(crate) fn of_var(name: &str, value: &doze_hcl::Value) -> (String, String) {
 }
 
 /// What the container `i` gets of its `env_file`, which is read when it is made and so belongs to what a daemon started with;
-/// `None`: it is no container, or has no such file. An app's is not here: a save of it starts the app again
+/// `None`: it is no container, or has no such file, or a pipe, which is not opened. An app's is not here: a save of it starts the app again
 /// (`doze_engine`'s `env_file`).
 pub(crate) fn of_env_file(i: &Instance) -> Option<Inputs> {
-    let mut vars = doze_engine::process::parse_env_file(Path::new(i.container_env_file()?));
+    let text = match doze_os::fs::read_regular(Path::new(i.container_env_file()?)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(_) => return None,
+    };
+    let mut vars = doze_os::dotenv::parse(&text);
     // The block's own `env` goes before the file.
     match &i.spec {
         Spec::Shared(s) => vars.retain(|name, value| s.settings.env().get(name) == Some(value)),
@@ -59,13 +68,23 @@ pub(crate) fn of_env_file(i: &Instance) -> Option<Inputs> {
         let of = format!("{ENV_FILE}{block} {name}");
         (of, print_of(&format!("{name}={value}")))
     };
-    let mut all: Inputs = vars.iter().map(one).keyed();
+    let (names, others): (Vec<_>, Vec<_>) = vars
+        .iter()
+        .partition(|(name, value)| may_be_said(name, value));
+    let mut all: Inputs = names.into_iter().map(one).keyed();
+    if !others.is_empty() {
+        all.insert(
+            format!("{ENV_FILE}{block} {NO_NAMES}"),
+            print_of(&format!("{others:?}")),
+        );
+    }
     all.insert(format!("{ENV_FILE}{block}"), "read".to_owned());
     Some(all)
 }
 
 /// The names of the variables that each container gets otherwise of its `env_file`, by the container. Only of those that
-/// have one in both: where the line is new or gone, doze.hcl was edited; and an older doze noted none.
+/// have one in both: where the line is new or gone, doze.hcl was edited; and an older doze noted none. One noted lines that
+/// are no variable by what they say: nothing is said of those, nor of whether they are others now.
 fn env_files(then: &Inputs, now: &Inputs) -> BTreeMap<String, Vec<String>> {
     let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let differ = crate::fingerprint::differing(then, now);
@@ -74,9 +93,18 @@ fn env_files(then: &Inputs, now: &Inputs) -> BTreeMap<String, Vec<String>> {
             continue;
         };
         let read = format!("{ENV_FILE}{block}");
+        let odd = |k: &String| {
+            let name = k.strip_prefix(&read).and_then(|k| k.strip_prefix(' '));
+            name.is_some_and(|n| n != NO_NAMES && !may_be_said(n, "_"))
+        };
+        if odd(&format!("{read} {name}")) || name == NO_NAMES && then.keys().any(odd) {
+            continue;
+        }
         if then.contains_key(&read) && now.contains_key(&read) {
             let names = out.entry(block.to_owned()).or_default();
-            names.push(name.to_owned());
+            let gone = !now.contains_key(&format!("{read} {name}"));
+            let say = !gone || may_be_said(name, "");
+            names.push(if say { name } else { NO_NAMES }.to_owned());
         }
     }
     out
@@ -89,7 +117,8 @@ pub struct Edited {
     pub files: bool,
     /// The variables that have another value, by name.
     pub variables: Vec<String>,
-    /// The variables that a container gets otherwise of its `env_file`, by the container's name.
+    /// The variables that a container gets otherwise of its `env_file`, by the container's name; [`NO_NAMES`] among them for
+    /// lines that are none.
     pub env_files: BTreeMap<String, Vec<String>>,
 }
 
@@ -117,5 +146,39 @@ impl Edited {
     #[must_use]
     pub fn is_none(&self) -> bool {
         !self.files && self.variables.is_empty() && self.env_files.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(of: &[(&str, &str)]) -> Inputs {
+        let of = of.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned()));
+        of.chain([("env_file db".to_owned(), "read".to_owned())])
+            .keyed()
+    }
+
+    fn said(then: &Inputs, now: &Inputs) -> Vec<String> {
+        let edited = Edited::between(then, now);
+        edited.env_files.into_values().flatten().collect()
+    }
+
+    /// An earlier build wrote such a line down as a name: neither it, nor that it is gone, is said.
+    #[test]
+    fn a_line_that_an_older_doze_took_for_a_name_is_not_said() {
+        let then = read(&[
+            ("env_file db A", "1"),
+            ("env_file db postgres://admin:hunter2@db/app?sslmode", "2"),
+        ]);
+        let now = read(&[("env_file db A", "1"), ("env_file db =", "3")]);
+        assert_eq!(Edited::between(&then, &now), Edited::default());
+        let now = read(&[("env_file db A", "4"), ("env_file db =", "3")]);
+        assert_eq!(said(&then, &now), ["A"]);
+        let other = read(&[("env_file db A", "4"), ("env_file db =", "5")]);
+        assert_eq!(said(&now, &other), [NO_NAMES]);
+        // One that is like a name, and gone.
+        let then = read(&[("env_file db hUnter2Zz", "2")]);
+        assert_eq!(said(&then, &read(&[])), [NO_NAMES]);
     }
 }
