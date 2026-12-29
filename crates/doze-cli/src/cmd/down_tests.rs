@@ -2,7 +2,7 @@
 //! file can say. All three signal only the pid this answers.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use super::identify;
+use super::{Found, PID_WAIT, by_lock, identify};
 use doze_projects::StackKey;
 use std::io::Write as _;
 use std::os::unix::process::CommandExt as _;
@@ -141,6 +141,52 @@ fn with_the_lock_free_or_held_by_a_down_nobody_is_the_daemon() {
     );
     let _held = c.held("down\n");
     assert_eq!(identify(&c.key), None);
+}
+
+/// The daemon has ended, and a program that it was just starting has a copy of its lock for a moment longer.
+#[test]
+fn a_lock_that_outlives_its_daemon_for_a_moment_is_looked_at_again() {
+    let mut c = Case::new("copy");
+    let lock = c.held(&named(c.leader.id()));
+    c.leader.kill().unwrap();
+    c.leader.wait().unwrap();
+    assert_eq!(identify(&c.key), None);
+    let copy = std::thread::spawn(move || {
+        std::thread::sleep(PID_WAIT / 4);
+        drop(lock);
+    });
+    assert!(matches!(by_lock(&c.key), Found::Gone(_)));
+    copy.join().unwrap();
+}
+
+/// It has its lock, and says who it is a moment later.
+#[test]
+fn a_daemon_that_has_not_said_yet_who_it_is_is_looked_at_again() {
+    let c = Case::new("starts");
+    let l = c.leader.id();
+    let mut lock = c.held("");
+    let says = std::thread::spawn(move || {
+        std::thread::sleep(PID_WAIT / 4);
+        write!(lock, "{}", named(l)).unwrap();
+        lock
+    });
+    assert!(matches!(by_lock(&c.key), Found::Daemon(pid) if pid == l));
+    drop(says.join().unwrap());
+}
+
+/// Whoever keeps it and cannot be proven is not signalled, and the wait for that ends.
+#[test]
+fn a_lock_that_a_stranger_keeps_is_refused_in_the_end() {
+    let c = Case::new("keeps");
+    let l = c.leader.id();
+    let _held = c.held(&format!("{l} some-other-process\n"));
+    let from = std::time::Instant::now();
+    let Found::Held(who) = by_lock(&c.key) else {
+        panic!("a stranger was taken for the daemon, or for nobody");
+    };
+    assert!(who.contains(&format!("pid {l} holds")), "{who}");
+    assert!(from.elapsed() >= PID_WAIT && from.elapsed() < PID_WAIT * 5);
+    assert!(doze_os::process::alive(l));
 }
 
 /// One that does not stop is named, and what to do about it does not cost data unsaid.
