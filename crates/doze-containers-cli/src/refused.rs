@@ -27,6 +27,24 @@ impl<W: Write> Unrepeated<W> {
         Unrepeated { to, refused: None }
     }
 
+    /// The exit code of a program that is done and would exit with `exit`: not 0 when some of what it wrote was refused, which
+    /// is said then. That nobody reads on (`| head`) is no fault.
+    pub fn exit(&self, exit: u8) -> u8 {
+        use ErrorKind::{BrokenPipe, ConnectionReset, NotConnected};
+        match self.refused {
+            Some(why)
+                if exit == 0 && !matches!(why, BrokenPipe | ConnectionReset | NotConnected) =>
+            {
+                let why = io::Error::from(why);
+                to_stderr(&format!(
+                    "error: not all of the output could be written: {why}\n"
+                ));
+                1
+            }
+            _ => exit,
+        }
+    }
+
     fn once<T>(&mut self, mut what: impl FnMut(&mut W) -> io::Result<T>) -> io::Result<T> {
         if let Some(why) = self.refused {
             return Err(why.into());
@@ -124,6 +142,20 @@ mod tests {
         out.flush().unwrap();
         drop(out);
         assert!(reader.join().unwrap() == sent.as_bytes());
+    }
+
+    #[test]
+    fn a_program_whose_output_was_refused_does_not_end_with_0() {
+        let refuses = |why| {
+            let mut out = Unrepeated::new(io::sink());
+            out.once(|_| Err::<(), _>(io::Error::from(why)))
+                .unwrap_err();
+            out
+        };
+        assert_eq!(refuses(ErrorKind::StorageFull).exit(0), 1);
+        assert_eq!(refuses(ErrorKind::StorageFull).exit(10), 10);
+        assert_eq!(refuses(ErrorKind::BrokenPipe).exit(0), 0);
+        assert_eq!(Unrepeated::new(io::sink()).exit(0), 0);
     }
 
     #[test]

@@ -12,7 +12,7 @@ use crate::Signal;
 use crate::{Host, Invocation, Io, Problem, Terminals};
 use doze_containers_view::root;
 use std::ffi::OsString;
-use std::io::{self, IsTerminal};
+use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -290,8 +290,8 @@ pub fn process(inv: &Invocation, version: &str) -> u8 {
         (Some(_), None) => crate::main(argv, inv, &mut io),
         (None, None) => crate::standalone::refuse(&mut io, root::no_home()),
     };
-    let _ = io.out.flush();
-    code
+    let _ = out.flush();
+    out.get_ref().exit(code)
 }
 
 #[cfg(test)]

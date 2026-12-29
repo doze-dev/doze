@@ -293,7 +293,7 @@ pub fn main(argv: Vec<OsString>) -> u8 {
         }
     };
     let _ = out.flush();
-    exit.code()
+    out.get_ref().exit(exit.code())
 }
 
 /// The doze home, the working directory and the official registry, or why there are none.
