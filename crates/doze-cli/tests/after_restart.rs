@@ -193,8 +193,17 @@ fn an_up_gives_it_the_terminals_environment_while_nothing_is_awake() {
     let back = p.pid();
     drop(TcpStream::connect(("127.0.0.1", p.port)).unwrap());
     until("web ran", || p.ran("web"));
-    p.doze(&["up"]);
+    c.env.replace(vec![("TERM", "another"), ("SHLVL", "7")]);
+    let ran = p.doze(&["up"]);
+    assert!(ran.ok && !ran.said.contains("terminal"), "{}", ran.said);
+    c.env.replace(vec![("TERMKEY", CANARY)]);
+    let ran = p.doze(&["up"]);
+    let said = "it did not get: TERMKEY. doze down && doze up gives it this terminal's environment";
+    assert!(ran.ok && ran.said.contains(said), "{}", ran.said);
+    assert!(!ran.said.contains(CANARY), "{}", ran.said);
     assert_eq!(p.pid(), back);
+    assert!(p.doze(&["down"]).ok);
+    assert!(!p.up().said.contains("did not get"));
 }
 
 #[test]

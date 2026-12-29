@@ -20,7 +20,7 @@ use crate::cmd::shares::{self, Agreed};
 use crate::cmd::taken_data::Decided;
 use crate::cmd::{
     dry, let_go, logs, moved_folder, moving, no_volume, old_name, remember, reread, stub,
-    taken_data, turned_off, twin, verbs,
+    taken_data, this_terminal, turned_off, twin, verbs,
 };
 use crate::config::whole;
 use crate::ctx::Ctx;
@@ -150,6 +150,7 @@ fn wakes(
     let now = as_it_runs(notices, (stack, cfg));
     let cfg = now.as_ref().unwrap_or(cfg);
     let mut closure = with(cfg, targets, again).unwrap_or(closure);
+    this_terminal::not_taken(ctx, notices, stack);
     let plain = a.services.is_empty();
     if let Some(snap) = stack::snapshot(&conn).ok().filter(|_| plain) {
         closure = turned_off::without(&ctx.home, notices, (cfg, &snap), closure);

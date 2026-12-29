@@ -55,7 +55,8 @@ nowhere. A `DOZE_…` variable of the shell counts only when the login item was 
 says where the doze home is, never does. What only one terminal had is not there: what direnv sets in a folder, an `export` typed by hand, a `--var`.
 `doze up` from that terminal gives the project its environment: as long as nothing of a project that came back is awake,
 `doze up` starts its daemon again. The daemon itself decides that at the last moment, so nothing that wakes meanwhile is
-stopped. When something is awake already, `doze down` and `doze up` do it. For a changed `doze.hcl` `doze up` does restart
+stopped. When something is awake already, `doze up` leaves it alone and names the
+variables of the terminal that the project has not, if any matters to an app; `doze down` and `doze up` give it those. For a changed `doze.hcl` `doze up` does restart
 what is awake, as ever, and wakes it again.
 
 A shell that has not answered after 10 seconds is ended. The projects come back all the same, with an ordinary `PATH` and
