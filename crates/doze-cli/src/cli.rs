@@ -1,4 +1,4 @@
-//! The command surface (proposal, "The command surface" and "Command coverage"): every command, alias and flag, with
+//! The command surface: every command, alias and flag, with
 //! help that says what each does in plain words. Groups for `--help` are in [`crate::help`].
 
 pub mod args;
@@ -66,7 +66,7 @@ pub enum Cmd {
     Up(Up),
     /// Put every service to sleep and stop doze, then check nothing is left running
     Down(Down),
-    /// Apply what changed inside module blocks (topics, buckets, queues); a changed app or container takes doze up
+    /// Make what module blocks declare and the running stack lacks (topics, buckets, queues); after an edit, doze up does it
     Sync(Sync),
     /// Every service: its state, its address and what it uses
     #[command(after_help = examples::STATUS)]
@@ -183,7 +183,7 @@ pub enum Cmd {
     #[command(after_help = examples::COMPLETION)]
     Completion(Completion),
 
-    /// `doze engine …` was the proposal's name for `doze containers …`: answered with the right one.
+    /// `doze engine …` is an early name for `doze containers …`: answered with the right one.
     #[command(name = "engine", hide = true)]
     Engine(EngineWord),
 

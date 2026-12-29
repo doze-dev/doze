@@ -4,7 +4,6 @@ use crate::attention::attention_of;
 use crate::containers::fixtures::{NOW, broken};
 use std::collections::BTreeMap;
 
-/// Storyboard app-12.
 #[test]
 fn the_engines_notices_are_bell_items_with_the_engines_fixes() {
     let e = broken();

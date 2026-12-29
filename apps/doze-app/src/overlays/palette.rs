@@ -1,4 +1,4 @@
-//! ⌘K, over the page (M2 step 2.3): `doze_desk::palette`'s model, held to Go's goldens, drawn as the Palette boards
+//! ⌘K, over the page: `doze_desk::palette`'s model, held to Go's goldens, drawn as the Palette boards
 //! draw it. Nothing typed: what needs you, commands for where you are, what you did lately, every stack. A name, a
 //! name then words, a verb then a name; "Did you mean"; the closest name when nothing matched. Tab narrows to a stack
 //! or a service (its crumbs in the box), ⌫ on an empty box or ⇧Tab steps out, esc clears, then steps out, then closes.

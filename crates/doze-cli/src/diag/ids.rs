@@ -74,7 +74,7 @@ pub const NOT_ALL_REMOVED: Id = id("DZ0417", Exit::Machine);
 pub const CHECKS_FAILED: Id = id("DZ0501", Exit::Failed);
 /// `modules verify` found a pin that does not match.
 pub const VERIFY_MISMATCH: Id = id("DZ0502", Exit::Failed);
-/// Done, but some of it could not be checked (rule 3).
+/// Done, but some of it could not be checked.
 pub const NOT_ALL_CHECKED: Id = id("DZ0503", Exit::Partial);
 
 /// The newest doze is not known: the release file could not be fetched.
@@ -122,6 +122,8 @@ pub const SELF_UPDATE_UNSUPPORTED: Id = id("DZ0602", Exit::Failed);
 pub const UPDATE_FAILED: Id = id("DZ0603", Exit::Failed);
 /// `output`: the stack declares no output of that name.
 pub const NO_SUCH_OUTPUT: Id = id("DZ0716", Exit::NotFound);
+/// `sync`: the running stack has doze.hcl as it was when it started, and `doze up` is what takes the edit.
+pub const EDITED_SINCE: Id = id("DZ0717", Exit::Failed);
 /// `run`: the command could not be started (not found, not runnable).
 pub const COMMAND_UNRUNNABLE: Id = id("DZ0711", Exit::Failed);
 

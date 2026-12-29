@@ -1,4 +1,4 @@
-//! The Containers tab (storyboard app-06 to app-09): its side list (Containers, Images, Volumes, Engine), the
+//! The Containers tab: its side list (Containers, Images, Volumes, Engine), the
 //! containers by group as the stack List view's rows, one container's page with a service page's cards, the images
 //! and volumes, and the engine's page. Every word is doze-desk's (`doze_desk::containers`, from
 //! `doze-containers-view`); this keeps only where the person is and what a button is doing.

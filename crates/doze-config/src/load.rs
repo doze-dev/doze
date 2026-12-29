@@ -310,7 +310,7 @@ struct Input<'a, 'o> {
 /// doze.hcl's functions for a config in `dir`.
 fn functions(host: &dyn Host, dir: &str) -> (Functions, Arc<DotEnv>) {
     let env = DotEnv::beside(host, dir);
-    let funcs = doze_hcl::funcs::doze_functions_with_fallback(host.env_lookup(), env.fallback());
+    let funcs = doze_hcl::funcs::doze_functions_with_fallback(env.lookup(), env.fallback());
     (funcs, env)
 }
 
@@ -353,6 +353,8 @@ fn build<'a>(
     }
     cfg.places.blocks = std::mem::take(&mut l.decl_ranges);
     cfg.warnings.extend(env.warnings());
+    cfg.inputs.extend(env.asked());
+    cfg.inputs.extend([crate::inputs::of_files(files)]);
     for w in cfg.warnings.iter_mut().chain(&mut cfg.start_warnings) {
         *w = l.shown.owned(std::mem::take(w));
     }
@@ -420,6 +422,8 @@ impl<'a> Loader<'a, '_> {
             vars::resolve_variables(files, &c.variables, &inputs, ctx)
         })?;
         self.secrets = crate::secrets::Secrets::new(sensitive, &c.locals);
+        let given = vs.iter().map(|(name, v)| crate::inputs::of_var(name, v));
+        cfg.inputs.extend(given);
         self.set_var("var", Value::Object(vs));
         let globals = self.base.variables.clone().unwrap_or_default();
         let locals = vars::evaluate_locals(files, &c.locals, &globals, self.funcs)?;

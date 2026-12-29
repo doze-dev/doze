@@ -1,5 +1,5 @@
 //! The app's own administrator prompt, for real, on macOS: the system's password dialog, a script run as root, and
-//! what it prints streamed back line by line. Ignored by default (it needs a person at the keyboard); the owner runs it
+//! what it prints streamed back line by line. Ignored by default (it needs a person at the keyboard); they run it
 //! through `scripts/app-privileged-e2e-darwin.sh`, which sets `DOZE_ADMIN_E2E=1`.
 //!
 //! Nothing it runs as root changes the machine: it prints who it runs as and counts, with a pause between lines.

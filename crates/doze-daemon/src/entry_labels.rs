@@ -47,6 +47,7 @@ pub(crate) fn label(i: &Instance, cat: &Catalog, grant: Option<&Grant>) -> Label
         endpoint: doze_config::instance_addr(i, cat).unwrap_or_default(),
         domain: host,
         paused: !i.enabled,
+        direct_app: i.is_direct_app(),
         given_names: i.command().map(names_of).unwrap_or_default(),
         ..Labels::default()
     };
@@ -346,7 +347,7 @@ pub(crate) fn serves_http(i: &Instance) -> bool {
 }
 
 /// Whether an app's port speaks http: a command's does; a container's does unless its image is a known database or
-/// cache (postgres, redis, mysql, mongo…), which the stack serves as TCP at its name and port (docs/containers/addresses.md).
+/// cache (postgres, redis, mysql, mongo…), which the stack serves as TCP at its name and port (docs/addresses.md).
 /// A block that writes a `url` has said what its port speaks: http only when the url is.
 pub(crate) fn speaks_http(i: &Instance) -> bool {
     if !i.url.is_empty() {

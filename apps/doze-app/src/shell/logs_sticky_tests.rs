@@ -1,4 +1,4 @@
-//! Both log views in a gpui test window, a container's (blog-api-1's long kept log, from the storyboard's engine state)
+//! Both log views in a gpui test window, a container's (blog-api-1's long kept log, from the made-up machine's engine state)
 //! and an instance's (lines a fixture daemon prints): the page's head and the toolbar stay where they are while the
 //! lines scroll under them; at the end the newest line stays in view as lines arrive; scrolled up, the place holds and
 //! the way back to the end shows; and what find finds is scrolled into view.

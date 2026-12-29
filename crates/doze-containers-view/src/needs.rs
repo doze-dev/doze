@@ -184,7 +184,7 @@ mod tests {
         }
     }
 
-    /// Storyboard app-12 ("Needs you", broken now): the engine's four sentences as items.
+    /// "Needs you", broken now: the engine's four sentences as items.
     #[test]
     fn each_condition_is_an_item_with_its_title_detail_and_what_to_do() {
         let api = container("blog-api-1", ContainerPhase::Exited);

@@ -1,4 +1,4 @@
-//! What a load asks about a container that projects share (`shared = true`, docs/port/containers/stack-block.md): where
+//! What a load asks about a container that projects share (`shared = true`, docs/containers.md): where
 //! this project reaches it. Only the daemon that runs it knows, so the loader asks through [`Shares`], as it asks
 //! [`crate::Modules`] about a module. The shape pass asks nobody.
 

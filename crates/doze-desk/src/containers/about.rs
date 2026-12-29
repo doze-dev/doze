@@ -1,4 +1,4 @@
-//! A container page's "How it runs" card (owner, 2026-12-12): the image, its memory while there is no chart of it,
+//! A container page's "How it runs" card: the image, its memory while there is no chart of it,
 //! its health, and what it was asked to be (doze-containers-view's `details`): command, restart rule, networks and
 //! mounts, each a row only when it has something. The environment is drawn under them, its secrets hidden until
 //! asked ([`env()`]).

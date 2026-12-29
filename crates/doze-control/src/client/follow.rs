@@ -1,6 +1,6 @@
 //! A subscription that outlives its connection: dial, subscribe, hand every frame on; when the daemon goes away, back
-//! off (500 ms, doubling to 5 s) and do it again. On its own thread, as the app's per-stack client is
-//! (docs/port/app/PLAN.md §4.3). It resumes the journal after the last event it delivered, so nothing is lost across
+//! off (500 ms, doubling to 5 s) and do it again. On its own thread, as the app's per-stack client is.
+//! It resumes the journal after the last event it delivered, so nothing is lost across
 //! a daemon restart, and it can be told to follow other topics without dropping the connection.
 
 use super::Client;

@@ -53,6 +53,9 @@
 //! 21. A stack has names unless it says `names = false`; Go had them only with `names = true`. Where the machine does not
 //!     lead names to doze the stack is on 127.0.0.1, and blocks that share a port are moved apart (`names_default.rs`).
 //!     The oracle host asks for the old default (`Host::names_by_default`).
+//! 22. A `"` that is not closed is one mistake, where it is; Go also refused each line after it. And the name that an
+//!     unknown argument or block may be meant for is the nearest of all that may stand there, two letters that changed
+//!     places being one slip (`prot`, `port`); a block that a module does not know is told those it does.
 
 #![allow(
     clippy::unwrap_used,
@@ -185,6 +188,8 @@ fn a_modules_shape_fingerprint_sees_inside_its_block() {
         c.block_fingerprints()["db"].fingerprint.clone()
     };
     let before = print(base);
+    let shape = doze_config::load_shape("doze.hcl", &opts(&host, &Fixtures)).unwrap();
+    assert_eq!(shape.block_fingerprints()["db"].makes, ["database shop"]);
     assert_eq!(before, print(base));
     assert_eq!(
         before,
@@ -443,6 +448,30 @@ fn deep_chains_load() {
     let src = format!("{tasks}task \"t5000\" {{\n  run = \"x\"\n  manual = true\n}}\n");
     let c = load_one("deep-tasks", &src, &Fixtures).unwrap();
     assert_eq!(c.tasks.len(), 5_001);
+}
+
+/// One slip is one mistake, with the word that was meant.
+#[test]
+fn a_slip_is_said_once_with_what_was_meant() {
+    let said = |text: &str| {
+        let e = load_one("slip", text, &Fixtures).unwrap_err();
+        let all = e.diags.iter().map(|d| {
+            let line = d.subject.unwrap().start.line;
+            format!("{line}: {}. {}", d.summary, d.detail)
+        });
+        all.collect::<Vec<_>>()
+    };
+    let open = said(
+        "app \"web\" {\n  run = \"sleep 1\n  env = {\n    A = \"b\"\n  }\n}\napp \"api\" {\n  run = \"x\"\n}\n",
+    );
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert!(open[0].starts_with("2: A text is not closed."), "{open:?}");
+    assert_eq!(
+        said("app \"web\" {\n  run = \"sleep 1\"\n  prot = 3000\n}\n"),
+        [
+            "3: Unsupported argument. An argument named \"prot\" is not expected here. Did you mean \"port\"?"
+        ]
+    );
 }
 
 #[test]

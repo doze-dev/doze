@@ -1,6 +1,6 @@
 //! Transcript tests: each file in tests/transcripts/ is a scenario (a sandbox set up by `@` lines, then commands) and
 //! what doze printed for each command, three times over: plain (a pipe), as JSON (`--json`), and as a person at a
-//! terminal sees it (`@ tty` files; colour drawn as ⟨…⟩). Plain and JSON are the stable contracts of rule 6.
+//! terminal sees it (`@ tty` files; colour drawn as ⟨…⟩). Plain and JSON are the stable contracts.
 //! `DOZE_BLESS=1 cargo test -p doze-cli --test transcripts` rewrites the files from what doze prints now.
 #![allow(
     clippy::unwrap_used,
@@ -15,6 +15,7 @@ mod fixture;
 mod setup;
 
 use doze_cli::Terminals;
+use doze_containers_view::problem::NOT_INSTALLED;
 use fixture::Sandbox;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -114,19 +115,12 @@ fn no_engine(t: &str) -> String {
     let mut out: Vec<&str> = Vec::new();
     let mut lines = t.lines().peekable();
     while let Some(l) = lines.next() {
-        let body = l.strip_prefix("  ").unwrap_or("");
-        if body == "the engine is not installed on this Mac, or not activated for this Doze home"
-            && lines.peek().is_some_and(|n| n.ends_with(" install"))
-        {
-            lines.next();
-            out.push(SAID);
-        } else if body == "the engine is not running for this Doze home" {
+        out.push(l);
+        if l.ends_with(NOT_INSTALLED) {
             while lines.peek().is_some_and(|n| n.starts_with("  ")) {
                 lines.next();
             }
             out.push(SAID);
-        } else {
-            out.push(l);
         }
     }
     out.join("\n")
@@ -365,6 +359,8 @@ fn transcripts() {
 /// is known to be doze's own).
 #[cfg(unix)]
 fn as_dzc(text: &str) -> String {
+    // One who has dzc has the engine without the app.
+    let text = &text.replace("open the Doze app once, or: ", "");
     const DESCRIPTION: &str = "(made by doze containers context)";
     text.replace(DESCRIPTION, "\u{0}")
         .replace("doze containers", "dzc")

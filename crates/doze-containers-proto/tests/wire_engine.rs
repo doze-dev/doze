@@ -1,4 +1,4 @@
-//! The control protocol's additions for Doze (integration plan W1, W2) as bytes: the hello in the stack daemon's
+//! The control protocol's additions for Doze as bytes: the hello in the stack daemon's
 //! shape, `engine.stop {force, exit}`, `stats` and its event, `disk.reclaim` and its answer, and the new fields of
 //! the container and engine views. Each line read in its older form still reads.
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]

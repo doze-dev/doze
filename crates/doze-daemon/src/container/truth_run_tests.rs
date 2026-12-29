@@ -99,7 +99,7 @@ fn a_sleep_or_an_off_is_what_the_engine_then_says() {
     let still_awake =
         Err("post-mail is still awake in the containers engine after putting it to sleep");
     let rows: [Row; 6] = [
-        // The owner's case: the stack had it reaped, the engine awake. It is put to sleep there.
+        // Seen in use: the stack had it reaped, the engine awake. It is put to sleep there.
         (
             "awake behind a reaped instance",
             Asked::Sleep,

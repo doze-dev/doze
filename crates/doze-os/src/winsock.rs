@@ -1,6 +1,6 @@
 //! Winsock must be started before a socket is made from another process's protocol info (std only starts it when
 //! std itself first touches the network).
-// Win32 calls: each unsafe block below does one thing and carries its SAFETY reason (p1.md).
+// Win32 calls: each unsafe block below does one thing and carries its SAFETY reason.
 #![allow(unsafe_code)]
 
 use std::io;

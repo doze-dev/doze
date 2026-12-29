@@ -1,4 +1,4 @@
-//! `doze-app shot --act …` for Settings (M3): the states a fixture's machine cannot show by itself, made up
+//! `doze-app shot --act …` for Settings: the states a fixture's machine cannot show by itself, made up
 //! (`settings::Staged`), so a shot shows the real page in each state without touching this Mac: parts not in place
 //! with Repair, what stacks left behind with the danger ask, an update out, none, or GitHub unreachable.
 
@@ -157,8 +157,8 @@ fn unset(admin: bool) -> Staged {
     }
 }
 
-/// A machine set up in full that still trusts an earlier doze certificate whose key is gone (the owner's Mac on
-/// 2026-12-09), as `doze --json doctor` says it; `open`: the certificates' Details shown.
+/// A machine set up in full that still trusts an earlier doze certificate whose key is gone, as `doze --json doctor`
+/// says it; `open`: the certificates' Details shown.
 pub(crate) fn stale_cert() -> Staged {
     let fp = "7c2742e4a8c7d1f09b3e5a6c2d8f4e1b0a9c7d5e3f2a1b0c9d8e7f6a5b4c3d2e";
     let check = |name: &str, text: &str| Check {

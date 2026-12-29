@@ -15,7 +15,8 @@ mod setup;
 
 use doze_cli::Terminals;
 use doze_projects::StackKey;
-use doze_projects::half_way::{Disk, Of, Plan, RealDisk};
+use doze_projects::half_way::{Disk, Line, Of, Plan, RealDisk};
+use doze_projects::moved::Wrote;
 use std::path::{Path, PathBuf};
 
 const PERSON: Terminals = Terminals {
@@ -133,10 +134,14 @@ fn the_first_choice_takes_the_data_over() {
     let Some(m) = moved(false, renamed) else {
         return;
     };
+    // Enter alone does nothing, sure as it is whose data it is.
     m.answers("");
     let up = m.run(PERSON, &["up"]);
+    assert!(up.stdout.contains("nothing was changed"), "{}", up.stdout);
+    assert!(m.old.dir().exists() && !data(&m.new).exists());
+    m.answers("1");
+    let up = m.run(PERSON, &["up"]);
     assert_eq!(up.code, 0, "{}\n{}", up.stdout, up.stderr);
-    assert!(up.stderr.contains("Which? [1]"), "{}", up.stderr);
     for file in ["mine", "kept-volumes.json"] {
         assert!(data(&m.new).join(file).exists(), "{file}: {}", up.stderr);
     }
@@ -340,6 +345,9 @@ fn the_data_of_a_project_whose_disk_is_away_is_not_offered() {
     assert!(!data(&m.new).join("mine").exists() && data(&m.old).join("mine").exists());
 }
 
+/// Nothing is written in doze.hcl here.
+const REAL: RealDisk = RealDisk(|_, _, _| Ok(()));
+
 /// Killed after its first move.
 struct Killed(std::cell::Cell<bool>);
 
@@ -347,11 +355,14 @@ impl Disk for Killed {
     fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()> {
         match self.0.replace(true) {
             true => Err(std::io::Error::other("killed")),
-            false => RealDisk.rename(from, to),
+            false => REAL.rename(from, to),
         }
     }
     fn write(&self, file: &Path, text: &[u8]) -> std::io::Result<()> {
-        RealDisk.write(file, text)
+        REAL.write(file, text)
+    }
+    fn line(&self, file: &Path, wrote: &Wrote, line: Line) -> Result<(), String> {
+        REAL.line(file, wrote, line)
     }
     fn remove(&self, _: &Path) -> std::io::Result<()> {
         Err(std::io::Error::other("killed"))

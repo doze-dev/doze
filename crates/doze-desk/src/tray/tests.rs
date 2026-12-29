@@ -33,7 +33,7 @@ fn asleep(name: &str, minutes: u64) -> StackView {
     let mut st = stack(
         name,
         true,
-        json!([{"name": "api", "kind": "app", "state": "stopped"}]),
+        json!([{"name": "api", "kind": "app", "state": "reaped"}]),
     );
     st.since = Some(now() - Duration::from_secs(minutes * 60));
     st

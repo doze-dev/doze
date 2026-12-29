@@ -1,5 +1,5 @@
 //! A folder with no doze.hcl yet (Go `view/empty.go`, `serve.Empty`, `serve.Setup`, the CLI's `setupFolder`): what doze
-//! finds there, the three ways to start (the same three as a bare `doze` in an empty folder), and setting it up the way
+//! finds there, the three ways to start, and setting it up the way
 //! chosen. Nothing starts until the stack is brought up: a folder set up here is recorded stopped, as `doze up` would
 //! record it, so the app shows it and Up is one press.
 
@@ -68,7 +68,7 @@ pub fn empty_of(dir: &Path, found: &Detected) -> Empty {
         } else {
             format!("found {} · nothing was started", counts.join(", "))
         },
-        note: "The same three choices as a bare doze in an empty folder.".into(),
+        note: "In a terminal, doze init does the first of these.".into(),
         items: found.items(),
         ways,
         name,
@@ -100,7 +100,7 @@ pub fn setup(cli: &Cli, dir: &Path, way: &str) -> Result<String, String> {
             }
         }
         "empty" => {
-            std::fs::write(dir.join("doze.hcl"), STARTER_FILE).map_err(|e| failed(e.to_string()))?
+            std::fs::write(dir.join("doze.hcl"), starter(dir)).map_err(|e| failed(e.to_string()))?
         }
         other => return Err(failed(format!("no way to start called {other:?}"))),
     }
@@ -112,6 +112,16 @@ pub fn setup(cli: &Cli, dir: &Path, way: &str) -> Result<String, String> {
         "init" => format!("wrote doze.hcl from what {shown} says"),
         _ => format!("wrote a starter doze.hcl in {shown} — fill it in, then: doze up"),
     })
+}
+
+/// The file with nothing in it, its stack called as the folder is: two projects of one name would share their containers'
+/// data.
+fn starter(dir: &Path) -> String {
+    let name = doze_detect::slug(&stack_name(dir));
+    match name.is_empty() {
+        true => STARTER_FILE.to_owned(),
+        false => STARTER_FILE.replace("\"my-project\"", &doze_detect::quote(&name)),
+    }
 }
 
 /// The stack's name before its first load: the one its doze.hcl gives, read by the loader's own parser; else its
@@ -173,19 +183,21 @@ mod tests {
 
     #[test]
     fn an_empty_file_is_written_and_recorded_stopped() {
-        let (dir, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (within, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let dir = within.path().join("Visits 2");
+        std::fs::create_dir(&dir).unwrap();
         let cli = Cli {
             program: "/nonexistent/doze".into(),
             home: home.path().to_path_buf(),
         };
-        let said = setup(&cli, dir.path(), "empty").unwrap();
+        let said = setup(&cli, &dir, "empty").unwrap();
         assert!(said.starts_with("wrote a starter doze.hcl in "));
-        let key = record(home.path(), dir.path()).unwrap();
+        let key = record(home.path(), &dir).unwrap();
         let rec = std::fs::read_to_string(key.record()).unwrap();
-        assert!(rec.contains("\"name\":\"my-project\""), "{rec}");
+        assert!(rec.contains("\"name\":\"visits-2\""), "{rec}");
         // The recipes are a page of the website: nothing here writes one.
-        assert!(setup(&cli, dir.path(), "recipes").is_err());
-        let e = setup(&cli, dir.path(), "init").unwrap_err();
+        assert!(setup(&cli, &dir, "recipes").is_err());
+        let e = setup(&cli, &dir, "init").unwrap_err();
         assert!(e.contains("doze init: could not run"), "{e}");
     }
 

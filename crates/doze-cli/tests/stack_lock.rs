@@ -1,4 +1,4 @@
-//! The stack lock (D1's `run/doze.ctl.lock`): `down` takes it even on a stack that never ran (its run folder is made),
+//! The stack lock (`run/doze.ctl.lock`): `down` takes it even on a stack that never ran (its run folder is made),
 //! `up` takes it against a running daemon too (a `down` never stops a stack half-booted), and either waits, saying so,
 //! while another holds it. And a daemon that answers a moment before its pid file is written is waited for, not
 //! refused. The test holds the lock itself: the OS lock is per open file, so it excludes the in-process CLI too.

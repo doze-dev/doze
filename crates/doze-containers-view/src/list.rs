@@ -1,4 +1,4 @@
-//! The Containers tab's list (storyboard app-06): each container's row with the reason beside its state word, the
+//! The Containers tab's list: each container's row with the reason beside its state word, the
 //! groups with what each is, the summary over the list, and whether a container's switch is on.
 
 use crate::Container;
@@ -291,7 +291,7 @@ pub fn statuses(items: &[Container]) -> Vec<(Status, usize)> {
 }
 
 /// `4 awake · 1 asleep · 1 stopped · 1 failed · 196 MB`: every container by the list head's filters (awake always
-/// said), so each figure is what its filter shows (owner, 2026-12-14), with what the awake ones hold.
+/// said), so each figure is what its filter shows, with what the awake ones hold.
 #[must_use]
 pub fn summary(items: &[Container]) -> Line {
     let mut parts = counts_said(&statuses(items));

@@ -1,4 +1,4 @@
-//! Short commands (steps, hooks, exec probes) as doze-os trees (audit B3): each is recorded in the instance's pidfiles
+//! Short commands (steps, hooks, exec probes) as doze-os trees: each is recorded in the instance's pidfiles
 //! while it runs, bounded by a limit, and taken down with everything it started when it ends, overruns, or whoever ran
 //! it gives up (a step of a start is asked first: `crate::cut_short`). On Linux and Windows a daemon that dies takes it down too (PDEATHSIG, the Job object); on macOS the next
 //! daemon's sweep finds its record.
@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-/// One short command: argument words (no shell, PLAN.md D14) and where it runs.
+/// One short command: argument words (no shell) and where it runs.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Short<'a> {
     pub argv: &'a [String],

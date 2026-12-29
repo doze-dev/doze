@@ -1,11 +1,11 @@
-//! doze's desktop app: a native GPUI window over the doze daemon, and the menu-bar item (docs/port/app/PLAN.md).
+//! doze's desktop app: a native GPUI window over the doze daemon, and the menu-bar item.
 //!
 //! This is M0: the shell (activation, the one window and its frame, single instance with argument forwarding, the
 //! menu-bar item, `doze://` links, folders dropped on the window), the look (Graphite, dark and light, from
 //! doze's own tokens), the action table (keymap, menus, ⌘K, the help sheet and every key chip from one table), the
 //! Map, and `shot` and `bench`. Every screen reads the doze-desk hub (`source`).
 //!
-//! Lint carve-outs, written down (docs/port/app/PLAN.md step 0.1): none in this crate. It keeps the workspace's lints,
+//! Lint carve-outs, written down: none in this crate. It keeps the workspace's lints,
 //! including no `unsafe` (the menu-bar item and the Dock badge are `doze_os::ui`), no `unwrap`, no indexing, functions
 //! under 70 lines and files under 450. Two workspace-level differences: it is not a default member (GPUI is a few
 //! hundred crates and needs Metal), and the vendored gpui-pre-apple patch is the root manifest's `[patch]`.

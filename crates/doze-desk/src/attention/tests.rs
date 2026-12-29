@@ -48,13 +48,18 @@ fn a_crash_names_the_port_holder_and_its_print_ignores_the_try() {
         it.detail,
         "port 8080 is held by node (pid 4121) · try 3 of 5"
     );
+    // The first is what ⏎ in the bell takes: it ends nobody's program.
+    let fixes: Vec<_> = it
+        .fixes
+        .iter()
+        .map(|f| (f.kind, f.pid, f.label.as_str()))
+        .collect();
     assert_eq!(
-        (
-            it.fixes[0].kind,
-            it.fixes[0].pid,
-            it.fixes[0].label.as_str()
-        ),
-        (FixKind::Holder, 4121, "Stop pid 4121 and start api")
+        fixes,
+        [
+            (FixKind::Show, 0, "Show"),
+            (FixKind::Holder, 4121, "Stop pid 4121 and start api")
+        ]
     );
     let mut insts = (*st.instances).clone();
     insts[0].restart_count = 4;
@@ -72,7 +77,7 @@ fn the_port_holder_is_the_daemons_answer() {
             "a stranger",
             json!({"address": "127.0.0.1:8025", "port": 8025, "pid": 77, "command": "nginx"}),
             "port 8025 is held by nginx (pid 77) · try 3 of 5",
-            "Stop pid 77 and start mail",
+            "Show",
         ),
         (
             "another stack's service",

@@ -5,9 +5,9 @@
 //! - [`record`]: a version byte, then postcard. The bytes are ours and not redb's, so a change of either
 //!   library cannot change what is stored, and a record of an unknown version is refused, not misread.
 //! - [`GroupCommit`]: one writer thread that applies every queued operation in a single transaction and
-//!   flushes once, so durable writes at 10,000 a second cost a few hundred flushes (spike S6).
+//!   flushes once, so durable writes at 10,000 a second cost a few hundred flushes.
 //!
-//! Extracted from `kafka-meta` (A1); the group-commit writer is new.
+//! Extracted from `kafka-meta`; the group-commit writer is new.
 
 mod backend;
 mod db;

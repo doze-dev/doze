@@ -1,5 +1,5 @@
 //! One module process per engine, started on first use, started again after it dies, and stopped when idle (a Rust
-//! module starts in milliseconds, so nothing needs to stay warm: protocol.md row 13).
+//! module starts in milliseconds, so nothing needs to stay warm).
 
 use crate::running::{self, Running};
 use crate::services::Services;

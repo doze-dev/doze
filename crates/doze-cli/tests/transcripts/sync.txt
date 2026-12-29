@@ -3,6 +3,7 @@
 # (exit 9) unless -y. --dry-run is the list. A typo is exit 4 before anything.
 @ project bare
 @ daemon sync
+@ started
 
 $ doze sync
 exit 9

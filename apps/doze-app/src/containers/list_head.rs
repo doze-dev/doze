@@ -1,4 +1,4 @@
-//! The Containers list's head beyond its title (owner, 2026-12-12): the status filters, each with its count and each
+//! The Containers list's head beyond its title: the status filters, each with its count and each
 //! only when it has something (`doze_desk::containers::order`), beside Clear exited; and the columns' headers, Name,
 //! Memory and Created ordering the rows inside their groups (pressed again, the other way round).
 

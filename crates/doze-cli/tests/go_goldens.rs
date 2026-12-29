@@ -1,5 +1,5 @@
 //! The Go CLI's golden files (doze `cmd/doze/testdata`, copied to `tests/fixtures/go` at doze 23b73d6), held byte for
-//! byte against what this doze prints on stdout for the same scripted daemon (core plan C1's gate). The daemon plays
+//! byte against what this doze prints on stdout for the same scripted daemon. The daemon plays
 //! `tests/fixtures/daemon/*.ndjson`, which carry the Go goldens' snapshot (`shopSnapshot`) and frames.
 //!
 //! One difference is by design and is checked as such: Go's goldens capture stdout and stderr together, and a
@@ -7,7 +7,7 @@
 //! `status-daemon-down` is read from the doze.hcl Go's golden test parses (`shopConfig`), with
 //! made-up names in both for the two database modules it has: doze refuses `module postgres`.
 //!
-//! A second is the owner's: the status table's glyphs are the app's (`doze_display::Look`, one word and glyph per
+//! A second: the status table's glyphs are the app's (`doze_display::Look`, one word and glyph per
 //! state on every surface), so Go's own (`○` dozing, `✕` failed, `↻` crashing) are read as those ([`one_look`]).
 #![allow(
     clippy::unwrap_used,
@@ -29,7 +29,7 @@ fn golden(name: &str) -> String {
     std::fs::read_to_string(p).unwrap()
 }
 
-/// Go's status glyphs as `doze_display::Look` draws the same states (owner, 2026-12-13: one fact, one owner).
+/// Go's status glyphs as `doze_display::Look` draws the same states (one fact, one owner).
 fn one_look(go: &str) -> String {
     go.lines()
         .map(|l| {
@@ -124,7 +124,12 @@ fn sleep_restart_reset_pin_are_go_s() {
             "pin events cache",
         ],
     );
-    assert_eq!(got, golden("sleep-restart-reset-pin"));
+    // Go said the data was gone, and "provisioned" anew, whether there was any or not: here the block never ran.
+    let want = golden("sleep-restart-reset-pin").replace(
+        "its data is gone; the next wake provisions it fresh",
+        "it had no data; the next wake starts it anew",
+    );
+    assert_eq!(got, want);
 }
 
 #[test]
@@ -144,7 +149,8 @@ fn logs_are_go_s() {
     }
 }
 
-/// With the daemon down, the services doze.hcl declares, from the same stack as Go's golden, byte for byte.
+/// With the daemon down, the services doze.hcl declares, from the same stack as Go's golden. Its words are changed: one that
+/// nothing listens for is stopped, for no connection wakes it.
 #[test]
 fn status_with_the_daemon_down_lists_the_declared_services() {
     assert_eq!(stdout_of_down(), golden("status-daemon-down"));

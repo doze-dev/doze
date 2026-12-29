@@ -31,6 +31,12 @@ fn layer(n: u8, state: &str) -> Value {
     )
 }
 
+fn fetching(n: u8, done_bytes: u64) -> Value {
+    let mut said = layer(n, "fetching");
+    said["event"]["done_bytes"] = done_bytes.into();
+    said
+}
+
 /// A pull of `ollama/ollama` that is open, and what it says.
 fn pulling(
     tag: &str,
@@ -57,7 +63,7 @@ fn pulling(
     (s, fake, pull, said)
 }
 
-/// Nothing is heard of a large layer until it is there, for longer than an engine that hangs is waited for.
+/// An older engine says nothing of a large layer until it is there, for longer than an engine that hangs is waited for.
 #[test]
 fn a_pull_says_how_far_it_is_and_is_not_given_up_while_the_engine_is_there() {
     let (_s, fake, pull, said) = pulling("pullsays");
@@ -73,14 +79,8 @@ fn a_pull_says_how_far_it_is_and_is_not_given_up_while_the_engine_is_there() {
     );
     fake.push("image.pull", &layer(1, "done"));
     fake.push("image.pull", &layer(2, "done"));
-    assert_eq!(
-        next(),
-        "pulling ollama/ollama · 1 of 3 layers, 2.5 GB in all"
-    );
-    assert_eq!(
-        next(),
-        "pulling ollama/ollama · 2 of 3 layers, 2.5 GB in all"
-    );
+    assert_eq!(next(), "pulling ollama/ollama · 1 of 3 layers");
+    assert_eq!(next(), "pulling ollama/ollama · 2 of 3 layers");
     std::thread::sleep(SOON.stuck * 2);
     assert!(!pull.is_finished());
     fake.push(
@@ -92,6 +92,34 @@ fn a_pull_says_how_far_it_is_and_is_not_given_up_while_the_engine_is_there() {
     );
     fake.push("image.pull", &json!({"end": {}}));
     pull.join().unwrap().unwrap();
+}
+
+/// The engine counts twice a second for each layer: who waits is told when the line is another one.
+#[test]
+fn a_pull_says_each_line_once() {
+    let (_s, fake, pull, said) = pulling("pullonce");
+    let resolved = step(json!({"step": "resolved", "layers": 2, "bytes": 90 * MB}));
+    fake.push("image.pull", &resolved);
+    let count = |n, b| fake.push("image.pull", &fetching(n, b));
+    count(1, 0);
+    count(2, 0);
+    count(1, 20 * MB);
+    count(1, 20 * MB + 1);
+    count(1, 20 * MB + 2);
+    count(2, 11 * MB);
+    let no = json!({"err": {"code": "registry", "message": "the line broke", "hint": "try again"}});
+    fake.push("image.pull", &no);
+    let why = pull.join().unwrap().unwrap_err();
+    assert_eq!(why, "pulling ollama/ollama: the line broke\nfix: try again");
+    let said: Vec<String> = said.iter().collect();
+    let line = |l: &str| format!("pulling ollama/ollama · {l}");
+    let all = [
+        "finding it",
+        "downloading 2 layers, 90 MB",
+        "20 of 90 MB",
+        "31 of 90 MB",
+    ];
+    assert_eq!(said, all.map(line));
 }
 
 #[test]

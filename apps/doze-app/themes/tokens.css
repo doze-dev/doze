@@ -1,8 +1,6 @@
 /* doze's look: Graphite, the one look, dark and light (the mode follows the system unless one is picked).
  *
- * doze owns these tokens. They began as the Go app's tokens.css (five palettes); the design pass of 2026-11-19 chose
- * Graphite and the owner dropped the five palettes the same day (docs/port/app/PLAN.md, the parity checklist's theme
- * rows). `cargo xtask themes` turns the two blocks below into themes/doze.json ("doze dark", "doze light"); CI runs
+ * `cargo xtask themes` turns the two blocks below into themes/doze.json ("doze dark", "doze light"); CI runs
  * `cargo xtask themes --check`, so the JSON is always what this file says.
  *
  * Near-neutral graphite surfaces; the one colour is the doze mark's orange (focus, the current item, links, the

@@ -1,4 +1,4 @@
-// The Go doze-names library's own answers, for the Rust crate to match (docs/port/names/PLAN.md N0): the address
+// The Go doze-names library's own answers, for the Rust crate to match (docs/names.md): the address
 // each qualified name gets (the FNV-1a hash and probe must agree, or a Go and a Rust program would put one name at
 // two addresses), and a registry file written by the library (the Rust crate must read it and write one Go reads).
 //

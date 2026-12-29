@@ -94,7 +94,7 @@ type Settings = { /** One more setting. */ timezone?: string; /** No volume bloc
 
 export type Project = { name: string; dir: string; port: number };
 
-/** The name of the shared container `db` is, as DESIGN-3 §1 makes it. */
+/** The name of the shared container `db` is, as doze makes it (docs/shared-containers.md). */
 export function shareName(db: Database): string | null {
   if (!("shared" in db)) return null;
   return db.as ?? (db.shared.split("/").pop() as string).replace(":", "-");

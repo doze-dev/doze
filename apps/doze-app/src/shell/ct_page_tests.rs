@@ -45,7 +45,7 @@ fn hex(s: &str) -> String {
     s.bytes().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The storyboard's day with three of market's own containers: storefront awake, gateway asleep, catalog stopped.
+/// The made-up machine's day with three of market's own containers: storefront awake, gateway asleep, catalog stopped.
 fn with_stacks() -> EngineState {
     let mut day = day();
     day.containers.push(markets("storefront", "running"));
@@ -54,7 +54,7 @@ fn with_stacks() -> EngineState {
     day
 }
 
-/// Answers what the hub reads with the storyboard's day, leaves its streams open, and puts a container to sleep.
+/// Answers what the hub reads with the made-up machine's day, leaves its streams open, and puts a container to sleep.
 fn script(state: &EngineState) -> String {
     let done = json!([{"ok": {"done": {}}}]);
     let kare = state.containers.iter().find(|c| c.name == "happy_kare");

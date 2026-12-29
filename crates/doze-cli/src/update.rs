@@ -1,4 +1,4 @@
-//! The ambient update line (compat.md rule 4): at most one line a day, only on an interactive terminal (never in CI
+//! The ambient update line: at most one line a day, only on an interactive terminal (never in CI
 //! or a pipe, never under `--json` or `-q`), and off with `DOZE_NO_UPDATE_NOTIFIER=1`. It never waits on the network:
 //! what it says comes from a state file in the doze home, and the check that fills it runs in the background
 //! (`doze __refresh --latest`, detached, at most once a day, within the 3 s budget).

@@ -1,4 +1,4 @@
-//! Comparing a Rust module with the Go module it replaces (PLAN.md step 5). `tools/module-oracle` ran the Go modules on
+//! Comparing a Rust module with the Go module it replaces. `tools/module-oracle` ran the Go modules on
 //! a corpus and recorded their answers (`golden.jsonl`); this asks the Rust module the same questions about the same
 //! fixed instance and reports every difference that is not a declared, reasoned deviation.
 //!

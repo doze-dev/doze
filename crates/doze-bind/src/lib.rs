@@ -1,5 +1,4 @@
-//! Where each instance of a stack is reached, decided by the core and told to the module (doze
-//! `docs/design/next/module-names.md`, agreed 2026-11-07).
+//! Where each instance of a stack is reached, decided by the core and told to the module.
 //!
 //! A module describes its listeners (this port is TCP, that one HTTP, these host shapes go to that port); doze decides
 //! where they end up. Two halves, kept apart on purpose:
@@ -14,6 +13,7 @@
 //!   the grant each module is told. Dropping the result gives everything back.
 
 mod apply;
+pub mod localhost;
 mod plan;
 
 pub use apply::{Bound, BoundInstance, BoundListener, Error, bind};

@@ -1,5 +1,5 @@
 //! A container block against the scripted engine (`doze-containers-client`'s fake): what is asked for at `up`, in
-//! what order, and what is left alone. The real engine is the proof script's (docs/port/containers/stack-block.md).
+//! what order, and what is left alone. The real engine is `just shared-proof`'s.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use super::engine::{Prepared, ensure};
@@ -299,7 +299,7 @@ fn a_container_from_an_older_block_is_made_again_and_its_volume_kept() {
 }
 
 #[test]
-fn no_engine_is_said_with_where_it_was_looked_for() {
+fn no_engine_is_said_with_how_to_have_one() {
     let s = Scratch::new("none");
     let w = want(&s.0, BLOCK);
     let at = s.0.join("run").join("engine.sock");
@@ -311,9 +311,8 @@ fn no_engine_is_said_with_where_it_was_looked_for() {
         &Default::default(),
     )
     .unwrap_err();
-    assert!(e.contains(&at.display().to_string()), "{e}");
     assert!(
-        e.contains("no containers engine answers") && e.contains("doze containers install"),
+        e.contains("which isn't installed yet") && e.contains("doze containers install"),
         "{e}"
     );
 }

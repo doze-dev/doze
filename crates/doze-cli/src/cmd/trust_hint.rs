@@ -23,7 +23,7 @@ fn web_names(cfg: &Config) -> bool {
 }
 
 /// One line when the stack would have names and has none here, as the machine was not set up for them: where everything is
-/// instead, and the command. None for `names = false` and `DOZE_ZONE=off`, which somebody chose, for a stack with nothing
+/// instead, and the command. `up` says it once for a project, `doze doctor` always. None for `names = false` and `DOZE_ZONE=off`, which somebody chose, for a stack with nothing
 /// to reach, and where there is no set-up to run.
 fn unnamed_line(cfg: &Config, p: Paint) -> Option<String> {
     let missing = cfg.defaults.unnamed == Some(doze_config::model::Unnamed::NotSetUp);
@@ -39,9 +39,27 @@ fn unnamed_line(cfg: &Config, p: Paint) -> Option<String> {
     ))
 }
 
-/// What `status` says under its table of names and https here: at most one line.
+/// What `status` says under its table of https here: at most one line. That there are no names, `up` said.
 pub(crate) fn status_line(cfg: &Config, home: &Path, p: Paint) -> Option<String> {
-    unnamed_line(cfg, p).or_else(|| https_line(cfg, home, p))
+    match cfg.defaults.unnamed {
+        Some(_) => None,
+        None => https_line(cfg, home, p),
+    }
+}
+
+/// [`lines`] for a person to read now: what is said once for a project is noted as said.
+pub(crate) fn once(cfg: &Config, p: Paint) -> Vec<String> {
+    let dir = Path::new(&cfg.data_dir);
+    let unnamed = cfg.defaults.unnamed.is_some();
+    if unnamed && doze_projects::names_told::told(dir) {
+        return Vec::new();
+    }
+    let lines = lines(cfg, p);
+    if unnamed && !lines.is_empty() {
+        // Not noted, it is said again.
+        let _ = doze_projects::update(dir, doze_projects::names_told::note);
+    }
+    lines
 }
 
 /// One line when the stack has web names and this machine does not trust https for them yet: none otherwise, and none
@@ -73,7 +91,7 @@ fn https_line(cfg: &Config, home: &Path, p: Paint) -> Option<String> {
 }
 
 /// The hint's lines, for stdout.
-pub(crate) fn lines(cfg: &Config, p: Paint) -> Vec<String> {
+fn lines(cfg: &Config, p: Paint) -> Vec<String> {
     // Without names here an app's domains are not served either: the one line says what to do for both.
     if cfg.defaults.unnamed.is_some() {
         return unnamed_line(cfg, p).into_iter().collect();

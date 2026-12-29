@@ -1,4 +1,4 @@
-// The Go doze's own words, for the Rust crate doze-display to match byte for byte (docs/port/app/PLAN.md, step 0.4):
+// The Go doze's own words, for the Rust crate doze-display to match byte for byte:
 // every exported function of internal/display, run over a generated set of inputs, written as one JSON object per
 // line. The Rust test crates/doze-display/tests/oracle reads the inputs back, says the same things, and compares.
 //

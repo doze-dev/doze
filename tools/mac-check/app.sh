@@ -36,18 +36,20 @@ cargo clippy -p doze-os --features ui --all-targets -- -D warnings
 cargo test -p doze-app --features capture
 if [ "${1:-}" = lint ]; then exit 0; fi
 
-# The binary at most 22,400,000 B (owner's ceiling 30 MB, 2026-12-11), and at most 760 packages with the CLI, its live
-# view and the core inside. The release-app build has no capture.
+# The binary at most 22,500,000 B, and at most 760 packages with the CLI, its live view and the core inside. It may grow to
+# 30 MB, for features (docs/size.md); raise the line here and say why. It is 22,404,512 B with what a first hour with doze asked
+# for: a moved folder's data, ports another program has, what a killed daemon left, an image's progress. No new library.
+# The release-app build has no capture.
 step "the app's weight line"
 cargo build --profile release-app -p doze-app
 size=$(stat -f %z "$target/release-app/doze-app")
 crates=$(cargo tree -p doze-app --prefix none --edges normal --target aarch64-apple-darwin | sort -u | wc -l | tr -d ' ')
 echo "doze-app: $size bytes, $crates packages"
-[ "$size" -le 22400000 ] || { echo "doze-app over its line, 22,400,000 B (docs/port/weight/2026-12-28-data-safe.md; ceiling 30 MB)"; exit 1; }
-[ "$crates" -le 760 ] || { echo "doze-app over 760 packages (docs/port/weight/2026-12-11-app-ceiling-30mb.md)"; exit 1; }
+[ "$size" -le 22500000 ] || { echo "doze-app over its line, 22,500,000 B (docs/size.md; ceiling 30 MB)"; exit 1; }
+[ "$crates" -le 760 ] || { echo "doze-app over 760 packages (docs/size.md)"; exit 1; }
 
 step "Doze.app, and the containers engine inside it"
-# Never the owner's identity or notary key: this bundle is thrown away.
+# Never a maintainer's identity or notary key: this bundle is thrown away.
 unset DOZE_SIGN_ID NOTARY_KEY_PATH NOTARY_KEY_ID NOTARY_ISSUER_ID
 cargo xtask app-bundle --no-build --id dev.doze.app.maccheck --no-scheme --version 0.0.1 --engine-pin --out "$tmp"
 plutil -p "$tmp/Doze.app/Contents/Info.plist"
@@ -107,7 +109,7 @@ for over in bell alerts away; do "$app" shot --fixture crash --screen tiles --ov
 "$app" shot --synth 2000 --screen grid --at 3000,20000 --out "$shots"/grid-2k-scrolled.png
 
 # A window left alone draws only when a word to the minute changes (at most 2 frames a minute), a hidden one nothing
-# (each frame keeps ~150 MB of GPU memory; docs/port/weight/2026-11-21-live-idle-window.md), and every run here keeps
+# (each frame keeps ~150 MB of GPU memory; docs/size.md), and every run here keeps
 # its hands off the person's input (crate::handsoff: exit 3 if the window took the focus).
 step "an idle window draws (almost) nothing"
 "$app" bench --fixture market --idle 15 --closed 1 --check --per-minute 2

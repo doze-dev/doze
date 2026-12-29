@@ -71,6 +71,20 @@ pub(crate) fn print(body: &Body<'_>, ctx: &Context<'_>) -> String {
     out
 }
 
+/// The nested blocks with a name of their own (`bucket "receipts"`), each as `bucket receipts`, in order: what a module makes
+/// for the block.
+pub(crate) fn named_blocks(body: &Body<'_>) -> Vec<String> {
+    let blocks = body
+        .syntax_parts()
+        .into_iter()
+        .flat_map(|(b, _)| b.blocks());
+    let named = blocks.filter(|b| !b.labels.is_empty()).map(|b| {
+        let labels: Vec<&str> = b.labels.iter().map(|l| l.as_str()).collect();
+        format!("{} {}", b.ident.as_str(), labels.join(" "))
+    });
+    named.collect()
+}
+
 fn print_into(
     out: &mut String,
     syntax: &Syntax,

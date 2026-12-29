@@ -1,5 +1,5 @@
 //! The desktop app's native surface, which GPUI does not draw: the menu-bar item (a status item with its menu) and the
-//! Dock badge (docs/port/app/PLAN.md §2.1 rows 1 and 5, §3 item 16). Behind the `ui` feature, so only the app links
+//! Dock badge. Behind the `ui` feature, so only the app links
 //! AppKit.
 //!
 //! macOS goes through objc2 (`NSStatusItem`, `NSMenu`, `NSDockTile`); each `unsafe` call is one Objective-C message

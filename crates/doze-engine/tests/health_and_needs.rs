@@ -1,4 +1,4 @@
-//! The health prober's records (W11, audit M7) and a `Lazy` need's wiring before it ever ran (W3, audit M8).
+//! The health prober's records and a `Lazy` need's wiring before it ever ran.
 
 mod common;
 

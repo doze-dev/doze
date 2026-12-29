@@ -1,4 +1,4 @@
-//! The Containers tab's Filter and its keys (storyboard app-06): the rows a typed filter leaves, by the stack List
+//! The Containers tab's Filter and its keys: the rows a typed filter leaves, by the stack List
 //! view's rule (a row's name, why it stands as it does, and its address) and the two things a container row has
 //! that a service row has not (its image and its group); and the row the arrows move to.
 

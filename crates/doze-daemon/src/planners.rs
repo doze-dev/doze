@@ -1,7 +1,7 @@
 //! What runs a module instance: the engine's [`ModuleInstance`] over the catalog's pool, given the instance as its
 //! module sees it (its block as the protocol's value tree, its granted main listener).
 //!
-//! The main listener's backend (PLAN.md D13) is a socket file in the instance's run folder, named as the module's
+//! The main listener's backend is a socket file in the instance's run folder, named as the module's
 //! manifest names it (`backend_socket`, `{port}` filled in), where the system has sockets and the engine can listen on
 //! one and the path fits a socket address; a loopback port chosen when the daemon starts otherwise. The daemon's front ([`crate::front`]) forwards the
 //! declared address to it, waking it first.
@@ -16,7 +16,7 @@ use doze_module_proto::network::MAIN;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-/// What doze grants an instance it fronts (D2): its name in the zone (empty with names off) and each listener as the
+/// What doze grants an instance it fronts: its name in the zone (empty with names off) and each listener as the
 /// zone placed it, with where its engine listens.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Grant {

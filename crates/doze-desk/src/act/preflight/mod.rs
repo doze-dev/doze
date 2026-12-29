@@ -70,12 +70,11 @@ pub enum FixKind {
     Remove,
 }
 
-/// A way out, and how its button reads.
+/// A way out, and how its button reads. None is the one that ⏎ takes: some end a program that is somebody else's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fix {
     pub label: String,
     pub kind: FixKind,
-    pub primary: bool,
 }
 
 /// What was looked at before the checks.
@@ -148,7 +147,6 @@ fn edit(path: &Path) -> Fix {
     Fix {
         label: format!("Edit {name}"),
         kind: FixKind::Edit(path.display().to_string()),
-        primary: false,
     }
 }
 
@@ -175,7 +173,6 @@ pub fn preflight(
             vec![Fix {
                 label: "Remove…".into(),
                 kind: FixKind::Remove,
-                primary: false,
             }],
         );
         c.detail = format!("{shown} was moved or deleted; nothing can start from it");
@@ -242,7 +239,6 @@ fn ports_checks(p: &mut Preflight, set: &Starting<'_>, dir: &Path, looked: &Look
                 w.push(Fix {
                     label: format!("Up without {n}"),
                     kind: FixKind::Without(n.to_owned()),
-                    primary: false,
                 });
             }
             w.push(edit(&conf));
@@ -280,7 +276,6 @@ fn ports_checks(p: &mut Preflight, set: &Starting<'_>, dir: &Path, looked: &Look
                 fixes.push(Fix {
                     label: format!("Stop pid {}, then Up", h.pid),
                     kind: FixKind::Stop(h.pid),
-                    primary: true,
                 });
                 without(&mut fixes);
                 let note = format!(
@@ -314,7 +309,6 @@ fn domains_check(p: &mut Preflight, name: &str, set: &Starting<'_>, looked: &Loo
             vec![Fix {
                 label: "Set up (one password)".into(),
                 kind: FixKind::Repair,
-                primary: false,
             }]
         } else {
             Vec::new()

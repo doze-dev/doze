@@ -11,7 +11,7 @@
 //!
 //! A call is drawn in the cards' frame colours ([`Ink`]), a touch thinner than the Go map's, with a small head; the
 //! focus card's (selected, else hovered or framed) are drawn again on top, stronger, at every level, while a selection
-//! steps the rest back (the owner, 2026-12-14: the arrows, in the accent, were bolder than the cards). A call into a
+//! steps the rest back (the arrows, in the accent, were bolder than the cards). A call into a
 //! card that is asleep is dashed, as the card's frame is, and turns solid as the card lifts awake.
 //!
 //! A map by named region (past sixty cards) draws its frames under everything; at rest its calls are on demand: those

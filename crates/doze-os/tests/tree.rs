@@ -109,7 +109,7 @@ async fn an_engine_goes_with_its_host_where_the_os_allows() {
     }
 }
 
-/// Audit 2, minor 1: a leader that exited and left a child in its tree. Dropping the tree, or waiting for it, takes the
+/// A leader that exited and left a child in its tree. Dropping the tree, or waiting for it, takes the
 /// child too: the group is signalled before the leader is reaped (its unreaped exit keeps the group id ours).
 #[tokio::test(flavor = "current_thread")]
 async fn what_an_exited_leader_left_goes_on_drop_and_on_wait() {
@@ -147,7 +147,7 @@ async fn what_an_exited_leader_left_goes_on_drop_and_on_wait() {
     }
 }
 
-/// Audit 2, minor 6: a tree spawned from a thread that then exits (a blocking thread gone idle) keeps running. On Linux
+/// A tree spawned from a thread that then exits (a blocking thread gone idle) keeps running. On Linux
 /// the parent-death signal follows the forking thread, so doze-os forks every tree from one lasting thread.
 #[test]
 fn a_tree_outlives_the_thread_that_asked_for_it() {

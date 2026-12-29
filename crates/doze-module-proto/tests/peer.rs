@@ -1,4 +1,5 @@
-//! The peer against itself over a real (in-process) doze-os channel: one test per promise of protocol.md.
+//! The peer against itself over a real (in-process) doze-os channel: one test per promise of the protocol
+//! (docs/modules.md).
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

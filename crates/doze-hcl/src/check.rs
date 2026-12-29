@@ -4,7 +4,7 @@
 //! with Go's range and summary, so a refused file reads the same as in Go.
 //!
 //! hcl-edit still builds the tree; it is asked only once this pass finds nothing wrong, so it
-//! never sees broken nesting (its slow path on that is catalogue S6).
+//! never sees broken nesting.
 
 mod body;
 mod cons;
@@ -66,7 +66,7 @@ pub(crate) struct Parser<'a> {
     depth: usize,
 }
 
-/// Deeper than any real file; Go has no limit, and hcl-edit stops at 64 levels (catalogue S5).
+/// Deeper than any real file; Go has no limit, and hcl-edit stops at 64 levels.
 const MAX_DEPTH: usize = 128;
 
 impl<'a> Parser<'a> {

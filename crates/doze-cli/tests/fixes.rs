@@ -1,4 +1,4 @@
-//! Rule 4, every error says what to do next (Beyond Go B4): each error a transcript shows, with whatever further
+//! Rule 4, every error says what to do next: each error a transcript shows, with whatever further
 //! problems of the same pass are drawn under it, ends in a `fix:` line.
 #![allow(
     clippy::unwrap_used,

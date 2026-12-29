@@ -404,7 +404,7 @@ fn a_fresh_macs_facts_have_no_button() {
         said(
             "Find the containers engine",
             State::Failed,
-            "no containers engine runs on this Mac; Doze does not install one yet",
+            crate::containers::first_run::NO_ENGINE,
         ),
         said(
             "See where docker points",

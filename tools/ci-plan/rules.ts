@@ -33,11 +33,10 @@ export const SCOPED: { path: RegExp; jobs: string[]; why: string }[] = [
 
 /** Paths no build, test or check reads: docs, notes, other languages' tools CI does not run. */
 export const INERT: RegExp[] = [
-  /^docs\/(?!containers\/docker\.md$)/, // the Docker table is read by doze-containers-view's test
+  /^docs\/(?!docker\.md$)/, // the Docker table is read by doze-containers-view's test
   /^[^/]+\.md$/, // README.md, LICENSE-like notes at the root
   /^LICENSE$/,
   /^NOTICE$/,
-  /^spikes\//,
   /^packaging\/(?!containers-engine\.pin$|darwin\/engine-smoke\.sh$)/, // read by the release workflows only (the engine pin is read by doze-cli)
   /^\.gitignore$/,
   /^justfile$/, // a person's shortcuts; CI never runs `just`
@@ -56,7 +55,7 @@ export const EXTRA: { path: RegExp; members: string[]; why: string }[] = [
   { path: /^tools\/names-oracle\//, members: ["doze-names"], why: "the names oracle" },
   { path: /^tools\/doze-oracle\//, members: ["doze-journal", "doze-projects"], why: "the Go doze oracle" },
   { path: /^\.github\/workflows\/release\.yml$/, members: ["doze-cli", "doze-desk"], why: "both include_str! the release workflow" },
-  { path: /^docs\/containers\/docker\.md$/, members: ["doze-containers-view"], why: "its matrix test include_str!s the docs' Docker table, which must say the same rows" },
+  { path: /^docs\/docker\.md$/, members: ["doze-containers-view"], why: "its matrix test include_str!s the docs' Docker table, which must say the same rows" },
   { path: /^packaging\/containers-engine\.pin$/, members: ["doze-cli", "xtask"], why: "doze-cli include_str!s the engine release it is pinned to; xtask's engine-pin reads it" },
   { path: /^crates\/[^/]+\/testdata\//, members: ["doze-config"], why: "doze-config's no_local_paths reads every crate's testdata" },
   { path: /^apps\/doze-app\/fixtures\//, members: ["doze-desk"], why: "doze-desk's console tests read the app's fixtures" },

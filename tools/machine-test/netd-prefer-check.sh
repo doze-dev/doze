@@ -184,7 +184,7 @@ else
   say "  (using $D)"
 fi
 # macOS assesses a newly built program at its first launch (about 3 s on 2026-12-05). Run it once here, so the first
-# timed netd start measures netd, not that scan (the owner's run: first start 3026 ms; every later one about 170 ms).
+# timed netd start measures netd, not that scan (one run: first start 3026 ms; every later one about 170 ms).
 if [ $DRY = 0 ]; then
   t0=$(date +%s)
   "$D" version >/dev/null 2>&1 || { fail "$D does not run"; exit 1; }

@@ -1,4 +1,4 @@
-//! `doze-app bench --logs`: the logs viewer under load (PLAN.md §6). It opens All logs on a fixture stack, fills the
+//! `doze-app bench --logs`: the logs viewer under load. It opens All logs on a fixture stack, fills the
 //! ring with 100,000 lines through the fixture daemon (the same socket, hub and fold a daemon's lines take), then:
 //!
 //! - scrolls for five seconds, jumping about a thousand rows a frame across the whole list (so no row is ever drawn

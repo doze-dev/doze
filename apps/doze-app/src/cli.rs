@@ -103,13 +103,13 @@ pub(crate) struct Shot {
     /// A console tab: its focused table ordered by column N (`N`, or `N:down`).
     pub(crate) sort: Option<String>,
     pub(crate) find_mode: bool,
-    /// Something done before the shot (M2): a dialog asked for, a stack action started, a folder opened.
+    /// Something done before the shot: a dialog asked for, a stack action started, a folder opened.
     pub(crate) act: Option<String>,
     /// ⌘K's box, its scope (`stack` or `stack/service`), and ⏎ on the row highlighted.
     pub(crate) query: Option<String>,
     pub(crate) scope: Option<String>,
     pub(crate) enter: bool,
-    /// Needs you's surface over the page: `bell`, `alerts`, `away`; or `note`, a notification said in the app (M3);
+    /// Needs you's surface over the page: `bell`, `alerts`, `away`; or `note`, a notification said in the app;
     /// on the Containers tab `status=asleep` (or `stopped`, `all`) presses that filter, and `fold=`, `group-menu=`, `stop=`, `stop-all=`
     /// and `start-all=` act on a group or a row (`shotover::group`), and `setting=LABEL` opens the Engine page's sheet
     /// for one setting (`shotover::setting`).

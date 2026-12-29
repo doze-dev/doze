@@ -1,40 +1,29 @@
-# When the Mac restarts, shuts down or logs you out
+# When the computer restarts
 
-## With the Doze app running
+## With the Doze app open
 
-The app has macOS wait while your stacks stop. A small window says what it waits for. You need not do anything, and it ends
-by itself:
+The app makes macOS wait while the projects stop, at a restart, a shutdown and a log-out. A small window says what it
+waits for. In this order:
 
-1. every running stack stops, as `doze down` stops it: what was awake is written down, then apps stop before the databases
-   they use, each with the time it declares (`stop_timeout`);
-2. the containers that projects share stop;
-3. the containers engine goes to sleep, which writes to the disk what is still in its memory. A container you started
-   yourself sleeps, and wakes at its next connection.
+1. every running project stops, as with `doze down`. What was awake is written down;
+2. the shared containers stop;
+3. the container engine goes to sleep, which writes what is still in its memory to the disk.
 
-All of it has 40 seconds, because macOS gives up on a shutdown after 45. What has not stopped by then gets what macOS gives
-every program: it is asked to end, and killed about 3 seconds later. macOS does not wait for the app when you press the
-power button for long, when the battery is empty, or with `sudo reboot`.
+All of it may take 40 seconds, because macOS gives up after 45. What has not stopped by then is killed about three
+seconds later. macOS does not wait after a long press of the power button, with an empty battery, or with
+`sudo reboot`.
 
-An ordinary Quit of the app is something else: your stacks keep running.
+Quitting the app is something else. Your projects go on running.
 
-## With the command line alone
+## With the command alone
 
-Nothing makes macOS wait. At a log-out the stacks may go on running; do not count on it. At a restart or a shutdown everything is asked to stop at the
-same moment and is killed about 3 seconds later, whatever `stop_timeout` says. A database that is cut off keeps what it had
-committed, and recovers at its next start, as after a crash; an app that saves something as it stops may not get to it.
-
-So before a restart, run this in the folder of each stack:
-
-```console
-$ doze down
-```
+Nothing makes macOS wait. Everything is asked to stop at the same moment and killed about three seconds later,
+whatever `stop_timeout` says. A database keeps what it had committed and recovers at its next start, as after a crash.
+An app that saves something as it stops may not get to it. So run `doze down` in each project first.
 
 ## Afterwards
 
-No stack starts by itself. In the app, switch it on; or run this in its folder:
+No project starts by itself. Switch it on in the app, or run `doze up --last` in its folder. Both start what ran
+before.
 
-```console
-$ doze up --last
-```
-
-Both start what ran last time. The data is where it was.
+The code is `crates/doze-desk/src/power_off` and `apps/doze-app/src/power_off.rs`.

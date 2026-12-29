@@ -1,4 +1,4 @@
-//! The daemon's front (core plan D2): for each instance doze sits in front of, a listener on every port it has, where
+//! The daemon's front: for each instance doze sits in front of, a listener on every port it has, where
 //! [`crate::names`] put it (its own address, or 127.0.0.1). A connection wakes the instance (and so what it needs),
 //! is counted as a holder while it lasts, and is spliced to wherever the engine says the instance is reached: its
 //! main listener to the engine's endpoint, another listener (a console, a schema registry) to the backend its module
@@ -36,7 +36,7 @@ pub struct Fronted {
     /// doze.hcl fixes a 127.0.0.1 port for it: an app's or a service's `port` (`localhost:3000`, from habit), a
     /// container's `host_port`. With an address of its own it is then also on 127.0.0.1 at that port, when nothing
     /// else has it. A container without `host_port` is reached by its name only: a stack never takes a 127.0.0.1 port
-    /// its doze.hcl did not ask for, so which stack starts first decides nothing (docs/containers/addresses.md). A
+    /// its doze.hcl did not ask for, so which stack starts first decides nothing (docs/addresses.md). A
     /// shared container's is the port that projects were told while there were no names. By listener: a container's
     /// `port` blocks may each have one.
     pub localhost: BTreeMap<String, u16>,
@@ -230,19 +230,18 @@ impl Front {
             if l == MAIN {
                 endpoint = b.public.to_string();
             }
-            match b.socket.as_ref().map(tokio_listener) {
-                Some(Ok(t)) => tasks.push(self.accept(&f.name, To::of(f, l, b), t)),
-                Some(Err(e)) => crate::say::say(format_args!("front {}: {l}: {e}", f.name)),
-                None => {}
+            let (six, six_udp) = &b.beside;
+            for s in b.socket.iter().chain(six) {
+                match tokio_listener(s) {
+                    Ok(t) => tasks.push(self.accept(&f.name, To::of(f, l, b), t)),
+                    Err(e) => crate::say::say(format_args!("front {}: {l}: {e}", f.name)),
+                }
             }
-            match b
-                .udp
-                .as_ref()
-                .map(|u| crate::front_udp::serve(&self.shared, &f.name, l, u))
-            {
-                Some(Ok(t)) => tasks.push(t),
-                Some(Err(e)) => crate::say::say(format_args!("front {}: {l} (UDP): {e}", f.name)),
-                None => {}
+            for s in b.udp.iter().chain(six_udp) {
+                match crate::front_udp::serve(&self.shared, &f.name, l, s) {
+                    Ok(t) => tasks.push(t),
+                    Err(e) => crate::say::say(format_args!("front {}: {l} (UDP): {e}", f.name)),
+                }
             }
         }
         let (localhost, name_only) = self.beside_names(f, inst, &mut tasks);
@@ -286,7 +285,7 @@ impl Front {
                     tasks.extend(also);
                     localhost.insert(listener.clone(), local.to_string());
                 }
-                Err(_) => {
+                Err((_, at)) => {
                     let main = listener == MAIN;
                     name_only |= main;
                     let which = match main {
@@ -294,7 +293,7 @@ impl Front {
                         false => format!("{}: port {listener:?}", f.name),
                     };
                     crate::say::say(format_args!(
-                        "{which}: {local} is taken, so it is reachable by name only"
+                        "{which}: {at} is taken, so it is reachable by name only"
                     ));
                 }
             }
@@ -302,34 +301,45 @@ impl Front {
         (localhost, name_only)
     }
 
-    /// Clients of a listener of an instance taken at `local` too.
+    /// Clients of a listener of an instance taken at `local` too, and at `::1` beside it: both, or neither, with the one that
+    /// could not be had.
     fn on_loopback(
         &self,
         (name, listener): (&str, &str),
         carries: Transport,
         local: SocketAddr,
-    ) -> std::io::Result<Vec<JoinHandle<()>>> {
+    ) -> Result<Vec<JoinHandle<()>>, (std::io::Error, SocketAddr)> {
+        let port = local.port();
+        let here = |e| (e, local);
+        let beside = |e| (e, doze_bind::localhost::beside(port));
         let tcp = match carries.tcp() {
             true if self.zone.front_door_takes(local.port()) => {
-                return Err(std::io::ErrorKind::AddrInUse.into());
+                return Err(here(std::io::ErrorKind::AddrInUse.into()));
             }
-            true => Some(std::net::TcpListener::bind(local)?),
-            false => None,
+            true => (
+                Some(std::net::TcpListener::bind(local).map_err(here)?),
+                doze_bind::localhost::tcp(port).map_err(beside)?,
+            ),
+            false => (None, None),
         };
         let udp = match carries.udp() {
-            true => Some(std::net::UdpSocket::bind(local)?),
-            false => None,
+            true => (
+                Some(std::net::UdpSocket::bind(local).map_err(here)?),
+                doze_bind::localhost::udp(port).map_err(beside)?,
+            ),
+            false => (None, None),
         };
         let mut tasks = Vec::new();
-        if let Some(l) = &tcp {
-            tasks.push(self.accept(name, To::Listener(listener.into()), tokio_listener(l)?));
+        for l in tcp.0.iter().chain(&tcp.1) {
+            let l = tokio_listener(l).map_err(here)?;
+            tasks.push(self.accept(name, To::Listener(listener.into()), l));
         }
-        if let Some(s) = &udp {
+        for s in udp.0.iter().chain(&udp.1) {
             match crate::front_udp::serve(&self.shared, name, listener, s) {
                 Ok(t) => tasks.push(t),
                 Err(e) => {
                     tasks.iter().for_each(JoinHandle::abort);
-                    return Err(e);
+                    return Err(here(e));
                 }
             }
         }
@@ -344,7 +354,8 @@ impl Front {
         port: u16,
     ) -> std::io::Result<()> {
         let local = SocketAddr::from((doze_bind::LOOPBACK, port));
-        let also = self.on_loopback((name, listener), carries, local)?;
+        let also = self.on_loopback((name, listener), carries, local);
+        let also = also.map_err(|(e, _)| e)?;
         let mut open = crate::lock(&self.open);
         let Some(o) = open.get_mut(name) else {
             also.iter().for_each(JoinHandle::abort);

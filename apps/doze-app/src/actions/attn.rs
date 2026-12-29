@@ -1,4 +1,4 @@
-//! The rows of ⌘K, Needs you, the tabs and the way back (M2 steps 2.3, 2.4, 2.7): Go's keys for them (PLAN.md §2.10),
+//! The rows of ⌘K, Needs you, the tabs and the way back: Go's keys for them,
 //! and the intents ⌘K and Needs you hand to the verbs (`Verb`, `StackVerb`), whose handlers are the verbs' step.
 
 use gpui::{Action, actions};
@@ -31,7 +31,7 @@ actions!(
         AboutDoze,
         /// The docs, in the browser.
         OpenDocs,
-        /// Settings › About, asking for a new version now (M3).
+        /// Settings › About, asking for a new version now.
         CheckUpdates,
         HideDoze,
         HideOthers,

@@ -1,6 +1,6 @@
 //! Why a doze.hcl does not load: Go's `diagError` and `posErr` (diagnostics, deduplicated, with
 //! doze's fix hints) or a refusal without a position. The text is Go's, word for word; the CLI
-//! restyles it when it renders (plan item O6).
+//! restyles it when it renders.
 
 use doze_hcl::diag::{Diagnostic, Diagnostics, Range};
 use std::collections::HashSet;
@@ -140,7 +140,7 @@ impl Error {
 
 /// Go's `diagError`: deduplicated, with the fix hints, rendered as hcl's text writer does.
 pub fn diag_error(src: &dyn Sources, diags: Diagnostics) -> Error {
-    let diags = add_fix_hints(dedupe(diags));
+    let diags = add_fix_hints(open_quote(dedupe(diags)));
     let mut body = String::new();
     for d in diags.iter() {
         let file = d.file.as_deref().unwrap_or("");
@@ -176,6 +176,32 @@ fn dedupe(diags: Diagnostics) -> Diagnostics {
     )
 }
 
+/// A `"` that is not closed makes every line after it a mistake of its own, and one more of the text that ends nowhere: only
+/// the first is one that a person can mend.
+fn open_quote(mut diags: Diagnostics) -> Diagnostics {
+    let first = diags.0.iter().position(|d| d.summary == SPLIT_TEXT);
+    let Some(first) = first else {
+        return diags;
+    };
+    let byte = |d: &Diagnostic| d.subject.map_or(0, |at| at.start.byte);
+    let Some((file, at)) = diags.0.get(first).map(|d| (d.file.clone(), byte(d))) else {
+        return diags;
+    };
+    let mut open = false;
+    diags.0.retain(|d| {
+        let it = d.summary == SPLIT_TEXT && d.file == file && !open;
+        open |= it;
+        it || d.file != file || byte(d) < at
+    });
+    if let Some(d) = diags.0.iter_mut().find(|d| d.summary == SPLIT_TEXT) {
+        d.summary = "A text is not closed".to_owned();
+        d.detail = "There is no \" at the end of the text on this line. A text of several lines is written with \\n, or as <<EOT … EOT.".to_owned();
+    }
+    diags
+}
+
+const SPLIT_TEXT: &str = "Invalid multi-line string";
+
 const SINGLE_LINE_HINT: &str = "\n\nHCL single-line blocks take exactly one argument; put each on its own line instead:\n    restart {\n      policy      = \"on_failure\"\n      max_retries = 5\n    }";
 
 /// Go's `addFixHints` for the single-line block mistake. (The "Unsupported attribute" hint needs the
@@ -201,20 +227,4 @@ pub fn nearest(s: &str, candidates: &[String]) -> Option<String> {
     best.filter(|(_, d)| *d <= 3).map(|(c, _)| c.clone())
 }
 
-/// The edit distance between two strings, by runes (agext/levenshtein with default costs).
-pub fn levenshtein(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
-    let mut prev: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.chars().enumerate() {
-        let mut cur = Vec::with_capacity(b.len() + 1);
-        cur.push(i + 1);
-        for (j, cb) in b.iter().enumerate() {
-            let sub = prev.get(j).copied().unwrap_or(0) + usize::from(ca != *cb);
-            let del = prev.get(j + 1).copied().unwrap_or(0) + 1;
-            let ins = cur.last().copied().unwrap_or(0) + 1;
-            cur.push(sub.min(del).min(ins));
-        }
-        prev = cur;
-    }
-    prev.last().copied().unwrap_or(0)
-}
+pub use doze_hcl::near::distance as levenshtein;

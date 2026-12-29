@@ -28,7 +28,7 @@ regex = { version = "1", default-features = false, features = ["std", "unicode-c
 sha2 = "0.11"
 doze-control = { path = "../doze-control" }
 doze-engine = { path = "../doze-engine" }
-# The module catalog: builds found through F1 (a `__fetch` child, doze.lock), run in the module pool.
+# The module catalog: builds found through doze-fetch (a `__fetch` child, doze.lock), run in the module pool.
 doze-fetch = { path = "../doze-fetch" }
 doze-hcl = { path = "../doze-hcl" }
 doze-module-host = { path = "../doze-module-host" }
@@ -41,7 +41,7 @@ doze-names = { path = "../doze-names", features = ["setup"] }
 # shares.json, written whole and flushed before anything in it is given out.
 doze-fs = { path = "../doze-fs" }
 serde = { version = "1", features = ["derive"] }
-# Where each instance is reached: its name, its listeners, its routes and its grant (D2).
+# Where each instance is reached: its name, its listeners, its routes and its grant.
 doze-bind = { path = "../doze-bind" }
 doze-os = { path = "../doze-os" }
 # The state folder an older doze named another way, adopted at start (#186).

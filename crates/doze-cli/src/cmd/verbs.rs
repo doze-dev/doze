@@ -141,7 +141,12 @@ pub(crate) fn timed_under(
         if let Err(stop) = asked {
             ready.stop();
             let d = r.stopped(name, &stop);
-            let d = match not_tried(targets.get(at + 1..).unwrap_or_default()) {
+            let rest = targets.get(at + 1..).unwrap_or_default();
+            let (d, rest) = match verb {
+                Verb::Up => unreachable_too(ask.conn.snapshot().ok(), d, rest),
+                _ => (d, rest.to_vec()),
+            };
+            let d = match not_tried(&rest) {
                 Some(rest) => d.note(rest),
                 None => d,
             };
@@ -156,6 +161,22 @@ pub(crate) fn timed_under(
     }
     ready.stop();
     Ok(Done::ok(View::Verbs(r)))
+}
+
+/// `d` with each of `rest` whose address something else has too, so that all are mended at once; and the others.
+fn unreachable_too(
+    snap: Option<Snapshot>,
+    d: Diagnostic,
+    rest: &[String],
+) -> (Diagnostic, Vec<String>) {
+    let all = snap.map(|s| s.instances).unwrap_or_default();
+    let why = |name: &String| {
+        let v = all.iter().find(|v| v.name == *name)?;
+        (!v.unreachable.is_empty()).then(|| format!("{name}: {}", v.unreachable))
+    };
+    let d = rest.iter().filter_map(why).fold(d, Diagnostic::note);
+    let others = rest.iter().filter(|n| why(n).is_none());
+    (d, others.cloned().collect())
 }
 
 /// What a run that stopped at a failure did not get to: `gateway and web were not tried`.
@@ -329,7 +350,35 @@ impl Looked {
 
 #[cfg(test)]
 mod tests {
-    use super::not_tried;
+    use super::{not_tried, unreachable_too};
+    use crate::diag::{Diagnostic, ids};
+    use doze_control::{InstanceView, Snapshot};
+
+    #[test]
+    fn every_taken_port_is_said_with_the_first_failure() {
+        let v = |name: &str, unreachable: &str| InstanceView {
+            name: name.into(),
+            unreachable: unreachable.into(),
+            ..InstanceView::default()
+        };
+        let snap = Snapshot {
+            instances: vec![
+                v("cache", "127.0.0.1:6379 is held by node (pid 7)"),
+                v("web", ""),
+            ],
+            ..Snapshot::default()
+        };
+        let rest = ["cache".to_owned(), "web".to_owned()];
+        let d = || Diagnostic::new(ids::DAEMON_REFUSED, "notes: 127.0.0.1:8080 is held by x");
+        let (said, others) = unreachable_too(Some(snap), d(), &rest);
+        assert_eq!(
+            said.notes,
+            ["cache: 127.0.0.1:6379 is held by node (pid 7)"]
+        );
+        assert_eq!(others, ["web"]);
+        // A daemon that does not answer any more.
+        assert_eq!(unreachable_too(None, d(), &rest).1, rest);
+    }
 
     #[test]
     fn a_run_that_stops_says_what_it_did_not_get_to() {

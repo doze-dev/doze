@@ -1,4 +1,4 @@
-//! When the app says something outside its window (Go `internal/desk/notify`, design D8): only for a crash, a service
+//! When the app says something outside its window (Go `internal/desk/notify`): only for a crash, a service
 //! that gave up, one that did not become ready, a wake stuck for five minutes with two of them quiet, or a failed
 //! task; once per episode, and never for what is on screen. A crash's episode is its whole failure streak: a start
 //! that fails again and again, or a process that is up for a moment between crashes, is one note, said again (in
@@ -221,7 +221,7 @@ fn crash(st: &StackView, key: &str, v: &words::Instance, id: &str, now: SystemTi
             v.restart_count
         );
     } else if v.last_error.contains("not become ready") {
-        // The third of D8's three: it started but never answered.
+        // It started but never answered.
         n.title = format!("{} {first} · {}", v.name, st.name);
         n.body = "its logs usually say why".into();
         n.sub = "ready check in doze.hcl".into();

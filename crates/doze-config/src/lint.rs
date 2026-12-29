@@ -54,7 +54,7 @@ pub(crate) fn warnings(
         };
         let n = &t.name;
         out.push(format!(
-            "{}: task {} runs only by doze task {n}: nothing lists it in after; add manual = true to say so, or task.{n} to the after of what needs it",
+            "{}: doze up runs task {}, and nothing waits for it: add manual = true if it is for doze task {n} alone, or task.{n} to the after of what needs it",
             r.def, go_quote(n)
         ));
     }

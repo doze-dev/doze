@@ -91,6 +91,10 @@ names! {
         /// Rust daemon, additive: the stack's `output` blocks as the daemon's config evaluated them
         /// (`Response::outputs`), values and `sensitive` flags both. Wakes nothing.
         Outputs = "outputs",
+        /// Rust daemon, additive: `status`, asked by who is about to use an address. What could not be listened for when the
+        /// stack came up is tried again first, and what doze does not listen for itself is looked at: an address where
+        /// another program answers is not said, with why (`InstanceView::unreachable`). Wakes nothing.
+        Reach = "reach",
         /// Rust daemon, additive: doze.hcl read again for what needs no restart, today each block's `url` (and the
         /// `output`s that read one): what every reader is shown follows, and no instance is stopped or started.
         /// Refused when anything else that the daemon runs with changed, a block's or the stack's.

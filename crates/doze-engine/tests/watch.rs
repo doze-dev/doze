@@ -1,4 +1,4 @@
-//! E2: `watch` restarts a running service when a file it watches changes (Go's `startWatch`), journalled with cause
+//! `watch` restarts a running service when a file it watches changes (Go's `startWatch`), journalled with cause
 //! `watch` naming the path; a stopped service is not watched. What a save does in each state a service can be in is a
 //! table, for one that a task builds and for one that is built by being started.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]

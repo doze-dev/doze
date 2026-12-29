@@ -1,4 +1,4 @@
-//! doze.hcl (core plan phase H4): doze's schema over doze-hcl. It reads a stack's files the way
+//! doze.hcl: doze's schema over doze-hcl. It reads a stack's files the way
 //! Go's `internal/config` does and gives the engine its typed stack, or the diagnostics Go gives,
 //! at Go's positions. The oracle corpus in `testdata/oracle` holds Go's answer for 257 sources.
 //!
@@ -32,6 +32,7 @@ mod foreach;
 mod gohcl;
 pub mod gotime;
 pub mod host;
+pub mod inputs;
 mod instance;
 pub mod kinds;
 mod lint;
@@ -63,6 +64,7 @@ pub mod shares;
 pub mod shown;
 mod spread;
 pub mod stack;
+pub mod stack_line;
 pub mod unseen;
 pub mod unset;
 pub mod url;

@@ -50,6 +50,7 @@ async fn asked(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
 async fn act(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
     let done = match op {
         Op::Status => return status(d).await,
+        Op::Reach => return crate::not_ours::reach(d).await,
         Op::Logs => return logs(d, req).await,
         Op::Up => up(d, &req.db).await,
         Op::Boot | Op::Wake => wake(d, &req.db).await,
@@ -70,13 +71,7 @@ async fn act(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
         Op::Admin => return crate::admin::admin(d, req).await,
         Op::Plan => return plan(d, &req.db).await,
         Op::Lint => return crate::lint::lint(d, &req.input).await,
-        Op::Outputs => {
-            return Response {
-                ok: true,
-                outputs: d.outputs(),
-                ..Response::default()
-            };
-        }
+        Op::Outputs => return crate::not_ours::outputs(d).await,
         Op::Value => return crate::blocks::value(d, req).await,
         Op::Children => return crate::blocks::children(d, req).await,
         Op::Reread => return crate::reread::reread(d).await,
@@ -124,6 +119,7 @@ fn reads(op: Op) -> bool {
     matches!(
         op,
         Op::Status
+            | Op::Reach
             | Op::Logs
             | Op::Resources
             | Op::Data
@@ -162,7 +158,7 @@ pub(crate) fn failed(error: &str, code: &str) -> Response {
     }
 }
 
-async fn status(d: &Daemon) -> Response {
+pub(crate) async fn status(d: &Daemon) -> Response {
     d.look_at_names().await;
     let e = d.engine();
     let mut views = view::snapshot(e, &d.labels(), &d.inner.containers.now(), &d.around());

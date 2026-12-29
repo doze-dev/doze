@@ -1,6 +1,6 @@
 //! `doze doctor`'s port clashes: every stack this machine knows, read from its doze.hcl, and the 127.0.0.1 ports two of
 //! them fix. Such a port goes to whichever stack starts first, and the other's start fails ("address already in use";
-//! market's mailpit after a restart brought post up first). Only fixed ports count, as docs/containers/addresses.md
+//! market's mailpit after a restart brought post up first). Only fixed ports count, as docs/addresses.md
 //! says a stack takes them (doze-config's `ports`).
 
 use crate::config::Loader;

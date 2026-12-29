@@ -1,4 +1,4 @@
-//! Dynamic completions (proposal B5): the shell asks doze itself, as it completes, through clap_complete's
+//! Dynamic completions: the shell asks doze itself, as it completes, through clap_complete's
 //! `COMPLETE=<shell> doze -- <words>` protocol. `doze completion <shell>` prints the small script that registers it,
 //! for bash, zsh, fish and PowerShell (the four the website names).
 //!

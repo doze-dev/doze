@@ -1,4 +1,4 @@
-//! An instance's page (PLAN.md §2.4): the head with the switch and its verbs, the tabs, and under them the overview's
+//! An instance's page: the head with the switch and its verbs, the tabs, and under them the overview's
 //! cards, the logs, a task's runs, a web console's way out, or a module's console tab. What it shows is
 //! `doze_desk::page::instance`, recomputed from the hub only when its stack changed; the meters and the logs stream
 //! for as long as the page is open (the watches it holds), and a module's console too.
@@ -167,7 +167,7 @@ impl InstanceView {
             })
             .unwrap_or_else(|| instance_page(&st, &self.name, None, now, zone()));
         self.dir.clone_from(&st.dir);
-        // A console is a module's alone (the owner's rule): no other kind's page subscribes to one.
+        // A console is a module's alone: no other kind's page subscribes to one.
         let has_console = st
             .instance(&self.name)
             .is_some_and(|v| v.has_console && v.kind == "module");

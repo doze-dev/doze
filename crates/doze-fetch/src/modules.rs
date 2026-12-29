@@ -110,7 +110,7 @@ impl Modules {
         let key = src.to_string();
         let old = lock.modules.get(&key).map(|p| p.version.clone());
         // An upgrade needs the registry: no offline fallback to the cache, which would report a move it did not make
-        // (Go's `Upgrade` returns the index error). The index is fetched once (F1 audit 3, minor 4).
+        // (Go's `Upgrade` returns the index error). The index is fetched once.
         let got = self
             .newest_index(src, Wait::Long)
             .map_err(|f| said(src, &f))?;
@@ -337,7 +337,7 @@ impl Modules {
 
     /// An artifact's address: absolute as published, or relative to the module's folder on the registry base that
     /// served the index (`from`; the first base if none matches).
-    /// A `file://` address is taken only from an index on this machine (F1 audit 3, minor 3).
+    /// A `file://` address is taken only from an index on this machine.
     fn artifact_url(&self, src: &Source, url: &str, from: &str) -> Result<String, String> {
         let served = self.registry.bases.iter().find(|b| b.name() == from);
         let base = served.or(self.registry.bases.first());

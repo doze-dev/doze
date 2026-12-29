@@ -7,6 +7,7 @@
 //! something it needs, that is said with the lines, and on stderr by `-f`: a first start is most of the time that.
 
 use crate::cli::args::Logs;
+use crate::cmd::crashed::{self, Crashed};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
@@ -75,6 +76,14 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Logs) -> Outcome {
     Ok(Done::ok(View::Logs(Report {
         lines,
         waiting: waiting(ctx, conn.as_ref(), names),
+        crashed: match a.run {
+            0 => {
+                // The journal of a shared container is that of the daemon that runs it.
+                let own = names.iter().filter(|n| !named.shared.contains_key(*n));
+                crashed::before(&stack, &own.cloned().collect::<Vec<_>>(), &page.zone)
+            }
+            _ => Vec::new(),
+        },
         alone: (names.len() == 1).then(|| names.join("")),
         page,
     })))
@@ -392,6 +401,9 @@ pub struct Report {
     /// Those that wait for an image.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     waiting: Vec<Waiting>,
+    /// Those whose run before this one crashed.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    crashed: Vec<Crashed>,
     /// The one service asked about, for "has not printed anything yet".
     #[serde(skip)]
     alone: Option<String>,
@@ -401,10 +413,15 @@ pub struct Report {
 
 impl Report {
     pub(crate) fn human(&self, p: Paint) -> String {
-        let waiting = self.waiting.iter().map(|w| w.line());
+        let crashed = self.crashed.iter().map(|c| match &self.alone {
+            Some(_) => c.line(),
+            None => format!("{}: {}", c.instance, c.line()),
+        });
+        let waiting = self.waiting.iter().map(Waiting::line).chain(crashed);
         let waiting = waiting.map(|w| format!("{}\n", p.dim(&w)));
         if self.lines.is_empty()
             && self.waiting.is_empty()
+            && self.crashed.is_empty()
             && let Some(name) = &self.alone
         {
             return format!(

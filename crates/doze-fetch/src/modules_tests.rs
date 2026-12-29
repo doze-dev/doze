@@ -366,7 +366,7 @@ fn offline_a_build_of_another_protocol_is_not_taken() {
     assert!(m.resolve(&viewdb(), &[], &mut Lock::default()).is_err());
 }
 
-/// Audit F1, M2: parallel fills of one build (each `__fetch` child is a process of its own) take the build's lock in
+/// Parallel fills of one build (each `__fetch` child is a process of its own) take the build's lock in
 /// turn; every one ends with the whole build.
 #[test]
 fn parallel_fills_of_one_build_all_end_with_it() {

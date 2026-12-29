@@ -1,5 +1,5 @@
-//! A throwaway doze home for one test: data and socket directories, logs, free ports. Never `~/.doze` (the plugin
-//! spike once downloaded engines into the real one). Removed when dropped.
+//! A throwaway doze home for one test: data and socket directories, logs, free ports. Never `~/.doze` (a
+//! trial once downloaded engines into the real one). Removed when dropped.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};

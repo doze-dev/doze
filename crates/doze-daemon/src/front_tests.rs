@@ -144,3 +144,23 @@ async fn a_unix_socket_backend_s_connections_are_given_back_however_they_end() {
     e.shutdown().await;
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Who cannot be had at a port is named by the address that somebody has: 127.0.0.1, or the `::1` beside it.
+#[tokio::test]
+async fn a_port_taken_at_one_loopback_is_said_of_that_one() {
+    use std::net::{SocketAddr, TcpListener as Taken};
+    let dir = temp("beside");
+    let zone = crate::names::Zone::given(&dir, "t", doze_bind::Addressing::Off);
+    let front = super::Front::new(&engine(&dir), std::sync::Arc::new(zone));
+    let Ok(six) = Taken::bind("[::1]:0") else {
+        return; // no IPv6 here
+    };
+    let port = six.local_addr().unwrap().port();
+    let four = SocketAddr::from((doze_bind::LOOPBACK, port));
+    let both = || front.on_loopback(("db", "main"), super::Transport::Tcp, four);
+    assert_eq!(both().unwrap_err().1, six.local_addr().unwrap());
+    drop(six);
+    let _four = Taken::bind(four).unwrap();
+    assert_eq!(both().unwrap_err().1, four);
+    let _ = std::fs::remove_dir_all(&dir);
+}

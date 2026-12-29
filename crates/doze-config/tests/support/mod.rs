@@ -316,10 +316,27 @@ pub fn our_places(text: &str) -> String {
 /// Go's two refusals that said to turn names on, as doze says them: they are on unless doze.hcl turns them off
 /// (difference 21). `text` is a line of JSON.
 pub fn our_names(text: &str) -> String {
-    a_free_port(text).replace(
+    a_task_by_itself(&a_free_port(text)).replace(
         "which need names on: add `names = true` to the defaults block",
         "which need names: take `names = false` out of the defaults block",
     )
+}
+
+/// Go's word on a task that nothing waits for said that only `doze task` runs it. A plain `doze up` does, here as there.
+fn a_task_by_itself(text: &str) -> String {
+    let mut parts = text.split(" runs only by doze task ");
+    let mut out = parts.next().unwrap_or("").to_owned();
+    for p in parts {
+        let at = out.rfind(": task ").unwrap() + 2;
+        out.insert_str(at, "doze up runs ");
+        let (name, rest) = p.split_once(':').unwrap();
+        let to = format!("task.{name} to the after of what needs it");
+        let (_, rest) = rest.split_once(&to).unwrap();
+        out.push_str(&format!(
+            ", and nothing waits for it: add manual = true if it is for doze task {name} alone, or {to}{rest}"
+        ));
+    }
+    out
 }
 
 /// Go's port conflict, which asked for "a unique port", with the line to write in the second block: the next port, which no

@@ -186,7 +186,7 @@ fn frame(top: &Top, name: &str) {
     }
 }
 
-/// The other screens (storyboard tui-07 to tui-10), each reached by its key and left by esc: details, images,
+/// The other screens, each reached by its key and left by esc: details, images,
 /// volumes, the disk with what a clean-up would remove, the engine. Every one is drawn from reads.
 fn walk_the_screens(top: &mut Top, engine: &FakeEngine) {
     top.press(b"d");
@@ -242,7 +242,7 @@ fn follows_from_where_it_read(engine: &FakeEngine) {
     );
 }
 
-/// The keys that act (storyboard tui-12 to tui-14): the sheet of keys, the engine's own log read from its file,
+/// The keys that act: the sheet of keys, the engine's own log read from its file,
 /// the question before a removal (answered no), and a stop.
 fn act(top: &mut Top, engine: &FakeEngine) {
     top.press(b"?");

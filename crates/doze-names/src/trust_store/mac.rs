@@ -15,7 +15,7 @@ pub(crate) const SYSTEM_KEYCHAIN: &str = "/Library/Keychains/System.keychain";
 pub(crate) const RESOLVER_DIR: &str = crate::MAC_RESOLVER_DIR;
 /// Has configd read /etc/resolver again now: a notify of a key its IPMonitor watches (`State:/Network/PrivateDNS`)
 /// sets its dnsinfo-changed flag, and it re-reads the folder's files. configd is meant to see the folder change by
-/// itself (an FSEvents stream, `dns-configuration.c`), but that stream can die (seen on the owner's Mac, configd up 50
+/// itself (an FSEvents stream, `dns-configuration.c`), but that stream can die (seen on a Mac, configd up 50
 /// days: no "/etc/resolver changed" in the log at all), and then a new or removed route is only read at the next
 /// unrelated network event, 6 s to well over a minute later. Proven there: listed 100 ms after this, three of three.
 /// Not specific to that Mac: any whose configd stream has died (long uptime, sleep and wake) shows it, so it is always

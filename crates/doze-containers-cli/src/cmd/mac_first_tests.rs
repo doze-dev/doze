@@ -3,7 +3,7 @@
 
 use super::*;
 
-/// Storyboard cli-01 (audit 2026-12-09: the formula asked for `dzc install` first): the first `dzc` of a program
+/// The first `dzc` of a program
 /// that carries a set installs the per-user job itself and says so once; `doze containers` (Doze.app installs
 /// the engine) and a program with no set beside it set nothing up.
 #[test]

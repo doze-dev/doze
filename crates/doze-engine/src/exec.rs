@@ -4,6 +4,7 @@
 //! `Composite`), and every process's whole tree goes with it (Go's `StartTree`).
 
 use crate::cut_short::CutShort;
+use crate::elsewhere::Pace;
 use crate::logs::RunLog;
 use crate::pidfile::Pids;
 use crate::ready::{self, NotReady, Readiness};
@@ -257,7 +258,7 @@ pub async fn start_granted<'a>(
                 // Asked before the stop, while the app is still up to be looked at (Go's order).
                 let hint = trap_hint(&mut unit, p, &e).await;
                 // Stopped first, as Go's `stopAll`: the pumps drain and the run closes, so the quote has the process's
-                // last words, a line without its newline included (E2 audit 1, M1).
+                // last words, a line without its newline included.
                 unit.stop(Grace::Declared).await;
                 return Err(StartError {
                     message: not_ready(&p.name, &e, &hint, log),
@@ -290,16 +291,38 @@ async fn gate(
             "nothing started".to_string(),
         )));
     };
+    let elsewhere = says_elsewhere(p, tree.pid());
     let alive = || matches!(tree.running(), Ok(true));
-    ready::wait_owned(owner, p.ready.as_ref(), budget, Some(log), pids, alive)
-        .await
-        .map_err(Gate::NotReady)?;
+    let ready = ready::wait_owned(owner, p.ready.as_ref(), budget, Some(log), pids, alive);
+    tokio::pin!(ready);
+    tokio::select! {
+        biased;
+        ready = &mut ready => ready,
+        () = elsewhere => ready.await,
+    }
+    .map_err(Gate::NotReady)?;
     for hook in &p.hooks {
         run_hook(p, hook, log, (pids, cut))
             .await
             .map_err(|e| Gate::Failed(e.into()))?;
     }
     Ok(())
+}
+
+/// Says once that `p`, which is waited for at the port doze gave it, listens on others. It never comes back for one that does
+/// not, nor for one whose check asks for something else.
+async fn says_elsewhere(p: &Process, pid: Option<u32>) {
+    use doze_module_proto::msg::run::Ready;
+    let port = crate::porttrap::env_port(&p.env);
+    let at_port = match &p.ready {
+        Some(Ready::Tcp(at) | Ready::Http(at)) => at.contains(&format!(":{port}")),
+        _ => false,
+    };
+    let Some(pid) = pid.filter(|_| port != 0 && at_port) else {
+        return std::future::pending().await;
+    };
+    let said = crate::porttrap::elsewhere(pid, port, Pace::USUAL).await;
+    tracing::warn!("{} is not ready yet: {said}", p.name);
 }
 
 fn not_ready(name: &str, e: &NotReady, hint: &str, log: &RunLog) -> String {

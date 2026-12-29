@@ -1,7 +1,7 @@
 [package]
 name = "doze-cli"
 version = "0.0.0"
-description = "The doze command: the terminal's client of doze, as the app is (docs/port/cli/proposal.md)"
+description = "The doze command: the terminal's client of doze, as the app is"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -15,7 +15,7 @@ workspace = true
 default = ["tls"]
 # doze's HTTPS client in the process (doze-fetch's `http`, re-exported as `doze_cli::http`): ureq over rustls, for the
 # `doze` binary, which must work where nothing else is installed. Without it requests go through the system's curl
-# (the desktop app; docs/port/weight/2026-11-14-one-http-stack.md).
+# (the desktop app).
 tls = ["doze-fetch/tls"]
 
 [[bin]]
@@ -30,7 +30,7 @@ doze-os = { path = "../doze-os" }
 doze-names = { path = "../doze-names", features = ["setup"] }
 # What doctor checks and the one-prompt repair, as data.
 doze-doctor = { path = "../doze-doctor" }
-# doze.hcl: the stack's shape (offline), its diagnostics with their spans, `fmt` (core plan H3, H4).
+# doze.hcl: the stack's shape (offline), its diagnostics with their spans, `fmt`.
 doze-backup = { path = "../doze-backup" }
 # How much room a disk has, before a copy is begun.
 doze-fs = { path = "../doze-fs", features = ["space"] }
@@ -51,14 +51,14 @@ time = "0.3"
 clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions", "string"] }
 # Completions: the static scripts, and the dynamic engine the shell calls back into (`COMPLETE=<shell> doze`).
 clap_complete = { version = "4", features = ["unstable-dynamic"] }
-# The registry, module and engine fetch, the cache and doze.lock (core plan F1): `modules`, `init`, `update`.
+# The registry, module and engine fetch, the cache and doze.lock: `modules`, `init`, `update`.
 doze-fetch = { path = "../doze-fetch", default-features = false }
 # What a project needs (`init`), from what modules declare.
 doze-detect = { path = "../doze-detect" }
 # `doze __daemon`: the daemon is this binary, as Go's was.
 doze-daemon = { path = "../doze-daemon" }
 # `doze containers …`: the commands of Doze Containers, the same library `dzc` is built from. It speaks to the engine
-# over its control protocol (doze-containers-client) and never links it (weighed in docs/port/weight/2026-12-07-containers-c0.md).
+# over its control protocol (doze-containers-client) and never links it.
 doze-containers-cli = { path = "../doze-containers-cli" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -84,6 +84,8 @@ doze-containers-view = { path = "../doze-containers-view" }
 ed25519-dalek = { version = "3", default-features = false, features = [] }
 # The scripted daemon on a real socket: the commands that talk to doze are tested through the protocol they use.
 doze-control = { path = "../doze-control", features = ["words", "test-support"] }
+# Ports for the tests' projects, none of which another test, or the system, is given too.
+doze-engine = { path = "../doze-engine" }
 # The writer of meta.yaml, so the module contract is tested through the real round trip.
 doze-module-release = { path = "../doze-module-release" }
 doze-module-proto = { path = "../doze-module-proto" }

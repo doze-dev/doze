@@ -44,7 +44,7 @@ fn timer_of(fx: &[Effect]) -> u64 {
         .unwrap()
 }
 
-/// Audit 3, M1: the process crashes while an `on_ready` rerun runs. The rerun is cancelled with the crash, the
+/// The process crashes while an `on_ready` rerun runs. The rerun is cancelled with the crash, the
 /// restart's wake waits for it and then starts afresh; nothing is left `crashing` with no restart pending.
 #[test]
 fn a_crash_during_an_on_ready_rerun_keeps_its_restart() {
@@ -82,7 +82,7 @@ fn a_crash_during_an_on_ready_rerun_keeps_its_restart() {
     assert!(matches!(d, Decision::Start(_)), "{d:?}");
 }
 
-/// Audit 3, minor 1: a stop after a restart timer went off but before its wake ran wins; the wake then starts nothing.
+/// A stop after a restart timer went off but before its wake ran wins; the wake then starts nothing.
 #[test]
 fn a_stop_between_a_restart_and_its_wake_wins() {
     let mut m = Machine::new(["w".to_string()], "doze.hcl", None);
@@ -99,7 +99,7 @@ fn a_stop_between_a_restart_and_its_wake_wins() {
     assert!(m.quiet());
 }
 
-/// Audit 4, N2: the rerun's step fails (its server just died) and reports before the start saw the cancel. It counts as
+/// The rerun's step fails (its server just died) and reports before the start saw the cancel. It counts as
 /// cancelled: the crash's state and its restart stay, and `failed` never shows while a restart is pending.
 #[test]
 fn a_rerun_failing_after_the_crash_cancelled_it_is_cancelled() {
@@ -128,7 +128,7 @@ fn a_rerun_failing_after_the_crash_cancelled_it_is_cancelled() {
     assert!(matches!(d, Decision::Start(_)), "{d:?}");
 }
 
-/// Audit 4, N2: the same for a rerun that reports it is ready after the crash: it is cancelled, not ready.
+/// The same for a rerun that reports it is ready after the crash: it is cancelled, not ready.
 #[test]
 fn a_rerun_done_after_the_crash_cancelled_it_is_cancelled() {
     let mut m = Machine::new(["w".to_string()], "doze.hcl", None);
@@ -146,7 +146,7 @@ fn a_rerun_done_after_the_crash_cancelled_it_is_cancelled() {
     assert!(m.pending("w"));
 }
 
-/// Audit 4, N3: a restart whose timer went off and whose wake has not run yet keeps the stack from being quiet.
+/// A restart whose timer went off and whose wake has not run yet keeps the stack from being quiet.
 #[test]
 fn a_restart_waiting_for_its_wake_is_not_quiet() {
     let mut m = Machine::new(["w".to_string()], "doze.hcl", None);

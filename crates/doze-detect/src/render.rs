@@ -174,7 +174,8 @@ fn environment(mut lines: Vec<String>, b: &mut String) {
 fn apps(f: &Found, b: &mut String) {
     let fronted = f.containers.iter();
     let fronted = fronted.flat_map(|c| c.fronted_beside().chain([c.fronted()]));
-    let mut used: BTreeSet<u16> = f.apps.iter().map(|a| a.port).chain(fronted).distinct();
+    let own = f.apps.iter().flat_map(|a| [a.port, a.fixed_port]);
+    let mut used: BTreeSet<u16> = own.chain(fronted).distinct();
     let mut next = 8080u16;
     let migrations: Vec<&str> = MIGRATIONS
         .into_iter()
@@ -197,8 +198,15 @@ fn apps(f: &Found, b: &mut String) {
             used.insert(port);
             b.push_str("  # it reads $PORT, so it is given a port — change it if you like\n");
         }
-        if port > 0 {
-            let _ = writeln!(b, "  port = {port}");
+        let from = match a.port_from {
+            "" => String::new(),
+            from => format!(" # {from}"),
+        };
+        match port {
+            0 => no_port(a, b),
+            port => {
+                let _ = writeln!(b, "  port = {port}{from}");
+            }
         }
         if let Some(env) = &f.env_file {
             let _ = writeln!(b, "  env_file = {}", quote(env));
@@ -212,6 +220,19 @@ fn apps(f: &Found, b: &mut String) {
         }
         b.push_str("}\n");
     }
+}
+
+/// An app that does not read `$PORT` gets no port: doze would listen where it does. What to do for one is said, as without
+/// a port it has no address and is always awake.
+fn no_port(a: &crate::App, b: &mut String) {
+    let (why, port) = match a.fixed_port {
+        0 => ("nothing here reads $PORT".to_owned(), 3000),
+        port => (format!("it listens on {port}, whatever $PORT says"), port),
+    };
+    let _ = writeln!(
+        b,
+        "  # No port: {why}. Without one the app has no address and never sleeps.\n  # Once it listens on $PORT, take the # away:\n  # port = {port}"
+    );
 }
 
 /// The container that answers what an app reads.

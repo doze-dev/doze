@@ -1,4 +1,4 @@
-//! The first `dzc` on a Mac (storyboard cli-01): no init step. A program that carries an engine set (Homebrew's
+//! The first `dzc` on a Mac: no init step. A program that carries an engine set (Homebrew's
 //! `libexec/doze-containers`, the tarball) and finds no engine for its home sets the per-user launchd job up
 //! itself, as `dzc install` would, and says so once: `✓ set up for you · the engine starts when something
 //! connects and leaves when idle`. Nothing is asked and no password is needed: the job is the person's own.

@@ -26,8 +26,8 @@ impl Machine {
         c.unit = None;
         c.ready_pending = false;
         // A start in flight (an `on_ready` rerun, or the first start's `on_ready`) has nothing left to run on: it is
-        // cancelled, so the restart's wake starts afresh instead of joining it (audit 3, M1), and its waiters hear the
-        // crash (audit 4, N1).
+        // cancelled, so the restart's wake starts afresh instead of joining it, and its waiters hear the
+        // crash.
         let rerun = c.boot.filter(|_| !c.cancel_boot);
         if rerun.is_some() {
             c.cancel_boot = true;
@@ -392,6 +392,11 @@ impl Machine {
         Ok(vec![Effect::Journal(
             Event::new(Kind::Failed, name).detail(why),
         )])
+    }
+
+    /// Why `name` cannot be reached, if it cannot.
+    pub fn unreachable(&self, name: &str) -> Option<String> {
+        self.table.unreachable(name).map(str::to_owned)
     }
 
     /// `name` can be reached after all: every start of it is taken again.

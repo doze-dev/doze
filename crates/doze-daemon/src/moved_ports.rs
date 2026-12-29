@@ -108,7 +108,7 @@ impl Given {
 /// How long lies between two looks at a port that is in use.
 const BETWEEN: std::time::Duration = std::time::Duration::from_millis(30);
 
-/// Whether some program listens at `port` of 127.0.0.1, or of every address of this machine. It is so when it is seen
+/// Whether some program listens at `port` of 127.0.0.1 or `::1`, or of every address of this machine. It is so when it is seen
 /// twice: a program that only tries whether it could have the port is gone by the second look.
 #[must_use]
 pub fn someone_has(port: u16, protocol: Transport) -> bool {
@@ -136,10 +136,12 @@ fn has(listens: Option<Listens>, port: u16, protocol: Transport) -> bool {
 /// Another person's program, or the system's, takes connections there. One of this person's is not asked: it may be a
 /// front of doze's, and wake what is behind it.
 fn answers(port: u16) -> bool {
-    let at = (doze_bind::LOOPBACK, port).into();
-    let c = std::net::TcpStream::connect_timeout(&at, std::time::Duration::from_millis(200));
-    // The system may give this end that very port, and then it has reached itself.
-    c.is_ok_and(|c| c.local_addr().ok() != c.peer_addr().ok())
+    let one = (doze_bind::LOOPBACK, port).into();
+    [one, doze_bind::localhost::beside(port)].iter().any(|at| {
+        let c = std::net::TcpStream::connect_timeout(at, std::time::Duration::from_millis(200));
+        // The system may give this end that very port, and then it has reached itself.
+        c.is_ok_and(|c| c.local_addr().ok() != c.peer_addr().ok())
+    })
 }
 
 /// The same where the system does not say who listens. The port is bound for that, never listened at, and let go of at once.
@@ -172,7 +174,10 @@ fn in_use<T>(bound: &std::io::Result<T>) -> bool {
 /// Some program listens at `port` of this address, or of every one. Linux says the second to whoever wants the port of one of
 /// them; a Mac and Windows give it, and part the connections.
 fn any_in_use(port: u16) -> bool {
-    let mut all: Vec<SocketAddr> = vec![(doze_bind::LOOPBACK, port).into()];
+    let mut all: Vec<SocketAddr> = vec![
+        (doze_bind::LOOPBACK, port).into(),
+        doze_bind::localhost::beside(port),
+    ];
     if !cfg!(target_os = "linux") {
         all.push((Ipv4Addr::UNSPECIFIED, port).into());
         all.push((Ipv6Addr::UNSPECIFIED, port).into());

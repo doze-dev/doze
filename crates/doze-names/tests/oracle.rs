@@ -1,4 +1,4 @@
-//! The Rust crate against the Go library it replaces (docs/port/names/PLAN.md N0), on the two things that must agree
+//! The Rust crate against the Go library it replaces (docs/names.md), on the two things that must agree
 //! for Go and Rust programs to share one machine's zone:
 //!
 //! - the address each name gets (recorded from the Go library in tests/fixtures/addresses.txt, so this half runs

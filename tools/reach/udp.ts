@@ -1,4 +1,4 @@
-// The UDP probe of the reachability note (docs/port/names/reachability.md): one datagram, and what came of it.
+// The UDP probe of the reachability checks (README.md): one datagram, and what came of it.
 //
 //   bun tools/reach/udp.ts serve <host> <port>                       echo every datagram, and every TCP byte, back
 //   bun tools/reach/udp.ts ask <host> <port> [--size N] [--wait MS]   send one datagram on a connected socket

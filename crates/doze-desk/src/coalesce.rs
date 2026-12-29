@@ -1,5 +1,5 @@
 //! Coalescing: the folds say what changed as often as frames arrive; the UI hears it at most once a frame, and not
-//! at all while it is hidden (PLAN.md §4.1, §4.3). The rule is a plain value ([`Coalescer`]), tested with made-up
+//! at all while it is hidden. The rule is a plain value ([`Coalescer`]), tested with made-up
 //! instants; [`run`] is the thread that applies it to the hub's channels.
 
 use crate::changed::{Batch, Changed};

@@ -19,10 +19,11 @@ use crate::shared;
 use crate::stack;
 use crate::view::View;
 use doze_containers_cli::SharedAct;
-use doze_control::{Error, Request};
+use doze_control::{Error, InstanceView, Request};
 use doze_daemon::container::let_go::Asked;
 use doze_display::Reset;
 use std::fmt::Write as _;
+use std::path::Path;
 use std::time::Duration;
 
 /// One name, and for a container what its reset would do.
@@ -55,13 +56,70 @@ pub(crate) fn reset(ctx: &mut Ctx<'_>, mode: &Mode, a: &SomeNames) -> Outcome {
         )));
     }
     let r = Report::new(mode);
-    if !mode.yes && !confirm(ctx, mode, &targets)? {
+    let holds = Holds::of(&looked, &targets);
+    if !mode.yes && !confirm(ctx, mode, &targets, &holds)? {
         r.say(ctx.out, &mode.out().dim("nothing was reset"));
         return Ok(Done::ok(View::Verbs(r)));
     }
+    let users = users(&looked.snap.instances, &targets);
     // Asked first, as Go asks: nothing is started for a reset the user declines.
     let (_, ask) = looked.connect(ctx, mode, "doze reset")?;
-    each(ctx, mode, &ask, r, &targets)
+    let done = each(ctx, mode, &ask, r, (&targets, &holds))?;
+    if done.problem.is_none() {
+        for line in users {
+            super::backup::say(ctx, mode, &line);
+        }
+    }
+    Ok(done)
+}
+
+/// What the targets that are no containers have: a container's reset is a list of its own.
+struct Holds {
+    /// Their data folder goes.
+    data: Vec<String>,
+    /// There is nothing in it: an app that writes nowhere, a module that never started.
+    none: Vec<String>,
+    /// Those with something to lose, containers too: what a backup copies.
+    to_lose: Vec<String>,
+}
+
+impl Holds {
+    fn of(looked: &Looked, targets: &[Target]) -> Holds {
+        let folder = |name: &str| {
+            let v = looked.snap.instances.iter().find(|v| v.name == name)?;
+            (!v.data_dir.is_empty()).then(|| Path::new(&v.data_dir))
+        };
+        let (mut data, mut none, mut to_lose) = (Vec::new(), Vec::new(), Vec::new());
+        for (name, reset) in targets {
+            let loses = match reset {
+                Some(r) => r.deletes.iter().any(|d| d.what != "container"),
+                None => {
+                    let empty = folder(name).is_some_and(holds_nothing);
+                    if empty { &mut none } else { &mut data }.push(name.clone());
+                    !empty
+                }
+            };
+            if loses {
+                to_lose.push(name.clone());
+            }
+        }
+        Holds {
+            data,
+            none,
+            to_lose,
+        }
+    }
+}
+
+/// Whether there is no file under `dir`. A folder that cannot be read may hold some.
+fn holds_nothing(dir: &Path) -> bool {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) => return e.kind() == std::io::ErrorKind::NotFound,
+    };
+    entries.into_iter().all(|e| {
+        e.is_ok_and(|e| e.file_type().is_ok_and(|t| t.is_dir()) && holds_nothing(&e.path()))
+    })
 }
 
 pub(crate) fn refused(targets: &[Target]) -> Option<(&String, &Reset)> {
@@ -80,7 +138,7 @@ fn targets(looked: &Looked, names: &[String]) -> Result<Vec<Target>, Diagnostic>
 }
 
 fn plan(looked: &Looked, name: &str) -> Result<Option<Reset>, Diagnostic> {
-    let is_container = |v: &&doze_control::InstanceView| v.name == name && v.kind == "container";
+    let is_container = |v: &&InstanceView| v.name == name && v.kind == "container";
     if !looked.snap.instances.iter().any(|v| is_container(&v)) {
         return Ok(None);
     }
@@ -118,32 +176,35 @@ fn listed(targets: &[Target], home: Option<&str>) -> Vec<String> {
 }
 
 /// Asks on a terminal; refuses (exit 9) where no one can answer.
-fn confirm(ctx: &mut Ctx<'_>, mode: &Mode, targets: &[Target]) -> Result<bool, Diagnostic> {
+fn confirm(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    targets: &[Target],
+    holds: &Holds,
+) -> Result<bool, Diagnostic> {
     let names: Vec<&str> = targets.iter().map(|(n, _)| n.as_str()).collect();
     let home = doze_display::home();
     let lines = listed(targets, home.as_deref());
-    // What is not a container has no list: its data folder goes, as the sentence says.
-    let plain: Vec<&str> = targets
-        .iter()
-        .filter(|(_, r)| r.is_none())
-        .map(|(n, _)| n.as_str())
-        .collect();
+    let copy = format!("doze backup {}", holds.to_lose.join(" "));
     if ctx.interactive() && !mode.json {
         let mut ask = lines.iter().fold(String::new(), |mut s, l| {
             let _ = writeln!(s, "{l}");
             s
         });
+        if !holds.to_lose.is_empty() {
+            let _ = writeln!(ask, "To keep a copy, say no and run this first: {copy}");
+        }
         let _ = write!(ask, "Reset {}?", names.join(", "));
-        if !plain.is_empty() {
-            let whose = if lines.is_empty() {
-                "The data".to_owned()
-            } else {
-                format!("The data of {}", plain.join(", "))
+        // What is not a container has no list: its data folder goes, as the sentence says.
+        if !holds.data.is_empty() {
+            let whose = match lines.is_empty() && holds.none.is_empty() {
+                true => "The data".to_owned(),
+                false => format!("The data of {}", holds.data.join(", ")),
             };
-            let _ = write!(
-                ask,
-                " {whose} is deleted and provisioned fresh on the next wake."
-            );
+            let _ = write!(ask, " {whose} is deleted; the next wake starts with none.");
+        }
+        if !holds.none.is_empty() {
+            let _ = write!(ask, " {}.", has_none(&holds.none));
         }
         let _ = write!(ctx.err, "{ask} [y/N] ");
         let _ = ctx.err.flush();
@@ -151,26 +212,68 @@ fn confirm(ctx: &mut Ctx<'_>, mode: &Mode, targets: &[Target]) -> Result<bool, D
             return Ok(yes);
         }
     }
-    let d = Diagnostic::new(ids::NEEDS_YES, "reset deletes data and will not guess");
-    let d = match plain.as_slice() {
-        [] => d,
-        [one] => d.note(format!(
-            "{one} loses its data; it starts fresh on its next wake"
-        )),
-        many => d.note(format!(
-            "{} lose their data; each starts fresh on its next wake",
-            many.join(", ")
-        )),
-    };
-    Err(lines.into_iter().fold(d, Diagnostic::note).fix(format!(
+    let mut d = Diagnostic::new(ids::NEEDS_YES, "reset deletes data and will not guess");
+    match holds.data.as_slice() {
+        [] => {}
+        [one] => {
+            d = d.note(format!(
+                "{one} loses its data; it starts fresh on its next wake"
+            ));
+        }
+        many => {
+            d = d.note(format!(
+                "{} lose their data; each starts fresh on its next wake",
+                many.join(", ")
+            ));
+        }
+    }
+    if !holds.none.is_empty() {
+        d = d.note(has_none(&holds.none));
+    }
+    let mut fix = String::new();
+    if !holds.to_lose.is_empty() {
+        let _ = write!(fix, "{copy} keeps a copy first · ");
+    }
+    let _ = write!(
+        fix,
         "doze reset -y {} · --dry-run shows what goes",
         names.join(" ")
-    )))
+    );
+    Err(lines.into_iter().fold(d, Diagnostic::note).fix(fix))
+}
+
+fn has_none(names: &[String]) -> String {
+    match names {
+        [one] => format!("{one} has no data here: nothing is deleted, and it starts anew"),
+        many => format!(
+            "{} have no data here: nothing is deleted, and they start anew",
+            many.join(", ")
+        ),
+    }
+}
+
+/// What runs on the data that goes, each with what to do: it goes on with what it had in hand, and fails at what is gone.
+fn users(all: &[InstanceView], targets: &[Target]) -> Vec<String> {
+    let goes = |n: &String| targets.iter().any(|(t, _)| t == n);
+    let up = all
+        .iter()
+        .filter(|v| crate::cmd::status::awake(&v.state) && !goes(&v.name));
+    up.filter_map(|v| {
+        let of = v.needs.iter().find(|n| goes(n))?;
+        Some(format!("{} is using {of}: doze restart {}", v.name, v.name))
+    })
+    .collect()
 }
 
 /// Resets each in turn, a line for each: for a container, what the daemon says went and what is left. The daemon is
 /// told what was listed (with `-y` too, which agrees to the plan just read), and deletes nothing else.
-fn each(ctx: &mut Ctx<'_>, mode: &Mode, ask: &Asker, mut r: Report, targets: &[Target]) -> Outcome {
+fn each(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    ask: &Asker,
+    mut r: Report,
+    (targets, holds): (&[Target], &Holds),
+) -> Outcome {
     let home = doze_display::home();
     for (name, plan) in targets {
         let request = Request::reset(name, plan.as_ref().map(Reset::agreed));
@@ -188,10 +291,53 @@ fn each(ctx: &mut Ctx<'_>, mode: &Mode, ask: &Asker, mut r: Report, targets: &[T
         match did {
             Some(did) => r.reset(ctx.out, name, &did, &did.done(home.as_deref())),
             None => {
-                let line = "reset — its data is gone; the next wake provisions it fresh";
+                let line = match holds.none.contains(name) {
+                    true => "reset — it had no data; the next wake starts it anew",
+                    false => "reset — its data is gone; the next wake starts with none",
+                };
                 r.ok(ctx.out, name, "reset", line, Duration::ZERO);
             }
         }
     }
     Ok(Done::ok(View::Verbs(r)))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_runs_on_the_data_is_told_with_how_to_start_it_again() {
+        let v = |name: &str, state: &str, needs: &[&str]| InstanceView {
+            name: name.into(),
+            state: state.into(),
+            needs: needs.iter().map(|n| (*n).to_owned()).collect(),
+            ..InstanceView::default()
+        };
+        let all = [
+            v("db", "active", &[]),
+            v("web", "idle", &["cache", "db"]),
+            v("asleep", "reaped", &["db"]),
+            v("mail", "active", &["cache"]),
+        ];
+        let of = |n: &str| (n.to_owned(), None);
+        assert_eq!(
+            users(&all, &[of("db")]),
+            ["web is using db: doze restart web"]
+        );
+        assert!(users(&all, &[of("db"), of("web")]).is_empty());
+    }
+
+    #[test]
+    fn a_folder_holds_nothing_only_where_that_is_known() {
+        let d = std::env::temp_dir().join(format!("doze-reset-none-{}", std::process::id()));
+        assert!(holds_nothing(&d.join("never")));
+        std::fs::create_dir_all(d.join("a/b")).unwrap();
+        assert!(holds_nothing(&d));
+        std::fs::write(d.join("a/b/c"), "").unwrap();
+        assert!(!holds_nothing(&d));
+        assert!(!holds_nothing(&d.join("a/b/c")), "it is no folder");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 }

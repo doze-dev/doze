@@ -1,5 +1,5 @@
 //! `#[derive(Spec)]`: a module's config type gives both its schema (sent in the manifest, validated by the core,
-//! documented by the registry) and its decoder, so the two cannot drift (docs/port/modules/sdk.md).
+//! documented by the registry) and its decoder, so the two cannot drift (docs/modules.md).
 //!
 //! Field attributes, all inside `#[spec(...)]`: `doc = "…"`, `default = <bool | number | "string">`, `since = N`,
 //! `until = N` (engine majors), `rename = "hcl_name"`, `block` (a `Vec<T>` of nested blocks, `T: Spec`), `label` (this

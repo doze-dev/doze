@@ -12,7 +12,7 @@ use std::time::Duration;
 pub const DOWNLOAD_BUDGET: Duration = Duration::from_secs(600);
 
 /// An absolute artifact URL as a manifest at `base` gives it: a `file://` one only from a manifest that is itself on
-/// this machine (F1 audit 3, minor 3: a remote, unsigned manifest must not make doze read local files).
+/// this machine (a remote, unsigned manifest must not make doze read local files).
 pub(crate) fn local_only_from_local(url: &str, base: &str) -> Result<String, String> {
     if url.starts_with("file://") && base.contains("://") && !base.starts_with("file://") {
         return Err(format!(
@@ -41,7 +41,7 @@ pub(crate) fn said(f: &Failure) -> String {
 }
 
 /// A cached build, unless the lock pins another archive. What a child killed mid-unpack left beside it is swept when
-/// nobody holds the build's lock (F1 audit 3: not only when the build is fetched again).
+/// nobody holds the build's lock (not only when the build is fetched again).
 pub(crate) fn cached(
     content: &Path,
     what: &str,

@@ -116,6 +116,34 @@ fn the_wizard_writes_every_known_image_as_a_container_that_doze_reads() {
     }
 }
 
+/// A name that is misspelt is asked again, not left out of the file; and the file has the stack's name, so that a renamed
+/// folder is still the same stack.
+#[test]
+fn a_misspelt_name_is_asked_again() {
+    let sb = fixture::Sandbox::new("misspelt");
+    let host = fixture::FakeHost::default();
+    host.answers
+        .borrow_mut()
+        .extend(["postgrs valkey", "postgres valkey", "", ""].map(String::from));
+    let tty = Terminals {
+        stdin: true,
+        stdout: true,
+        stderr: true,
+    };
+    let ran = fixture::run(&sb, &host, tty, false, &["init", "--wizard"]);
+    assert_eq!(ran.code, 11, "{}", ran.stderr);
+    let said = "There is no \"postgrs\" in the list; did you mean postgres?\n";
+    assert_eq!(ran.stdout.matches(said).count(), 1, "{}", ran.stdout);
+    let text = std::fs::read_to_string(sb.project().join("doze.hcl")).unwrap();
+    for want in [
+        "stack = \"project\"\n",
+        "container \"db\" {",
+        "container \"cache\" {",
+    ] {
+        assert!(text.contains(want), "{want}\n{text}");
+    }
+}
+
 /// The block in the starter file is the whole of one: with the # before its lines gone, doze reads it.
 #[test]
 fn the_block_in_the_starter_file_is_one_that_doze_reads() {

@@ -130,7 +130,9 @@ fn take(out: &mut InstanceView, c: &InstanceView, idle_timeout: GoDuration) {
         let its = c.ports.iter().find(|o| o.name == p.name);
         p.unopened = its.map_or(0, |o| o.unopened);
     }
-    if out.address.is_empty() {
+    if !c.unreachable.is_empty() {
+        out.nowhere(&c.unreachable);
+    } else if out.address.is_empty() {
         out.address.clone_from(&c.address);
     }
 }

@@ -1,4 +1,4 @@
-//! Storyboard page 3, boards 10 and 11: the disk and cleaning, and a pull seen on the stream.
+//! The disk and cleaning, and a pull seen on the stream.
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 mod support;
 

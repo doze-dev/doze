@@ -1,9 +1,10 @@
 //! The project's `.env`, which `env()` reads for a variable the environment does not set
-//! (docs/port/core/behaviours/dotenv.md, D20 to D25). It is here, in the loader, so that whoever loads a stack sees the
+//! (docs/doze-hcl.md). It is here, in the loader, so that whoever loads a stack sees the
 //! same values. Nothing else is taken from the file: no app is given it (`env_file` does that).
 
 use crate::files::io_text;
 use crate::host::Host;
+use crate::inputs::Inputs;
 use doze_hcl::funcs::{EnvFallback, EnvLookup};
 use doze_hcl::value::quote::go_quote;
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,6 +22,8 @@ pub(crate) struct DotEnv {
     read: OnceLock<Result<Option<BTreeMap<String, String>>, String>>,
     /// The variables asked for with no default that are set nowhere.
     unset: Mutex<BTreeSet<String>>,
+    /// The print of each that was asked for.
+    asked: Mutex<Inputs>,
 }
 
 impl std::fmt::Debug for DotEnv {
@@ -40,13 +43,39 @@ impl DotEnv {
             outer: host.env_lookup(),
             read: OnceLock::new(),
             unset: Mutex::default(),
+            asked: Mutex::default(),
         })
+    }
+
+    /// What `env()` asks first.
+    pub(crate) fn lookup(self: &Arc<DotEnv>) -> EnvLookup {
+        let env = Arc::clone(self);
+        Arc::new(move |name| {
+            let value = (env.outer)(name);
+            value.inspect(|v| env.note(name, Some(v)))
+        })
+    }
+
+    fn note(&self, name: &str, value: Option<&str>) {
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        let (of, print) = crate::inputs::of_env(name, value);
+        asked.insert(of, print);
+    }
+
+    /// The print of each variable that was asked for.
+    pub(crate) fn asked(&self) -> Inputs {
+        let asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.clone()
     }
 
     /// What `env()` asks when the environment has no answer.
     pub(crate) fn fallback(self: &Arc<DotEnv>) -> EnvFallback {
         let file = Arc::clone(self);
-        Arc::new(move |name, has_default| file.get(name, has_default))
+        Arc::new(move |name, has_default| {
+            let value = file.get(name, has_default)?;
+            file.note(name, value.as_deref());
+            Ok(value)
+        })
     }
 
     fn get(&self, name: &str, has_default: bool) -> Result<Option<String>, String> {

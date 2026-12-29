@@ -300,7 +300,7 @@ async function cleanup(c: Ctx): Promise<void> {
   });
 }
 
-/** Scenario 7: nothing of the run is left, and everything of the owner's is where it was. */
+/** Scenario 7: nothing of the run is left, and everything of the user's is where it was. */
 async function verifyClean(c: Ctx, before: Record<string, string[]>): Promise<void> {
   const start = performance.now();
   const after = await snapshot(c.os);

@@ -1,4 +1,4 @@
-//! The doze this app is. Doze.app carries the whole CLI (owner decision, 2026-11-14), so `doze-app <command> …` is the
+//! The doze this app is. Doze.app carries the whole CLI, so `doze-app <command> …` is the
 //! CLI, and the app runs itself for every doze command it needs (status, doctor, up, the machine's setup): a `doze`
 //! on the `PATH` may be another, older one, whose words and answers are not this app's, and is never run.
 
@@ -88,8 +88,8 @@ fn left_uninstalled(gone: &doze_desk::containers::Uninstalled) -> String {
     )
 }
 
-/// The containers engine's launchd job, installed at the app's start (owner, D6, 2026-12-04: silently, at first
-/// launch; Docker's defaults stay behind consent) and by Set up: `doze -q containers install` run by the app's own CLI on a thread of
+/// The containers engine's launchd job, installed at the app's start (silently, at first launch; Docker's
+/// defaults stay behind consent) and by Set up: `doze -q containers install` run by the app's own CLI on a thread of
 /// its own, so the window never waits for it. Already installed, it reads two files and asks launchd once; a newer
 /// engine in this bundle is switched to when no container runs (doze-containers-cli's `mac.rs`). A failure is
 /// written to the app's log, never shown: `doze containers doctor` says what is wrong and the fix.

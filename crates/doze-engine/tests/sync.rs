@@ -181,8 +181,7 @@ async fn destroy_drops_everything_and_an_off_instance_is_not_synced() {
 }
 
 /// Go's `Destroy`: one instance's destroy keeps the outputs, a whole destroy forgets them; an instance in the state that
-/// the config no longer declares is forgotten without a module call; the converged marker goes with the structure (E2
-/// audit 2, n9: S1, S8).
+/// the config no longer declares is forgotten without a module call; the converged marker goes with the structure.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn destroy_forgets_outputs_and_undeclared_instances_and_the_converged_marker() {
     let d = Dir::new("destroyall");
@@ -229,7 +228,7 @@ async fn destroy_forgets_outputs_and_undeclared_instances_and_the_converged_mark
     e.shutdown().await;
 }
 
-/// E2 audit 2, M1: a task the sync's wakes ran keeps its record (the sync saves over the file as it is then).
+/// A task the sync's wakes ran keeps its record (the sync saves over the file as it is then).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_sync_keeps_the_records_of_the_tasks_it_ran() {
     let d = Dir::new("synctask");

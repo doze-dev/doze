@@ -153,7 +153,7 @@ fn read(dir: &Path, w: &Wanted) -> Result<Found, ReadNo> {
 fn free(name: &str, found: Found, home: &Path, w: &Wanted) -> Result<ShareView, No> {
     let mut told = found.told.into_iter();
     if let Some(port) = told.find(|p| !super::listed::nobody_has(*p)) {
-        let holder = crate::held::who_else(port, None, doze_projects::shared::NAME);
+        let holder = crate::held::who_else((port, true), None, doze_projects::shared::NAME);
         let why = words::port_taken(port, holder.as_deref());
         return Err(No::Why(words::not_here(name, &why)));
     }

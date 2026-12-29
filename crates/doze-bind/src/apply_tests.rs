@@ -247,6 +247,48 @@ fn a_port_already_taken_says_which_instance() {
     assert!(e.to_string().starts_with(&want), "{e}");
 }
 
+/// `localhost` is `::1` too, so a program there has the port as much as one at 127.0.0.1; and what doze has, it has at both,
+/// and lets go of at both.
+#[test]
+fn a_port_is_had_at_both_addresses_of_localhost_or_at_none() {
+    let Ok(six) = TcpListener::bind(crate::localhost::beside(0)) else {
+        return;
+    };
+    let reg = Registry::open(&home(), "doze");
+    let port = six.local_addr().unwrap().port();
+    let on = |port| {
+        plan(
+            "shop",
+            &[decl("db", Some(port), 0, vec![])],
+            Addressing::Off,
+        )
+        .unwrap()
+    };
+    let e = bind(&on(port), &reg, &sock).unwrap_err().to_string();
+    // At 127.0.0.1 another test may have it in that moment.
+    assert!(e.contains(&format!(":{port}: ")), "{e}");
+    drop(six);
+
+    let both_let_go = || {
+        let (bound, port) = bind_on_free_ports(&reg, || {
+            let port = free_port();
+            (on(port), port)
+        });
+        let both = [
+            std::net::SocketAddr::from((crate::LOOPBACK, port)),
+            crate::localhost::beside(port),
+        ];
+        for at in both {
+            assert!(std::net::TcpStream::connect(at).is_ok(), "{at}");
+        }
+        drop(bound);
+        both.iter()
+            .all(|at| std::net::TcpStream::connect(at).is_err())
+    };
+    // Another test program may take a port the moment it is free; not eight times.
+    assert!((0..8).any(|_| both_let_go()));
+}
+
 #[test]
 fn a_name_held_elsewhere_names_the_holder_and_the_fix() {
     let e = Error {

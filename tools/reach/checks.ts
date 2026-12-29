@@ -1,6 +1,6 @@
-// The reachability matrix as data (docs/port/names/reachability.md): one check per row that can be run, where it can
+// The reachability matrix as data (README.md): one check per row that can be run, where it can
 // be run, the command, and what "works" looks like. `run.ts` runs a slice of it; `checks.test.ts` holds every check to
-// a row the note has.
+// a row in the README.
 //
 // A command's words may hold:
 //   {stack}  the stack's name (`shop` for doze-examples/shop)
@@ -8,7 +8,7 @@
 //   {doze}   the doze binary to use (`doze` on PATH unless --doze)
 //   {udp}    `bun <this repo>/tools/reach/udp.ts`
 
-/** Where a check can run: CI's Linux runner, the Lima VM (root), or a real Mac (the owner's). */
+/** Where a check can run: CI's Linux runner, the Lima VM (root), or a real Mac. */
 export type Where = "ci" | "vm" | "mac";
 
 /** The addressing the check is about (doze-bind's `Addressing`). */
@@ -32,7 +32,7 @@ export interface Check {
   where: Where;
   cmd: string[];
   expect: Expect;
-  /** The note lists the row as a gap: a failure is the gap still open, a pass means the note must be updated. */
+  /** Known not to work: a failure is the gap still open, a pass means this line can go. */
   gap?: string;
   /** Programs it needs on PATH; without one the check is skipped, not failed. */
   needs?: string[];
@@ -132,7 +132,7 @@ export const CHECKS: Check[] = [
     where: "mac",
     cmd: ["{udp}", "ask", "{stack}.doze", "47999", "--wait", "2000"],
     expect: { exit: 1, match: "^refused \\d+$" },
-    gap: "netd before 8 drops UDP without an answer: silence until netd 8 (step 6) is installed",
+    gap: "netd before 8 drops UDP without an answer: silence until netd 8 or later is installed",
   },
   {
     id: "R-2.1",

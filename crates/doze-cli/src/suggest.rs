@@ -1,5 +1,7 @@
 //! "Did you mean": the nearest known name to a typo, close enough to be the same word misspelt.
 
+use doze_hcl::near::distance;
+
 /// The candidate nearest to `typo` by edit distance, if it is within a third of the word (at least one edit).
 pub(crate) fn nearest<'a>(typo: &str, candidates: &'a [String]) -> Option<&'a str> {
     let limit = (typo.chars().count() / 3).max(1);
@@ -10,30 +12,6 @@ pub(crate) fn nearest<'a>(typo: &str, candidates: &'a [String]) -> Option<&'a st
         .filter(|(d, _)| *d <= limit)
         .min_by(|(d1, c1), (d2, c2)| d1.cmp(d2).then_with(|| c1.cmp(c2)))
         .map(|(_, c)| c.as_str())
-}
-
-/// Levenshtein distance, by characters, in one row.
-fn distance(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
-    let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.chars().enumerate() {
-        let mut diag = i;
-        let mut left = i + 1;
-        for (j, cb) in b.iter().enumerate() {
-            let up = row.get(j + 1).copied().unwrap_or(usize::MAX);
-            let cost = usize::from(ca != *cb);
-            let here = (diag + cost).min(up + 1).min(left + 1);
-            diag = up;
-            if let Some(slot) = row.get_mut(j + 1) {
-                *slot = here;
-            }
-            left = here;
-        }
-        if let Some(first) = row.first_mut() {
-            *first = i + 1;
-        }
-    }
-    row.last().copied().unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -49,6 +27,8 @@ mod tests {
         assert_eq!(nearest("viedb", &known), Some("viewdb"));
         assert_eq!(nearest("recordd", &known), Some("recorddb"));
         assert_eq!(nearest("mongo", &known), None);
-        assert_eq!(distance("kitten", "sitting"), 3);
+
+        let words: Vec<String> = ["start", "status", "trust"].map(str::to_owned).into();
+        assert_eq!(nearest("stauts", &words), Some("status"));
     }
 }

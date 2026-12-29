@@ -1,7 +1,7 @@
 //! Reading a process on macOS through libproc: its children (`proc_listchildpids`), its resident memory and CPU time
 //! (`proc_pidinfo` with `PROC_PIDTASKINFO`), and its command as `ps -o comm` shows it (the first argument, through
 //! `KERN_PROCARGS2`, so a postgres backend that names itself `postgres: checkpointer` is shown so).
-// libproc and sysctl calls: each unsafe block below does one thing and carries its SAFETY reason (p1.md).
+// libproc and sysctl calls: each unsafe block below does one thing and carries its SAFETY reason.
 #![allow(unsafe_code)]
 
 use super::Raw;

@@ -1,4 +1,4 @@
-//! The Images page's clean-up (storyboard app-08): the card a dry run priced, its button while the engine removes
+//! The Images page's clean-up: the card a dry run priced, its button while the engine removes
 //! what it priced, and what is said once it answered. The engine removes images on the host: the VM is never woken
 //! for it, asleep or awake, so the card offers no Wake. Every word is `doze-containers-view`'s.
 

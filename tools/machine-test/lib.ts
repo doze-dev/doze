@@ -277,7 +277,7 @@ export function logicalLines(script: string): string[] {
 }
 
 /** What a privileged script doze would run touches, and every part of it the run's policy does not allow. A script
- *  is run only when this finds no violation: it is the guard that keeps the test off the owner's own CA, routes and
+ *  is run only when this finds no violation: it is the guard that keeps the test off the user's own CA, routes and
  *  network daemon even if doze's planning is wrong (one cleanup bug deleted the in-use CA). */
 /** doze's poke of configd, as its scripts write it: the one line the scan lets through for it. */
 export const POKE_CONFIGD = "printf 'notify State:/Network/PrivateDNS\\n' | /usr/sbin/scutil";
@@ -436,7 +436,7 @@ export function scanScript(script: string, p: Policy): Scan {
 export type Snapshot = Record<string, string[]>;
 
 /** Scenario 7's judgement of a before/after difference: what the test left or broke (a problem), and what changed
- *  that the test cannot have changed (a note: another program, or the owner, at work on the machine meanwhile; the
+ *  that the test cannot have changed (a note: another program, or the user, at work on the machine meanwhile; the
  *  safety scan refuses every script that would touch those). */
 export function judgeDiff(
   os: Os,

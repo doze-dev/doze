@@ -226,7 +226,7 @@ async fn http_ok(url: &str) -> bool {
         && matches!(head.get(9), Some(b'2' | b'3'))
 }
 
-/// A command (no shell, PLAN.md D14) that exits 0, run as a tree that goes when the probe does.
+/// A command (no shell) that exits 0, run as a tree that goes when the probe does.
 pub(crate) async fn exec_ok(argv: &[String], pids: Option<&Pids>) -> bool {
     let short = crate::short::Short {
         argv,

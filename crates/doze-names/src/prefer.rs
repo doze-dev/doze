@@ -1,4 +1,4 @@
-//! The network daemon is the preferred holder of the zone's resolver (owner, 2026-12-05).
+//! The network daemon is the preferred holder of the zone's resolver.
 //!
 //! Every doze program joins the take-over loop for the resolver ([`crate::resolver`]), and whoever holds it answers for
 //! all. Left to first-come, a stack's daemon could end up holding it, and then:

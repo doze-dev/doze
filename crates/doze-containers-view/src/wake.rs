@@ -142,6 +142,12 @@ pub fn said(
         (Some(client), "control: engine.wake" | "start" | "attach") => {
             crate::who::client(client, inv)
         }
+        // The same calls, by who made them: nobody typed `run` for what `doze up` makes.
+        (Some(client), "control: container.create" | "control: container.start")
+            if client != "cli" =>
+        {
+            crate::who::client(client, inv)
+        }
         (Some(_), _) => cause(&w.cause, woken, containers, inv),
     }
 }

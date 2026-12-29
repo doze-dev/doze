@@ -1,5 +1,5 @@
 //! A module's console as the hub holds it for one instance: the spec the module described, the rows its tables last
-//! read (with rates worked out), the rows its stream produced. Subscribed to only while a page shows it (Go D14).
+//! read (with rates worked out), the rows its stream produced. Subscribed to only while a page shows it.
 
 use crate::convert;
 use doze_control::{ActionView, ConsoleFrame, ConsoleSpec};

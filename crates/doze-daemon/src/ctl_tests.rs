@@ -19,10 +19,24 @@ mod blocks_tests {
                 doze_config::load_shape(&path, o)
             })
             .unwrap();
-        assert_eq!(settings(&run), None, "no record yet");
+        assert_eq!(
+            (settings(&run), inputs(&run)),
+            (None, None),
+            "no record yet"
+        );
+        // As an older doze left it: readable by everybody.
+        std::fs::write(run.inputs_file(), "").unwrap();
         write_record(&run, &cfg).unwrap();
+        #[cfg(unix)]
+        for file in [run.settings_file(), run.inputs_file(), run.blocks_file()] {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "{}", file.display());
+        }
         assert_eq!(settings(&run).unwrap(), cfg.setting_prints());
         assert_eq!(blocks(&run).unwrap(), cfg.block_fingerprints());
+        assert!(!cfg.inputs.is_empty());
+        assert_eq!(inputs(&run).unwrap(), cfg.inputs);
         assert_ne!(blocks(&run).unwrap()["db"].url, "");
         let text = std::fs::read_to_string(run.blocks_file()).unwrap();
         assert!(

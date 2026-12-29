@@ -1,5 +1,5 @@
 //! `doze uninstall`: doze off this computer in one command. It looks at what is here, shows it, asks, and takes it away
-//! in an order that lets a run that was stopped be run again (docs/port/cli/uninstall.md has the steps and why). Every
+//! in an order that lets a run that was stopped be run again (docs/uninstall.md has the steps and why). Every
 //! removal is that of the command that owns it: `down`'s, `doze containers uninstall`'s, `default --undo`'s,
 //! `dns-setup --uninstall`'s.
 

@@ -1,5 +1,5 @@
-//! `doze up`, `run` and `sync` with the real daemon: the built `doze` started as the stack's daemon (D1's
-//! `__daemon`) and stopped again, its state folder followed, its signals passed on.
+//! `doze up`, `run` and `sync` with the real daemon: the built `doze` started as the stack's daemon
+//! (`__daemon`) and stopped again, its state folder followed, its signals passed on.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -19,7 +19,7 @@ fn record(sb: &fixture::Sandbox) -> doze_projects::Project {
     doze_projects::load(key.dir()).unwrap().expect("no record")
 }
 
-/// The real thing: `up` starts the built `doze` as the stack's daemon (D1's `__daemon`), wakes the app, and `down`
+/// The real thing: `up` starts the built `doze` as the stack's daemon (`__daemon`), wakes the app, and `down`
 /// stops it, leaving no process, socket or pid file.
 #[test]
 fn up_starts_the_daemon_and_down_stops_it() {
@@ -213,7 +213,7 @@ impl Drop for Reap {
 }
 
 /// A doze.hcl that moves the state folder (`data_dir`): `up` starts the daemon there and finds its socket there, the
-/// record is written there, and `down` stops it there (audit 2, major 1, closed).
+/// record is written there, and `down` stops it there.
 #[test]
 fn a_moved_state_folder_is_followed() {
     if !std::path::Path::new("/bin/sh").exists() || !setup::sockets() {
@@ -247,6 +247,49 @@ fn a_moved_state_folder_is_followed() {
     assert_eq!(down.code, 0, "{}", down.stderr);
     assert!(down.stdout.contains("\"stopped\": true"), "{}", down.stdout);
     assert!(!key.socket().exists() && !key.pid_file().exists());
+}
+
+/// An edit since the stack started: `sync` cannot apply it, and says so with a failure, dry run too. `doze up` takes it.
+#[test]
+fn sync_after_an_edit_is_never_up_to_date() {
+    if !std::path::Path::new("/bin/sh").exists() || !setup::sockets() {
+        return;
+    }
+    let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
+    host.daemon_exe = Some(sb.program());
+    let hcl = format!(
+        "stack = \"shop\"\nhome = \"{}\"\n\napp \"web\" {{\n  run = \"exec sleep 600\"\n}}\n",
+        sb.home().display()
+    );
+    let file = sb.project().join("doze.hcl");
+    std::fs::write(&file, &hcl).unwrap();
+    let key = doze_projects::StackKey::for_config(&sb.home(), &file);
+    let run = |args: &[&str]| fixture::run(&sb, &host, Terminals::default(), false, args);
+    let up = run(&["up"]);
+    let _reap = Reap(doze_projects::daemon_pid(&key).map(|p| p.pid));
+    assert_eq!(up.code, 0, "{}", up.stderr);
+    assert_eq!(run(&["sync"]).code, 0);
+    std::fs::write(
+        &file,
+        format!("{hcl}\napp \"mail\" {{\n  run = \"exec sleep 600\"\n}}\n"),
+    )
+    .unwrap();
+    for args in [&["sync"][..], &["sync", "-y"], &["sync", "--dry-run"]] {
+        let sync = run(args);
+        assert_eq!(sync.code, 1, "{args:?}: {}", sync.stdout);
+        assert!(!sync.stdout.contains("up to date"), "{}", sync.stdout);
+        assert!(
+            sync.stderr.contains("mail is new in doze.hcl") && sync.stderr.contains("fix: doze up"),
+            "{}",
+            sync.stderr
+        );
+    }
+    // The edit is another block's.
+    assert_eq!(run(&["sync", "web"]).code, 0);
+    assert_eq!(run(&["up"]).code, 0);
+    let _reap = Reap(doze_projects::daemon_pid(&key).map(|p| p.pid));
+    assert_eq!(run(&["sync"]).code, 0);
+    assert_eq!(run(&["down"]).code, 0);
 }
 
 /// `sync` stops the daemon only when it started it itself: with doze stopped, the daemon it starts for the plan is gone

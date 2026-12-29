@@ -40,7 +40,7 @@ fn every_engine_phase_reads_as_one_of_four() {
     );
 }
 
-/// The divergence the owner met: post's daemon said `mail` reaped (asleep) while the engine ran post-mail. The stack
+/// A divergence seen in use: post's daemon said `mail` reaped (asleep) while the engine ran post-mail. The stack
 /// takes it up again instead of believing there is nothing to sleep.
 #[test]
 fn a_container_awake_behind_a_reaped_instance_is_adopted() {

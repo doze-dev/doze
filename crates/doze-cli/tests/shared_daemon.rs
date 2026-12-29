@@ -126,10 +126,7 @@ fn what_is_asked_while_it_is_told_to_stop_is_done_by_it_or_by_the_next() {
     let home = Home::new();
     let exe = home.exe();
     home.ask(exe.clone()).unwrap();
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .and_then(|l| l.local_addr())
-        .unwrap()
-        .port();
+    let port = doze_engine::ports::free_port().unwrap();
     let stops = std::sync::atomic::AtomicU32::new(0);
     let ended = || stops.load(std::sync::atomic::Ordering::SeqCst) >= 6;
     let told: Vec<String> = std::thread::scope(|s| {

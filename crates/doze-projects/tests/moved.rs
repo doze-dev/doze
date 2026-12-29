@@ -6,6 +6,8 @@
     clippy::panic
 )]
 
+#[cfg(unix)]
+use doze_projects::moved::is_anothers_now;
 use doze_projects::moved::{Here, How, all_before, left, note_folder, note_left, ran_here};
 use doze_projects::{StackKey, update};
 use std::path::{Path, PathBuf};
@@ -157,6 +159,45 @@ fn a_folder_that_was_moved_is_known_even_when_another_took_its_place() {
     std::fs::create_dir(&a).unwrap();
     std::fs::write(a.join("doze.hcl"), "").unwrap();
     assert_eq!(look(&home, &b, "b", &["other"]), Some((dir, How::Moved)));
+}
+
+/// Each step a folder in `a`'s place starts; whose data it is said to be to the one that was renamed to `b` first.
+#[cfg(unix)]
+#[test]
+fn a_folder_whose_place_and_data_another_took_is_still_known() {
+    let t = tempfile::tempdir().unwrap();
+    let (home, a, b) = (
+        t.path().join("home"),
+        t.path().join("a"),
+        t.path().join("b"),
+    );
+    let dir = ran(&home, &a, "a", "db", false);
+    std::fs::rename(&a, &b).unwrap();
+    let see = |at: &Path, how: Option<How>| {
+        let found = look(&home, at, "b", &["db"]);
+        assert_eq!(found, how.map(|how| (dir.clone(), how)));
+    };
+    see(&b, Some(How::Moved));
+    // The first clone there, and many after it.
+    for _ in 0..40 {
+        let _ = std::fs::remove_dir_all(&a);
+        ran(&home, &a, "a", "db", false);
+        see(&b, Some(How::Used));
+        let own = look(&home, &a, "a", &["db"]);
+        assert_eq!(own, None, "nothing is asked in the place itself");
+    }
+    let p = || doze_projects::load(&dir).unwrap().unwrap();
+    let kept: Vec<String> =
+        serde_json::from_slice(p().extra["earlier_folder_ids"].bytes()).unwrap();
+    assert_eq!(kept.len(), 32, "it does not grow for ever");
+    // The renamed one is back: it is of that folder now, and of the other before.
+    let c = t.path().join("c");
+    std::fs::rename(&a, &c).unwrap();
+    std::fs::rename(&b, &a).unwrap();
+    let config = a.join("doze.hcl");
+    update(&dir, |p| note_folder(p, &config)).unwrap();
+    see(&c, Some(How::Used));
+    assert!(is_anothers_now(&p(), &c.join("doze.hcl")) && !is_anothers_now(&p(), &config));
 }
 
 #[test]

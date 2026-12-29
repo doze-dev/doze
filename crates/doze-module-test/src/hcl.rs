@@ -1,8 +1,8 @@
-//! Literal HCL to the `Value` tree the core sends a module (PLAN.md D1), for tests and published examples. Literals
+//! Literal HCL to the `Value` tree the core sends a module, for tests and published examples. Literals
 //! only (strings, numbers, bools, null, lists, objects, nested blocks): evaluation (variables, functions, templates)
 //! is the core's job. Spans are kept, so diagnostics point at the right place in the test's source.
 //!
-//! The block encoding is the contract of sdk.md: an argument is a map entry; a nested block type is a map entry holding
+//! The block encoding is a contract: an argument is a map entry; a nested block type is a map entry holding
 //! a list of maps, one per block; a block's labels are entries of its map, named after the schema's label names.
 
 use doze_module_proto::msg::hello::Schema;

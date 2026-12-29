@@ -278,6 +278,8 @@ pub(crate) fn outputs_of(cfg: &doze_config::Config) -> Vec<doze_control::OutputV
             value: o.value.clone(),
             description: o.description.clone(),
             sensitive: o.sensitive,
+            reads: o.reads.clone(),
+            unreachable: String::new(),
         })
         .collect()
 }
@@ -346,8 +348,9 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     slow_start::slow_start_for_tests().await;
     let catalog = Arc::new(catalog(config)?);
     let mut assembled = assemble(config, &build.version, catalog.clone(), BTreeMap::new()).await?;
+    crate::started_pins::add_new(&run, &crate::started_pins::lock_of(config));
     // Before the front opens and anything can start: what a daemon of this stack that was killed left running.
-    running::stop_leftovers(&assembled.engine).await;
+    running::stop_leftovers(&assembled.engine, &assembled.cfg).await;
     let resets = running::finish_resets(&assembled.engine, &assembled.containers.now()).await;
     let front = Arc::new(assembled.open_front());
     let Assembled {
@@ -823,6 +826,7 @@ mod tests {
     #[test]
     fn the_stack_info_carries_the_outputs_in_declared_order() {
         let out = |name: &str, sensitive: bool| Output {
+            reads: vec!["db".into()],
             name: name.into(),
             value: format!("v-{name}"),
             description: String::new(),

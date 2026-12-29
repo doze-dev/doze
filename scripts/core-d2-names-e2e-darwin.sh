@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# The Rust daemon's names on this Mac, through the real system resolver and the Rust network daemon (core plan D2,
-# owner-run). Run once, as yourself, from the repository, with no doze stack running:
+# The Rust daemon's names on this Mac, through the real system resolver and the Rust network daemon. Run once, as yourself, from the repository, with no doze stack running:
 #
 #   ./scripts/core-d2-names-e2e-darwin.sh     (sudo asks once at the start; macOS shows its own dialog when the doze
 #                                               CA is added to the System keychain)

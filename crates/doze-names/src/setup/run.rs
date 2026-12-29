@@ -16,7 +16,7 @@ pub enum How<'a> {
     /// Under `sudo` on this terminal, its output streaming; on Windows, which has no sudo, as [`How::Prompt`].
     Terminal,
     /// Under the system's administrator prompt, for a program with no terminal: the macOS password dialog
-    /// (osascript), polkit's (pkexec), or UAC. Through `privesc` (PLAN.md, "Library spikes").
+    /// (osascript), polkit's (pkexec), or UAC. Through `privesc`.
     Prompt,
     /// Handed to the caller, who asks for the password its own way.
     With(&'a mut dyn FnMut(&Plan) -> io::Result<()>),

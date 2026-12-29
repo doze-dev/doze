@@ -24,7 +24,7 @@ $ doze wkae
 exit 2
 stderr:
 | error[DZ0101]: there is no command `wkae`
-|   a similar subcommand exists: 'wake'
+|   did you mean `doze wake`?
 |   fix: doze --help
 json exit 2
 json:
@@ -38,7 +38,7 @@ json:
 |     "exit": 2,
 |     "id": "DZ0101",
 |     "notes": [
-|       "a similar subcommand exists: 'wake'"
+|       "did you mean `doze wake`?"
 |     ],
 |     "fix": "doze --help"
 |   }
@@ -273,5 +273,73 @@ json:
 |       "doze containers clean deletes the images that no container uses, and asks first"
 |     ],
 |     "fix": "doze containers clean"
+|   }
+| }
+
+$ doze stauts
+exit 2
+stderr:
+| error[DZ0101]: there is no command `stauts`
+|   did you mean `doze status`?
+|   fix: doze --help
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "there is no command `stauts`",
+|     "exit": 2,
+|     "id": "DZ0101",
+|     "notes": [
+|       "did you mean `doze status`?"
+|     ],
+|     "fix": "doze --help"
+|   }
+| }
+
+$ doze foo
+exit 2
+stderr:
+| error[DZ0101]: there is no command `foo`
+|   fix: doze --help
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "there is no command `foo`",
+|     "exit": 2,
+|     "id": "DZ0101",
+|     "fix": "doze --help"
+|   }
+| }
+
+$ doze rm db
+exit 2
+stderr:
+| error[DZ0101]: there is no command `rm`
+|   a service goes when its block is taken out of doze.hcl; doze reset deletes the data of one, and asks first
+|   fix: doze reset <name>
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "there is no command `rm`",
+|     "exit": 2,
+|     "id": "DZ0101",
+|     "notes": [
+|       "a service goes when its block is taken out of doze.hcl; doze reset deletes the data of one, and asks first"
+|     ],
+|     "fix": "doze reset \u003cname\u003e"
 |   }
 | }

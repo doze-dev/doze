@@ -1,4 +1,4 @@
-//! What the CLI says when something stops it (rule 1: every message knows whose problem it is). A diagnostic has a
+//! What the CLI says when something stops it (every message knows whose problem it is). A diagnostic has a
 //! stable code, one sentence, the span when the problem is in a file, notes, and the fix: the command or change that
 //! solves it. Never a library's error on its own.
 
@@ -49,6 +49,9 @@ pub struct OldFolder {
     pub blocks: Vec<String>,
     /// `false`: it may be another project's.
     pub sure: bool,
+    /// It was this project's, and another folder that is in the old place now uses it: taken over, that one is without it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub used: bool,
     /// The folder that its path led to when it ran, where that was another one than now and its name is known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub led_to: Option<String>,
@@ -58,6 +61,10 @@ pub struct OldFolder {
     /// Its containers go on with the data that they have, whatever is chosen: that is not there, but in the containers engine
     /// under the stack's name.
     pub containers_stay: bool,
+    /// The name that its containers keep their data under, when the stack has another now: `--take-data` writes it in
+    /// doze.hcl as the stack's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub writes_stack: Option<String>,
 }
 
 impl Diagnostic {
@@ -113,7 +120,7 @@ impl Diagnostic {
                 }
             }
         }
-        // The further problems of the same pass, then the one next step for the group (rule 4).
+        // The further problems of the same pass, then the one next step for the group.
         for d in self.more.iter().flat_map(|m| &m.problems) {
             out.push_str(&d.render(p));
         }
@@ -159,7 +166,7 @@ pub(crate) struct ErrorBody<'a> {
     notes: &'a [String],
     #[serde(skip_serializing_if = "Option::is_none")]
     fix: Option<&'a str>,
-    /// The other problems of the same pass (added in C2; absent when there is one).
+    /// The other problems of the same pass (absent when there is one).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     more: Vec<ErrorBody<'a>>,
     #[serde(skip_serializing_if = "<[_]>::is_empty")]

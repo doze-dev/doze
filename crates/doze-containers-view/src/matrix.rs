@@ -1,6 +1,6 @@
-//! What works with a stock docker CLI (storyboard docker-01): three honest columns, from the engine's own status
-//! notes (doze-containers' `docs/port/containers/STATUS.md`) and what was and was not checked there. The same rows
-//! are said by `doctor --docker` and written in `docs/containers/docker.md`; a test holds the two together.
+//! What works with a stock docker CLI: three honest columns, from the engine's own status
+//! notes and what was and was not checked there. The same rows
+//! are said by `doctor --docker` and written in `docs/docker.md`; a test holds the two together.
 //! "Not checked" means served, and nobody has yet compared it with a real client.
 
 use crate::text::Line;
@@ -172,7 +172,7 @@ pub fn lines() -> Vec<Line> {
     out
 }
 
-/// The same rows as a Markdown table, as `docs/containers/docker.md` holds them.
+/// The same rows as a Markdown table, as `docs/docker.md` holds them.
 #[must_use]
 pub fn markdown() -> String {
     let mut out = String::from("| What | Works | Checked |\n|---|---|---|\n");
@@ -192,7 +192,6 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
     use super::*;
 
-    /// Board docker-01 (audit 2026-12-09: `doctor --docker` and the docs' matrix did not exist).
     #[test]
     fn the_matrix_says_each_row_in_three_columns() {
         let said: Vec<String> = lines().iter().map(Line::plain).collect();
@@ -215,10 +214,10 @@ mod tests {
     /// The docs' table is these rows: a change to one is a change to the other.
     #[test]
     fn the_docs_hold_the_same_rows() {
-        let docs = include_str!("../../../docs/containers/docker.md");
+        let docs = include_str!("../../../docs/docker.md");
         assert!(
             docs.contains(&markdown()),
-            "docs/containers/docker.md differs from the matrix; put this table in it:\n{}",
+            "docs/docker.md differs from the matrix; put this table in it:\n{}",
             markdown()
         );
     }

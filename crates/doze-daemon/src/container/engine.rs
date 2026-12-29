@@ -9,7 +9,7 @@ use super::usage::Sampled;
 use doze_containers_client::{Client, ConnectError};
 use doze_containers_proto::control::{Answer, ContainerPhase, ContainerView, Op, VolumeView};
 use doze_containers_proto::{ErrorCode, Fault};
-use doze_containers_view::problem::{Down, engine_down};
+use doze_containers_view::problem::{Down, engine_down, start_engine};
 use doze_containers_view::{Invocation, Os};
 use doze_order::{Distinct, Keyed, Order};
 use doze_runspec::HostPort;
@@ -48,12 +48,19 @@ pub fn connect_within(socket: &Path, limit: std::time::Duration) -> Result<Clien
     connected(Client::connect_within(socket, CLIENT, version, limit))
 }
 
+/// The same, but only until the engine has answered at all: what it is then asked has all its time.
+pub(super) fn connect_greeted(socket: &Path, limit: std::time::Duration) -> Result<Client, String> {
+    let version = env!("CARGO_PKG_VERSION");
+    connected(Client::greeted_within(socket, CLIENT, version, limit))
+}
+
 fn connected(made: Result<Client, ConnectError>) -> Result<Client, String> {
     made.map_err(|e| match e {
         ConnectError::NoEngine { socket, why } => {
             let found = Down::found(&socket, &why, doze_os::privilege::joined_since);
             let (at, inv) = (socket.display().to_string(), Invocation::doze());
-            engine_down(&at, &found, Os::here(), &inv.cmd("install"), true).line()
+            let start = start_engine(Os::here(), None, "", &inv);
+            engine_down(&at, &found, Os::here(), &start, true).line()
         }
         e => format!("the containers engine: {e}"),
     })

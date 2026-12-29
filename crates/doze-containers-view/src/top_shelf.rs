@@ -1,4 +1,4 @@
-//! The live view's other tables (storyboard tui-08, tui-09): images and volumes, each the Containers tab's own
+//! The live view's other tables: images and volumes, each the Containers tab's own
 //! lines ([`shelf`]) under its titles, the views `:` goes to, and the questions before something is removed. An
 //! image goes on a yes; a volume is data, so its name is typed.
 

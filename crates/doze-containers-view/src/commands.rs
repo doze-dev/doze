@@ -1,4 +1,4 @@
-//! What a person can ask of a container or of the engine from a search box (storyboard app-13): the verb, its
+//! What a person can ask of a container or of the engine from a search box: the verb, its
 //! label, a note, and the terminal's way of doing the same, typed through the front door in use (`doze containers
 //! logs blog-db-1` in the app; `dzc …` alone).
 

@@ -1,4 +1,4 @@
-//! Which 127.0.0.1 ports a stack takes (docs/containers/addresses.md): only those its doze.hcl fixes, so which stack
+//! Which 127.0.0.1 ports a stack takes (docs/addresses.md): only those its doze.hcl fixes, so which stack
 //! starts first decides nothing. The one rule: the daemon's front door holds them, `doze doctor` says where two stacks
 //! fix the same one, and the checks before Up look only at them.
 //!

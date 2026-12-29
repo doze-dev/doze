@@ -2,12 +2,10 @@
   "error": {
     "code": "machine",
     "exit": 10,
-    "fix": "doze containers install",
+    "fix": "open the Doze app once, or: doze containers install",
     "id": "DZ0409",
-    "message": "no containers engine answers at {sandbox}/run/engine.sock",
+    "message": "containers need doze's engine, which isn't installed yet",
     "notes": [
-      "the engine is not running for this Doze home",
-      "launchd starts the engine on a Mac once it is installed for this Doze home",
       "this program carries no engine: it comes with doze-containers (Homebrew: its keg) or Doze.app"
     ]
   },

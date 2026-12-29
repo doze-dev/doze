@@ -1,4 +1,4 @@
-//! doze-fetch: what doze downloads, and the proof it is what was published (docs/port/core/PLAN.md, phase F1).
+//! doze-fetch: what doze downloads, and the proof it is what was published.
 //!
 //! - [`registry`]: the signed module registry (moved here from doze-cli, PR #10): its hosts in turn within a deadline,
 //!   the release index, its seal and the newest one seen, release selection, module documentation, the doze release file.

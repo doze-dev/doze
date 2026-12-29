@@ -1,4 +1,4 @@
-//! The machine's start inputs after the decision (PLAN.md 2.2): a start's needs held one by one, its processes
+//! The machine's start inputs after the decision: a start's needs held one by one, its processes
 //! registered, then ready, failed or cancelled. Only the start in flight (its `boot` id) moves an instance.
 
 use super::{Effect, Machine, Unit};
@@ -206,7 +206,7 @@ impl Machine {
 
     /// `on_ready` of `boot` failed: the processes keep running, the instance is failed, the next wake reruns it. A start
     /// already cancelled (its step lost the race with the cancel) is cancelled, not failed: a crash's restart stays
-    /// pending and its state is kept (audit 4, N2).
+    /// pending and its state is kept.
     pub fn on_ready_failed(
         &mut self,
         name: &str,

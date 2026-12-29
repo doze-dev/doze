@@ -3,8 +3,8 @@
 //! `doze trust` sets up).
 //!
 //! Where the domains come from: the routes record (`routes.json`, shared with Go) keeps, for each domain, the project
-//! folders whose daemon declared it when the stack last came up. Until the Rust core reads doze.hcl itself (the core
-//! plan's H3), that record is the stack's list, and the report says so. A stack that never came up has none yet.
+//! folders whose daemon declared it when the stack last came up. Until the Rust core reads doze.hcl itself, that record
+//! is the stack's list, and the report says so. A stack that never came up has none yet.
 
 use crate::{Check, FIX_DOMAINS, FIX_ROTATE, Machine, State};
 use doze_names::Registry;

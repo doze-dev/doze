@@ -17,4 +17,7 @@ container "cache" {
 # package.json has a dev script
 app "shop" {
   run = "npm run dev"
+  # No port: nothing here reads $PORT. Without one the app has no address and never sleeps.
+  # Once it listens on $PORT, take the # away:
+  # port = 3000
 }

@@ -14,7 +14,7 @@ the registry on the real disk); its last run is recorded below.
 ## Checked against real clients (2026-11-28)
 
 Run with `crates/doze-oci-registry/tests/real-clients.sh` on macOS (arm64), clients in containers on Docker Engine 29.5.2
-in Colima, reaching the server over plain HTTP at the host's address. Every step passed.
+in a virtual machine, reaching the server over plain HTTP at the host's address. Every step passed.
 
 **OCI distribution-spec conformance suite**, image `ghcr.io/opencontainers/distribution-spec/conformance:v1.1.1`
 (`sha256:609201aab0905b1e90ded490e5f0dbaadc9a4bef98aca4cd38ff308f588ed27a`; `v1.1.0` was run first with the same
@@ -72,8 +72,7 @@ suite (with `OCI_AUTOMATIC_CROSSMOUNT=0`) expects 202. Fixed: no `from`, no moun
 - **An empty upload's `Range` is `0-0`**, which is also what one byte looks like. The spec's `0-<end>` form cannot say
   "nothing yet"; the reference registry sends `0-0` too.
 - **Out-of-order chunk: 416** with `Range`, `Location` and `Docker-Upload-UUID`, and an error body with the code
-  `RANGE_INVALID`. The spec requires the 416 and names no code for it; `RANGE_INVALID` is not in the spec's table (the
-  task asked for it).
+  `RANGE_INVALID`. The spec requires the 416 and names no code for it; `RANGE_INVALID` is not in the spec's table.
 - **`Content-Range` on a chunk** is `<start>-<end>` as the spec says; `bytes <start>-<end>` and a `/total` suffix are let
   through as well.
 - **A finish with a wrong digest removes the session** (the reference registry cancels the upload). A finish with a

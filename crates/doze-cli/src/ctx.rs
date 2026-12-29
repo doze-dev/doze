@@ -42,6 +42,15 @@ pub trait Host {
     fn daemon_exe(&self) -> Option<PathBuf> {
         self.exe()
     }
+    /// Who listens now at each of `all` (a name, its address) of `stack`, which no daemon runs. A test's host says nobody:
+    /// what else runs on the machine is not its business.
+    fn who_is_there(
+        &self,
+        stack: &str,
+        all: Vec<(String, String)>,
+    ) -> std::collections::BTreeMap<String, String> {
+        doze_daemon::not_ours::who_is_there(stack, all)
+    }
     /// The time now, for what a follow redraws ("sleeps in 4m"). A test's clock stands still.
     fn now(&self) -> SystemTime {
         SystemTime::now()
@@ -289,8 +298,8 @@ pub fn shown_version() -> String {
     }
 }
 
-/// What About and `doze update` say of a build that is not a release, in place of any newer release (owner,
-/// 2026-12-13): `development build · <commit>`, the commit as [`shown_version`] cuts it.
+/// What About and `doze update` say of a build that is not a release, in place of any newer release: `development build
+/// · <commit>`, the commit as [`shown_version`] cuts it.
 pub fn development_build() -> String {
     match shown_version().split_once(" · ") {
         Some((_, commit)) => format!("development build · {commit}"),

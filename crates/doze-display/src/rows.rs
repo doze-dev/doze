@@ -14,7 +14,7 @@ use crate::reach::connections;
 pub enum Group {
     /// Your code.
     Apps,
-    /// Any image, run by the containers engine (after Apps, as the storyboard's stack page shows it).
+    /// Any image, run by the containers engine (after Apps).
     Containers,
     /// From the doze registry (and what declared no kind).
     Modules,
@@ -34,7 +34,7 @@ impl Group {
         Self::Containers,
     ];
 
-    /// The order the groups are drawn in, and `rows` lists them in: Containers after Apps (the storyboard's stack
+    /// The order the groups are drawn in, and `rows` lists them in: Containers after Apps (the stack
     /// page); the rest as Go had them.
     pub const SHOWN: [Self; 5] = [
         Self::Apps,
@@ -215,7 +215,7 @@ pub fn tally<'a>(vs: impl IntoIterator<Item = &'a Instance>) -> Tally {
             Look::Awake => &mut t.awake,
             Look::Dozing => &mut t.dozing,
             Look::Waking | Look::Restarting | Look::Waiting => &mut t.waking,
-            Look::Off | Look::Stopped => &mut t.off,
+            Look::Off | Look::Stopped | Look::Stopping => &mut t.off,
             Look::Paused => &mut t.paused,
             Look::Crashing | Look::Failed | Look::Tainted | Look::Refused => &mut t.trouble,
             Look::Asleep | Look::Running | Look::Done | Look::NotRun | Look::Unknown => {

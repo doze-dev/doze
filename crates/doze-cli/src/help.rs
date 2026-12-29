@@ -1,5 +1,5 @@
 //! `doze --help` as a table of contents: the commands in the groups a person thinks in (what the Go help got right),
-//! never an empty group (F8: Go showed "The dash:" with its only command hidden), and the flags every command takes.
+//! never an empty group (Go showed "The dash:" with its only command hidden), and the flags every command takes.
 
 use clap::Command;
 
@@ -168,7 +168,7 @@ mod tests {
     use super::*;
     use clap::CommandFactory;
 
-    /// Every visible command is in exactly one group, and every group has commands that exist (F8).
+    /// Every visible command is in exactly one group, and every group has commands that exist.
     #[test]
     fn every_command_in_one_group_and_no_empty_group() {
         let cmd = crate::cli::Cli::command();

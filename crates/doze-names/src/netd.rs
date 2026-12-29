@@ -38,7 +38,7 @@ pub const OWNER: &str = crate::prefer::NETD_OWNER;
 /// preferred holder of the resolver ([`crate::prefer`]): it records itself in [`NETD_RESOLVER_FILE`] and removes it
 /// when asked to stop. 8 (macOS), 2026-12-12: UDP is translated as TCP is, a datagram to a port nobody registered
 /// is answered with an ICMP port unreachable, ICMP errors about translated packets are turned round, and UDP fragments
-/// pass (`crate::nat_udp`; docs/port/names/reachability.md). 9 (macOS), 2026-12-26: the daemon fronts the names itself
+/// pass (`crate::nat_udp`). 9 (macOS), 2026-12-26: the daemon fronts the names itself
 /// while no program does ([`FrontConfig::for_netd`]), so `http://web.containers.doze` and `https://` work on a machine
 /// with the containers engine alone, and its job lets it open 4096 files.
 ///

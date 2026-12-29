@@ -1,4 +1,4 @@
-//! Settings (PLAN.md §2.8 rows 82–84, §2.9 rows 87–88; M3 step 3.4), as the Settings and Doctor boards lay it out: a
+//! Settings, as the Settings and Doctor boards lay it out: a
 //! short list at the left (General, Machine, About) and one part at a time.
 //!
 //! - General: the mode, the rows' density, Open at login (a

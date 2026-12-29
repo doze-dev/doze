@@ -1,4 +1,4 @@
-//! `doze-app shot --act …` (M2): something done before the shot, through the same calls a key or a click makes, so
+//! `doze-app shot --act …`: something done before the shot, through the same calls a key or a click makes, so
 //! the shot shows the real dialog, sheet, toast, banner or page: a verb that asks, a stack action in flight or failed
 //! (the fixture's stand-in doze takes two seconds, then fails as Go's fixture server does), a folder with no doze.hcl.
 
@@ -152,8 +152,8 @@ fn lib_act(root: &mut Root, name: &str, action: StackAction, cx: &mut Context<Ro
     }
 }
 
-/// A stack's sleep the engine did not follow, from a daemon from before doze followed the engine (the owner's
-/// post-mail): the toast the app says, whole. `DOZE_SHOT_SAY` says other words in its place (a before shot).
+/// A stack's sleep the engine did not follow, from a daemon from before doze followed the engine: the toast the app
+/// says, whole. `DOZE_SHOT_SAY` says other words in its place (a before shot).
 fn say_not_done(root: &Root, cx: &mut Context<Root>) -> u64 {
     let said = std::env::var("DOZE_SHOT_SAY").ok().or_else(|| {
         let c = doze_desk::containers::fixtures::stack::post_mail(false)?;

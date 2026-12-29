@@ -1,9 +1,9 @@
-//! Storyboard app-08's shelf, split from fixtures.rs for its size.
+//! What is on the Images and Volumes pages of the made-up machine.
 
 use super::*;
 use doze_containers_view::Here;
 
-/// Storyboard app-08's shelf: the images (two used by nothing, one built for another architecture), the volumes,
+/// The shelf: the images (two used by nothing, one built for another architecture), the volumes,
 /// what the engine holds on disk, and what a clean-up would take (a dry run).
 pub(super) fn shelf() -> EngineState {
     let image = |n: u8, name: &str, arch: &str, own_mb: u64, shared_mb: u64, pulled_min: u64| {

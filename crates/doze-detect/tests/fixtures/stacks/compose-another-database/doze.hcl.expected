@@ -38,6 +38,9 @@ container "db" {
 # a Go main package at the project root
 app "compose-another-database" {
   run = "go run ."
+  # No port: nothing here reads $PORT. Without one the app has no address and never sleeps.
+  # Once it listens on $PORT, take the # away:
+  # port = 3000
 
   env = {
     DATABASE_URL = container.db.url

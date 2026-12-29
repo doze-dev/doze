@@ -22,6 +22,36 @@ pub fn env_port(env: &BTreeMap<String, String>) -> u16 {
     env.get("PORT").and_then(|p| p.parse().ok()).unwrap_or(0)
 }
 
+/// Comes back with what to say once the app whose tree is `pid`'s listens on other ports than the `port` doze gave it
+/// ([`crate::elsewhere`]). Never, when it does not.
+pub async fn elsewhere(pid: u32, port: u16, pace: crate::elsewhere::Pace) -> String {
+    let mut its = crate::elsewhere::Elsewhere::new(port, pace);
+    loop {
+        // A start that takes no longer than this costs no look.
+        tokio::time::sleep(pace.every).await;
+        let Some(ports) = listening(pid).await else {
+            continue;
+        };
+        if let Some(at) = its.look(std::time::Instant::now(), &ports) {
+            let (what, fix) = where_(port, &at);
+            return format!("it {what}; {fix}");
+        }
+    }
+}
+
+/// Where an app listens instead of on `port`, and what to do.
+fn where_(port: u16, listening: &[u16]) -> (String, &'static str) {
+    let at: Vec<String> = listening.iter().map(|p| format!(":{p}")).collect();
+    let what = format!(
+        "listens on {}, not on $PORT ({port}) that doze gave it",
+        at.join(", ")
+    );
+    (
+        what,
+        "start it with --port $PORT (vite: --port $PORT --strictPort), or set direct = true to have doze leave its port alone",
+    )
+}
+
 /// Why an app was never ready, when the reason is the trap: `""` when doze gave no `$PORT` or the app listens on it
 /// (the check failed for another reason). `listening`: every TCP port its process tree listens on.
 pub fn hint(name: &str, port: u16, listening: &[u16]) -> String {
@@ -31,12 +61,8 @@ pub fn hint(name: &str, port: u16, listening: &[u16]) -> String {
     if listening.is_empty() {
         return format!("{name} started but listens on no port; doze waited for $PORT ({port})");
     }
-    let where_: Vec<String> = listening.iter().map(|p| format!(":{p}")).collect();
-    format!(
-        "{name} listens on {}, not on $PORT ({port}) that doze gave it; start it with --port $PORT (vite: --port $PORT \
-         --strictPort), or set direct = true to have doze leave its port alone",
-        where_.join(", ")
-    )
+    let (what, fix) = where_(port, listening);
+    format!("{name} {what}\nfix: {fix}")
 }
 
 /// The TCP ports `root`'s process tree listens on, in the order the system lists them; `None` when it cannot say.
@@ -190,10 +216,10 @@ fn uniq(ports: impl Iterator<Item = u16>) -> Vec<u16> {
 mod tests {
     use super::*;
 
-    /// Go's `TestPortTrapHint`, case for case, byte for byte.
+    /// Go's `TestPortTrapHint`, case for case; what to do is on a line of its own.
     #[test]
     fn the_hint_names_where_it_listens() {
-        let tail = "that doze gave it; start it with --port $PORT (vite: --port $PORT --strictPort), or set direct = \
+        let tail = "that doze gave it\nfix: start it with --port $PORT (vite: --port $PORT --strictPort), or set direct = \
                     true to have doze leave its port alone";
         assert_eq!(
             hint("web", 41234, &[5173]),

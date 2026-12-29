@@ -1,4 +1,4 @@
-//! Protocol versions (protocol.md row 1): a major both sides must share, and a minor each side knows up to. Within a
+//! Protocol versions: a major both sides must share, and a minor each side knows up to. Within a
 //! major, fields and calls are only ever added; a side uses a feature only when the agreed minor includes it.
 
 use thiserror::Error;
@@ -83,7 +83,7 @@ pub fn older(a: &str, b: &str) -> bool {
 }
 
 /// Whether `latest` is a newer doze than `current`, as `doze update`, its daily line and the app's About all judge it:
-/// both must be releases. A development build is never told a newer release is out (owner, 2026-12-13): it is not
+/// both must be releases. A development build is never told a newer release is out: it is not
 /// a step on the release line, so About and `doze update` say "development build" and its commit instead.
 pub fn newer(latest: &str, current: &str) -> bool {
     older(current, latest)

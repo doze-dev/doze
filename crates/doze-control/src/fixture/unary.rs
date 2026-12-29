@@ -15,7 +15,7 @@ pub(crate) fn answer(state: &State, req: &Request) -> Response {
         return r;
     }
     match op {
-        Op::Status => Response {
+        Op::Status | Op::Reach => Response {
             ok: true,
             ..lock(&state.script).status.clone()
         },

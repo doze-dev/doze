@@ -1,5 +1,5 @@
 //! `doze down` stops the daemon its pid file names (SIGTERM to that exact pid) only when that pid is still the daemon,
-//! waits for it to go, and leaves no socket or pid file behind (proposal rule 8). Stand-in processes play the daemon
+//! waits for it to go, and leaves no socket or pid file behind. Stand-in processes play the daemon
 //! (in a group of its own, as the daemon's session is) and a stranger (not a group leader): the test's own children.
 #![cfg(unix)]
 #![allow(

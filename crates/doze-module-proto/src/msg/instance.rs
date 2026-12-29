@@ -4,7 +4,7 @@ use super::value::Node;
 use minicbor::{Decode, Encode};
 use std::collections::BTreeMap;
 
-/// Where something listens: a Unix socket path, or a loopback TCP address (Windows backends, PLAN.md D13).
+/// Where something listens: a Unix socket path, or a loopback TCP address (Windows backends).
 #[derive(Debug, Clone, PartialEq, Eq, Encode, Decode)]
 pub enum Address {
     #[n(0)]
@@ -190,7 +190,7 @@ pub struct Listener {
     #[cbor(default)]
     pub routes: Vec<String>,
     /// The engine cannot listen on a Unix socket (kafka): the host grants it a loopback TCP
-    /// backend even where it grants others sockets (D13).
+    /// backend even where it grants others sockets.
     #[n(4)]
     #[cbor(default)]
     pub tcp: bool,
@@ -223,7 +223,7 @@ pub struct Connection {
 }
 
 /// One structural object an instance manages (role, database, queue). `hash` is defined by the protocol: SHA-256 of the
-/// canonical CBOR of the object's declared fields, first 12 hex digits (protocol.md row 15).
+/// canonical CBOR of the object's declared fields, first 12 hex digits.
 #[derive(Debug, Clone, PartialEq, Eq, Encode, Decode)]
 pub struct Object {
     #[n(0)]

@@ -9,8 +9,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 # The workspace table forbids `unsafe`, and a forbidden lint cannot be relaxed per crate, so this crate repeats the
-# table with `unsafe_code = "deny"` (allowed per block in the platform files, each with a SAFETY line; owner decision
-# 2026-11-12, docs/port/modules/p1.md). Keep the rest in step with the workspace table.
+# table with `unsafe_code = "deny"` (allowed per block in the platform files, each with a SAFETY line). Keep the rest in
+# step with the workspace table.
 [lints.rust]
 unsafe_code = "deny"
 missing_debug_implementations = "warn"
@@ -41,7 +41,7 @@ doze-order = { path = "../doze-order" }
 tokio = { version = "1.54", features = ["net", "process", "io-util", "time", "rt", "signal", "macros"] }
 
 # The desktop app's native surface (module `ui`): the menu-bar item and the Dock badge, through objc2 on macOS. Off unless
-# the app asks for it, so nothing else links AppKit. docs/port/app/PLAN.md §4.2.
+# the app asks for it, so nothing else links AppKit.
 [features]
 ui = ["dep:objc2", "dep:objc2-foundation", "dep:objc2-app-kit", "dep:objc2-user-notifications", "dep:block2", "dep:zbus", "dep:async-io", "dep:async-channel", "dep:futures-lite", "dep:png"]
 

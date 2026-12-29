@@ -1,4 +1,4 @@
-//! Becoming the default Docker from the app (storyboard app-14): the question asked once, the first time a container
+//! Becoming the default Docker from the app: the question asked once, the first time a container
 //! is started from the app and only where `doze containers default` would take the socket; "Use Doze" and the Docker
 //! card's undo run that command through the commands' library, behind the system's own password prompt.
 

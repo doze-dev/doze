@@ -81,8 +81,8 @@ who() {
   esac
 }
 # Whether netd holds $ZPORT within $1 seconds. A doze program holding it hands it back within seconds of netd's start
-# (#217, netd 7); one from before #217 never does, and netd stands by for it for ever (the owner's Mac, 2026-12-05: a
-# stack daemon from before #217 held it all day and doctor said all was well).
+# (#217, netd 7); one from before #217 never does, and netd stands by for it for ever (a stack daemon from before
+# #217 held it all day and doctor said all was well).
 netd_holds_within() {
   local t0 h
   t0=$(now_ms)
@@ -339,7 +339,7 @@ fi
 
 say "==> netd stopped twice: launchd holds the second restart back (ThrottleInterval 10 s); kick-netd answers in 1-2 s"
 say "  (fixd waits at most 1 s for launchctl kickstart, which blocks until the throttle runs out; it used to wait it"
-say "   out, 10 s, and the ask gave up at 5 s: \"fixd did not answer within 5.0 s\", the owner's Mac, 2026-12-05)"
+say "   out, 10 s, and the ask gave up at 5 s: \"fixd did not answer within 5.0 s\")"
 root launchctl kill TERM system/dev.doze.netd
 if [ $DRY = 0 ]; then
   sleep 11 # the kick's own rate limit (10 s), from the doctor step's kick

@@ -45,7 +45,7 @@ export type Plan = {
   macWords: string[];
 };
 
-/** What only a Mac can check, by part. CI has no macOS job (owner 2026-12-24: GitHub rarely has a Mac runner free);
+/** What only a Mac can check, by part. CI has no macOS job (GitHub rarely has a Mac runner free);
  * these were its jobs, and `cargo xtask mac-check` runs all of them (xtask/src/mac_check.rs, held to this
  * list by its test). */
 export const MAC_CHECKS = ["macos-app", "macos-check", "macos-os"] as const;

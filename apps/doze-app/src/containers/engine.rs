@@ -1,4 +1,4 @@
-//! Storyboard app-09: the engine's own figures. Its state and last wake; Memory; Staying warm (how long the VM
+//! The engine's own figures. Its state and last wake; Memory; Staying warm (how long the VM
 //! stays up after its last container stops, pressed to change); Disk; Docker (what `doze containers doctor` says of it, and
 //! the two ways to point docker here); the settings a person changes (`settings`: Limits and Network); its version, and the checks and its log through the commands' library.
 

@@ -1,30 +1,10 @@
-# Weight limits (docs/port/weight.md). A limit moves only with a written reason: a new entry in docs/port/weight/,
-# one file per change, cited from the comment that moves the line. Here is only the reason for the line as it stands:
-# the entries, by date, are the history of the moves before it.
+# Size limits, checked by `cargo xtask weight` (docs/size.md). A change that needs more raises the line in the same commit and
+# writes here what it pays for. Keep the reason for the line as it stands, not a history: git has that.
 # package   max_bytes  max_packages  max_rss_kb  server args ({port} and {data} are filled in)
 #
 # doze (package doze-cli), in its own profile, release-doze. The byte limit is for x86_64 Linux, the largest. No server:
 # idle memory is not weighed (0).
-# 240 packages since 2026-11-15, when the daemon came into this binary (weight/2026-11-15-core-c2c.md).
-# 2026-12-25, containers in stacks (#400) and shared between projects (#403): 11,107,192 to 12,696,400 B on x86_64 Linux
-# (the zig cross build; CI is about 10,000 B under it). 868,032 B of the binary was one sort, one task and one
-# debug printer compiled again and again, and is gone; 11,828,368 B is left, one package added (doze-order, ours), so the line moves to
-# 11,900,000 B (weight/2026-12-25-one-sort.md).
-# 2026-12-25, the engine modules removed: 11,846,640 to 11,849,200 B on the same cross build. They were programs of
-# their own and never in this binary, so the line stays.
-# 2026-12-26, doze backup, doze restore and containers with several ports: 11,894,808 to 12,519,688 B on the same cross
-# build. 218,944 B of it was code compiled again and is gone; the line is the 12,313,080 B left plus 2 %
-# (weight/2026-12-26-backup-and-ports.md).
-# 2026-12-27, doze uninstall: 12,564,920 B on the same cross build, 5,920 B over that line. The uninstall is about 246,000 B
-# of it: the look at what is there, its steps and their run, root's script, and the looks that keep other people's data.
-# Nothing in it is compiled a second time and no library is new, so the line moves to 12,575,000 B
-# (weight/2026-12-26-uninstall.md).
-# 2026-12-27, its third review, on main with what that keeps of deleted state folders: 12,595,064 B. Joined with main it was
-# 12,579,384 B; the rest is whether root's part began, whose volumes go, and that nothing goes that was not shown. The line
-# moves to 12,605,000 B (weight/2026-12-26-uninstall.md).
-# 2026-12-27, the uninstall joined with everyday work and shared databases that come back: 12,450,416 to 12,649,568 B on the
-# cross build, CI about 25,000 B under it. No library is new and one is gone. The line moves to 12,720,000 B
-# (weight/2026-12-27-everyday-joined.md).
-# 2026-12-28, keeping people's data: CI measured 12,830,344 B. No library is new. The line is that plus 1 %, 12,960,000 B
-# (weight/2026-12-28-data-safe.md).
-doze-cli 12960000 240 0
+# 13,035,952 B was measured by CI, plus 1 %. The last rise was for a first hour with doze: a moved folder finds its data, ports
+# that another program has, what a killed daemon left, what an edit changed, an image's progress. No library is new, and
+# nothing in it is compiled twice.
+doze-cli 13170000 240 0

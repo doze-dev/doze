@@ -1,6 +1,6 @@
 //! What the oracle corpus cannot show: `env` reading through its lookup, and the bounds doze puts
-//! where Go would allocate whatever it is asked for or recurse as deep as the input goes (catalogue
-//! F19, F21, F25), and doze's own `urlencode`, which Go has not.
+//! where Go would allocate whatever it is asked for or recurse as deep as the input goes, and doze's own `urlencode`,
+//! which Go has not.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

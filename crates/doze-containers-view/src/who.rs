@@ -17,6 +17,8 @@ pub fn client(name: &str, inv: &Invocation) -> String {
         "top" => "the live view".to_owned(),
         "cli" => inv.program().to_owned(),
         "doctor" => inv.cmd("doctor"),
+        // The daemon of a stack (`doze up`), which names itself so to the engine.
+        "doze stack" => "a stack".to_owned(),
         other => other.to_owned(),
     }
 }

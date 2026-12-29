@@ -183,7 +183,7 @@ fn a_program_that_is_not_there_is_a_failure_at_once() {
     assert_eq!(running.waiting(), 0);
 }
 
-/// What the owner saw (2026-12-05): an ask over the socket, while launchd holds netd back, gave up at its 5 s. Now
+/// Seen in use: an ask over the socket, while launchd holds netd back, gave up at its 5 s. Now
 /// the ask is answered within the bound, done, with launchd's throttle said.
 #[test]
 fn an_ask_to_kick_inside_the_throttle_is_answered_in_time() {

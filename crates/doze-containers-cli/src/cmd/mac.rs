@@ -1,6 +1,7 @@
 //! `install`, `install --previous` (one step back), `install --dry-run` (the plan and the plist, nothing changed) and
 //! `uninstall` on a Mac: the engine as a per-user launchd job, run from a versioned copy under
-//! `<home>/containers/engine/` (doze-containers' `docs/port/containers/PACKAGING.md`, sections 4 and 10). The same code behind `dzc install` and `doze containers install`, so either front door installs the
+//! `<home>/containers/engine/`. The same code behind `dzc install` and `doze containers install`, so either front door
+//! installs the
 //! one engine of this home and adopts the one the other installed.
 //!
 //! - The newer set provides the engine (`engine_set::adopt`); the copy in use and the one before stay.

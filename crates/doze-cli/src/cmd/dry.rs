@@ -1,4 +1,4 @@
-//! `--dry-run` for the verbs (proposal, "`--dry-run`, command by command"): read the daemon's snapshot, plan, ask
+//! `--dry-run` for the verbs: read the daemon's snapshot, plan, ask
 //! nothing. `wake` and `restart` list what would start, dependencies first, in the order the daemon starts them;
 //! `sleep`, `off`, `on` and `pin` each service and the state it would move to; `reset` each data folder and its
 //! size; `task` the task and what it would wake first.
@@ -265,7 +265,7 @@ pub(crate) fn reset(snap: &Snapshot, targets: &[crate::cmd::reset::Target]) -> P
                 name,
                 Op::Remove,
                 "its data",
-                "provisioned fresh on its next wake",
+                "starts fresh on its next wake",
             );
         } else {
             let size = crate::cmd::status::human_bytes(
@@ -280,7 +280,7 @@ pub(crate) fn reset(snap: &Snapshot, targets: &[crate::cmd::reset::Target]) -> P
                 name,
                 Op::Remove,
                 dir,
-                format!("{size}; provisioned fresh on its next wake"),
+                format!("{size}; it starts fresh on its next wake"),
             );
         }
     }

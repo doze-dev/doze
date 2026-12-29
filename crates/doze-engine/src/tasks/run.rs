@@ -94,8 +94,8 @@ impl Engine {
             return Err(Error::Failed(format!("{name} is not a task")));
         }
         // A start already in flight is joined; if it decided not to run (up to date), it did not count a run, and the
-        // forced run comes after it (E2 audit 2, M2). The count is the machine's, not the record: a state file that
-        // cannot be read or written must not run the task again (E2 audit 4). Bounded: each round either runs it or
+        // forced run comes after it. The count is the machine's, not the record: a state file that
+        // cannot be read or written must not run the task again. Bounded: each round either runs it or
         // joins another start.
         for _ in 0..3 {
             // A joined run that had already decided before this round shows in its record instead.
@@ -290,7 +290,7 @@ async fn decide(
             Ok(Some(h)) => h,
             Ok(None) => return Err(Error::Failed(format!("task \"{name}\" was stopped"))),
             Err(err) => {
-                // Go fails the task when its inputs cannot be read (E2 audit 2, n5).
+                // Go fails the task when its inputs cannot be read.
                 let fx = e.update(|c| c.m.task_skipped(name, boot, Now::current()));
                 e.run(fx);
                 return Err(Error::Failed(format!(
@@ -337,7 +337,7 @@ async fn decide(
     };
     let fx = e.update(|c| c.m.task_runs(name, boot, cause.clone(), &why));
     if fx.is_empty() {
-        // Cancelled before it ran (E2 audit 2, n3): nothing is dropped or started, the start ends asleep, and the
+        // Cancelled before it ran: nothing is dropped or started, the start ends asleep, and the
         // cancel says why (`boot::spawn`).
         return Err(cancelled_early(e, name, boot));
     }

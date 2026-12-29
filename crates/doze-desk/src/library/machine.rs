@@ -1,6 +1,6 @@
 //! The machine line: whether this machine is set up for doze's names and domains, and where a terminal finds `doze`,
 //! from `doze --json doctor` (the CLI's machine contract). Doctor owns every verdict and every fix command: the app
-//! shows what it said and never words one of its own (one-owner machine rows 3, 5, 9).
+//! shows what it said and never words one of its own.
 
 use serde::{Deserialize, Serialize};
 

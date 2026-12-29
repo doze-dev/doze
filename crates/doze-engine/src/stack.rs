@@ -1,4 +1,4 @@
-//! A stack as the engine runs it: its services, what each needs, how each sleeps. This is the seam doze-config (H4)
+//! A stack as the engine runs it: its services, what each needs, how each sleeps. This is the seam doze-config
 //! fills from doze.hcl; until then stacks are built in code with [`crate::Engine::builder`].
 
 use crate::process::ProcessSpec;
@@ -211,7 +211,7 @@ pub struct Planned {
     pub ready_within: Duration,
 }
 
-/// Plans an instance's processes (the module pool in E2; fixed plans in tests).
+/// Plans an instance's processes (the module pool; fixed plans in tests).
 pub trait Planner: Send + Sync + Debug {
     fn plan<'a>(&'a self, ctx: &'a PlanCtx) -> BoxFuture<'a, Result<Planned, String>>;
 

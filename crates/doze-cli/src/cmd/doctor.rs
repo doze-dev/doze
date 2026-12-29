@@ -1,5 +1,5 @@
-//! `doze doctor`: what doze needs from this machine and this project, each said as it is (rule 3: a tick only for what
-//! was verified; what could not be checked is marked and makes the run partial, never "all checks passed"). F5 was the
+//! `doze doctor`: what doze needs from this machine and this project, each said as it is (a tick only for what was
+//! verified; what could not be checked is marked and makes the run partial, never "all checks passed"). F5 was the
 //! Go doctor passing while the registry was down: the registry is checked here, host by host. The machine's parts
 //! (the `.doze` names, this stack's domains, what was left behind) come from `doze_doctor`, as the repair that
 //! `doze doctor --fix` runs does, so the report and the repair cannot disagree.
@@ -51,8 +51,8 @@ fn history(home: &std::path::Path) -> Vec<Check> {
 /// How many history lines `doze doctor -v` shows.
 const HISTORY_LINES: usize = 8;
 
-/// `repair`: make the safe repairs first (owner decision 2026-11-28: doctor repairs what is safe by default;
-/// `--look` only checks; what needs the person still asks, through `--fix`).
+/// `repair`: make the safe repairs first (doctor repairs what is safe by default; `--look` only checks; what
+/// needs the person still asks, through `--fix`).
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool, repair: bool) -> Outcome {
     let tried = if repair {
         crate::cmd::repair::safe(ctx, &machine::machine(ctx))
@@ -71,7 +71,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool, repair: bool) -
         || ctx.host.shell_env(),
     ));
     let m = machine::machine(ctx);
-    // A missing part is missing, in a project or not (owner, 2026-12-09): Go called it a warning outside a project,
+    // A missing part is missing, in a project or not: Go called it a warning outside a project,
     // and the app then showed a machine that was not set up as one that only wanted a look.
     checks.extend(doze_doctor::names::checks(&m));
     checks.extend(doze_doctor::path::check(
@@ -371,7 +371,7 @@ fn config(found: Option<&project::Project>) -> Vec<Check> {
     out
 }
 
-/// F1 and F5: every registry host, and whether the one that answers serves the key built into this doze.
+/// Every registry host, and whether the one that answers serves the key built into this doze.
 fn registry(ctx: &Ctx<'_>) -> Check {
     let check = |state, detail| Check::new("registry", state, detail);
     match ctx.registry.get("doze/keys.json") {
@@ -480,7 +480,7 @@ impl Report {
                 out.push_str(&format!("     {}{l}\n", " ".repeat(width)));
             }
             // A row that wants a look: its details, dim, then what puts it right, unless its words already name it. The
-            // command is the one the app shows for the same row (one-owner machine row 5).
+            // command is the one the app shows for the same row.
             if c.state == State::Ok {
                 continue;
             }

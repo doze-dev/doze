@@ -1,4 +1,4 @@
-//! Drawing a log (storyboard tui-05): its first line, the lines that fit above the keys, the keys.
+//! Drawing a log: its first line, the lines that fit above the keys, the keys.
 
 use crate::draw::{Pen, keys_line};
 use crate::logs::Logs;

@@ -18,12 +18,17 @@ pub struct OldFolder {
     pub blocks: Vec<String>,
     /// `false`: it may be another project's.
     pub sure: bool,
+    /// It was this project's, and another folder in its place uses it now.
+    pub used: bool,
     /// The folder that its path led to then, when that was another one.
     pub led_to: Option<String>,
     /// What is said of each other state folder with files in it: then none is taken without its name.
     pub others: Vec<String>,
     /// Its containers go on with the data they have, whichever is chosen.
     pub containers_stay: bool,
+    /// The name that its containers keep their data under, which doze writes in doze.hcl as the stack's when the old data is
+    /// used; `None`: doze.hcl stays as it is.
+    pub writes_stack: Option<String>,
 }
 
 impl OldFolder {
@@ -32,7 +37,7 @@ impl OldFolder {
     pub fn problem(&self) -> String {
         format!(
             "{} in {} before, and what it kept there ({}) is there still. Nothing was started.",
-            if self.sure {
+            if self.sure || self.used {
                 "It was"
             } else {
                 "It may have been"
@@ -51,10 +56,17 @@ pub fn old_folder_dialog(stack: &str, old: &OldFolder, action: &StackAction) -> 
         spans: vec![Span::plain(text)],
         tone: "text".to_owned(),
     };
-    let was = if old.sure { "was" } else { "may have been" };
+    let was = match old.sure || old.used {
+        true => "was",
+        false => "may have been",
+    };
     let mut facts = vec![says("it was in", &old.folder)];
     if old.stack != stack && !old.stack.is_empty() {
         facts.push(says("called", &old.stack));
+    }
+    if old.used {
+        let now = "another folder, which would be without it then";
+        facts.push(says("used now by", now));
     }
     if let Some(name) = &old.led_to {
         facts.push(says(
@@ -67,7 +79,15 @@ pub fn old_folder_dialog(stack: &str, old: &OldFolder, action: &StackAction) -> 
         says("kept in", &old.state),
     ]);
     facts.extend(old.others.iter().map(|other| says("also", other)));
-    facts.push(says("or", "start empty: that data stays where it is"));
+    if let Some(name) = old.writes_stack.as_ref().filter(|_| old.others.is_empty()) {
+        facts.push(says(
+            "to use it",
+            &format!(
+                "doze writes stack = \"{name}\" in doze.hcl, the name its containers keep their data under"
+            ),
+        ));
+    }
+    facts.push(says("or", "start without it: that data stays where it is"));
     if old.containers_stay {
         let stay = "go on with the data they have, whichever you choose";
         facts.push(says("its containers", stay));
@@ -76,7 +96,7 @@ pub fn old_folder_dialog(stack: &str, old: &OldFolder, action: &StackAction) -> 
     let chosen: Vec<&str> = chosen.iter().map(String::as_str).collect();
     let answer = |take| StackAction::OldData(Box::new(action.clone()), take).name();
     let mut buttons = vec![
-        Button::run("Start empty", &answer(false), &chosen),
+        Button::run("Start without it", &answer(false), &chosen),
         Button::cancel(),
     ];
     let mut title = format!("{stack} may have data in several folders · which should it use?");
@@ -122,6 +142,15 @@ mod tests {
             containers_stay: true,
             ..old.clone()
         };
+        let used = OldFolder {
+            sure: false,
+            used: true,
+            ..old.clone()
+        };
+        assert!(used.problem().starts_with("It was in /code/shop"));
+        let used = old_folder_dialog("shop", &used, &up);
+        assert!(used.title.starts_with("shop was in another folder before"));
+        assert!(used.facts.iter().any(|f| f.k == "used now by"));
         let led = OldFolder {
             led_to: Some("v1".to_owned()),
             ..old.clone()
@@ -137,6 +166,18 @@ mod tests {
         assert!(two.facts.iter().any(|f| f.k == "also"));
         assert_eq!((two.buttons.len(), two.default), (2, 1));
         assert!(two.title.ends_with("which should it use?"));
+        // What it writes in a person's file is said before it does.
+        assert!(d.facts.iter().all(|f| f.k != "to use it"));
+        let writes = OldFolder {
+            writes_stack: Some("visits".to_owned()),
+            ..old.clone()
+        };
+        let writes = old_folder_dialog("guests", &writes, &up);
+        let said = writes.facts.iter().find(|f| f.k == "to use it").unwrap();
+        assert!(
+            said.spans[0].text.contains("stack = \"visits\""),
+            "{said:?}"
+        );
         let with = old_folder_dialog("shop", &stay, &up);
         assert!(with.facts.iter().any(|f| f.k == "its containers"));
         let runs = |d: &Dialog, n: usize| {

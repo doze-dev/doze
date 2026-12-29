@@ -58,7 +58,7 @@ pub(crate) async fn daemon(args: &[String]) -> std::io::Result<()> {
     }
     let r = tree.stop(&Stop::Terminate, Duration::from_secs(10)).await?;
     // Write beside the report and rename it into place: the test polls for the file, and `fs::write` creates it
-    // empty before it writes, so a poll in between read "" (ci-health.md, 2026-11-15).
+    // empty before it writes, so a poll in between read "".
     let tmp = format!("{out}.tmp");
     std::fs::write(&tmp, format!("{r:?}"))?;
     std::fs::rename(&tmp, out)

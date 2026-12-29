@@ -22,6 +22,19 @@ pub fn bytes(b: u64) -> String {
     }
 }
 
+/// How much of a whole there is, with the unit once when both have the same: `41 of 112 MB`, `512 KB of 1.4 GB`.
+#[must_use]
+pub fn bytes_of(part: u64, whole: u64) -> String {
+    let (part, whole) = (bytes(part), bytes(whole));
+    let unit = |s: &str| s.split_once(' ').map(|(_, unit)| unit.to_owned());
+    match part.split_once(' ') {
+        Some((figure, its)) if Some(its) == unit(&whole).as_deref() => {
+            format!("{figure} of {whole}")
+        }
+        _ => format!("{part} of {whole}"),
+    }
+}
+
 /// Memory held by something that runs, as a stack's row writes it (doze-display's one formatter): `9 MB`,
 /// `536 MB`, `1.1 GB`; never a fraction of a megabyte.
 #[must_use]
@@ -125,6 +138,12 @@ pub fn tilde(path: &str, home: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_part_and_its_whole_say_a_shared_unit_once() {
+        assert_eq!(bytes_of(41 << 20, 112 << 20), "41 of 112 MB");
+        assert_eq!(bytes_of(512 << 10, 1_503_238_553), "512 KB of 1.4 GB");
+    }
 
     #[test]
     fn sizes_and_spans_read_as_the_style_guide_says() {

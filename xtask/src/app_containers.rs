@@ -1,5 +1,5 @@
 //! `cargo xtask app-bundle --containers DIR`: the Doze Containers engine inside Doze.app, from an asset set that
-//! `cargo xtask containers-assets --only kernel,agent,helper,daemon` built (doze-containers' docs/port/containers/PACKAGING.md).
+//! `cargo xtask containers-assets --only kernel,agent,helper,daemon` built.
 //!
 //! ```text
 //! Contents/Helpers/doze-containerd             the daemon     } code, where Apple puts helper tools, sealed by the
@@ -15,12 +15,12 @@
 //!
 //! The two links make `Contents/Resources/containers` a whole asset set (what the daemon's `--assets` takes, its
 //! manifest check passing through them), and the one directory `doze containers install` copies, links followed,
-//! into `<home>/containers/engine/<engine>-<commit>/` (PACKAGING.md, "The engine copy").
+//! into `<home>/containers/engine/<engine>-<commit>/`.
 //!
 //! The programs are copied as the set has them and never signed here: `containers-assets` signed them before it
 //! wrote the manifest, so the sizes the daemon checks hold. Here the set is checked against its manifest (every
-//! byte, by sha256), and after the bundle is signed, the programs' signatures against the bundle's: valid, the same
-//! team, the hardened runtime, and the virtualization entitlement on the helper only.
+//! byte, by sha256), and after the bundle is signed, the programs' signatures against the bundle's: valid, signers
+//! that go together ([`go_together`]), the hardened runtime, and the virtualization entitlement on the helper only.
 
 use std::path::Path;
 use std::process::Command;
@@ -119,18 +119,16 @@ fn link(_: &str, _: &Path) -> Result<(), String> {
     Err("Doze.app is a macOS bundle".into())
 }
 
-/// After the bundle is signed (and before it is notarised): each program of the engine is validly signed, by the
-/// team that signed the app (ad hoc both, or one Developer ID), with the hardened runtime, and only the helper has
+/// After the bundle is signed (and before it is notarised): each program of the engine is validly signed, by a
+/// signer that goes with the app's ([`go_together`]), with the hardened runtime, and only the helper has
 /// the virtualization entitlement. Nothing to check in a bundle without the engine.
 pub(crate) fn check_signed(app: &Path) -> Result<(), String> {
     let helpers = app.join("Contents/Helpers");
     if !daemon::daemon_in(&helpers).exists() {
         return Ok(());
     }
-    let team = |path: &Path| -> Result<String, String> {
-        Ok(signature(path)?.team.unwrap_or_else(|| "ad hoc".into()))
-    };
-    let ours = team(&app.join("Contents/MacOS/doze-app"))?;
+    let ours = signature(&app.join("Contents/MacOS/doze-app"))?.team;
+    let mut engine = Vec::new();
     for name in programs(&helpers) {
         let path = helpers.join(&name);
         let out = Command::new("codesign")
@@ -146,12 +144,7 @@ pub(crate) fn check_signed(app: &Path) -> Result<(), String> {
             ));
         }
         let sig = signature(&path)?;
-        let theirs = sig.team.clone().unwrap_or_else(|| "ad hoc".into());
-        if theirs != ours {
-            return Err(format!(
-                "{name} is signed by {theirs} and the app by {ours}: build the set with the same DOZE_SIGN_ID"
-            ));
-        }
+        engine.push((name.clone(), sig.team));
         if !sig.runtime {
             return Err(format!(
                 "{name} is signed without the hardened runtime (notarisation refuses it): build the set again"
@@ -164,6 +157,33 @@ pub(crate) fn check_signed(app: &Path) -> Result<(), String> {
                 if entitled { "has" } else { "lacks" }
             ));
         }
+    }
+    go_together(ours.as_deref(), &engine)
+}
+
+/// Whether the `engine`'s programs, each with the team that signed it, may be in an app that the team `app` signed
+/// (`None`: ad hoc). All of the engine has one signer. A signed app takes only an engine of its own team, or Apple
+/// refuses to notarise it. An app that is signed ad hoc is for this computer alone (a local build, the preview), and
+/// takes a released engine as it is, signed by whoever released it.
+fn go_together(app: Option<&str>, engine: &[(String, Option<String>)]) -> Result<(), String> {
+    let said = |team: Option<&str>| team.unwrap_or("nobody (ad hoc)").to_owned();
+    let mut signers = engine.iter().map(|(name, team)| (name, team.as_deref()));
+    let Some((first, team)) = signers.next() else {
+        return Ok(());
+    };
+    if let Some((other, its)) = signers.find(|(_, its)| *its != team) {
+        return Err(format!(
+            "{first} is signed by {} and {other} by {}: they are not of one build",
+            said(team),
+            said(its)
+        ));
+    }
+    if app.is_some() && team != app {
+        return Err(format!(
+            "the engine is signed by {} and the app by {}: a signed app needs an engine of the same Developer ID",
+            said(team),
+            said(app)
+        ));
     }
     Ok(())
 }
@@ -320,6 +340,30 @@ mod tests {
                 .contains("names no doze-containerd")
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_signed_app_takes_only_its_teams_engine_and_a_local_one_any() {
+        let (us, them) = (Some("AB12CD34EF"), Some("ZZ99ZZ99ZZ"));
+        for (app, daemon, helper, fine) in [
+            (None, None, None, true),
+            (None, us, us, true),
+            (us, us, us, true),
+            (us, None, None, false),
+            (us, them, them, false),
+            (None, us, None, false),
+            (None, us, them, false),
+            (us, us, None, false),
+        ] {
+            let engine = [("doze-containerd", daemon), ("doze-vmm", helper)]
+                .map(|(name, team)| (name.to_owned(), team.map(str::to_owned)));
+            let said = go_together(app, &engine);
+            assert_eq!(
+                said.is_ok(),
+                fine,
+                "{app:?} {daemon:?} {helper:?}: {said:?}"
+            );
+        }
     }
 
     #[test]

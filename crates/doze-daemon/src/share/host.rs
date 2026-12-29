@@ -94,7 +94,7 @@ impl Host {
             Some(holder) => holder,
             None => {
                 let of = d.clone();
-                let who = d.heavy(move || crate::held::who(&of, port)).await;
+                let who = d.heavy(move || crate::held::who(&of, port, true)).await;
                 let holder = who.ok().flatten();
                 let held = Held {
                     port,

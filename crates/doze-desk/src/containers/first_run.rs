@@ -1,4 +1,4 @@
-//! The first-run checklist (owner, 2026-12-07, after Kiri): on the app's first run, a card on Home lists what the
+//! The first-run checklist: on the app's first run, a card on Home lists what the
 //! app checks to get containers ready, each step with what it found. Only steps the app really performs are listed;
 //! one that failed waits with "Try again" (the app is open and usable under it); what is planned and not built yet
 //! says so, and never pretends to run.
@@ -100,6 +100,10 @@ fn cli(cli: Option<&Path>) -> Step {
     }
 }
 
+/// No engine is installed: for the first seconds on a new Mac, where the app is installing it, and for good where that failed
+/// or somebody uninstalled it (`install_engine_at_start` in the app).
+pub(crate) const NO_ENGINE: &str = "Doze's engine is not here yet. The app installs it when it opens, unless it was uninstalled; doze containers install does it now";
+
 fn engine(e: &EngineState) -> Step {
     let title = "Find the containers engine";
     match (e.reach, e.engine.as_ref()) {
@@ -109,11 +113,7 @@ fn engine(e: &EngineState) -> Step {
             format!("version {} · it answers, and was not woken", v.version),
         ),
         (Reach::Unknown, _) | (Reach::Connected, None) => step(title, State::Working, "looking…"),
-        (Reach::NoEngine, _) => step(
-            title,
-            State::Failed,
-            "no containers engine runs on this Mac; Doze does not install one yet",
-        ),
+        (Reach::NoEngine, _) => step(title, State::Failed, NO_ENGINE),
         (Reach::Stopped, _) => step(
             title,
             State::Failed,
@@ -232,7 +232,7 @@ mod tests {
         assert_eq!(v[0].detail, "/x/doze");
         assert_eq!(v[1].state, State::Done);
         assert!(v[1].detail.contains("was not woken"), "{}", v[1].detail);
-        // Docker not pointed here is no failure: Doze runs containers itself (owner, 2026-12-09).
+        // Docker not pointed here is no failure: Doze runs containers itself.
         assert_eq!(v[2].state, State::Done);
         assert_eq!(v[2].detail, "docker is not pointed here; none is needed");
         assert_eq!(v[2].offer, None);

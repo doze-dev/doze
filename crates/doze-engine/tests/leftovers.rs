@@ -1,4 +1,4 @@
-//! "Nothing left behind", by exact pid, at the moments the first audit found uncovered (B3, M11): the host killed while
+//! "Nothing left behind", by exact pid, at the moments the first audit found uncovered: the host killed while
 //! a start waits for readiness and while a `setup` step runs, a crash loop's grandchildren, Linux's parent-death
 //! signal on its own; and the steps and hooks around a run (`stop` steps, hooks, a restart pending at shutdown).
 
@@ -43,7 +43,7 @@ fn kill_host_at(d: &Dir, moment: &str) -> Vec<u32> {
 #[allow(clippy::unwrap_used)] // test code
 async fn next_engine_sweeps(d: &Dir, pids: &[u32]) {
     let next = Engine::builder("host", d.path()).build().unwrap();
-    assert!(next.reconcile(|_| {}).await.is_ok());
+    assert!(next.reconcile(Default::default(), |_| {}).await.is_ok());
     assert!(all_gone(pids).await, "left behind: {pids:?}");
     let run = d.path().join("run");
     assert!(!run.join("backend-web.pid").exists());
@@ -60,7 +60,7 @@ async fn a_leftover_that_saves_on_its_way_out_is_asked_not_killed() {
     let pids = kill_host_at(&d, "saving");
     let next = Engine::builder("host", d.path()).build().unwrap();
     let asked = Instant::now();
-    let swept = next.reconcile(|_| {}).await.unwrap();
+    let swept = next.reconcile(Default::default(), |_| {}).await.unwrap();
     // The wait is for the leftover's exit, not for its grace: one that goes when asked costs the next start
     // moments, not the seconds it was allowed.
     assert!(
@@ -91,7 +91,7 @@ async fn a_leftover_that_is_already_gone_is_not_waited_for() {
     assert!(record.exists(), "the killed host left its record");
     let next = Engine::builder("host", d.path()).build().unwrap();
     let asked = Instant::now();
-    let swept = next.reconcile(|_| {}).await.unwrap();
+    let swept = next.reconcile(Default::default(), |_| {}).await.unwrap();
     assert!(
         asked.elapsed() < Duration::from_secs(1),
         "{:?}",
@@ -282,7 +282,7 @@ async fn hooks_run_after_readiness_and_a_failure_says_why() {
     let plan = Plan {
         processes: vec![helper_process("web", &free_addr(), vec![bad_hook.clone()])],
     };
-    // A new start is a new run: the first unit's stop closed the last one (E2 audit 1, m6).
+    // A new start is a new run: the first unit's stop closed the last one.
     let log = RunLog::open(&d.path().join("run"), "web").unwrap();
     let err = exec::start(&plan, &log, Duration::from_secs(10), None)
         .await
@@ -296,7 +296,7 @@ async fn hooks_run_after_readiness_and_a_failure_says_why() {
         err.message
     );
 
-    // A hook that says a lot and exits at once: its pipes are drained before the quote (E2 audit 3, X8).
+    // A hook that says a lot and exits at once: its pipes are drained before the quote.
     let loud = run(&["say", "3000", "1", "hook line"]);
     let plan = Plan {
         processes: vec![helper_process("web", &free_addr(), vec![loud])],
@@ -313,7 +313,7 @@ async fn hooks_run_after_readiness_and_a_failure_says_why() {
     );
 }
 
-/// Audit 2, B1: a stop while a start waits for readiness wins at once (not when the readiness budget runs out): the
+/// A stop while a start waits for readiness wins at once (not when the readiness budget runs out): the
 /// start fails, the instance is asleep (not failed, not running), and its process is gone.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_stop_during_a_start_wins() {
@@ -347,7 +347,7 @@ async fn a_stop_during_a_start_wins() {
     assert!(!d.path().join("run/backend-api.pid").exists());
 }
 
-/// Audit 2, B2: a wake while the previous run is still being stopped waits for it: never two copies at once, and the
+/// A wake while the previous run is still being stopped waits for it: never two copies at once, and the
 /// old one's record is not overwritten while it lives.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_wake_during_a_stop_waits_for_the_old_run() {
@@ -377,7 +377,7 @@ async fn a_wake_during_a_stop_waits_for_the_old_run() {
     assert!(all_gone(&[old, new]).await);
 }
 
-/// Audit 2, M2: a module's declared stop command is recorded in the instance's pidfiles while it runs (a host killed
+/// A module's declared stop command is recorded in the instance's pidfiles while it runs (a host killed
 /// during it leaves nothing the sweep cannot find), and what it started goes with it when it overruns. An overrun is
 /// then a SIGTERM, not a kill: whatever the process does on its way out still happens. With 3 s, the command has 1 s and
 /// SIGTERM the last 2 (a grace of 2 s or less runs no command).

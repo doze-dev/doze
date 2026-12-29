@@ -1,5 +1,5 @@
 //! Containers that several projects use: one of each name, run by a daemon of its own that no project and no file
-//! declares (docs/port/containers/shared.md). What is in a container is the projects' business; nothing here knows any image.
+//! declares (docs/shared-containers.md). What is in a container is the projects' business; nothing here knows any image.
 //!
 //! - `store.rs`: which are shared, made with what, and used by whom, in `shares.json`, the one record.
 //! - `kept.rs`: the settings of one as they are there, readable or not.

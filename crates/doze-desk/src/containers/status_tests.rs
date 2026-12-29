@@ -92,7 +92,7 @@ fn docker_is_amber_only_when_it_points_at_another_engine() {
     assert!(!docker_matters(&d));
 }
 
-/// One count (owner, 2026-12-14): the status line, the list's summary and the list head's cells say the same numbers
+/// One count: the status line, the list's summary and the list head's cells say the same numbers
 /// in the same words, for containers awake, waking, asleep, dozing, stopped and failed, a stop someone asked for
 /// that needed SIGKILL after the grace among the stopped.
 #[test]

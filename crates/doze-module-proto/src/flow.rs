@@ -1,4 +1,4 @@
-//! Credit-based flow control for streams (protocol.md row 10). The receiver grants items; the sender may only send
+//! Credit-based flow control for streams. The receiver grants items; the sender may only send
 //! while it holds credit. Sans-IO: the peer turns grants into `credit` frames and waits on [`Outbound::take`].
 
 /// How many items a receiver grants when a stream opens, and tops up to.

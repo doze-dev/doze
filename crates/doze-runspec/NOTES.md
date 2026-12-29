@@ -153,7 +153,7 @@ Beyond the differences above, none of which the recordings contradict:
 - **Custom seccomp profiles** (`seccomp=<json>`) are `Error::Unsupported`. AppArmor and SELinux options are accepted
   with a note in `ProcessSpec::notes`.
 - **sysctls**: runc's rule is applied to privileged containers too, as the engine does (recorded). `vm.max_map_count`
-  and the like (S1 G33) are therefore refused per container; the engine has to set those guest-wide.
+  and the like are therefore refused per container; the engine has to set those guest-wide.
 - **`/etc/hosts`**: `host.docker.internal` and `gateway.docker.internal` are an option (`desktop_names`), because
   Docker Desktop answers them from DNS and this engine wrote nothing for them.
 - **Standard mount order**: `/proc`, `/sys`, `/dev`, `/dev/pts`, `/dev/shm`, `/dev/mqueue`, `/sys/fs/cgroup`. The
@@ -245,7 +245,7 @@ same starting state and compares.
 - Not recorded as a contract: the engine's nftables or iptables rules. `allowed` was written from the reachability
   the containers saw.
 
-### What the recordings showed (for whoever writes the agent)
+### What the recordings showed (for the guest agent)
 
 **Subnets**
 
@@ -258,7 +258,7 @@ same starting state and compares.
 - A freed slice is the next one used if it is the lowest free: the pools are searched from the start every time.
 - A subnet the user gives may overlap a HOST route. Docker makes the network without a word, gives the bridge the
   host's own address, and from inside it neither the host nor the gateway answers (`subnet-overlaps-host-route`).
-  `route_collisions` reports exactly this case; the engine should refuse or warn (S1 G30).
+  `route_collisions` reports exactly this case; the engine should refuse or warn.
 - A subnet that overlaps another network's is refused; so are host bits in the subnet, two IPv4 subnets on one
   bridge network, and a gateway, range or auxiliary address outside the subnet.
 - The gateway defaults to the lowest address that can be handed out: `.1` normally, but with
@@ -324,8 +324,8 @@ same starting state and compares.
 - **A container whose networks are all internal gets SERVFAIL for every name that is not a container's**: nothing
   is passed on.
 - `host.docker.internal` is not Docker's: on this machine Lima's resolver answers it (192.168.5.2), and
-  `gateway.docker.internal` does not exist. `--add-host x:host-gateway` only writes `/etc/hosts`. If Doze wants
-  these names it must add them itself.
+  `gateway.docker.internal` does not exist. `--add-host x:host-gateway` only writes `/etc/hosts`. The engine
+  adds them itself.
 - Clients differ: busybox `nslookup` appends the first search domain to a name with no dot and does not try the
   bare name, and with no search list takes the domain of the container's own host name. So in a container started
   with `--dns-search corp.test`, `nslookup web` asks for `web.corp.test` and fails while `getent hosts web`

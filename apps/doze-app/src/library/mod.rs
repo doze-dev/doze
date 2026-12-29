@@ -1,4 +1,4 @@
-//! Home, direction A ("Pulse", owner 2026-12-13): a live sentence, four tiles, Needs you, the stacks as cards and
+//! Home, direction A ("Pulse"): a live sentence, four tiles, Needs you, the stacks as cards and
 //! the last events; on the first run, the promise, three ways in and this Mac's checklist. Every word is doze-desk's
 //! ([`doze_desk::pulse`]); this keeps what is selected and which stacks Home watches.
 //!

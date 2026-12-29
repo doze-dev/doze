@@ -1,5 +1,5 @@
 //! Windows: one Name Resolution Policy Table rule sends `.doze` to the resolver. Go had no Windows setup at all (a stub
-//! that refused); this is new, designed here and proven on the elevated Windows runners (PLAN.md, N5).
+//! that refused); this is new, designed here and proven on the elevated Windows runners.
 //!
 //! The NRPT is the system's own split DNS: the DNS client sends every name under a namespace to the rule's servers and
 //! nothing else changes. Its servers are addresses only (no port), so the resolver listens on port 53 at an address

@@ -158,7 +158,7 @@ impl Module for Echo {
     async fn plan(&self, cx: &Cx<EchoSpec>, tc: &Toolchain) -> Result<Plan> {
         record(&cx.spec, "plan");
         cx.log(2, "planning the echo engine");
-        // Listen where the host said (PLAN.md D13): a Unix socket, or loopback TCP where the host gives no sockets.
+        // Listen where the host said: a Unix socket, or loopback TCP where the host gives no sockets.
         let backend = cx.instance.listeners.get("main").map(|l| l.backend.clone());
         let socket = std::path::Path::new(&cx.instance.socket_dir)
             .join("echo.sock")

@@ -297,7 +297,7 @@ pub enum Op {
         name: String,
     },
     /// What the engine holds on disk, by kind. Answers [`DiskView`]. Never wakes anything, and answers in
-    /// milliseconds from kept totals (a slow `df` is a hazard: `spikes/S1-issue-mining.md`, G29).
+    /// milliseconds from kept totals (a slow `df` would be felt everywhere).
     #[serde(rename = "disk.usage")]
     DiskUsage,
     /// Gives disk back: every image no container uses, and with `volumes` every volume no container mounts, less

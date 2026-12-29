@@ -15,7 +15,7 @@ use doze_module_proto::version;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Update {
     pub current: String,
-    /// A development build: never told a newer release is out (owner, 2026-12-13). About says "development build"
+    /// A development build: never told a newer release is out. About says "development build"
     /// and its commit instead, and has nothing to check.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dev: bool,
@@ -99,7 +99,7 @@ mod tests {
 
     /// The version table: this doze, the newest release the check read, and what About says. The CLI's line and
     /// `doze update` judge by the same `newer`, so they agree row for row; a development build is never told of a
-    /// release, whatever the check read (owner, 2026-12-13).
+    /// release, whatever the check read.
     #[test]
     fn the_version_table_and_a_development_build_is_never_told_of_a_release() {
         // (current, latest, newer, dev, latest shown)

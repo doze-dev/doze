@@ -84,14 +84,9 @@ describe("the graph", () => {
 
 describe("what runs", () => {
   test("docs alone run nothing", () => {
-    const p = plan(["docs/port/core/PLAN.md", "README.md"]);
+    const p = plan(["docs/architecture.md", "README.md"]);
     expect(p.full).toBe(false);
     expect(ran(p)).toEqual([]);
-  });
-
-  test("a weight log entry plans as the weight doc does: nothing", () => {
-    expect(ran(plan(["docs/port/weight/2026-12-11-gpui-016.md"]))).toEqual(ran(plan(["docs/port/weight.md"])));
-    expect(ran(plan(["docs/port/weight/2026-12-11-gpui-016.md"]))).toEqual([]);
   });
 
   test("a file no rule places runs everything", () => {
@@ -327,7 +322,7 @@ describe("macOS: checked on a Mac, never in CI", () => {
     expect(p.jobs.check.run && p.jobs.os.run && p.jobs.windows.run).toBe(true);
   });
   test("only what the change reaches is asked for: nothing for docs", () => {
-    expect(mac(plan(["docs/port/core/PLAN.md"]))).toEqual([]);
+    expect(mac(plan(["docs/architecture.md"]))).toEqual([]);
     expect(mac(plan(["xtask/weight-limits.txt"]))).toEqual([]);
     expect(mac(plan(["apps/doze-app/bundle/Info.plist"]))).toEqual(["macos-app"]);
   });
@@ -339,7 +334,7 @@ describe("macOS: checked on a Mac, never in CI", () => {
     expect(plan(["apps/doze-app/src/main.rs"]).macWords).toEqual(["macos-app", "macos-check:doze-desk", "macos-os:doze-desk"]);
     const names = plan(["crates/doze-names/tests/dns.rs"]);
     expect(names.macWords).toEqual(["macos-check:doze-names", "macos-os:doze-names"]);
-    expect(plan(["docs/port/core/PLAN.md"]).macWords).toEqual([]);
+    expect(plan(["docs/architecture.md"]).macWords).toEqual([]);
     for (const f of ["newthing/x.txt", "xtask/src/mac_check.rs", "xtask/src/mac_parts.rs"]) expect(plan([f]).macWords).toEqual([...MAC_CHECKS]);
     // A script of the part's own runs it whole, and the others stay out.
     expect(plan([".github/ci/os.sh"]).macWords).toEqual(["macos-os"]);

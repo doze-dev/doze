@@ -1,6 +1,5 @@
-//! The engine as the app says it: its one line on Home's Machine line and in the menu bar (storyboard app-01 to
-//! app-04, app-14), every in-between of a wake, a sleep and a failure (moves-03, 06, 07, 08), and the Engine
-//! page's cards (app-09). The rule for waits: under a second only the mark and one word change; past a second
+//! The engine as the app says it: its one line on Home's Machine line and in the menu bar,
+//! every in-between of a wake, a sleep and a failure, and the Engine page's cards. The rule for waits: under a second only the mark and one word change; past a second
 //! the line says what is being waited for.
 
 use crate::Line;

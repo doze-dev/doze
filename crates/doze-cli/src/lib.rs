@@ -1,4 +1,4 @@
-//! The doze command (docs/port/cli/proposal.md). The terminal is a client of doze, as the app is: most commands talk
+//! The doze command. The terminal is a client of doze, as the app is: most commands talk
 //! to the stack's daemon, which is this same program started as one (`doze-daemon`), and start it when it is not
 //! running. Where the daemon cannot run yet (Windows: it has no control socket there) those commands say so
 //! (`cmd/stub.rs`); the ones that need no daemon (`version`, `lint`, `modules`, `doctor`, …) work everywhere.
@@ -169,12 +169,29 @@ fn meant(typed: &str, word: &str) -> Option<(&'static str, &'static str)> {
             "doze down",
         )),
         ("doze", "start") => Some(("doze up starts this project", "doze up")),
+        ("doze", "rm" | "remove" | "delete") => Some((
+            "a service goes when its block is taken out of doze.hcl; doze reset deletes the data of one, and asks first",
+            "doze reset <name>",
+        )),
         ("doze containers", "rmi") => Some((
             "doze containers clean deletes the images that no container uses, and asks first",
             "doze containers clean",
         )),
         _ => None,
     }
+}
+
+/// The command under `typed` that `word` is a misspelling of.
+fn misspelt(typed: &str, word: &str) -> Option<String> {
+    let root = Cli::command();
+    let mut at = &root;
+    for name in typed.split(' ').skip(1) {
+        at = at.find_subcommand(name)?;
+    }
+    let shown = at.get_subcommands().filter(|c| !c.is_hide_set());
+    let names = shown.flat_map(|c| std::iter::once(c.get_name()).chain(c.get_visible_aliases()));
+    let names: Vec<String> = names.map(str::to_owned).collect();
+    suggest::nearest(word, &names).map(str::to_owned)
 }
 
 /// Help asked for prints it (exit 0); anything else clap refuses is a usage error (exit 2) in doze's own shape: clap's
@@ -194,12 +211,16 @@ fn clap_error(ctx: &mut Ctx<'_>, e: &clap::Error, typed: &str, json: bool) -> Ex
         ids::USAGE,
         doze_display::usage_said(first.strip_prefix("error: ").unwrap_or(&first).trim()),
     );
-    let meant = meant(typed, &wrong_word(e));
-    for p in paragraphs.filter(|_| meant.is_none()) {
-        // Nobody is sent to the one command that is gone.
-        if let Some(tip) = p.strip_prefix("tip: ").filter(|t| !t.ends_with(": 'add'")) {
+    let word = wrong_word(e);
+    let meant = meant(typed, &word);
+    // Of a word that is no command the one nearest is named here: clap names several, and the best one last.
+    for p in paragraphs.filter(|_| word.is_empty()) {
+        if let Some(tip) = p.strip_prefix("tip: ") {
             d = d.note(tip.to_string());
         }
+    }
+    if let Some(near) = misspelt(typed, &word).filter(|_| meant.is_none()) {
+        d = d.note(format!("did you mean `{typed} {near}`?"));
     }
     d = match meant {
         Some((what, cmd)) => d.note(what).fix(cmd),

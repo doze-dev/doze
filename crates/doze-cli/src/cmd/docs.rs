@@ -123,7 +123,7 @@ fn documented(
     })
 }
 
-/// The second level of telling (compat.md rule 4): only when what they reach for will not run on this doze.
+/// The second level of telling: only when what they reach for will not run on this doze.
 fn tell_fit(
     ctx: &Ctx<'_>,
     src: &Source,

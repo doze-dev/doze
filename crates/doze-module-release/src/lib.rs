@@ -1,5 +1,5 @@
-//! Packages one built Rust doze module for one target into a registry release directory (docs/port/modules/PLAN.md
-//! step 6): the archive, the merged schema-1 index (protocol 2), and meta.yaml. It publishes nothing.
+//! Packages one built Rust doze module for one target into a registry release directory: the archive, the merged
+//! schema-1 index (protocol 2), and meta.yaml. It publishes nothing.
 
 mod index;
 mod meta;

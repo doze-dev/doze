@@ -1,6 +1,6 @@
-//! Hostile sources parse in linear time (catalogue S6): hcl-edit backtracked for seconds on
+//! Hostile sources parse in linear time: hcl-edit backtracked for seconds on
 //! unclosed nesting, so the Go-shaped check runs first and refuses those before hcl-edit sees them;
-//! balanced deep nesting stays within hcl-edit's own limits (S5).
+//! balanced deep nesting stays within hcl-edit's own limits.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use doze_hcl::syntax::{Source, parse_body};

@@ -30,9 +30,10 @@ pub enum PullProgress {
     Layer {
         /// Its digest.
         digest: Digest,
-        /// `cached`, `fetching`, `converting` or `done`.
+        /// `cached`, `fetching`, `fetched`, `converting` or `done`.
         state: String,
-        /// Bytes so far.
+        /// How many of its bytes are here. An engine up to doze-containers 0.1.12 says the layer's whole size as soon as it
+        /// is `fetching`, and 0 when it is `cached` or `fetched`.
         #[serde(default)]
         done_bytes: u64,
         /// The image as it was asked for, as in `resolved`: on `events`, where every client sees every pull,
@@ -88,7 +89,8 @@ pub enum EventKind {
     /// Something needs the person (a container keeps exiting, a port is taken, a pull or a wake failed), or no
     /// longer does. A line written before the notice had a kind (the fault's fields alone) still reads.
     NeedsYou(NeedsYouView),
-    /// The VM, or a container from sleep, was woken (decision D20: the wait is said where it can be, as an event): why, how long the VM took
+    /// The VM, or a container from sleep, was woken (the wait is said where it can be, as an event): why, how long the
+    /// VM took
     /// to be ready, and where that time went.
     Wake {
         /// What asked for it: `published port 8080`, `docker: POST /containers/create`, `control: engine.wake`.

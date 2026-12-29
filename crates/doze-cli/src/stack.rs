@@ -1,6 +1,6 @@
 //! The running stack a command talks to: the project's `doze.hcl` names a state folder under the doze home
 //! (`projects/<slug>`, named by the project folder's real path), and the daemon that runs the stack listens on
-//! `run/doze.admin.sock` in it. The CLI is a client of that daemon, as the app is (rule 7): it asks, the daemon does.
+//! `run/doze.admin.sock` in it. The CLI is a client of that daemon, as the app is: it asks, the daemon does.
 //!
 //! With the daemon up, the daemon says what the stack declares. With it down, doze.hcl's shape does
 //! ([`check_offline`], through doze-config). The state folder is the loaded config's (`home`, `data_dir`), where the
@@ -154,7 +154,7 @@ pub(crate) fn is_default(ctx: &Ctx<'_>, project: &Project, key: &StackKey) -> bo
     *key == StackKey::for_config(&ctx.home, source_of(project))
 }
 
-/// The stack lock (D1's `run/doze.ctl.lock`), held while `up` starts or boots the stack, `run` starts it and `down`
+/// The stack lock (`run/doze.ctl.lock`), held while `up` starts or boots the stack, `run` starts it and `down`
 /// stops it, so none of them races another. Its folder is made when it is missing. Waiting for another holder is said
 /// on stderr.
 pub(crate) fn lock(ctx: &mut Ctx<'_>, stack: &Stack) -> Result<StackLock, Diagnostic> {
@@ -268,16 +268,19 @@ pub(crate) fn down(what: &str) -> Diagnostic {
 }
 
 /// What the daemon said, as a diagnostic: its words, its kind as the exit class. Its first line is the message and
-/// each further line a note: a module that refuses a block names each problem on a line of its own.
+/// each further line a note: a module that refuses a block names each problem on a line of its own. A second line
+/// `fix: …` is what to do, from who knows better than the kind of error does.
 pub(crate) fn daemon_error(e: &Error, subject: Option<&str>) -> Diagnostic {
     let text = e.to_string();
     let mut lines = text.lines();
     let first = lines.next().unwrap_or_default();
-    let d = refusal(e, subject, first);
-    lines
-        .map(str::trim_end)
-        .filter(|l| !l.is_empty())
-        .fold(d, Diagnostic::note)
+    let mut d = refusal(e, subject, first);
+    let mut lines = lines.map(str::trim_end).peekable();
+    // The first alone: what follows may be a program's own output.
+    if let Some(fix) = lines.next_if(|l| l.starts_with("fix: ")) {
+        d = d.fix(fix.trim_start_matches("fix: "));
+    }
+    lines.filter(|l| !l.is_empty()).fold(d, Diagnostic::note)
 }
 
 fn refusal(e: &Error, subject: Option<&str>, first: &str) -> Diagnostic {
@@ -402,11 +405,29 @@ mod tests {
             "recorddb: the recorddb block `recorddb` is not valid"
         );
         assert_eq!(d.notes, ["encoding: it is fixed (leave it out)"]);
+        // What to do, from who knows it; a line further down can be a program's own.
+        let known = Error::Daemon {
+            message: "pulling postgrs: there is no such image\nfix: did you mean postgres?\nfix: not this".into(),
+            code: String::new(),
+        };
+        let d = daemon_error(&known, Some("db"));
+        assert_eq!(d.message, "db: pulling postgrs: there is no such image");
+        assert_eq!(d.fix.as_deref(), Some("did you mean postgres?"));
+        assert_eq!(d.notes, ["fix: not this"]);
         let one = Error::Daemon {
             message: "no such thing".into(),
             code: String::new(),
         };
         let d = daemon_error(&one, None);
         assert_eq!((d.message.as_str(), d.notes.len()), ("no such thing", 0));
+        let known = Error::Daemon {
+            message:
+                "it listens on 1, not on 2\nfix: write port = 1\nfix: a line of its own output"
+                    .into(),
+            code: String::new(),
+        };
+        let d = daemon_error(&known, None);
+        assert_eq!(d.fix.as_deref(), Some("write port = 1"));
+        assert_eq!(d.notes, ["fix: a line of its own output"]);
     }
 }

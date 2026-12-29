@@ -208,11 +208,20 @@ pub fn connect_rows(wire: &wire::InstanceView, v: &words::Instance) -> Vec<Kv> {
         rows.push(Kv::mono(URL, &wire.shown(&wire.url), &wire.url));
     }
     if !wire.env_var.is_empty() {
-        let copy = format!("export {}={}", wire.env_var, wire.url);
+        // Without an address of its own there is nothing to set it to.
+        let copy = match wire.url.as_str() {
+            "" if !wire.unreachable.is_empty() => String::new(),
+            url => format!("export {}={url}", wire.env_var),
+        };
         rows.push(Kv::mono("Env var", &wire.env_var, &copy));
     }
     if let Some(a) = words::address(v) {
         rows.push(Kv::mono(ADDRESS, &a, &a));
+    } else if !wire.unreachable.is_empty() {
+        rows.push(Kv {
+            dim: true,
+            ..Kv::mono(ADDRESS, &format!("none now: {}", wire.unreachable), "")
+        });
     }
     for p in &wire.ports {
         let copy = if p.url.is_empty() { &p.address } else { &p.url };

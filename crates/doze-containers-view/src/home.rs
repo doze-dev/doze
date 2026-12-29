@@ -1,4 +1,4 @@
-//! Home's Containers section (storyboard app-01 to app-04): the containers outside every stack, one row for each
+//! Home's Containers section: the containers outside every stack, one row for each
 //! Compose project and one for each container run on its own, in the grammar of a stack's row (mark, what runs,
 //! memory, what it is made of, where it is reached, since when), so that stacks and containers read as peers.
 //! A container of a stack is the stack's: it is not listed here.

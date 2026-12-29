@@ -395,7 +395,13 @@ pub(crate) fn evaluate_outputs(
         if ds.has_errors() {
             return Err(diag_error(src, ds));
         }
+        let read = crate::refs::variables(value.expr, value.src);
         let o = crate::model::Output {
+            reads: read
+                .iter()
+                .filter(|t| !matches!(t.root.as_str(), "var" | "local"))
+                .filter_map(|t| t.step(0).map(str::to_owned))
+                .collect(),
             name: name.clone(),
             value: render_value(&v),
             description: o.str("description"),

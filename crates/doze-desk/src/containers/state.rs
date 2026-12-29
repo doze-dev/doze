@@ -38,7 +38,8 @@ pub struct EngineState {
     /// Each container's readings over the last minute it was sampled, for its page's charts.
     pub history: super::live::History,
     /// How far a name gets on this machine (looked at on the hub's refresh): off, a container is said by its published
-    /// port; fronted, a web container's name needs no port (docs/containers/addresses.md). The one answer the list, a container's page and
+    /// port; fronted, a web container's name needs no port (docs/addresses.md). The one answer the list, a container's
+    /// page and
     /// its menus all read, so they never show the same container at two addresses.
     pub here: Here,
     /// The engine was uninstalled on purpose (its note in the install record), read while nothing answers: what tells

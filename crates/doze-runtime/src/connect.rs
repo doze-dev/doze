@@ -1,8 +1,8 @@
 //! Happy Eyeballs v2 (RFC 8305) for the event loop: opening a TCP connection to a host with both IPv6 and IPv4
 //! addresses so that a family the network silently drops costs a quarter of a second, not the request.
 //!
-//! Why: hosts behind Cloudflare and most CDNs publish AAAA and A records. On a network that black-holes IPv6 (the
-//! owner's, 2026-11-28), tokio's `TcpStream::connect((host, port))` tries the addresses one after another, so the dead
+//! Why: hosts behind Cloudflare and most CDNs publish AAAA and A records. On a network that black-holes IPv6, tokio's
+//! `TcpStream::connect((host, port))` tries the addresses one after another, so the dead
 //! IPv6 address takes the caller's whole timeout and IPv4 is never reached. doze-fetch races the families since #194;
 //! this is the same rule for doze-aws's outbound calls (SNS https subscriptions, EventBridge API destinations, API
 //! Gateway HTTP integrations, JWKS fetches, the Step Functions HTTP task).
@@ -132,7 +132,7 @@ mod tests {
         assert!(interleave(&[]).is_empty());
     }
 
-    /// The owner's network: IPv6 first in the system's order and black-holed for ever. Returning at all, connected
+    /// A network seen in use: IPv6 first in the system's order and black-holed for ever. Returning at all, connected
     /// to the IPv4 listener, is the proof; the 20 s bound only turns a hang into a failure (WHY generous: timing tests
     /// on loaded CI runners flake), far from the ~250 ms this takes.
     #[tokio::test]

@@ -118,7 +118,7 @@ pub enum Op {
         /// Rows.
         rows: u16,
     },
-    /// Sets the guest's clock: sent after every host wake, because a suspended VM's clock stops (G27).
+    /// Sets the guest's clock: sent after every host wake, because a suspended VM's clock stops.
     SetClock {
         /// Nanoseconds since the Unix epoch.
         unix_nanos: u64,

@@ -78,7 +78,7 @@ impl Segs<'_> {
 
 /// Go's `path.Match` within one segment, by its chunk algorithm: each run of stars is followed by a chunk of literal
 /// characters, classes and `?`, and the first place a chunk matches is taken, trying later places only while the rest
-/// fails. That keeps it linear in the stars (a naive backtracker took seconds on `*a*a*a*a*a*a*a*a*b`, E2 audit 1, M2).
+/// fails. That keeps it linear in the stars (a naive backtracker took seconds on `*a*a*a*a*a*a*a*a*b`).
 /// A malformed pattern matches nothing.
 fn segment(p: &[char], s: &[char]) -> bool {
     let (mut p, mut s) = (p, s);
@@ -233,8 +233,8 @@ pub fn files(dir: &Path, patterns: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// What [`files`] finds, keyed by the relative path's bytes (a name that is not UTF-8 is kept as Go keeps it, E2 audit
-/// 1, m5; it is matched as text with its invalid bytes replaced), with where each file is.
+/// What [`files`] finds, keyed by the relative path's bytes (a name that is not UTF-8 is kept as Go keeps it;
+/// it is matched as text with its invalid bytes replaced), with where each file is.
 fn found(dir: &Path, patterns: &[String]) -> BTreeMap<Vec<u8>, PathBuf> {
     let mut found = BTreeMap::new();
     for pat in patterns {
@@ -246,14 +246,14 @@ fn found(dir: &Path, patterns: &[String]) -> BTreeMap<Vec<u8>, PathBuf> {
         };
         let pat = pat.strip_prefix("./").unwrap_or(&pat);
         let base = root(pat);
-        // Go's `filepath.Join`: a pattern is always under the folder, a leading `/` included (E2 audit 4), and on
+        // Go's `filepath.Join`: a pattern is always under the folder, a leading `/` included, and on
         // Windows a drive letter too (`C:/x` is a name under the folder, not another drive): appended, never joined,
         // since a joined absolute path would replace the folder.
         let start = under(dir, base.trim_start_matches('/'));
         let Ok(meta) = std::fs::metadata(&start) else {
             continue; // nothing there yet: nothing matches
         };
-        // Go's `WalkDir` does not walk into a root that is a link: it is matched as itself (E2 audit 4).
+        // Go's `WalkDir` does not walk into a root that is a link: it is matched as itself.
         let link = std::fs::symlink_metadata(&start).is_ok_and(|m| m.file_type().is_symlink());
         if !meta.is_dir() || link {
             if matches(pat, &base) {
@@ -316,7 +316,7 @@ pub fn hash_unless(
     let files = found(dir, patterns);
     let mut h = Sha256::new();
     for (rel, path) in &files {
-        // Streamed, as Go's `io.Copy`: a large input costs a buffer, not its size (E2 audit 1, M4).
+        // Streamed, as Go's `io.Copy`: a large input costs a buffer, not its size.
         let digest = match file_digest(path, abandon) {
             Part::Abandoned => return None,
             Part::Gone => continue, // gone between the walk and the read, or not a regular file

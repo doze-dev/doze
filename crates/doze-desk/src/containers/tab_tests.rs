@@ -2,7 +2,6 @@
 use super::*;
 use crate::containers::fixtures::{NOW, day, evening};
 
-/// Storyboard app-06.
 #[test]
 fn the_tab_lists_containers_as_list_rows_by_group() {
     let e = day();
@@ -53,7 +52,6 @@ fn the_tab_lists_containers_as_list_rows_by_group() {
     );
 }
 
-/// Storyboard app-09.
 #[test]
 fn the_engine_page_says_its_state_and_offers_the_verb_that_fits() {
     let up = engine(&day(), NOW).unwrap();
@@ -98,7 +96,6 @@ fn the_engine_page_says_its_state_and_offers_the_verb_that_fits() {
     assert_eq!(engine(&EngineState::default(), NOW), None);
 }
 
-/// Storyboard app-07.
 #[test]
 fn a_containers_page_has_a_service_pages_cards() {
     let e = day();

@@ -1,11 +1,11 @@
-doze is not running — showing declared services
+doze is not running · doze up starts it
 
-      NAME     ENGINE        STATE    ENDPOINT         CONNS   MEM   CPU   NOTE
+      NAME     ENGINE        STATE     ENDPOINT         CONNS   MEM   CPU   NOTE
 Modules
-  ·   cache    viewdb 9      asleep   127.0.0.1:6379   -       -     -
-  ·   db       recorddb 16   asleep   127.0.0.1:5432   -       -     -
-  ·   events   kafka 4       asleep   127.0.0.1:9092   -       -     -
+  ○   cache    viewdb 9      stopped   127.0.0.1:6379   -       -     -
+  ○   db       recorddb 16   stopped   127.0.0.1:5432   -       -     -
+  ○   events   kafka 4       stopped   127.0.0.1:9092   -       -     -
 Apps
-  ·   api      app           asleep   127.0.0.1:8080   -       -     -
-  ·   web      app           asleep   127.0.0.1:8090   -       -     -
-  ·   worker   app           asleep   -                -       -     -
+  ○   api      app           stopped   127.0.0.1:8080   -       -     -
+  ○   web      app           stopped   127.0.0.1:8090   -       -     -
+  ○   worker   app           stopped   -                -       -     -

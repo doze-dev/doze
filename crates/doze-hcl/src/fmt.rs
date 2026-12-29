@@ -1,4 +1,4 @@
-//! `doze fmt`: hclwrite's `Format`, byte for byte (owner decision O11). Formatting works on Go's
+//! `doze fmt`: hclwrite's `Format`, byte for byte. Formatting works on Go's
 //! token stream, not on a tree, and changes only the spaces before each token: indentation from the
 //! brackets each line opens and closes, one space or none between tokens by hclwrite's rules, and
 //! `=` signs and trailing comments aligned across consecutive lines.

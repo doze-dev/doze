@@ -168,9 +168,14 @@ pub(crate) fn fault(code: &str, message: &str) -> Value {
 }
 
 pub(crate) fn start(dir: &Path, lines: &[String]) -> FakeEngine {
+    start_in(&dir.join("run"), lines)
+}
+
+/// The same, its socket in `run`.
+pub(crate) fn start_in(run: &Path, lines: &[String]) -> FakeEngine {
     let mut all = vec![HELLO.to_owned()];
     all.extend_from_slice(lines);
-    FakeEngine::start(&dir.join("run"), &all.join("\n")).unwrap()
+    FakeEngine::start(run, &all.join("\n")).unwrap()
 }
 
 /// An engine that has db's container (or none) and `before`, does all it is asked, and is left with `after`.
@@ -432,7 +437,7 @@ async fn an_engine_that_does_not_answer_fails_the_reset_and_changes_nothing() {
     assert!(!r.ok, "said the data was gone with no engine to remove it");
     assert!(
         r.error.contains("nothing of db was removed")
-            && r.error.contains("no containers engine answers"),
+            && r.error.contains("which isn't installed yet"),
         "{}",
         r.error
     );

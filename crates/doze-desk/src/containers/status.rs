@@ -1,4 +1,4 @@
-//! The status line at the foot of every page (owner, 2026-12-07, after Kiri): what the app itself costs, the
+//! The status line at the foot of every page: what the app itself costs, the
 //! containers engine's state, how many containers run, and where `docker` points. Calm when docker reaches Doze;
 //! amber, with the reason and one thing to do, when it does not.
 //!
@@ -108,7 +108,7 @@ fn running(e: &EngineState) -> String {
 }
 
 /// Whether docker's side is worth the line at all: Doze runs containers itself (`doze containers run`), so a docker
-/// CLI that is missing, or here and pointed nowhere, is nothing to warn about (owner, 2026-12-09).
+/// CLI that is missing, or here and pointed nowhere, is nothing to warn about.
 #[must_use]
 pub fn docker_matters(d: &Docker) -> bool {
     d.cli.is_some()

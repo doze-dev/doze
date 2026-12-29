@@ -1,4 +1,4 @@
-//! The two contracts of Doze Containers (`docs/port/containers/PLAN.md`, section 3).
+//! The two contracts of Doze Containers (docs/containers.md).
 //!
 //! ```text
 //! doze CLI, doze-app, doze-cloud, the Docker socket shim
@@ -39,13 +39,13 @@
 //! - The control protocol's hello became `{"hello":{"proto":1,"client":"cli","version":"..."}}`
 //!   ([`control::Greeting`]), the stack daemon's shape (`doze-control`), where it was a bare
 //!   `{"proto":1,"peer":"cli"}`; the guest protocol keeps the bare [`Hello`].
-//! - `engine.stop` refuses while containers run unless it carries `force` (the owner's rule for `doze containers
-//!   stop` and `sleep`, 2026-12-03); before, it stopped them. It gained `exit`: the daemon exits after it.
+//! - `engine.stop` refuses while containers run unless it carries `force` (for `doze containers
+//!   stop` and `sleep`); before, it stopped them. It gained `exit`: the daemon exits after it.
 //!
 //! Additions to control protocol 1 under the rules above: the stream op `stats` and its event `stats`
 //! ([`control::StatsView`]); `disk.reclaim`, answered by `reclaimed` ([`control::DiskReclaimView`]);
 //! [`control::ContainerView`] gained `slept_at_ms`, `last_memory_bytes` and `wakes`, and [`control::EngineView`]
-//! gained `since_ms`. Later (track E1c): `engine.warm`, which sets the warm window and keeps it;
+//! gained `since_ms`. Later: `engine.warm`, which sets the warm window and keeps it;
 //! `container.logs` gained `timestamps`; [`control::WakeView`] and the
 //! `wake` event gained `client`; a pull's `layer` step gained `reference`; [`control::ImageView`] gained
 //! `origin`; and each container of a `stats` sample gained `net_rx_bytes` and `net_tx_bytes`, from the guest's

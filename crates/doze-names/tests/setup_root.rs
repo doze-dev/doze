@@ -4,7 +4,7 @@
 //!
 //! - Linux: the Lima VM, as the user (sudo once per step, passwordless there): scripts/names-e2e-linux.sh.
 //! - Windows: the elevated CI runners (.github/workflows/ci.yml, job `os`).
-//! - macOS: the owner's Mac, once: scripts/names-setup-e2e-darwin.sh (keeps Go's daemon and puts it back).
+//! - macOS: a real Mac, by hand: scripts/names-setup-e2e-darwin.sh (keeps Go's daemon and puts it back).
 
 #![cfg(feature = "setup")]
 #![allow(

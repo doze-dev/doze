@@ -24,7 +24,6 @@ fn engine(vm: VmPhase) -> EngineView {
     .unwrap()
 }
 
-/// Storyboard app-06.
 fn tab() -> Vec<Container> {
     let blog = |name: &str, phase, port, mem: u64| {
         let mut c = publish(container(name, phase), port);
@@ -161,7 +160,7 @@ fn a_countdown_is_said_only_from_what_the_engine_sends() {
     );
 }
 
-/// Storyboard moves-08: a tile says why it will not answer.
+/// A tile says why it will not answer.
 #[test]
 fn a_sleeping_container_says_what_wakes_it_or_that_nothing_can() {
     let c = container("job", ContainerPhase::Asleep);

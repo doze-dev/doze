@@ -21,8 +21,8 @@ static PORT_LITERAL: LazyLock<Option<Regex>> =
     LazyLock::new(|| re(r#"(?:ListenAndServe\(\s*"[^"]*:|"PORT",\s*")(\d{2,5})""#));
 static PACKAGE_MAIN: LazyLock<Option<Regex>> = LazyLock::new(|| re(r"(?m)^package\s+main\b"));
 
-/// The modules go.mod requires, in the file's order: the lines of a `require ( … )` block, and (unlike Go's
-/// detector, which missed them: proposal F6) one-line `require path version` statements.
+/// The modules go.mod requires, in the file's order: the lines of a `require ( … )` block, and (unlike Go's detector,
+/// which missed them) one-line `require path version` statements.
 // fuzz:parser fuzz_project_files
 pub fn requires(gomod: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -73,6 +73,8 @@ pub(crate) fn scan(s: &mut Scan<'_>, dir: &Path, abs: &Path, apps: &mut Vec<App>
             .and_then(|c| c.get(1))
             .and_then(|m| m.as_str().parse().ok())
             .unwrap_or(0);
+        // Through a helper of its own too (`envOr("PORT", "8080")`).
+        let reads_port = envs.iter().any(|e| e == "PORT") || src.contains("(\"PORT\"");
         apps.push(App {
             name,
             run: if rel == "." {
@@ -80,13 +82,15 @@ pub(crate) fn scan(s: &mut Scan<'_>, dir: &Path, abs: &Path, apps: &mut Vec<App>
             } else {
                 format!("go run ./{rel}")
             },
-            port,
-            reads_port: envs.iter().any(|e| e == "PORT"),
+            port: if reads_port { port } else { 0 },
+            fixed_port: if reads_port { 0 } else { port },
+            reads_port,
             why: format!(
                 "a Go main package at {}",
                 if rel == "." { "the project root" } else { &rel }
             ),
             uses: s.uses(&envs),
+            ..App::default()
         });
     }
 }

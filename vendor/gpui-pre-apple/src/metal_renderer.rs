@@ -44,7 +44,7 @@ const SHADERS_METALLIB: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shader
 const SHADERS_SOURCE_FILE: &str = include_str!(concat!(env!("OUT_DIR"), "/stitched_shaders.metal"));
 
 // PATCH (doze, vendor/gpui-pre-apple/PATCHES.md §3): frames committed to a window's drawable, counted, so the app can
-// prove an idle window draws nothing (GPU memory follows drawing: see docs/port/weight.md).
+// prove an idle window draws nothing (GPU memory follows drawing: see docs/size.md).
 static FRAMES_DRAWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// How many frames every window of this process has committed to the screen so far (offscreen captures not counted).

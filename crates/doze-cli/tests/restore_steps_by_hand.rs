@@ -60,8 +60,7 @@ impl Drop for World {
 impl World {
     fn new(shared: &'static str, projects: &'static [&'static str]) -> World {
         let sandbox = fixture::Sandbox::new("steps");
-        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = free.local_addr().unwrap().port();
+        let port = doze_engine::ports::free_port().unwrap();
         let w = World {
             sandbox,
             port,

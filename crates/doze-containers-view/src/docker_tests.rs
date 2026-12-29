@@ -82,7 +82,7 @@ fn the_status_line_says_how_docker_reaches_the_engine_and_who_has_the_default_so
     assert_eq!(d.pointed(), Pointed::Context);
 }
 
-/// Board cli-01, as of the owner's call (2026-12-09): under an empty list, a container to run with this program
+/// Under an empty list, a container to run with this program
 /// alone, and one quiet line that a docker CLI here works too; nothing about docker when there is none, or when it
 /// already points here.
 #[test]

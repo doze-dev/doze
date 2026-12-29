@@ -20,6 +20,13 @@ pub fn first_line(s: &str) -> &str {
     s.split_once('\n').map_or(s, |(line, _)| line)
 }
 
+/// What to do about a failure, where the daemon knows it: its second line, `fix: …`. One further down can be the program's
+/// own.
+#[must_use]
+pub fn fix(last_error: &str) -> Option<&str> {
+    last_error.lines().nth(1)?.strip_prefix("fix: ")
+}
+
 /// The note beside an instance's row. A running instance with a condition says its worst one (a problem only when `bad`). `idle` is the stack's idle time, which an instance's own overrides.
 /// (Go: `Note`.)
 #[must_use]

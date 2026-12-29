@@ -1,4 +1,4 @@
-//! What a person does from the table of containers (storyboard tui-12 to tui-14): stop one, remove a stopped one
+//! What a person does from the table of containers: stop one, remove a stopped one
 //! after its question, clear every exited one after one question naming them, put the engine to sleep, read the engine's own log, open the sheet of keys. State and keys
 //! only: the words are the view crate's.
 

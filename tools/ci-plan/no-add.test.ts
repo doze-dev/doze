@@ -1,6 +1,6 @@
-// The command that wrote a block into doze.hcl is gone (2026-12-26): a block is written by hand, from the website's
-// recipes. No text of doze sends anybody to it. What is allowed to name it is its own answer, with that answer's tests,
-// and the dated records of docs/port/weight. When the answer goes, the list goes with it.
+// The command that wrote a block into doze.hcl is gone: a block is written by hand, from the website's
+// recipes. No text of doze sends anybody to it. What is allowed to name it is its own answer, with that answer's tests.
+// When the answer goes, the list goes with it.
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 
@@ -17,7 +17,7 @@ const ALLOWED = [
 test("no text names the command that is gone", async () => {
   const listed = Bun.spawnSync(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: ROOT });
   expect(listed.exitCode).toBe(0);
-  const files = listed.stdout.toString().split("\0").filter((f) => f && !f.startsWith("docs/port/weight/"));
+  const files = listed.stdout.toString().split("\0").filter((f) => f);
   expect(files.length).toBeGreaterThan(500);
   const found: string[] = [];
   for (const f of files) {

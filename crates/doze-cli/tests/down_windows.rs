@@ -1,5 +1,5 @@
-//! `doze down` on Windows: a daemon cannot be told from a stranger there yet (no process groups; the named-pipe daemon
-//! is core plan W), so a pid file naming a live process is never signalled; it is a leftover, removed and said.
+//! `doze down` on Windows: a daemon cannot be told from a stranger there yet (no process groups; there is no named-pipe
+//! daemon), so a pid file naming a live process is never signalled; it is a leftover, removed and said.
 #![cfg(windows)]
 #![allow(
     clippy::unwrap_used,

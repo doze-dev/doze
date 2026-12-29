@@ -12,8 +12,7 @@
 //! - [`dirs`]: where the engine keeps things under Doze's home, computed the same way on both sides.
 //! - [`place`]: where the engine is on this machine, the one rule for all who talk to it.
 //!
-//! What it costs a program that links it is measured in `docs/port/weight/2026-12-07-containers-c0.md`. Its
-//! API is blocking; from an async runtime call it on a blocking thread.
+//! Its API is blocking; from an async runtime call it on a blocking thread.
 
 pub mod dirs;
 mod error;

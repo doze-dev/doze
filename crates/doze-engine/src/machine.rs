@@ -1,4 +1,4 @@
-//! Every decision the engine makes, with no I/O (PLAN.md 2.2): inputs in, [`Effect`]s out. The async shell
+//! Every decision the engine makes, with no I/O: inputs in, [`Effect`]s out. The async shell
 //! ([`crate::Engine`]) owns processes, tasks and timers and only executes effects; this owns what is running, what
 //! holds what, which start is in flight, which restart is pending, and whether the stack is shutting down. Tests drive
 //! it with arbitrary input sequences and synthetic time (`tests/machine_props.rs`).
@@ -55,7 +55,7 @@ pub enum Effect {
 pub enum Cancel {
     /// A stop, `off` or the shutdown.
     Stopped,
-    /// Its processes exited while `on_ready` ran (audit 4, N1): the crash, not a stop, is what the waiter hears.
+    /// Its processes exited while `on_ready` ran: the crash, not a stop, is what the waiter hears.
     Exited,
 }
 
@@ -96,7 +96,7 @@ struct Ctl {
     registered: bool,
     cancel_boot: bool,
     timer: Option<u64>,
-    /// A restart timer went off and its wake has not run yet: a stop in between cancels it (audit 3, minor 1).
+    /// A restart timer went off and its wake has not run yet: a stop in between cancels it.
     restart_now: bool,
     ready_pending: bool,
     /// The unit somebody else is asked about: whether it may sleep ([`crate::rest`]).

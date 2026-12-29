@@ -66,7 +66,7 @@ impl Machine {
     }
 
     /// Task run `boot` of `name` failed (its needs, its log, or its command's exit): `failed`, journalled. A stop that
-    /// came after its wake was journalled still journals the end, as Go's `fail` does, and leaves it asleep (E2 audit 3).
+    /// came after its wake was journalled still journals the end, as Go's `fail` does, and leaves it asleep.
     pub fn task_failed(
         &mut self,
         name: &str,
@@ -82,7 +82,7 @@ impl Machine {
     }
 
     /// Task run `boot` of `name` exited 0: the needs it held are released, it is `done`. A stop that came while the run
-    /// drained its pipes does not unsay it: the end is journalled as Go's is, and the stop leaves it asleep (E2 audit 3).
+    /// drained its pipes does not unsay it: the end is journalled as Go's is, and the stop leaves it asleep.
     pub fn task_done(&mut self, name: &str, boot: u64, took: Duration, now: Now) -> Vec<Effect> {
         if !self.current_boot(name, boot) {
             return Vec::new();

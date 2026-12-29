@@ -13,8 +13,8 @@
 //! - [`heavy`]: bulk and CPU jobs on the blocking pool take turns, so open and close always find a thread.
 //! - [`connect`]: an outbound TCP connection that races IPv6 and IPv4 (Happy Eyeballs).
 //!
-//! The lifecycle and timer patterns come from spike C (2026-11-08); the lock and the stop handle are
-//! extracted from `doze-kafka` and `kafka-server` (A1).
+//! The lifecycle and timer patterns were tried on their own first; the lock and the stop handle come from
+//! doze-broker.
 
 mod clock;
 mod connect;

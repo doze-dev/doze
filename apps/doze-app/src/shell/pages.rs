@@ -30,7 +30,7 @@ impl Pages {
 }
 
 impl Root {
-    /// The window's M3 commands.
+    /// The window's commands.
     pub(super) fn on_pages(&mut self, d: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
         use gpui::InteractiveElement as _;
         d.on_action(cx.listener(|this, _: &Settings, window, cx| {

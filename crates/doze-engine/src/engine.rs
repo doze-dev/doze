@@ -42,6 +42,8 @@ pub(crate) struct Inner {
     background_wakes: std::sync::atomic::AtomicU64,
     /// What the stack's host says about a failed start's cause (see [`crate::explain`]).
     pub(crate) explain: crate::explain::Hook,
+    /// What the stack's host says of who is at an address (see [`crate::taken`]).
+    pub(crate) taken: crate::taken::Hook,
     /// What the stack's host says may not start (see [`crate::bar`]).
     pub(crate) bar: crate::bar::Hook,
     pub(crate) renewed: crate::tasks::run::Renewed,
@@ -202,6 +204,7 @@ impl Engine {
             watch_hub: crate::watch::Hub::new(),
             background_wakes: std::sync::atomic::AtomicU64::new(0),
             explain: crate::explain::Hook::default(),
+            taken: crate::taken::Hook::default(),
             bar: crate::bar::Hook::default(),
             renewed: crate::tasks::run::Renewed::default(),
         };
@@ -224,7 +227,7 @@ impl Engine {
         &self.inner.logs
     }
 
-    /// The journal the engine writes (`None` if it could not be opened); D1's `journal` topic subscribes to it.
+    /// The journal the engine writes (`None` if it could not be opened); the `journal` topic subscribes to it.
     pub fn journal(&self) -> Option<&doze_journal::Journal> {
         self.inner.journal.as_ref()
     }
@@ -434,6 +437,11 @@ impl Engine {
         let fx = self.update(|c| c.m.set_unreachable(name, why))?;
         self.run(fx);
         Ok(())
+    }
+
+    /// Why `name` cannot be reached, if it cannot ([`Engine::set_unreachable`]).
+    pub fn unreachable(&self, name: &str) -> Option<String> {
+        self.update(|c| c.m.unreachable(name))
     }
 
     /// `name`'s listener is open after all: it is asleep, and starts as any other.

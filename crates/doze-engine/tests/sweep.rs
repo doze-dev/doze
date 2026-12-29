@@ -6,6 +6,7 @@
 mod common;
 
 use common::*;
+use doze_engine::graph::Holds;
 use doze_os::identity;
 use doze_os::tree::Tree;
 use std::time::Duration;
@@ -15,7 +16,8 @@ async fn swept(run_dir: &std::path::Path) -> (Vec<u32>, String) {
     let run_dir = run_dir.to_owned();
     let done = tokio::task::spawn_blocking(move || {
         let mut said = Vec::new();
-        let swept = doze_engine::pidfile::sweep(&run_dir, &mut |line| said.push(line));
+        let swept =
+            doze_engine::pidfile::sweep(&run_dir, &Holds::default(), &mut |line| said.push(line));
         (swept, said.join("\n"))
     })
     .await;
@@ -126,7 +128,7 @@ async fn a_group_without_its_leader_is_signalled_only_by_its_token() {
     );
 }
 
-/// Audit 2, minor 8: the sweep refuses while the engine runs anything (its own processes match their records).
+/// The sweep refuses while the engine runs anything (its own processes match their records).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_sweep_refuses_once_something_runs() {
     let d = Dir::new("sweepguard");
@@ -135,13 +137,13 @@ async fn the_sweep_refuses_once_something_runs() {
         .build()
         .unwrap();
     assert_eq!(
-        e.reconcile(|_| {}).await.unwrap(),
+        e.reconcile(Default::default(), |_| {}).await.unwrap(),
         Vec::new(),
         "quiet: it sweeps"
     );
     e.wake("w", doze_engine::Cause::Command).await.unwrap();
     let pid = pid_of(&e, "w");
-    assert!(e.reconcile(|_| {}).await.is_err());
+    assert!(e.reconcile(Default::default(), |_| {}).await.is_err());
     assert!(
         doze_os::process::alive(pid),
         "its own process is left alone"
@@ -230,7 +232,9 @@ async fn several_stubborn_leftovers_never_make_the_sweep_fall_silent() {
     let dir = run_dir.clone();
     let times = tokio::task::spawn_blocking(move || {
         let mut times = vec![std::time::Instant::now()];
-        doze_engine::pidfile::sweep(&dir, &mut |_| times.push(std::time::Instant::now()));
+        doze_engine::pidfile::sweep(&dir, &Holds::default(), &mut |_| {
+            times.push(std::time::Instant::now())
+        });
         times.push(std::time::Instant::now());
         times
     })
@@ -247,6 +251,49 @@ async fn several_stubborn_leftovers_never_make_the_sweep_fall_silent() {
     assert!(all_gone(&members).await, "a member was left running");
     let left: Vec<_> = std::fs::read_dir(&run_dir).unwrap().flatten().collect();
     assert!(left.is_empty(), "{left:?}");
+}
+
+/// What another holds is asked only once that has gone, as a daemon's own stop does: an app that writes its last to a
+/// database finds it there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_another_holds_is_asked_after_it() {
+    use doze_engine::stack::{Need, When};
+    let d = Dir::new("ordered");
+    let (run_dir, ended) = (d.path().join("run"), d.file("ended"));
+    let mut trees = Vec::new();
+    for (name, slow) in [("db", "0"), ("web", "1")] {
+        let up = d.file(name);
+        let script = format!(
+            "trap 'sleep {slow}; echo {name} >> {}; exit 0' TERM; echo $$ > {}; while :; do sleep 0.05; done",
+            ended.display(),
+            up.display()
+        );
+        let mut cmd = tokio::process::Command::new("/bin/sh");
+        cmd.args(["-c", &script]).stdin(std::process::Stdio::null());
+        let tree = Tree::spawn(cmd).unwrap();
+        assert!(eventually(Duration::from_secs(10), || pid_in(&up) > 0).await);
+        doze_engine::pidfile::Pids::new(&run_dir, name)
+            .write_records(&[doze_engine::pidfile::Record {
+                pid: tree.pid().unwrap(),
+                ask: doze_os::process::Ask::Terminate,
+                grace: Duration::from_secs(10),
+                token: tree.token().to_owned(),
+            }])
+            .unwrap();
+        trees.push(tree);
+    }
+    let needs = [Need {
+        name: "db".into(),
+        when: When::Started,
+    }];
+    let holds = Holds::of([("web", &needs[..]), ("db", &[][..])].into_iter());
+    let stopped = tokio::task::spawn_blocking(move || {
+        doze_engine::pidfile::sweep(&run_dir, &holds, &mut |_| {})
+    })
+    .await
+    .unwrap();
+    assert_eq!(stopped.len(), 2, "{stopped:?}");
+    assert_eq!(std::fs::read_to_string(&ended).unwrap(), "web\ndb\n");
 }
 
 /// A leftover that stops when asked and is not reaped (its parent, the daemon that was killed, is gone, or is
@@ -330,7 +377,7 @@ async fn one_whose_record_does_not_read_does_not_start_a_second_time() {
     let record = run_dir.join("backend-db.pid");
     std::fs::write(&record, "").unwrap();
     let (say, said) = std::sync::mpsc::channel();
-    e.reconcile(move |line| say.send(line).unwrap())
+    e.reconcile(Default::default(), move |line| say.send(line).unwrap())
         .await
         .unwrap();
     let said: String = said.iter().collect();

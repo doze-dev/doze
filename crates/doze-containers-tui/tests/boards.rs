@@ -1,4 +1,4 @@
-//! Storyboard page 3, boards 1 to 4: one snapshot per screen and per frame of a transition. Time is a number the
+//! One snapshot per screen and per frame of a transition. Time is a number the
 //! test moves; the engine is the messages it would send.
 mod support;
 

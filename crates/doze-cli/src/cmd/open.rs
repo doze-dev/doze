@@ -1,12 +1,12 @@
 //! `doze open [dir|doze://link] [--show service]` (Go cmd/doze/open.go) and bare `doze`: the app, at this project.
 //!
-//! `doze` is the CLI-only binary (core plan O1): the window lives in the app, which answers `open` itself (it hands
+//! `doze` is the CLI-only binary: the window lives in the app, which answers `open` itself (it hands
 //! the arguments to a running app, or starts one on its own and says "doze is open"; Go's Doze.app answers the same
 //! words). So this finds the app and hands it the command line, its folder made absolute: `$DOZE_APP_BUNDLE`, then
 //! Doze.app in the Applications folders on a Mac, then `doze-app` on the PATH.
 //!
 //! With no display here (SSH, or Linux with no display server) there is no window to open: it prints the status
-//! table instead, as Go does, and so does bare `doze` there or when piped (O2). `--console <name>` opens the module's
+//! table instead, as Go does, and so does bare `doze` there or when piped. `--console <name>` opens the module's
 //! own web console in the browser ([`super::console`]).
 
 use super::status;
@@ -75,16 +75,24 @@ fn check_show(
     Err(crate::stack::not_in(&names, name))
 }
 
-/// Bare `doze`: the app on a terminal with a display, the status table over SSH or when piped (O2).
+/// Bare `doze`: the app on a terminal with a display, the status table over SSH or when piped. Also where the app is not on
+/// this machine: it is the first thing many type, and asks for no app by name.
 pub(crate) fn bare(ctx: &mut Ctx<'_>, mode: &Mode, notices: &mut Notices) -> Outcome {
-    if display(ctx) && ctx.term.stdin && ctx.term.stdout && !mode.json {
+    let person = ctx.term.stdin && ctx.term.stdout && !mode.json;
+    if display(ctx) && person && find_app(ctx).is_some() {
         let mut args = vec!["open".to_owned()];
         if let Some(p) = crate::project::find(&ctx.cwd, mode.config.as_deref()) {
             args.push(p.dir.display().to_string());
         }
         return hand_over(ctx, &args);
     }
-    table(ctx, mode, notices)
+    let shown = table(ctx, mode, notices);
+    match shown {
+        Err(d) if person && d.id == ids::NO_CONFIG => {
+            Err(d.fix("doze init writes a doze.hcl here · doze --help lists the commands"))
+        }
+        shown => shown,
+    }
 }
 
 fn table(ctx: &mut Ctx<'_>, mode: &Mode, notices: &mut Notices) -> Outcome {

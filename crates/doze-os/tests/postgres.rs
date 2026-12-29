@@ -1,5 +1,5 @@
 //! A real postgres started directly as a tree, after `relaunch_unprivileged`: on the elevated Windows runners this
-//! is the proof that engines run with doze's restricted token (postgres refuses an elevated one, W0). Runs only where
+//! is the proof that engines run with doze's restricted token (postgres refuses an elevated one). Runs only where
 //! `PGBIN` names a postgres bin directory (CI sets it on Windows x64 and Linux).
 #![allow(
     clippy::unwrap_used,

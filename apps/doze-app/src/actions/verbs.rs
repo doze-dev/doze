@@ -1,4 +1,4 @@
-//! The rows of acting (M2 steps 2.1, 2.2, 2.5, 2.6): a stack page's verbs on the selected service, a dialog's keys,
+//! The rows of acting: a stack page's verbs on the selected service, a dialog's keys,
 //! the start sheet's and the checks' sheet's, the empty folder's, New stack, Recent, and the stack actions the
 //! palette and the menus offer. Rows of the one table (see the module doc), in their own file.
 

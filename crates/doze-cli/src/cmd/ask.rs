@@ -153,7 +153,7 @@ mod tests {
     use doze_control::fixture::{FixtureDaemon, Script, temp_socket};
     use doze_control::{InstanceView, PullingView};
 
-    const SAID: &str = "pulling ollama/ollama · 3 of 4 layers, 2.5 GB in all";
+    const SAID: &str = "pulling ollama/ollama · 1.2 of 2.5 GB";
 
     /// `doze up web`, which needs `db`, of a daemon that takes twice as long as is waited for; what was said meanwhile.
     fn up(pulling: Option<PullingView>) -> (Result<(), Stop>, Vec<String>) {

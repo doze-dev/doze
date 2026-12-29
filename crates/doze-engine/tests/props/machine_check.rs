@@ -48,7 +48,7 @@ pub(super) fn check(m: &Machine, s: &Shell, now: Now) {
         }
         if inst.state == State::Crashing {
             assert!(inst.restart_count <= inst.restart_max, "{inst:?}");
-            // Invariant 8: `crashing` promises a restart: a timer, its wake, or a start in flight (audit 3, M1).
+            // Invariant 8: `crashing` promises a restart: a timer, its wake, or a start in flight.
             assert!(
                 m.pending(&inst.name) && owed(s, &inst.name),
                 "{} is crashing with nothing pending",

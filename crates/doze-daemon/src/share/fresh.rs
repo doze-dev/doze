@@ -1,5 +1,5 @@
 //! New data in a shared container: nobody connects to it before the projects that knew the old data have stopped what
-//! uses it, so that no app writes into an empty database before its project's tasks have run (docs/port/containers/shared.md).
+//! uses it, so that no app writes into an empty database before its project's tasks have run (docs/shared-containers.md).
 //!
 //! Each time a start of the container is over, and before anybody who waits for that hears so, its data is looked at. That is
 //! also so when it is not ready in its time: it runs on, and takes connections from then on.

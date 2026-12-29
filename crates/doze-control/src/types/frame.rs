@@ -202,6 +202,13 @@ pub struct OutputView {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub description: String,
     pub sensitive: bool,
+    /// The instances its value reads (`container.db.url`: `db`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reads: Vec<String>,
+    /// Why there is no `value`: it has the address of an instance that another program answers at
+    /// ([`super::instance::InstanceView::unreachable`]).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub unreachable: String,
 }
 
 /// One change `apply` would make (Rust daemon, additive: the `plan` op).

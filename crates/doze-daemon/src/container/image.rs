@@ -10,6 +10,7 @@ use super::engine::said;
 use super::request::Want;
 use doze_containers_client::Client;
 use doze_containers_proto::control::{Answer, ContainerView, ImageView, Op, Platform};
+use doze_containers_proto::{ErrorCode, Fault};
 use doze_containers_view::platform::instead;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -105,18 +106,22 @@ fn is_for(asked: &Platform, platform: &Platform) -> bool {
 pub(super) fn another(want: &Want, platform: &Platform) -> String {
     let asked = want.request.platform.as_ref();
     let asked = asked.map(ToString::to_string).unwrap_or_default();
-    with_the_line(format!(
-        "pulling {}: no image for {asked}; there are images for {platform}",
-        want.image
-    ))
+    let why = format!("no image for {asked}; there are images for {platform}");
+    refused(&want.image, &Fault::new(ErrorCode::Registry, why))
 }
 
-/// `why`, with what to write in the block when it is that the image is there for other platforms only.
-pub(super) fn with_the_line(why: String) -> String {
-    match instead(&why) {
-        Some(p) => {
-            format!("{why}. To run that one, write platform = \"{p}\" in the container's block")
-        }
+/// Why `image` was not pulled, and on a line of its own what to do about it: what to write in the block when the image is
+/// there for other platforms only, else the engine's hint.
+pub(super) fn refused(image: &str, f: &Fault) -> String {
+    let fix = match instead(&f.message) {
+        Some(p) => Some(format!(
+            "to run that one, write platform = \"{p}\" in the container's block"
+        )),
+        None => f.hint.clone().filter(|h| !h.is_empty()),
+    };
+    let why = format!("pulling {image}: {}", f.message);
+    match fix {
+        Some(fix) => format!("{why}\nfix: {fix}"),
         None => why,
     }
 }

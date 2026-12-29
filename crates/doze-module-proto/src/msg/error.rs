@@ -1,4 +1,4 @@
-//! Structured errors on every call (protocol.md row 5).
+//! Structured errors on every call.
 
 use super::value::PathSeg;
 use minicbor::{Decode, Encode};

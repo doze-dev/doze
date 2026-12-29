@@ -161,7 +161,7 @@ pub(crate) fn start(cx: &mut App) {
                 continue;
             }
             note("step", &format!("{}: {line}", n + 1));
-            // Before each step: the run still holds none of the owner's input, or it stops here.
+            // Before each step: the run still holds none of the person's input, or it stops here.
             cx.update(crate::handsoff::recheck);
             if !play(line, cx).await {
                 break;

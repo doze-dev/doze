@@ -13,7 +13,7 @@ use std::time::Duration;
 /// A task as the engine runs it (Go's `runspec.TaskSpec`).
 #[derive(Debug, Clone, Default)]
 pub struct TaskSpec {
-    /// Its run line, as argument words (no shell, PLAN.md D14).
+    /// Its run line, as argument words (no shell).
     pub run: Vec<String>,
     /// Where it runs, and what its `inputs` are relative to.
     pub dir: PathBuf,
@@ -114,6 +114,8 @@ pub fn watch_sets(
 pub struct Node {
     /// What it needs, by name.
     pub needs: Vec<String>,
+    /// Of those, what its block reads something of: it is told where they are, one that doze.hcl disables too.
+    pub told: Vec<String>,
     /// It is a task.
     pub task: bool,
     /// A task that runs only when asked for.
@@ -125,6 +127,7 @@ impl Node {
     pub fn of(s: &crate::stack::Service) -> Node {
         Node {
             needs: s.needs.iter().map(|n| n.name.clone()).collect(),
+            told: Vec::new(),
             task: matches!(s.kind, crate::stack::Kind::Task(_)),
             manual: matches!(&s.kind, crate::stack::Kind::Task(t) if t.manual),
         }
@@ -315,6 +318,7 @@ mod tests {
     fn a_task_that_reached_the_data_through_an_app_is_told_apart() {
         let node = |needs: &[&str], task: bool| Node {
             needs: needs.iter().map(|n| (*n).to_owned()).collect(),
+            told: Vec::new(),
             task,
             manual: false,
         };

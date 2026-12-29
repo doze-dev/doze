@@ -1,5 +1,5 @@
 //! Windows: membership checks and the restricted-token re-launch (the same token `pg_ctl` builds).
-// Win32 calls: each unsafe block below does one thing and carries its SAFETY reason (p1.md).
+// Win32 calls: each unsafe block below does one thing and carries its SAFETY reason.
 #![allow(unsafe_code)]
 
 use crate::winsec::{Sid, nt_sid};

@@ -110,7 +110,7 @@ fn a_port_that_is_listened_at_is_someones() {
     let all: SocketAddr = (Ipv4Addr::UNSPECIFIED, 0).into();
     let six: SocketAddr = (Ipv6Addr::UNSPECIFIED, 0).into();
     let mut free = 0;
-    for at in [one, all, six] {
+    for at in [one, all, six, doze_bind::localhost::beside(0)] {
         // A machine may have no IPv6.
         let Ok((held, port)) = holds(at) else {
             continue;

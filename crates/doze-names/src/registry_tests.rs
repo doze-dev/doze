@@ -498,7 +498,7 @@ fn valid_domains_and_their_routes() {
 #[test]
 fn a_domain_is_the_apps_twin_and_a_wildcard_owns_what_is_under_it() {
     // Go: TestADomainIsTheAppsTwinAndAnswersForItsSubtree, TestAWildcardOwnsTheNameUnderItAndOneLevelBelow (the
-    // resolving half; the certificate half is the CA's, N3).
+    // resolving half; the certificate half is the CA's).
     let r = reg(&home(), "doze");
     let web = r.claim(&Name::qualified("web", "shop")).unwrap();
     let dom = web.twin(&Name::domain("dev.acme.com")).unwrap();

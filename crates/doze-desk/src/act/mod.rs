@@ -1,4 +1,4 @@
-//! Acting (docs/port/app/PLAN.md M2 steps 2.1, 2.2, 2.5, 2.6): the confirmations and how they are answered, what is
+//! Acting: the confirmations and how they are answered, what is
 //! said and kept, a whole stack's actions through the CLI, the checks before Up and before a service wakes, the start
 //! sheet, and a folder with no doze.hcl yet. All of it plain data and plain functions; the app draws it and runs it
 //! off the UI thread. Service verbs themselves go through [`crate::Hub::verb`].

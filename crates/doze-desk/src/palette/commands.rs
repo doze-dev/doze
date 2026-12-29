@@ -100,7 +100,7 @@ pub fn filter_rows(rows: Vec<Row>, query: &str) -> Vec<Row> {
 }
 
 /// The label's characters a query matches: each word typed starts a word of the label, and a part of a name
-/// counts as a word (`db` finds `Logs of blog-db-1`, storyboard app-13), so a container or a service named
+/// counts as a word (`db` finds `Logs of blog-db-1`), so a container or a service named
 /// `blog-db-1` is found by any of its parts. Whole words are tried first, so their ranking is unchanged.
 pub(crate) fn label_match(query: &str, label: &str) -> Option<Vec<usize>> {
     words::fuzzy_match(query, label).or_else(|| {

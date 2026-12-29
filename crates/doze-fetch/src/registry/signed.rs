@@ -69,7 +69,7 @@ pub fn verify_message(key: &VerifyingKey, message: &str, sig_b64: &str) -> Resul
         .map_err(|_| Refused::WrongKey)
 }
 
-/// A short form of a key for people: the first and last bytes, as the proposal's `modules verify` shows it.
+/// A short form of a key for people: the first and last bytes, as `modules verify` shows it.
 pub fn fingerprint(key: &VerifyingKey) -> String {
     let h = hex::encode(key.as_bytes());
     format!(

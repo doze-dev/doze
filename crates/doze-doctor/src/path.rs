@@ -1,5 +1,5 @@
 //! Whether a terminal finds `doze`, and whether what it finds is this doze (the app's own, when the app runs doctor):
-//! the one answer Settings › Machine, Needs you and `doze doctor` show (one-owner machine row 9). What a terminal finds
+//! the one answer Settings › Machine, Needs you and `doze doctor` show. What a terminal finds
 //! is never run: another doze is "another doze", never called older or newer, since nothing asked it.
 
 use crate::{Check, Machine, State};

@@ -1,4 +1,4 @@
-//! The desktop app's brain, without GPUI (docs/port/app/PLAN.md §4.1–4.4). This first part is the hub: the app's one
+//! The desktop app's brain, without GPUI. This first part is the hub: the app's one
 //! view of every stack on this machine, a port of the Go app's `internal/desk/hub`.
 //!
 //! - Running stacks are found by their control sockets (`doze-projects`), stopped ones by their project records.

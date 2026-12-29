@@ -1,4 +1,4 @@
-//! Control protocol 2 of the doze daemon, in Rust (docs/port/app/PLAN.md §4.2, §4.3).
+//! Control protocol 2 of the doze daemon, in Rust.
 //!
 //! The daemon listens on `<project>/run/doze.admin.sock` and speaks newline-delimited JSON. A connection opens with a
 //! hello each way (`{"hello":{"proto":2,"client":"app"}}`), then carries any number of requests at once, each answered

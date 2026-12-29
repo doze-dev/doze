@@ -1,5 +1,5 @@
-//! The console's working blocks (minor 2): a value viewer, action forms, a time chart, checks and a tree (proposal
-//! `console-blocks-2026-11-24`). The module declares data and layout, the host draws. Two of them are calls a module
+//! The console's working blocks (minor 2): a value viewer, action forms, a time chart, checks and a tree. The module
+//! declares data and layout, the host draws. Two of them are calls a module
 //! offers with a capability bit (`value`, `children`); the other three are declarations on types
 //! protocol 2.0 already has (an [`Action`](super::console::Action)'s fields, a "series" [`Node`](super::console::Node),
 //! resources of kind [`check::KIND`]), so an older host shows what it always showed.

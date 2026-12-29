@@ -1,4 +1,4 @@
-//! Around the clock (M3 steps 3.1 and 3.2): what the app does whether or not its window is open. The menu-bar item
+//! Around the clock: what the app does whether or not its window is open. The menu-bar item
 //! (`crate::tray`) and the notifications both read one Needs you list: the window's while it is open (the bell's own,
 //! so the two never disagree), and while it is closed one built here from the hub and kept steady by the same rules:
 //! the stacks' items and the containers engine's as they are now, and the machine's as the window last had them

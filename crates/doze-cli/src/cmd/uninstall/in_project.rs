@@ -10,13 +10,14 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// The daemon's files in `run`, beside the ones of a process.
-const RUN: [&str; 13] = [
+const RUN: [&str; 14] = [
     "blocks.json",
     "doze.admin.sock",
     "doze.ctl.lock",
     "doze.daemon.lock",
     "doze.log",
     "doze.pid",
+    "inputs.prints",
     "journal.jsonl",
     "journal.jsonl.1",
     "modules.pins",

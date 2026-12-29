@@ -2,7 +2,7 @@
 //! the daemon log's slow-part lines (fetching, downloading, verifying, extracting) relayed as they are written, and on
 //! a terminal the elapsed seconds on the waking line from 3 s, the line cleared when the answer comes (the "awake" line
 //! that ends it is the result, on stdout). An image on its way is said there too, as far as it is; where there is no
-//! terminal, on a line of its own each time it got further. A task that takes long says where its output is. The log is read from where it ended when the boot was asked.
+//! terminal, on a line of its own now and then. A task that takes long says where its output is. The log is read from where it ended when the boot was asked.
 
 use crate::paint::{Paint, width};
 use std::io::{Read as _, Seek as _, SeekFrom, Write};
@@ -15,6 +15,10 @@ const EVERY: Duration = Duration::from_millis(250);
 const TICK_FROM: Duration = Duration::from_secs(3);
 /// When a task that still runs says where its output is.
 const OUTPUT_FROM: Duration = Duration::from_secs(10);
+/// How often the image on its way is said where each time is one more line (a log of CI).
+const IMAGE_EVERY: Duration = Duration::from_secs(10);
+/// How wide a terminal is that does not say.
+const WIDE: usize = 80;
 /// The daemon's own prefixes, stripped so a relayed line reads as the CLI's.
 const PREFIXES: [&str; 6] = ["doze daemon: ", "doze: ", "› ", "→ ", "✓ ", "✗ "];
 const CLEAR: &str = "\r\x1b[K";
@@ -31,8 +35,8 @@ pub(crate) struct Boot {
     paint: Paint,
     start: Instant,
     read: Instant,
-    /// What was said last of the image it waits for.
-    image: String,
+    /// What was said last of the image it waits for, and when, where there is no terminal.
+    image: Option<(Instant, String)>,
     /// Where a task's output is, until it is said.
     output: Option<String>,
 }
@@ -65,7 +69,7 @@ impl Boot {
             paint,
             start: now,
             read: now,
-            image: String::new(),
+            image: None,
             output: None,
         }
     }
@@ -95,8 +99,12 @@ impl Boot {
                 writeln!(err, "{msg}")
             };
         }
-        if let Some(image) = image.filter(|i| !self.tty && *i != self.image) {
-            image.clone_into(&mut self.image);
+        let news = |image: &&str| match &self.image {
+            Some((at, last)) => at.elapsed() >= IMAGE_EVERY && last != image,
+            None => true,
+        };
+        if let Some(image) = image.filter(|_| !self.tty).filter(news) {
+            self.image = Some((Instant::now(), image.to_owned()));
             let _ = writeln!(err, "  {}", self.paint.dim(&format!("› {image}")));
         }
         let elapsed = self.start.elapsed();
@@ -152,7 +160,15 @@ fn columns() -> usize {
     let size = doze_containers_cli::terminal::size();
     #[cfg(not(unix))]
     let size: Option<(u16, u16)> = None;
-    size.map_or(80, |(columns, _)| usize::from(columns))
+    wide(size)
+}
+
+/// The columns of a terminal of `size`. One that a program made and never sized says 0.
+fn wide(size: Option<(u16, u16)>) -> usize {
+    match size {
+        Some((columns @ 1.., _)) => usize::from(columns),
+        _ => WIDE,
+    }
 }
 
 /// `s`, with its end left out when it takes more than `room` columns.
@@ -168,6 +184,8 @@ fn cut(s: &str, room: usize) -> std::borrow::Cow<'_, str> {
 /// A daemon log line as `up` relays it, without the daemon's prefix; `None` for one it does not relay.
 pub(crate) fn relayed(line: &str) -> Option<&str> {
     progress_line(line).then(|| {
+        // The engine's own lines have the time before what they say.
+        let line = line.split_once(" warning: ").map_or(line, |(_, l)| l);
         PREFIXES
             .iter()
             .fold(line, |l, p| l.strip_prefix(p).unwrap_or(l))
@@ -186,7 +204,10 @@ fn progress_line(line: &str) -> bool {
         "verifying",
         "fetching",
         "extracting",
-        "is not ready yet: waiting for",
+        "is not ready yet: ",
+        // What an earlier daemon left is stopped before anything starts.
+        "a stopped daemon left behind",
+        "still waiting for ",
         "but nothing listens on its port",
     ]
     .iter()
@@ -197,6 +218,55 @@ fn progress_line(line: &str) -> bool {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_terminal_that_does_not_say_how_wide_it_is_has_80_columns() {
+        for (size, columns) in [
+            (Some((120, 40)), 120),
+            (Some((1, 1)), 1),
+            (Some((0, 0)), WIDE),
+            (None, WIDE),
+        ] {
+            assert_eq!(wide(size), columns, "{size:?}");
+        }
+    }
+
+    /// In a log every line stays: the count that moves each second is said every ten.
+    #[test]
+    fn without_a_terminal_an_image_is_said_now_and_then() {
+        let log = std::env::temp_dir().join("dz-no-such-log");
+        let mut err = Vec::new();
+        let mut b = Boot::begin(&mut err, Paint::new(false), (log, false), "db");
+        for second in 0..25 {
+            b.read = Instant::now().checked_sub(EVERY).unwrap();
+            b.poll(&mut err, Some(&format!("pulling db:8 · {second} of 25 MB")));
+            // A second goes by.
+            let (at, _) = b.image.as_mut().unwrap();
+            *at = at.checked_sub(Duration::from_secs(1)).unwrap();
+        }
+        let said = String::from_utf8(err).unwrap();
+        let said: Vec<&str> = said.lines().skip(1).collect();
+        let line = |n: u8| format!("  › pulling db:8 · {n} of 25 MB");
+        assert_eq!(said, [0, 10, 20].map(line));
+    }
+
+    #[test]
+    fn a_line_is_relayed_without_who_says_it_and_when() {
+        for it in [
+            "stopping 1 process a stopped daemon left behind (pid 7), waiting up to 120s for each to finish",
+            "still waiting for pid 7 to stop (3s so far)",
+        ] {
+            assert_eq!(relayed(&format!("doze daemon: {it}")), Some(it));
+        }
+        let it = "web is not ready yet: it listens on :3000, not on $PORT (1)";
+        for line in [
+            format!("doze daemon: {it}"),
+            format!("2026-12-28T19:43:28.271218Z warning: {it}"),
+        ] {
+            assert_eq!(relayed(&line), Some(it));
+        }
+        assert_eq!(relayed("doze daemon: supervising web"), None);
+    }
 
     #[test]
     fn relays_the_slow_parts_once_each_and_waits_for_a_line_to_end() {

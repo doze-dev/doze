@@ -1,5 +1,5 @@
 //! A daemon that plays a [`Script`] on a real socket, so the app and the CLI are tested through the same protocol path
-//! they use against a real daemon (docs/port/app/PLAN.md §4.7). It is Go's `fakedaemon` behind Go's server: the same
+//! they use against a real daemon. It is Go's `fakedaemon` behind Go's server: the same
 //! hello and refusal words, the same unary answers, subscriptions filtered by topic, instance, panel and row, verbs
 //! that change the status as a daemon would, and held streams a test can push frames into.
 //!

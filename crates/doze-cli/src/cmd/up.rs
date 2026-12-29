@@ -1,5 +1,5 @@
 //! `doze up [service…]` (Go cmd/doze/up.go): what to start (the names given, or with none the choice of
-//! [`remember::choose`]), remembered for the next bare `up`, the daemon started when it is not running (D1's `ctl`,
+//! [`remember::choose`]), remembered for the next bare `up`, the daemon started when it is not running (`ctl`,
 //! under the stack lock `down` takes too), then each one and everything it needs asked to come up (op `up`: converge,
 //! then wake), needs first, a line for each as it is ready. Then it returns: the daemon supervises the stack in the
 //! background. `-f` then streams the process logs until Ctrl-C, which only detaches.
@@ -15,8 +15,8 @@
 
 use crate::cli::args::Up;
 use crate::cmd::ask::Asker;
+use crate::cmd::drift::Drift;
 use crate::cmd::shares::{self, Agreed};
-use crate::cmd::sync::Drift;
 use crate::cmd::taken_data::Decided;
 use crate::cmd::{
     dry, let_go, logs, moved_folder, moving, no_volume, old_name, remember, reread, stub,
@@ -75,6 +75,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         ControlFlow::Break(declined) => return Ok(declined),
         ControlFlow::Continue(decided) => decided,
     };
+    let cfg = old_data.named(cfg);
     // What a running daemon would have to read again: doze.hcl changed since it started.
     // A snapshot that cannot be had is no snapshot (Go's `running = nil`): it only adds to what is done.
     let snap = conn.as_ref().and_then(|c| stack::snapshot(c).ok());
@@ -91,22 +92,18 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let (given, leaves) = given(a)?;
     let run = (&stack, &cfg);
     let dir = remember::record_dir(&cfg, stack.key.dir());
-    let targets = match asked.as_slice() {
-        [] => {
-            let last = remember::record_dir(&old_data.starts_with(&cfg), stack.key.dir());
-            chosen(ctx, mode, notices, (&cfg, &last), a)
-        }
-        some => some.to_vec(),
+    let last = remember::record_dir(&old_data.starts_with(&cfg), stack.key.dir());
+    let targets = match asked.is_empty() {
+        true => chosen(ctx, mode, notices, (&cfg, &last), a),
+        false => asked.clone(),
     };
     let closure = starts(&cfg, &targets);
     if a.dry.dry_run {
-        let starts = conn.is_none();
-        let snap = snap.unwrap_or_else(|| Snapshot {
-            instances: crate::cmd::declared::views(&cfg),
-            ..Snapshot::default()
-        });
-        let plan = dry::wake_as("doze up", &snap, &closure, (&targets, &asked), starts);
-        return planned(ctx, notices, plan, run, (&drift, given.as_ref(), &closure));
+        let snap = snap.unwrap_or_else(|| not_running(&cfg));
+        let (what, starts) = ((&targets[..], &asked[..]), conn.is_none());
+        let plan = dry::wake_as(&moved_folder::command(a), &snap, &closure, what, starts);
+        let known = (&drift, given.as_ref(), &closure[..], &old_data);
+        return planned(ctx, notices, plan, run, known);
     }
     let agreed = shares::agree(ctx, mode, notices, &cfg, given, shares::UNTOUCHED)?;
     if agreed == Agreed::No {
@@ -120,7 +117,9 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         return Ok(shares::declined(ctx, mode));
     }
     // Nobody says no after this.
-    old_data.act(ctx, &stack, &cfg)?;
+    let read_again = old_data.act(ctx, &stack, &cfg)?;
+    let cfg = read_again.unwrap_or(cfg);
+    let run = (&stack, &cfg);
     // Held while the daemon starts and the stack boots, so a `down` never stops it half-way; taken after the question
     // and the image of a shared container that changes, so a `down` elsewhere waits for neither.
     let lock = stack::lock(ctx, &stack)?;
@@ -264,18 +263,26 @@ fn by_hand(cfg: &Config, name: &str) -> bool {
     remember::by_hand(cfg).iter().any(|n| n == name)
 }
 
+/// The stack as it is while nothing of it runs.
+fn not_running(cfg: &Config) -> Snapshot {
+    Snapshot {
+        instances: crate::cmd::declared::views(cfg),
+        ..Snapshot::default()
+    }
+}
+
 /// `--dry-run`: what comes before anything wakes, in front of `plan`.
 fn planned(
     ctx: &Ctx<'_>,
     notices: &mut Notices,
     mut plan: Plan,
     (stack, cfg): (&Stack, &Config),
-    (drift, given, closure): (&Drift, Option<&Yes>, &[String]),
+    (drift, given, closure, old_data): (&Drift, Option<&Yes>, &[String], &Decided),
 ) -> Outcome {
     reread_step(&mut plan, drift);
     shares::steps(ctx, &mut plan, notices, cfg, given)?;
-    moving::steps(&mut plan, stack, cfg)?;
-    moved_folder::steps(ctx, &mut plan, cfg);
+    moving::steps(&mut plan, stack, &old_data.starts_with(cfg))?;
+    moved_folder::steps(ctx, &mut plan, cfg, old_data);
     let_go::steps(&mut plan, cfg, closure);
     Ok(Done::ok(View::Plan(plan)))
 }
@@ -301,18 +308,19 @@ fn converge(
     conn: Connection,
     drift: &Drift,
 ) -> Result<(Connection, Vec<String>), Diagnostic> {
-    let why = match (drift.reason(), drift.urls()) {
+    let why = match (drift.reason(), drift.urls_reason()) {
         (Some(why), _) => why,
         (None, None) => return Ok((conn, Vec::new())),
-        (None, Some(urls)) if reread::urls(stack, cfg, &conn) => {
+        (None, Some(_)) if reread::urls(stack, cfg, &conn) => {
             if !mode.quiet {
+                let urls = drift.urls().unwrap_or_default();
                 let file = drift.file();
                 let line = format!("read {urls} again from {file}; nothing restarted for it");
                 let _ = writeln!(ctx.err, "{}", mode.err().dim(&line));
             }
             return Ok((conn, Vec::new()));
         }
-        (None, Some(urls)) => format!("{urls} changed in {}", drift.file()),
+        (None, Some(urls)) => urls,
     };
     let why = why.as_str();
     let r = reread::restart(ctx, mode, stack, conn, (why, "doze up"))?;
@@ -359,12 +367,12 @@ pub(crate) fn start(
 /// [`start`], and whether this call spawned the daemon (false: another doze had started it).
 fn spawn(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack) -> Result<(Connection, bool), Diagnostic> {
     let run = stack.run_dir();
-    // No local control socket on this system yet (Windows: the named pipe, core plan W): said, nothing started.
+    // No local control socket on this system yet (Windows: the named pipe): said, nothing started.
     if let Err(e) = doze_os::local::LocalStream::connect(&run.socket())
         && e.kind() == std::io::ErrorKind::Unsupported
     {
         return Err(stub::not_built("doze up", stub::Needs::Daemon)
-            .note("this system has no local control socket for the daemon yet (core plan W)"));
+            .note("this system has no local control socket for the daemon yet"));
     }
     let refused = |what: String| {
         Diagnostic::new(ids::DAEMON_REFUSED, what)
@@ -496,8 +504,8 @@ fn boot(
         return Ok(done);
     };
     let p = mode.out();
-    if !mode.json {
-        for line in crate::cmd::trust_hint::lines(cfg, p) {
+    if !mode.json && !mode.quiet {
+        for line in crate::cmd::trust_hint::once(cfg, p) {
             r.say(ctx.out, &line);
         }
     }

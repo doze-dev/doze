@@ -1,4 +1,4 @@
-//! One running stack: its state, and the thread that keeps it (PLAN.md §4.3).
+//! One running stack: its state, and the thread that keeps it.
 
 mod state;
 mod worker;

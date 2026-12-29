@@ -4,7 +4,7 @@
 //!
 //! With `names = false` it is a mistake. With names each block has an address of its own, and the stack runs. A 127.0.0.1
 //! port is still one block's alone, so a `host_port` that another block fixes too is a warning. Two apps at one `port` are
-//! none: they have 127.0.0.1 from habit, when nothing else has it (docs/containers/addresses.md).
+//! none: they have 127.0.0.1 from habit, when nothing else has it (docs/addresses.md).
 
 use crate::attrs::{instance_addr, join_host_port};
 use crate::error::{At, Result};

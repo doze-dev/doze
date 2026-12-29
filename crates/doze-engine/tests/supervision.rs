@@ -219,7 +219,7 @@ async fn a_start_that_fails_releases_its_needs_and_says_why() {
     assert!(all_gone(&[pid]).await);
 }
 
-/// Audit B1: a `log` check reads this start's lines only, never an earlier run's.
+/// A `log` check reads this start's lines only, never an earlier run's.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_log_check_waits_for_this_runs_line() {
     let d = Dir::new("logrun");
@@ -243,7 +243,7 @@ async fn a_log_check_waits_for_this_runs_line() {
     assert!(all_gone(&[first, second]).await);
 }
 
-/// Audit 4, N1: the process crashes while the first start's `on_ready` runs. The waiter hears the crash, not a stop
+/// The process crashes while the first start's `on_ready` runs. The waiter hears the crash, not a stop
 /// nobody asked for, at once rather than when the step ends; with a policy the restart still comes.
 ///
 /// Timed from the crash, not from the wake: how soon the process gets to its exit is the machine's speed (on a slow

@@ -1,5 +1,5 @@
 //! The machine's names as the stack page needs them (Go `setupFor`): whether a stack's domains are set up here, as
-//! doctor said it (doctor owns the verdict and its fix: one-owner machine row 3). Read-only: the setup itself is `doze
+//! doctor said it (doctor owns the verdict and its fix). Read-only: the setup itself is `doze
 //! trust`. Addresses are not here: the daemon sends each instance's (`open_url`), and `doze status` a stopped stack's.
 
 use std::path::Path;

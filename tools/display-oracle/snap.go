@@ -82,7 +82,7 @@ func (i instIn) view() control.InstanceView {
 var (
 	names    = []string{"api", "web", "db", "cache", "worker", "orders", "gateway", "queue", "migrate", "seed", "kafka", "aws", "search", "mail", "x"}
 	kinds    = []string{"app", "service", "module", "task", "", "lambda"}
-	states   = []string{"active", "idle", "booting", "crashing", "failed", "error", "reaped", "", "stopping"}
+	states   = []string{"active", "idle", "booting", "crashing", "failed", "error", "reaped", "", "drifting"}
 	runs     = []string{"", "go run .", "docker run -p 8080:80 nginx", "podman run --name x -e A=1 redis:7", "docker run -d", "docker run --rm -v a:b postgres:17 -c x", "docker  run\timage", "npm start", "docker", "dockerrun x", "docker run --env=X=1 img", "docker run -p"}
 	engines  = []string{"", "postgres", "valkey", " spaced "}
 	versions = []string{"", "17.2", "builtin", "builtin 1.0", "builtin "}

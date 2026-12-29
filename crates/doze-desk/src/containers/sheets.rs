@@ -1,5 +1,5 @@
 //! The few questions the Containers tab asks, as the app's own confirmations (`act::Dialog`), and the adoption
-//! notice (storyboard app-05, app-14 right, moves 7). Each button's verb is one of [`VERB_DEFAULT`],
+//! notice. Each button's verb is one of [`VERB_DEFAULT`],
 //! [`VERB_SLEEP`], [`VERB_REMOVE`], [`VERB_TURN_OFF`], [`VERB_CLEAR`]; its targets are the containers it acts on.
 
 use doze_containers_client::control::ContainerPhase;
@@ -107,7 +107,7 @@ fn dialog(kind: &str, title: &str, sentence: &str, rows: Vec<Kv>, yes: Button) -
     }
 }
 
-/// Storyboard app-14 (right): becoming the default Docker. Offered only where the default-socket rule would take
+/// Becoming the default Docker. Offered only where the default-socket rule would take
 /// the socket (the Engine page's Docker card says when); reversible from the same card. `pointed`: how a `docker`
 /// typed in a terminal reaches this engine, so the first sentence is true (nothing known: it claims nothing).
 #[must_use]

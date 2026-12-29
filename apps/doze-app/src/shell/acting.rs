@@ -1,4 +1,4 @@
-//! The window's side of acting (M2): what `Acts` raises opens over the page (a dialog, the checks' sheet, the start
+//! The window's side of acting: what `Acts` raises opens over the page (a dialog, the checks' sheet, the start
 //! sheet), the toasts and Recent float at the foot, a folder with no doze.hcl gets its page, and the window's own
 //! commands act: Open folder ⌘O, New stack ⌘N, Recent ⌘⇧M, and the stack shown's restart, stop, remove and edit.
 
