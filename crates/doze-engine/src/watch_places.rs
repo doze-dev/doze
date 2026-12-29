@@ -54,6 +54,7 @@ impl Place {
             let print = Print {
                 size: 0,
                 modified: None,
+                // That it changed can be for a file that no glob matches, so it says nothing.
                 changed: None,
                 born: m.and_then(|m| m.created().ok()),
                 folder: true,

@@ -158,9 +158,7 @@ fn place(path: &Path, stays: impl Fn(&PathBuf) -> bool) -> PathBuf {
 fn written_since(begun: SystemTime, cur: &Snapshot) -> BTreeSet<PathBuf> {
     let now = SystemTime::now();
     let since = |print: &Print| print.changed.is_some_and(|t| t > begun && t <= now);
-    let new = cur
-        .iter()
-        .filter(|(_, print)| !print.folder && since(print));
+    let new = cur.iter().filter(|(_, print)| since(print));
     new.map(|(p, _)| p.clone()).collect()
 }
 
