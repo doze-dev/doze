@@ -292,19 +292,7 @@ impl Hidden {
     /// It took the connection and said nothing: `why`, for a person. `doze down` ends the project's own daemon and never this
     /// one, so the way out is its pid.
     fn silent(&self, why: &str) -> String {
-        let ends = |pid: u32| {
-            let first = match doze_os::identity::stopped(pid) {
-                true => format!("It is suspended: kill -CONT {pid} lets it go on. Or else"),
-                false => "Try again in a moment; if it stays so,".to_owned(),
-            };
-            format!(
-                "{first} kill -9 {pid} ends it: its containers run on, and it starts again when a project needs it"
-            )
-        };
-        let way = self
-            .pid()
-            .map_or_else(|| "Try again in a moment".to_owned(), ends);
-        format!("{} runs but does not answer: {why}. {way}", self.who())
+        doze_control::shared::silence(self.pid(), why).replace('\n', ". ")
     }
 
     /// The daemon at `c` is an older doze's and ends to make room, as nobody uses it. In use, or too old to know the

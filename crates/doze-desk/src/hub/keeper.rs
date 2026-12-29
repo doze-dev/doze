@@ -5,8 +5,8 @@ use super::{Hub, Inner};
 use crate::events::Journal;
 use crate::stack::lock;
 use crate::view::StackView;
-use doze_control::shared::Stands;
-use doze_control::{Connection, InstanceView};
+use doze_control::shared::{Stands, silence};
+use doze_control::{Connection, Error, InstanceView};
 use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
@@ -55,6 +55,11 @@ impl Inner {
         let owner = self.owner();
         let stands = match (&self.recorded, &owner) {
             (_, Some(o)) if o.link.is_live() => Stands::Answers,
+            (_, Some(o)) if followed.is_some() && Error::says_silence(&o.link.error) => {
+                let pid = self.owner_key.as_ref().and_then(doze_projects::daemon_pid);
+                let pid = pid.filter(|p| p.alive).map(|p| p.pid);
+                Stands::Silent(silence(pid, "it said nothing for some seconds"))
+            }
             // One that is gone, and the record not read since, is on its way: nobody knows yet how it ended.
             _ if followed.is_some() => Stands::Away,
             (Some(Ok(r)), _) if r.crashed => Stands::Crashed,

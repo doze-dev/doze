@@ -53,6 +53,12 @@ pub enum Error {
 }
 
 impl Error {
+    /// Whether `said`, the words of an error, are those of a daemon that takes connections and does not answer.
+    #[must_use]
+    pub fn says_silence(said: &str) -> bool {
+        said.starts_with("doze runs but does not answer")
+    }
+
     /// The daemon's error kind, if it sent one (`not_found`, `timeout`, …).
     pub fn code(&self) -> Option<&str> {
         match self {
