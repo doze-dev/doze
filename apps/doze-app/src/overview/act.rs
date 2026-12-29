@@ -106,6 +106,17 @@ impl OverviewView {
         }
     }
 
+    /// The word of a start under way, and what it is at as doze said it last, before any service can be listed.
+    pub(crate) fn starting(&self, cx: &gpui::App) -> Option<(&'static str, String)> {
+        let (a, k) = self.acts(cx)?;
+        let a = a.read(cx);
+        match a.busy_shown(&k)? {
+            Busy::Starting => Some(("Starting", a.says(&k))),
+            Busy::Restarting => Some(("Restarting", a.says(&k))),
+            Busy::Stopping | Busy::Removing => None,
+        }
+    }
+
     /// What ends the action under way, for the head's status line: its words, its hover title, and what it does.
     pub(crate) fn way_out(
         &self,

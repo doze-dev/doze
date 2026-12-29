@@ -26,7 +26,7 @@ impl Acts {
             // Go's refusal: dialling would hang and then say something worse.
             self.say(
                 format!(
-                    "{} {name}: the stack's daemon is not answering, so nothing was sent",
+                    "{} {name}: doze does not answer for this stack, so nothing was sent",
                     verb.as_str()
                 ),
                 true,
@@ -111,7 +111,7 @@ impl Acts {
         if verb == Verb::Task
             && let Some(t) = targets.first()
         {
-            self.say(words::task_started(t), false, cx);
+            self.say_going(words::task_started(t), cx);
         }
         cx.notify();
         let (hub, k) = (self.hub.clone(), key.clone());
@@ -162,7 +162,10 @@ impl Acts {
                     a.doing.remove(b);
                 }
                 match done {
-                    Err((said, bad)) => a.say(said, bad, cx),
+                    Err((said, true)) => a.say(said, true, cx),
+                    Err((said, false)) => {
+                        a.say_going(said, cx);
+                    }
                     Ok(Some(did)) => a.say(did, false, cx),
                     Ok(None) => cx.notify(),
                 }
@@ -206,9 +209,12 @@ impl Acts {
         }
         let halt = doze_desk::act::Halt::default();
         self.halts.insert(key.clone(), halt.clone());
+        if up {
+            self.listen(key, cx);
+        }
         // "bringing acme up…" says it is under way, and stays its usual time whenever the action ends (Go: the
         // service's say, a toast like any other), unless it was refused before it began.
-        let under_way = self.say_id(action.said(&st.name), false, cx);
+        let under_way = self.say_going(action.said(&st.name), cx);
         let (k, name, dir) = (key.clone(), st.name.clone(), PathBuf::from(&st.dir));
         let hub = self.hub.clone();
         cx.spawn(async move |this, cx| {
@@ -219,7 +225,7 @@ impl Acts {
                     let ended = match (&action, cli) {
                         (StackAction::Remove, _) => doze_desk::act::remove(&k, &name),
                         (_, Some(cli)) => cli
-                            .stack_until(&action, (&name, &dir), &mut without, &halt)
+                            .stack_until(&action, (&name, &dir, &k), &mut without, &halt)
                             .map(|()| String::new()),
                         (_, None) => Ok(String::new()),
                     };

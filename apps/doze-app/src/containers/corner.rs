@@ -74,7 +74,15 @@ fn meter(t: &Tokens, m: &Meter, color: Hsla) -> gpui::Div {
 }
 
 /// The corner.
-pub(super) fn corner(t: &Tokens, v: &Vitals, cx: &mut Context<ContainersView>) -> impl IntoElement {
+pub(super) fn corner(
+    t: &Tokens,
+    v: &Vitals,
+    last_word: bool,
+    cx: &mut Context<ContainersView>,
+) -> impl IntoElement {
+    // Its state's mark stays: that one is of now.
+    let live = *t;
+    let t = &if last_word { t.muted() } else { live };
     div()
         .id("engine-corner")
         .flex()

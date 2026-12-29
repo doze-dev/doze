@@ -12,6 +12,9 @@ use super::Acts;
 /// How long a stop runs before the page offers to end it without waiting.
 pub(crate) const LONG_STOP: Duration = Duration::from_secs(10);
 
+/// How often a start under way is heard for what it is at.
+const HEAR_EVERY: Duration = Duration::from_millis(300);
+
 /// Whether `action` ends the one that has the stack `busy`; any other waits its turn.
 pub(super) fn cuts(action: &StackAction, busy: Busy) -> bool {
     match action {
@@ -34,6 +37,36 @@ impl Acts {
         self.instead.insert(key.clone(), action);
         self.show_after(LONG_STOP, cx);
         cx.notify();
+    }
+
+    /// What the action on `key` said last of what it is at; empty until it did.
+    pub(crate) fn says(&self, key: &StackKey) -> String {
+        self.halts
+            .get(key)
+            .and_then(doze_desk::act::Halt::says)
+            .unwrap_or_default()
+    }
+
+    /// Draws again when the action on `key` says what it is at, for as long as it runs.
+    pub(super) fn listen(&self, key: &StackKey, cx: &Context<Self>) {
+        let (key, mut last) = (key.clone(), String::new());
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(HEAR_EVERY).await;
+                let more = this.update(cx, |a, cx| {
+                    let says = a.says(&key);
+                    if says != last {
+                        last = says;
+                        cx.notify();
+                    }
+                    a.busy.contains_key(&key)
+                });
+                if !matches!(more, Ok(true)) {
+                    return;
+                }
+            }
+        })
+        .detach();
     }
 
     /// The stop of `key` has run for so long that ending it without waiting is offered.

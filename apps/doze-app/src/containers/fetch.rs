@@ -2,6 +2,8 @@
 //! the engine's settings, a container's kept log), an engine operation for a button or a key, and the engine's tools.
 
 use doze_desk::act::Busy;
+use doze_desk::containers::last_word::NOT_SENT;
+use doze_desk::containers::logs::LogRead;
 use doze_desk::containers::tools::Tool;
 use doze_desk::containers::{Ask, Pane};
 use gpui::Context;
@@ -45,7 +47,7 @@ impl ContainersView {
                 .aside(move || hub.container_log(&who, 200))
                 .await;
             let _ = this.update(cx, |v, cx| {
-                v.log = Some((name, lines));
+                v.log = Some((name, LogRead::of(lines)));
                 cx.notify();
             });
         })
@@ -57,6 +59,10 @@ impl ContainersView {
     /// row and its page until the engine shows it done; pressed again meanwhile, it asks nothing more.
     pub(crate) fn ask(&mut self, ask: Ask, target: &str, force: bool, cx: &mut Context<Self>) {
         if routed::to_stack(&self.hub, ask, target, cx) {
+            return;
+        }
+        if self.state.is_last_word() {
+            self.fail(NOT_SENT, cx);
             return;
         }
         let busy = match ask {

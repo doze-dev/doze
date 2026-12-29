@@ -119,6 +119,7 @@ impl Root {
             &self.status.line,
             (&self.library.read(cx).lib.machine, &self.attn.machine),
             &self.attn.list,
+            self.hub.now(),
         );
         if bar != self.status.bar {
             self.status.bar = bar;

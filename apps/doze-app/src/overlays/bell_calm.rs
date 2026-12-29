@@ -91,7 +91,7 @@ pub(crate) fn calm(t: &Tokens, hidden: usize) -> AnyElement {
             t,
             true,
             "Broken now",
-            "a crash, a failed task, a service that did not wake in time, a stack that failed to start, a daemon not answering. These also light the tab, the bat and a notification.",
+            "a crash, a failed task, a service that did not wake in time, a stack that failed to start, a stack that doze does not answer for. These also light the tab, the bat and a notification.",
         ))
         .child(legend(
             t,

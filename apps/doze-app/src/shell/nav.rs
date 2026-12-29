@@ -147,6 +147,7 @@ impl Root {
         self.moved(&screen);
         self.retitle(&screen, window, cx);
         self.screen = screen;
+        self.no_alert_here(cx);
         let home = self.screen == Screen::Library;
         self.library.update(cx, |l, cx| l.set_shown(home, cx));
         self.refresh_tabs(cx);

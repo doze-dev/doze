@@ -49,8 +49,14 @@ fn one_dead_disk_holds_up_only_its_own_project(cx: &mut TestAppContext) {
             .collect()
     });
     let need = |n: &str| needs.iter().find(|(c, _)| c == n).unwrap().1.as_str();
-    assert_eq!(need("acme"), "folder not answering");
-    assert_ne!(need("market"), "folder not answering");
+    assert_eq!(need("acme"), "folder does not answer");
+    assert_ne!(need("market"), "folder does not answer");
+    // It needs the person: Home does not say that all is quiet.
+    let (needs, title) = vcx.update(|_, cx| {
+        let head = &root.read(cx).library.read(cx).pulse.head;
+        (head.needs, head.title.clone())
+    });
+    assert!(needs, "{title}");
     // Its own page opens too, and the way back.
     for name in ["acme", "market", "acme"] {
         let key = named(name).unwrap().key;

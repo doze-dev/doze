@@ -366,7 +366,10 @@ impl MapView {
 
 impl Render for MapView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = tokens(cx);
+        let mut t = tokens(cx);
+        if self.last_word {
+            t = t.muted();
+        }
         let (_, _, w, h) = self.viewport.get();
         // A small map is fitted again when its box changes width, as Go's re-measures (ResizeObserver).
         let narrower = (self.cam.size.0 - w).abs() > 0.5 && self.small();

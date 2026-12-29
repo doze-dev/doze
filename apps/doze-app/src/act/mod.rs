@@ -165,6 +165,17 @@ impl Acts {
         id
     }
 
+    /// [`Acts::say_id`], of something that is under way.
+    pub(crate) fn say_going(&mut self, text: impl Into<String>, cx: &mut Context<Self>) -> u64 {
+        let text = text.into();
+        #[cfg(feature = "fixtures")]
+        crate::driver::toast(&text);
+        let id = (self.notices).say_going(text, SystemTime::now(), Instant::now());
+        self.schedule(cx);
+        cx.notify();
+        id
+    }
+
     /// Takes a toast away.
     pub(crate) fn dismiss(&mut self, id: u64, cx: &mut Context<Self>) {
         self.notices.dismiss(id);

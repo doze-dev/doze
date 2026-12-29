@@ -94,6 +94,8 @@ fn card(
     selected: bool,
     cx: &mut Context<LibraryView>,
 ) -> impl IntoElement {
+    // Its figures are the last word of a daemon that does not answer: the state line alone says what is wrong, in its tone.
+    let said = if c.last_word { t.muted() } else { *t };
     let id = format!("card-{i}");
     let over = crate::motion::hovered(&id);
     let (border, moving) = crate::motion::colour(
@@ -136,11 +138,12 @@ fn card(
                 .flex_1()
                 .min_w(px(96.))
                 .gap(px(8.))
-                .child(cells(t, &c.cells))
+                // With none to show its words are in the middle, as the card's other columns are.
+                .children((!c.cells.is_empty()).then(|| cells(&said, &c.cells)))
                 .child(state),
         )
-        .child(right(t, (&c.mem, &c.sub), 120., true))
-        .child(right(t, (&c.last, &c.up), 170., false))
+        .child(right(&said, (&c.mem, &c.sub), 120., !c.last_word))
+        .child(right(&said, (&c.last, &c.up), 170., false))
         .on_click(cx.listener(move |this, _, _, cx| {
             this.select(&key, cx);
             this.open(&key, cx);

@@ -30,9 +30,9 @@ fn enter(el: gpui::Div, id: SharedString, motion: Motion) -> AnyElement {
     .into_any_element()
 }
 
-/// An alert's buttons: its first fix that is not Show, and Show unless its page is the one on screen. The fix wears the
+/// An alert's buttons: its first fix that is not Show, and Show. The fix wears the
 /// alert's tone, as the bell's does: the action and the alarm are one colour.
-fn alert_fixes(t: &Tokens, it: &Item, here: bool, cx: &mut Context<Root>) -> gpui::Div {
+fn alert_fixes(t: &Tokens, it: &Item, cx: &mut Context<Root>) -> gpui::Div {
     let mut fx = div().flex().gap(px(6.)).mt(px(6.));
     let tone = if it.red { t.bad } else { t.warn };
     if let Some(f) = it.fixes.iter().find(|f| f.kind != FixKind::Show).cloned() {
@@ -54,7 +54,7 @@ fn alert_fixes(t: &Tokens, it: &Item, here: bool, cx: &mut Context<Root>) -> gpu
             .on_click(cx.listener(move |r, _, window, cx| r.fix_item(&item, &f, window, cx))),
         );
     }
-    if it.show.is_some() && !here {
+    if it.show.is_some() {
         let item = it.clone();
         fx = fx.child(
             btn(
@@ -73,8 +73,16 @@ fn alert_fixes(t: &Tokens, it: &Item, here: bool, cx: &mut Context<Root>) -> gpu
     fx
 }
 
-fn alert(t: &Tokens, it: &Item, here: bool, cx: &mut Context<Root>) -> gpui::Div {
-    let fx = alert_fixes(t, it, here, cx);
+/// What it is, and of which stack unless that is said already.
+fn title(it: &Item) -> SharedString {
+    match it.beside() {
+        "" => it.title.clone().into(),
+        stack => format!("{} · {stack}", it.title).into(),
+    }
+}
+
+fn alert(t: &Tokens, it: &Item, cx: &mut Context<Root>) -> gpui::Div {
+    let fx = alert_fixes(t, it, cx);
     let id = it.id.clone();
     crate::outward::Probe::probe(div(), format!("alert-{}", it.id), it.title.clone())
         .w(px(420.))
@@ -101,13 +109,12 @@ fn alert(t: &Tokens, it: &Item, here: bool, cx: &mut Context<Root>) -> gpui::Div
                 .flex_col()
                 .flex_1()
                 .min_w_0()
-                .child(div().font_weight(ty::SEMIBOLD).text_color(t.bright).child(
-                    SharedString::from(if it.stack.is_empty() {
-                        it.title.clone()
-                    } else {
-                        format!("{} · {}", it.title, it.stack)
-                    }),
-                ))
+                .child(
+                    div()
+                        .font_weight(ty::SEMIBOLD)
+                        .text_color(t.bright)
+                        .child(title(it)),
+                )
                 .when(!it.detail.is_empty(), |d| {
                     let line = div()
                         .text_size(px(ty::SM))
@@ -138,12 +145,7 @@ fn alert(t: &Tokens, it: &Item, here: bool, cx: &mut Context<Root>) -> gpui::Div
 }
 
 /// The alerts, newest last: the top of the column at the foot, the toasts under them (Go's `.toasts`).
-pub(crate) fn alerts(
-    t: &Tokens,
-    items: &[Item],
-    here: &dyn Fn(&Item) -> bool,
-    cx: &mut Context<Root>,
-) -> Option<AnyElement> {
+pub(crate) fn alerts(t: &Tokens, items: &[Item], cx: &mut Context<Root>) -> Option<AnyElement> {
     if items.is_empty() {
         return None;
     }
@@ -155,7 +157,7 @@ pub(crate) fn alerts(
         .gap(px(8.))
         .children(items.iter().map(|it| {
             enter(
-                alert(t, it, here(it), cx),
+                alert(t, it, cx),
                 SharedString::from(format!("al-in-{}", it.id)),
                 motion,
             )

@@ -8,7 +8,7 @@ pub enum Error {
     NotRunning,
     /// The daemon is not answering, so nothing was sent: dialling would hang and then say something worse (Go
     /// `ErrNotResponding`).
-    #[error("the daemon is not answering: nothing was sent")]
+    #[error("doze does not answer for this stack: nothing was sent")]
     NotResponding,
     /// doze's own process for the shared containers is away: it is on its way back, and nothing was sent.
     #[error("doze is bringing the shared containers back: nothing was sent, try again in a moment")]

@@ -262,6 +262,7 @@ impl Root {
         let now = self.hub.now();
         self.hub.stacks().iter().any(|st| {
             st.running
+                && !st.daemon_lost(now)
                 && st
                     .words()
                     .instances
@@ -289,8 +290,9 @@ fn next_try(v: &words::Instance, now: SystemTime) -> Option<SystemTime> {
 
 /// Something on the stack counts down: a dozing instance to its sleep, or a crashing one to its next try.
 fn counts(st: &StackView, now: SystemTime) -> bool {
-    st.words().instances.iter().any(|v| {
-        next_try(v, now).is_some()
-            || (v.state == words::State::Idle && v.idle_since.is_some() && !v.always_on)
-    })
+    !st.daemon_lost(now)
+        && st.words().instances.iter().any(|v| {
+            next_try(v, now).is_some()
+                || (v.state == words::State::Idle && v.idle_since.is_some() && !v.always_on)
+        })
 }

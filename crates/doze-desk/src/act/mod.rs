@@ -18,11 +18,12 @@ mod preflight;
 mod remove;
 mod stack;
 pub(crate) mod starting;
+mod unread;
 
 pub use asks::{action_dialog, forget_dialog, stop_dialog, stop_now_dialog};
 pub use choose::{Choosing, Pressed};
 pub use detect::{Detected, Found, detect};
-pub use dialog::{Button, Dialog, Fact, Kv, Span, dialog_of, reset_container_dialog};
+pub use dialog::{Button, Dialog, Fact, Kv, Mark, Span, dialog_of, reset_container_dialog};
 /// Where "Add one thing" goes.
 pub use doze_config::kinds::RECIPES;
 pub use doze_detect::Declared;

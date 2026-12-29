@@ -164,7 +164,7 @@ fn a_stack_whose_daemon_does_not_answer_says_so_and_one_just_dropped_is_connecti
     let mut st = stack("shop", true, json!([]));
     st.link.conn = Conn::Down;
     st.link.down_since = Some(now() - crate::LOST_AFTER);
-    assert_eq!(said(&st), "daemon not answering");
+    assert_eq!(said(&st), "doze does not answer");
     st.link.down_since = Some(now());
     assert_eq!(said(&st), "connecting…");
     assert_eq!(said(&asleep("shop", 1)), crate::ALL_ASLEEP);

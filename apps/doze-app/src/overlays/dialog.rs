@@ -4,7 +4,7 @@
 //! between the buttons, `y` and `n` answer a restart. A reset waits for its name and defaults to Cancel; typing the
 //! name moves the default onto the reset. It enters with the overlays' motion (180 ms) and the page stays under it.
 
-use doze_desk::act::{Button, Choosing, Pressed};
+use doze_desk::act::{Button, Choosing, Mark, Pressed};
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
     IntoElement, Render, SharedString, Window, div, prelude::*, px,
@@ -93,12 +93,24 @@ impl DialogView {
     }
 }
 
+/// Before a row: green when what it names stays, the warning colour when it ends or may be lost. One that is neither
+/// keeps the place, so the words under each other line up.
+fn mark(t: &Tokens, m: Mark) -> gpui::Div {
+    let on = match m {
+        Mark::None => None,
+        Mark::Kept => Some(t.good),
+        Mark::Ends => Some(t.warn),
+    };
+    div().size(px(8.)).flex_none().children(on.map(dot))
+}
+
 /// The rows of "what happens", in the well.
 fn rows(t: &Tokens, v: &DialogView) -> Option<AnyElement> {
     let rows = &v.c.dialog.rows;
     if rows.is_empty() {
         return None;
     }
+    let marked = rows.iter().any(|r| r.mark != Mark::None);
     let lines = rows.iter().enumerate().map(|(i, r)| {
         // Go's `.kv`: the dot and the word centred against a value that wraps.
         let line = div()
@@ -111,7 +123,7 @@ fn rows(t: &Tokens, v: &DialogView) -> Option<AnyElement> {
         if r.k.is_empty() {
             return line.child(div().text_color(t.dim).child(s(&r.v)));
         }
-        line.child(dot(t.good))
+        line.children(marked.then(|| mark(t, r.mark)))
             .child(
                 div()
                     .w(px(120.))

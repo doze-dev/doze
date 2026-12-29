@@ -16,8 +16,11 @@ pub const ALL_LOGS: &str = "Every service's logs, merged (L)";
 /// The head's doze.hcl link, beside All logs: the stack's setup as written.
 pub const SETUP: &str = "The stack's doze.hcl as written (5)";
 
-/// The figures strip, faded while the daemon is not answering (`.strip.faded`).
-pub const STALE_STRIP: &str = "the last figures heard; the daemon is not answering";
+/// The figures strip, faded while its daemon does not answer (`.strip.faded`).
+pub const STALE_STRIP: &str = "the last figures heard; doze does not answer now";
+
+/// The switch of a service whose stack doze does not answer for.
+pub const FROZEN: &str = "doze does not answer for this stack; nothing can change until it does";
 
 /// The head's Up switch: what on and off mean for the whole stack.
 pub const UP: &str = "Up: doze is running this stack and holding its ports. Off stops everything and frees the ports.";
@@ -44,7 +47,7 @@ pub fn switch(r: &Row) -> String {
     if !r.shared.is_empty() {
         SHARED.into()
     } else if r.frozen {
-        "The stack's daemon is not answering; nothing can change until it does".into()
+        FROZEN.into()
     } else {
         flip(r.on, r.off).into()
     }
@@ -83,7 +86,7 @@ mod tests {
         r.frozen = true;
         assert_eq!(
             switch(&r),
-            "The stack's daemon is not answering; nothing can change until it does"
+            "doze does not answer for this stack; nothing can change until it does"
         );
         r.down = true;
         assert_eq!(switch(&r), "paused in doze.hcl (enabled = false)");
@@ -95,7 +98,7 @@ mod tests {
     fn a_faded_strip_says_whose_figures_they_are() {
         assert_eq!(
             super::STALE_STRIP,
-            "the last figures heard; the daemon is not answering"
+            "the last figures heard; doze does not answer now"
         );
     }
 

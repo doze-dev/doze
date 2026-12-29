@@ -63,11 +63,14 @@ fn last_wake(w: &Wake, now: SystemTime) -> String {
 }
 
 /// Each part a sentence of its own, its first letter a capital: a stack's item leads with "In market," so a service's
-/// name is never capitalised.
+/// name is never capitalised, and neither is doze's.
 fn sentences(parts: &[String]) -> String {
     parts
         .iter()
         .map(|p| {
+            if p.starts_with("doze ") {
+                return format!("{p}.");
+            }
             let mut c = p.chars();
             let first = c.next().map(|f| f.to_uppercase().collect::<String>());
             format!("{}{}.", first.unwrap_or_default(), c.as_str())

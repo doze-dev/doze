@@ -112,6 +112,18 @@ pub struct Item {
     pub fixed: bool,
 }
 
+impl Item {
+    /// The stack to say beside the title; empty when the title names it.
+    #[must_use]
+    pub fn beside(&self) -> &str {
+        let names = |w: &str| w == self.stack || w.strip_suffix("'s") == Some(self.stack.as_str());
+        match self.title.split(' ').any(names) {
+            true => "",
+            false => &self.stack,
+        }
+    }
+}
+
 /// One way out, as a button.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Fix {

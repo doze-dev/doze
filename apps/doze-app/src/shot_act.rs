@@ -179,7 +179,12 @@ fn say_not_done(root: &Root, bad: bool, cx: &mut Context<Root>) -> u64 {
         r.not_done_said(&c, true)
     });
     if let Some(said) = said {
-        root.acts.update(cx, |a, cx| a.say(said, bad, cx));
+        root.acts.update(cx, |a, cx| match bad {
+            true => a.say(said, true, cx),
+            false => {
+                a.say_going(said, cx);
+            }
+        });
     }
     300
 }

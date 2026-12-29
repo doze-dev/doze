@@ -38,7 +38,7 @@ pub(super) fn head(
     let line = title_line(t, (&h.stack, star), (&h.dir, &rest), mark, out);
     let busy = v.busy(cx).0;
     let switch = up(
-        t,
+        &if v.lost() { t.muted() } else { *t },
         (h.running, busy),
         (&h.key, v.menu),
         h.stopped.as_ref().is_some_and(|s| !s.problem.is_empty()),
@@ -195,7 +195,8 @@ const UP_LABEL_W: f32 = 56.;
 /// all is a button over the services' own switches: `toolbar::sleep_all`). The label follows the switch: "Up" in the
 /// good colour while doze runs the stack, "Stopped" in the dim one while it does not.
 /// While the stack is busy the switch, faded, shows where it is going at once, and the label, faded with it, says the
-/// same (while it starts, a press ends the start); once the action has lasted a moment the head's status line says what it is doing ("Starting…").
+/// same. While it starts the switch is not faded, as a press on it ends the start, and its label is in the dim colour, as
+/// the stack is not up yet; once the action has lasted a moment the head's status line says what it is doing ("Starting…").
 fn up(
     t: &Tokens,
     (running, busy): (bool, Option<doze_desk::act::Busy>),
@@ -208,7 +209,7 @@ fn up(
     let starts = busy.is_some_and(doze_desk::act::Busy::heading_up);
     let on = busy.map_or(running, doze_desk::act::Busy::heading_up);
     let (label, tone) = if on {
-        ("Up", t.good)
+        ("Up", if starts { t.dim } else { t.good })
     } else {
         ("Stopped", t.dim)
     };
@@ -226,7 +227,7 @@ fn up(
                 .text_size(px(ty::SM))
                 .font_weight(ty::SEMIBOLD)
                 .text_color(tone)
-                .when(busy.is_some(), |d| d.opacity(0.4))
+                .when(busy.is_some() && !starts, |d| d.opacity(0.4))
                 .child(label)
                 .probe("stack-up", label),
         )
@@ -240,7 +241,7 @@ fn up(
                     &format!("stack/{key}"),
                     on,
                     true,
-                    broken || busy.is_some(),
+                    broken || (busy.is_some() && !starts),
                 ))
                 .tooltip(tip(if broken {
                     titles::BROKEN_UP

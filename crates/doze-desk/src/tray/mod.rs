@@ -99,7 +99,7 @@ pub fn build(stacks: &[StackView], now: SystemTime) -> Model {
 
 /// Fills in how a running stack is; returns how many of its services are awake.
 fn how(l: &mut Line, st: &StackView, now: SystemTime) -> usize {
-    let snap = st.words();
+    let snap = st.words_at(now);
     let t = words::tally(&snap.instances);
     l.awake = t.awake + t.waking + t.dozing > 0;
     let woke = st.events.iter().rev().find(|e| e.kind == kind::WAKE);
@@ -131,7 +131,7 @@ fn how(l: &mut Line, st: &StackView, now: SystemTime) -> usize {
 fn running_sub(conn: Conn, t: &words::Tally) -> String {
     match conn {
         Conn::Connecting => "connecting…".into(),
-        Conn::Down => "daemon not answering".into(),
+        Conn::Down => "doze does not answer".into(),
         Conn::Live => {
             let mut s = format!("{} {}", t.awake, words::Look::Awake.word());
             if t.dozing > 0 {

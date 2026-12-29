@@ -351,8 +351,14 @@ fn stopped_row(row: &mut LibStack, st: &StackView, shape: Option<&Shape>, now: S
     };
 }
 
+/// Said of a stack whose folder was asked and does not answer.
+pub(crate) const FOLDER_SILENT: &str = "folder does not answer";
+
 /// The red pill: the first instance in trouble, or a daemon that stopped answering.
 fn need(st: &StackView, snap: &words::Snapshot, now: SystemTime) -> String {
+    if st.daemon_lost(now) {
+        return "doze does not answer".to_owned();
+    }
     if let Some(i) = snap.instances.iter().find(|i| words::troubled(i)) {
         // "backfill failed", as Needs you says it, not "backfill is failed"; "gateway is crashing".
         let mut s = match words::look(i) {
@@ -365,11 +371,8 @@ fn need(st: &StackView, snap: &words::Snapshot, now: SystemTime) -> String {
         }
         return s;
     }
-    if st.daemon_lost(now) {
-        return "daemon not answering".to_owned();
-    }
     if st.folder.silent {
-        return "folder not answering".to_owned();
+        return FOLDER_SILENT.to_owned();
     }
     String::new()
 }

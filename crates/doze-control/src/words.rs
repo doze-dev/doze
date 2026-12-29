@@ -66,6 +66,7 @@ pub fn instance(v: &wire::InstanceView) -> words::Instance {
             && v.container.is_empty()
             && !v.last_error.is_empty(),
         shared: Some(v.shared.clone()).filter(|n| !n.is_empty()),
+        last_word: false,
     }
 }
 

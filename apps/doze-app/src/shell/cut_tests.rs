@@ -94,6 +94,12 @@ fn a_start_and_a_stop_that_hang_are_ended_by_the_person(cx: &mut TestAppContext)
         .update(|_, cx| acts.update(cx, |a, cx| a.run_stack(&key, StackAction::UpLast, cx)));
     b.until("up runs", |b| b.calls().len() == 1);
     assert_eq!(b.way_out(Duration::from_secs(1)), Some("Stop starting"));
+    // The page says so, and not that the stack is stopped.
+    let says = b.vcx.update(|_, cx| {
+        let page = b.root.read(cx).overview.read(cx);
+        page.starting(cx).map(|s| s.0)
+    });
+    assert_eq!(says, Some("Starting"));
 
     // Down ends it, and runs once it has ended; it is not said to have failed.
     b.stack(StackAction::Down);
@@ -111,13 +117,13 @@ fn a_start_and_a_stop_that_hang_are_ended_by_the_person(cx: &mut TestAppContext)
     b.vcx
         .update(|_, cx| acts.update(cx, |a, cx| a.run_stack(&key, StackAction::DownNow, cx)));
     b.until("it is over", |b| b.busy().is_none());
-    let ran = b.calls();
+    let (ran, dir) = (b.calls(), b.src.hub.stack(&b.key).unwrap().dir);
     assert_eq!(
         ran,
         [
-            "--json -y up --last",
-            "--json -y down",
-            "--json -y down --now"
+            "--json -y up --last".to_owned(),
+            format!("--json -y down -c {dir}/doze.hcl"),
+            format!("--json -y down --now -c {dir}/doze.hcl"),
         ]
     );
     let failed = b.vcx.update(|_, cx| b.acts.read(cx).failed.len());

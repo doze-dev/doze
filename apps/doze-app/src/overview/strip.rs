@@ -11,7 +11,7 @@ use crate::theme::{Tokens, mix, ty};
 use crate::widgets::kbd_plain;
 
 /// The strip: the four figures for a running stack, the down strip for a stopped one.
-pub(super) fn strip(t: &Tokens, v: &OverviewView, width: f32) -> AnyElement {
+pub(super) fn strip(t: &Tokens, v: &OverviewView, width: f32, cx: &gpui::App) -> AnyElement {
     let fit = matches!(v.view, View::Map | View::Grid);
     let tight = v.view == View::List;
     match &v.home.stopped {
@@ -20,7 +20,10 @@ pub(super) fn strip(t: &Tokens, v: &OverviewView, width: f32) -> AnyElement {
                 .flex()
                 .flex_col()
                 .flex_none()
-                .child(down_strip(t, st, tight));
+                .child(match v.starting(cx) {
+                    Some((word, on)) => starting_strip(t, word, &on, tight).into_any_element(),
+                    None => down_strip(t, st, tight).into_any_element(),
+                });
             if let Some(c) = &st.config {
                 col = col.child(source_card(t, c));
             }
@@ -32,7 +35,7 @@ pub(super) fn strip(t: &Tokens, v: &OverviewView, width: f32) -> AnyElement {
             width < 960.,
             tight,
             fit,
-            !v.home.banner.ok,
+            (!v.home.banner.ok, v.lost()),
         )
         .into_any_element(),
     }
@@ -109,7 +112,7 @@ fn figures(
     narrow: bool,
     tight: bool,
     fit: bool,
-    stale: bool,
+    (stale, lost): (bool, bool),
 ) -> impl IntoElement {
     let cores = v
         .cpu
@@ -138,7 +141,11 @@ fn figures(
     row.child(stat(
         t,
         &v.state.awake.to_string(),
-        doze_display::Look::Awake.word(),
+        if lost {
+            "were awake"
+        } else {
+            doze_display::Look::Awake.word()
+        },
         states(t, v),
         false,
     ))
@@ -243,11 +250,29 @@ fn states(t: &Tokens, v: &Vitals4) -> AnyElement {
 }
 
 /// The strip of a stopped stack: that it is down, and what the switches start; or that doze.hcl has a mistake.
-fn down_strip(t: &Tokens, st: &Stopped, tight: bool) -> impl IntoElement {
-    let row = strip_box(t, tight, false);
+fn down_strip(t: &Tokens, st: &Stopped, tight: bool) -> gpui::Div {
     if !st.problem.is_empty() {
-        return problem_strip(t, row, &st.problem);
+        return problem_strip(t, strip_box(t, tight, false), &st.problem);
     }
+    let line = format!(
+        "{} A service's own switch starts just it and what it needs. What has a port wakes on its own when something connects.",
+        st.last_line
+    );
+    state_strip(t, ("Stopped", &st.when), &line, tight)
+}
+
+/// The strip of a stack on its way up (`word`) until its services can be listed, with what doze said last of it.
+fn starting_strip(t: &Tokens, word: &str, on: &str, tight: bool) -> gpui::Div {
+    let line = if on.is_empty() {
+        "Its services are listed as they come up, each with what it waits for."
+    } else {
+        on
+    };
+    state_strip(t, (word, ""), line, tight)
+}
+
+/// A strip with a state for its figure: the state and a word beside it, and a line under them.
+fn state_strip(t: &Tokens, (state, beside): (&str, &str), line: &str, tight: bool) -> gpui::Div {
     let v = div()
         .flex()
         .items_baseline()
@@ -257,20 +282,16 @@ fn down_strip(t: &Tokens, st: &Stopped, tight: bool) -> impl IntoElement {
                 .line_height(px(ty::LH_26))
                 .font_weight(ty::SEMIBOLD)
                 .text_color(t.bright)
-                .child("Stopped"),
+                .child(s(state)),
         )
         .child(
             div()
                 .ml(px(6.))
                 .text_size(px(ty::SM))
                 .text_color(t.dim)
-                .child(s(&st.when)),
+                .child(s(beside)),
         );
-    let line = format!(
-        "{} A service's own switch starts just it and what it needs. What has a port wakes on its own when something connects.",
-        st.last_line
-    );
-    row.child(
+    strip_box(t, tight, false).child(
         div()
             .flex()
             .flex_col()
@@ -281,7 +302,7 @@ fn down_strip(t: &Tokens, st: &Stopped, tight: bool) -> impl IntoElement {
             // Where a running stack's memory figure has its share bar (6 px, and the gap): the strip is as tall stopped
             // as running, so the services under it stay where they are when the stack goes up or down.
             .child(div().h(px(6.)).flex_none())
-            .child(under(t, &line)),
+            .child(under(t, line)),
     )
 }
 

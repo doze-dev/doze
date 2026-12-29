@@ -104,10 +104,15 @@ pub(super) fn row_switch(
             .text_size(px(ty::XS))
             .font_weight(ty::SEMIBOLD)
             .text_color(t.accent)
-            .hover(|d| d.bg(t.sel))
             .child(label)
             .probe(format!("run-{}", r.name), label)
-            .on_click(say)
+            .map(|d| {
+                if r.frozen {
+                    d.opacity(0.4).tooltip(tip(titles::switch(r)))
+                } else {
+                    d.hover(|d| d.bg(t.sel)).on_click(say)
+                }
+            })
             .into_any_element();
     }
     if r.paused && !r.down {

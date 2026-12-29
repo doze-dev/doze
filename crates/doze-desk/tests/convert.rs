@@ -157,6 +157,8 @@ fn held_by() -> words::HeldBy {
 #[allow(clippy::too_many_lines)] // WHY: one literal that sets every field the words read
 fn an_instance_carries_every_field_the_words_read() {
     let want = words::Instance {
+        // The desk's to say, not the daemon's.
+        last_word: false,
         name: "api".into(),
         kind: words::Kind::App,
         task: Some(words::TaskRecord {

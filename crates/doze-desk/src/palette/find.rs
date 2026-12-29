@@ -80,7 +80,7 @@ pub(crate) fn by_object(
         if !st.running {
             continue;
         }
-        let snap = st.words();
+        let snap = st.words_at(now);
         if let Some(v) = snap.find(first) {
             let q = alias(&rest.to_lowercase()).to_owned();
             let rows = filter_rows(instance_commands(st, Svc::of(st, v), now), &q);
@@ -107,7 +107,7 @@ pub(crate) fn by_object(
 fn needs(stacks: &[&StackView], now: SystemTime) -> Vec<Row> {
     let mut out = Vec::new();
     for st in stacks.iter().filter(|s| s.running) {
-        let snap = st.words();
+        let snap = st.words_at(now);
         for v in snap.instances.iter().filter(|v| words::troubled(v)) {
             let mut row = instance_row(st, &snap, v, now, "⏎ open");
             row.enter = enter(st, &v.name);
@@ -122,7 +122,7 @@ fn recent_services(stacks: &[&StackView], ask: &Ask<'_>) -> Vec<Row> {
     let mut out = Vec::new();
     for r in ask.recent {
         for st in stacks.iter().filter(|s| s.running && key_of(s) == r.key) {
-            let snap = st.words();
+            let snap = st.words_at(ask.now);
             if let Some(v) = snap.find(&r.name) {
                 let mut row = recent_row(st, &snap, v, ask.now);
                 row.enter = enter(st, &v.name);
@@ -221,7 +221,7 @@ pub(crate) fn by_name(stacks: &[&StackView], query: &str, now: SystemTime) -> Ve
             rows.push(stack_row("dim", crate::overview::Look::STOPPED.word.into()));
             continue;
         }
-        let snap = st.words();
+        let snap = st.words_at(now);
         for r in words::rows(&snap) {
             let mut row = instance_row(st, &snap, r.v, now, "⏎ open");
             row.enter = enter(st, &r.v.name);
@@ -267,7 +267,7 @@ pub(crate) fn here(stacks: &[&StackView], ask: &Ask<'_>) -> Vec<Row> {
     let mut out = Vec::new();
     if let Some(st) = stacks.iter().find(|s| key_of(s) == ask.current) {
         if !ask.inst.is_empty() {
-            let snap = st.words();
+            let snap = st.words_at(ask.now);
             if let Some(v) = snap.find(ask.inst) {
                 out.extend(instance_commands(st, Svc::of(st, v), ask.now));
             }

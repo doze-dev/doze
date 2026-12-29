@@ -298,7 +298,7 @@ pub(crate) fn state_mark(t: &Tokens, look: Option<Look>, trouble: bool, size: f3
             .border_1()
             .border_color(t.dim)
             .into_any_element(),
-        Some(Look::Asleep) | None => disc(t.dim).into_any_element(),
+        Some(Look::Asleep | Look::Was(_)) | None => disc(t.dim).into_any_element(),
         Some(l) => glyph(l),
     }
 }

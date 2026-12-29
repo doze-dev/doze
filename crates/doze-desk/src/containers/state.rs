@@ -155,12 +155,12 @@ impl EngineState {
         }
     }
 
-    /// `not answering for 3m`, while it runs and answers nothing.
+    /// `has not answered for 3m`, while it runs and answers nothing.
     #[must_use]
     pub fn silence(&self, now_ms: u64) -> Option<String> {
         let quiet = now_ms.saturating_sub(self.hangs_since?);
         let quiet = std::time::Duration::from_millis(quiet);
-        Some(format!("not answering for {}", doze_display::ago(quiet)))
+        Some(format!("has not answered for {}", doze_display::ago(quiet)))
     }
 
     /// It answers: whether that is news.

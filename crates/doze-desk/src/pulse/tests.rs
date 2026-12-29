@@ -240,7 +240,7 @@ fn the_containers_tile_by_engine_state() {
     for (reach, sub) in [
         (Reach::NoEngine, "the engine is not set up"),
         (Reach::Stopped, "the engine is not running"),
-        (Reach::Lost, "the engine is not answering"),
+        (Reach::Lost, "the engine does not answer"),
         (Reach::Unknown, "looking for the engine"),
     ] {
         let e = EngineState {
@@ -279,6 +279,7 @@ fn the_bars_dots_follow_needs_you() {
         &line,
         (&checks, &[]),
         &Attention::default(),
+        at(0),
     );
     let tones: Vec<(&str, Tone)> = calm.segs.iter().map(|s| (s.label, s.tone)).collect();
     assert_eq!(
@@ -306,7 +307,7 @@ fn the_bars_dots_follow_needs_you() {
         ],
         ..Attention::default()
     };
-    let called = bar((&[market()], 0), &line, (&checks, &[]), &a);
+    let called = bar((&[market()], 0), &line, (&checks, &[]), &a, at(0));
     assert_eq!(called.segs[0].tone, Tone::Bad);
     assert_eq!(called.segs[2].tone, Tone::Warn);
 }
@@ -330,7 +331,7 @@ fn the_names_part_names_what_needs_you_counts() {
     let items = machine_items(&parts, true, 0, 0);
     assert_eq!(items[0].title, "Doze needs to fix 3 things on this Mac");
     let line = StatusLine::default();
-    let names = bar((&[], 0), &line, (&[], &parts), &Attention::default());
+    let names = bar((&[], 0), &line, (&[], &parts), &Attention::default(), at(0));
     assert_eq!(names.segs[2].value, "network and https to fix");
 }
 

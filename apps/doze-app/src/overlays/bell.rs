@@ -164,7 +164,7 @@ impl Bell {
                     .text_color(if it.fixed { t.dim } else { t.bright })
                     // A long one takes more lines: what to do is at its end.
                     .child(div().min_w_0().child(SharedString::from(it.title.clone())))
-                    .when(!it.stack.is_empty(), |d| {
+                    .when(!it.beside().is_empty(), |d| {
                         d.child(
                             div()
                                 .flex_none()

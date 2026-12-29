@@ -8,38 +8,21 @@ use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
 
 use super::OverviewView;
 use crate::actions::EditConfig;
-use crate::kit::{Btn, btn, s};
+use crate::kit::{Btn, btn, flip_copied, s, says_copied};
 use crate::outward::Probe as _;
 use crate::theme::{Tokens, mix, ty};
 use crate::widgets::{Mono as _, dot, tip};
 
-/// The mark at a banner's left: Go's `.dot` in the tone, or `.ring` (cool, 2 px) for the daemon's.
-#[derive(Clone, Copy)]
-enum Mark {
-    Dot(gpui::Hsla),
-    Ring,
-}
-
-/// `.banner`: the mark, a bold line and a dim one, tinted by its tone; buttons at the right. A note (the cool tone:
+/// `.banner`: a dot, a bold line and a dim one, tinted by its tone; buttons at the right. A note (the cool tone:
 /// a domain to set up, doze.hcl changed) is drawn at note weight, a plain card with its dot and no coloured frame, so
 /// it is not the strongest box on the page; a warning or a failure keeps its tinted frame.
 fn banner(
     t: &Tokens,
     id: &'static str,
-    (tone, mark): (gpui::Hsla, Mark),
+    tone: gpui::Hsla,
     (line, sub): (&str, &str),
     buttons: Vec<AnyElement>,
 ) -> AnyElement {
-    let mark = match mark {
-        Mark::Dot(c) => dot(c).into_any_element(),
-        Mark::Ring => div()
-            .size(px(8.))
-            .flex_none()
-            .rounded_full()
-            .border_2()
-            .border_color(t.cool)
-            .into_any_element(),
-    };
     let el = div()
         .flex()
         .flex_none()
@@ -59,7 +42,7 @@ fn banner(
                     .bg(mix(tone, t.panel, 10.))
             }
         })
-        .child(mark)
+        .child(dot(tone))
         .child(
             div()
                 .flex()
@@ -82,7 +65,7 @@ fn banner(
     crate::motion::settle(id, el, 240)
 }
 
-/// The daemon is not answering, or has gone quiet (Go: `app.tsx`'s warn banner over every stack page, a ring and
+/// The daemon is not answering, or has gone quiet (Go: `app.tsx`'s warn banner over every stack page, a dot and
 /// the words alone). Connecting is no banner: it is every start's first moment (and a drop's, until it lasts), and an
 /// insert at the top pushed the whole page down and back; the head's status line says "connecting…" in place.
 pub(super) fn stale(t: &Tokens, v: &OverviewView) -> Option<AnyElement> {
@@ -93,32 +76,35 @@ pub(super) fn stale(t: &Tokens, v: &OverviewView) -> Option<AnyElement> {
         .is_some_and(|s| s.running && s.conn_shown(v.hub.now()) == doze_desk::Conn::Connecting);
     (!b.ok && !b.text.is_empty() && !connecting).then(|| {
         let key = v.key.clone().filter(|_| b.since.is_some());
-        stale_banner(t, &stale_words(b), key)
+        stale_banner(t, &v.home.stack, &stale_words(b, &v.home.stack), key)
     })
 }
 
-/// The banner's words: with the time since when, once the daemon does not answer.
-pub(crate) fn stale_words(b: &doze_desk::overview::Banner) -> String {
+/// The banner's words for the stack `name`: since when, once its daemon does not answer.
+pub(crate) fn stale_words(b: &doze_desk::overview::Banner, name: &str) -> String {
     match b.since {
         Some(t) => format!(
-            "daemon not answering, since {}",
+            "doze has not answered for {name} since {}",
             crate::instance::zone().hm(t)
         ),
         None => b.text.clone(),
     }
 }
 
-/// The warn banner of a daemon not answering, with its words (the stack page's and an instance page's), and for the stack
-/// `hangs` the way to end it.
+/// The warn banner of the stack `name`, whose daemon does not answer, with its words (the stack page's and an instance
+/// page's), and for the stack `hangs` the way to end it.
 pub(crate) fn stale_banner(
     t: &Tokens,
+    name: &str,
     text: &str,
     hangs: Option<doze_desk::StackKey>,
 ) -> AnyElement {
     let sub = if hangs.is_some() {
-        "This page shows its last word, and doze asks it again by itself. Stopping it now ends it; Up starts the stack again."
+        format!(
+            "What you see is from then. doze keeps asking. If it stays like this, stop it now, then switch {name} on again."
+        )
     } else {
-        ""
+        String::new()
     };
     let stop = hangs.map(|key| {
         let press = move |_: &gpui::ClickEvent, _: &mut gpui::Window, cx: &mut gpui::App| {
@@ -142,12 +128,57 @@ pub(crate) fn stale_banner(
     let said = banner(
         t,
         "banner-stale",
-        (t.warn, Mark::Ring),
-        (text, sub),
+        t.warn,
+        (text, &sub),
         stop.into_iter().collect(),
     );
     // Clear of the tabs: it is the first thing on the page.
     div().flex_none().pt(px(14.)).child(said).into_any_element()
+}
+
+/// The Containers screen's banner: its engine has not answered since `since`.
+pub(crate) fn engine_banner(
+    t: &Tokens,
+    since: std::time::SystemTime,
+    cx: &mut Context<crate::containers::ContainersView>,
+) -> AnyElement {
+    let command = doze_containers_view::Invocation::DOZE.cmd("doctor");
+    let line = format!(
+        "The containers engine has not answered since {}",
+        crate::instance::zone().hm(since)
+    );
+    let sub = format!(
+        "What you see is from then. doze keeps asking. If it stays like this, {command} says why and what ends it."
+    );
+    let label = match says_copied("engine-doctor", cx) {
+        true => "Copied",
+        false => "Copy the command",
+    };
+    let copy = cx.listener(move |_, _: &gpui::ClickEvent, _, cx| {
+        crate::outward::copy(cx, &command);
+        flip_copied("engine-doctor", cx);
+    });
+    let copy = btn(
+        t,
+        "engine-doctor",
+        label,
+        "",
+        Btn::Plain,
+        Some(Box::new(copy)),
+    );
+    let said = banner(
+        t,
+        "banner-engine",
+        t.warn,
+        (&line, &sub),
+        vec![copy.into_any_element()],
+    );
+    // The screen has its own margins.
+    div()
+        .flex_none()
+        .mx(px(-28.))
+        .child(said)
+        .into_any_element()
 }
 
 /// An instance page's word that its stack's doze.hcl does not load (Go `instance.tsx`, `inst.broken`): a warn banner
@@ -162,7 +193,7 @@ pub(crate) fn broken_banner(
     banner(
         t,
         "banner-broken",
-        (t.warn, Mark::Dot(t.warn)),
+        t.warn,
         (
             &format!("{broken}: {stack} keeps running the file it started with."),
             "Nothing in it is applied until the file loads.",
@@ -203,7 +234,7 @@ pub(super) fn banners(
         out.push(banner(
             t,
             "banner-config",
-            (t.bad, Mark::Dot(t.bad)),
+            t.bad,
             (
                 &format!("{}: the stack keeps running as it was.", c.text),
                 "Fix it in your editor; this page checks the file again each time it is saved. Once it loads, Restart the stack applies it: a running stack keeps the file it started with.",
@@ -231,7 +262,7 @@ pub(super) fn banners(
         out.push(banner(
             t,
             "banner-changed",
-            (t.cool, Mark::Dot(t.cool)),
+            t.cool,
             (
                 &format!("{}.", c.text),
                 "The stack runs the file as it was when it came up. Restarting it brings it down and up as last time, on the new file; data stays.",
@@ -268,13 +299,7 @@ fn skew(t: &Tokens, sk: &doze_desk::skew::Skew, cx: &mut Context<OverviewView>) 
             .into_any_element(),
         );
     }
-    banner(
-        t,
-        "banner-skew",
-        (t.warn, Mark::Dot(t.warn)),
-        (&sk.text, &sk.detail),
-        buttons,
-    )
+    banner(t, "banner-skew", t.warn, (&sk.text, &sk.detail), buttons)
 }
 
 /// The domains' setup (Go `home.setup`): what is not reachable yet and what is missing; Set up the machine (one
@@ -330,13 +355,7 @@ fn setup(
         );
     }
     buttons.push(copy.into_any_element());
-    banner(
-        t,
-        "banner-setup",
-        (t.cool, Mark::Dot(t.cool)),
-        (&su.text, &su.detail),
-        buttons,
-    )
+    banner(t, "banner-setup", t.cool, (&su.text, &su.detail), buttons)
 }
 
 /// doze.hcl saved after the running stack read it (Go `ConfigChangedOf`).

@@ -92,6 +92,7 @@ impl InstIn {
             })
             .collect();
         Instance {
+            last_word: false,
             kind: Kind::parse(&self.kind),
             state: State::parse(&self.state),
             task: self.task.as_ref().map(TaskIn::record),

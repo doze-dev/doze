@@ -4,7 +4,7 @@
 
 use doze_display as words;
 
-use super::dialog::{Button, Dialog, Span, kv};
+use super::dialog::{Button, Dialog, Mark, Span, data_kept, ends, kv};
 use crate::page::console::Action;
 use crate::view::StackView;
 
@@ -43,11 +43,10 @@ pub fn stop_dialog(st: &StackView) -> Dialog {
         Span::plain(" are up."),
     ];
     d.rows = vec![
-        kv(
-            "What happens",
+        ends(
             "Every service stops and every connection drops. Nothing wakes until the stack is up again; Up as last time brings back this set.",
         ),
-        kv("Data", "Kept. Nothing is deleted."),
+        data_kept(),
     ];
     d.buttons = vec![
         Button::run(format!("Stop {name}"), "down", &[]).primary(true),
@@ -67,14 +66,14 @@ pub fn stop_now_dialog(st: &StackView) -> Dialog {
         needed: true,
         danger: true,
         rows: vec![
-            kv(
-                "What happens",
-                "What has not stopped is killed, and so is doze's daemon for this stack if it hangs.",
+            ends(
+                "What has not stopped is killed, and so is doze's own process for this stack if it does not answer.",
             ),
             kv(
                 "Data",
                 "Nothing is deleted. What a database had not saved yet may be lost.",
-            ),
+            )
+            .marked(Mark::Ends),
         ],
         buttons: vec![
             Button {
@@ -111,11 +110,16 @@ pub fn forget_dialog(st: &StackView) -> Dialog {
         stack: true,
         needed: true,
         rows: vec![
-            kv("What happens", what),
+            kv("What happens", what).marked(if st.running {
+                Mark::Ends
+            } else {
+                Mark::None
+            }),
             kv(
                 "Files",
                 "Kept: the folder, its doze.hcl and its data stay on disk. Open the folder again (⌘O, or drop it on the window) to bring it back, data and all.",
-            ),
+            )
+            .marked(Mark::Kept),
         ],
         buttons: vec![
             Button::run(format!("Remove {name}"), "remove", &[]).primary(true),

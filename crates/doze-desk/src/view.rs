@@ -135,6 +135,17 @@ impl StackView {
         self.instances.iter().find(|v| v.name == name)
     }
 
+    /// The stack as the words read it at `now`: of one whose daemon does not answer, how it was.
+    pub fn words_at(&self, now: SystemTime) -> doze_display::Snapshot {
+        let mut snap = self.words();
+        if self.daemon_lost(now) {
+            for v in &mut snap.instances {
+                v.last_word = true;
+            }
+        }
+        snap
+    }
+
     /// The stack as the words read it.
     pub fn words(&self) -> doze_display::Snapshot {
         crate::convert::snapshot(self.idle_timeout, &self.instances)

@@ -211,13 +211,17 @@ impl Root {
     fn sides(&self) -> Vec<Side> {
         self.key()
             .and_then(|k| self.hub.stack(k))
-            .map(|s| side::side(&s.words()))
+            .map(|s| side::side(&s.words_at(self.hub.now())))
             .unwrap_or_default()
     }
 
     /// The page inside, beside the sidebar; `None` when no page inside shows.
     pub(crate) fn inside_el(&mut self, t: &Tokens, cx: &mut Context<Self>) -> Option<AnyElement> {
         let sides = self.sides();
+        let lost = sides
+            .iter()
+            .any(|s| matches!(s.look, doze_display::Look::Was(_)));
+        let t = &if lost { t.muted() } else { *t };
         let foot = super::nav::foot(&self.hub);
         let (side, page): (AnyElement, AnyElement) = match &self.inside {
             None => return None,

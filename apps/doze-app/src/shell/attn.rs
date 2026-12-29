@@ -201,6 +201,24 @@ pub(crate) fn items_now(
     out
 }
 
+/// Whether `screen` says what `it` does: Home leads with every item, each page of a stack has what is wrong with the
+/// stack in a banner, and a service's page or a container's (`open`) has its own trouble at its head.
+fn said_by(screen: &Screen, open: Option<&str>, it: &Item) -> bool {
+    let its_stack = |k: &doze_desk::StackKey| *k.dir().to_string_lossy() == *it.key;
+    match screen {
+        Screen::Library => true,
+        Screen::Instance(k, name) => {
+            its_stack(k) && (it.instance.is_empty() || it.instance == *name)
+        }
+        Screen::Stack(k) => its_stack(k) && it.instance.is_empty(),
+        Screen::Containers => {
+            it.key == doze_desk::containers::KEY
+                && (it.instance.is_empty() || open == Some(it.instance.as_str()))
+        }
+        _ => false,
+    }
+}
+
 impl Root {
     /// Builds Needs you again (once at a time; a move during a build builds once more after it), its words as the
     /// window is looked at (`clock`).
@@ -289,6 +307,13 @@ impl Root {
         .detach();
     }
 
+    /// No alert over the page that says it itself; the bell keeps the item.
+    pub(super) fn no_alert_here(&mut self, cx: &Context<Self>) {
+        let open = self.containers.read(cx).open.as_deref();
+        let screen = &self.screen;
+        self.attn.alerts.retain(|it| !said_by(screen, open, it));
+    }
+
     fn took_attention(
         &mut self,
         items: Vec<Item>,
@@ -308,16 +333,8 @@ impl Root {
         );
         let bell_open = self.bell_open();
         let changed = self.attn.take(a, bell_open);
-        // What a stack's action left to say, with its page on screen: the banner says it, so no alert (the bell keeps the item).
-        // On Home, Needs you leads the page with every item, so nothing alerts over it.
-        let shown = self.key().map(|k| k.dir().to_string_lossy().into_owned());
-        let home = self.screen == Screen::Library;
         let before = self.attn.alerts.len();
-        self.attn.alerts.retain(|it| {
-            !(home
-                || (matches!(it.kind, "failed" | "without")
-                    && shown.as_deref() == Some(it.key.as_str())))
-        });
+        self.no_alert_here(cx);
         // The menu bar and the notifications read the window's list while it is open.
         let busy = self.attn.acting.0.clone();
         crate::around::window_list(&self.attn.list, raw, stacks, &busy, now, cx);

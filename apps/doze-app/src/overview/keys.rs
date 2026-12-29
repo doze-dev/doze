@@ -12,6 +12,7 @@ pub(super) fn keys(
     t: &Tokens,
     v: &OverviewView,
     (lit, lens, small): (bool, bool, bool),
+    starting: bool,
 ) -> impl IntoElement {
     let arrows = |up: &str, down: &str| format!("{}{}", chip_of(up), chip_of(down));
     let (keys, note): (Vec<(String, &str)>, &str) = if v.view == View::Setup {
@@ -26,7 +27,11 @@ pub(super) fn keys(
                 (chip_of("Filter"), "filter"),
                 (chip_of("Close"), "home"),
             ],
-            "nothing runs while the stack is down",
+            if starting {
+                ""
+            } else {
+                "nothing runs while the stack is down"
+            },
         )
     } else {
         match v.view {

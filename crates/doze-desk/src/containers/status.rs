@@ -91,7 +91,7 @@ fn engine(e: &EngineState, now_ms: u64) -> Option<(&'static str, String)> {
         let words = format!("engine {}", said.text);
         return Some(match (e.reach, e.silence(now_ms)) {
             (_, Some(silent)) => ("y", format!("engine {silent}")),
-            (Reach::Lost, None) => (dot(said.mark.tone), format!("{words} · not answering")),
+            (Reach::Lost, None) => (dot(said.mark.tone), format!("{words} · does not answer")),
             _ => (dot(said.mark.tone), words),
         });
     }

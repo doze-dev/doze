@@ -139,7 +139,7 @@ pub fn instance_page(
     now: SystemTime,
     zone: Zone,
 ) -> InstancePage {
-    let snap = st.words();
+    let snap = st.words_at(now);
     let mut out = InstancePage {
         stack: st.name.clone(),
         name: name.to_owned(),
@@ -163,6 +163,7 @@ pub fn instance_page(
     out.because = words::because(v, &snap, now);
     out.hint = words::hint(v, &snap, now);
     if v.state.awake()
+        && !v.last_word
         && let Some(d) = v.started_at.and_then(|s| now.duration_since(s).ok())
     {
         out.up = words::ago(d);
@@ -190,6 +191,7 @@ pub fn instance_page(
     out.unwell = unwell(v);
     out.recent = parts::recent(st.events.said(), name, zone);
     out.stuck = crate::attention::stuck_waking(st, v, now)
+        .filter(|_| !v.last_word)
         .map(|it| it.detail)
         .unwrap_or_default();
     if v.kind == Kind::Task {

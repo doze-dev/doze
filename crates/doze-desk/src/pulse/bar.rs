@@ -2,6 +2,8 @@
 //! button that opens where that part is fixed, then Doze's own cost. A part's dot turns amber or red with the Needs
 //! you item about it, so the bar and Needs you never disagree.
 
+use std::time::SystemTime;
+
 use doze_display::{Tone, awake_now};
 
 use crate::attention::{Attention, Item, MachinePart, to_fix};
@@ -59,10 +61,13 @@ fn is_machine(i: &Item) -> bool {
     i.key.is_empty()
 }
 
-fn stacks_seg(stacks: &[StackView], shared_awake: usize, a: &Attention) -> Seg {
+fn stacks_seg(stacks: &[StackView], shared_awake: usize, a: &Attention, now: SystemTime) -> Seg {
     let up: Vec<&StackView> = stacks.iter().filter(|s| s.running).collect();
+    // What one that does not answer had awake is not known to be now.
+    let silent = up.iter().filter(|s| s.daemon_lost(now)).count();
     let own: usize = up
         .iter()
+        .filter(|s| !s.daemon_lost(now))
         .map(|s| {
             s.words()
                 .instances
@@ -75,6 +80,8 @@ fn stacks_seg(stacks: &[StackView], shared_awake: usize, a: &Attention) -> Seg {
     let value = match (stacks.len(), up.len()) {
         (0, _) => "none yet".to_owned(),
         (_, 0) => "none up".to_owned(),
+        (_, 1) if silent == 1 => "1 up · does not answer".to_owned(),
+        (_, u) if silent > 0 => format!("{u} up · {silent} not answering · {awake} awake"),
         (_, u) => format!("{u} up · {awake} awake"),
     };
     let calm = if up.is_empty() { Tone::Dim } else { Tone::Good };
@@ -147,9 +154,10 @@ pub fn bar(
     line: &StatusLine,
     (checks, parts): (&[Check], &[MachinePart]),
     a: &Attention,
+    now: SystemTime,
 ) -> Bar {
     let mut segs = vec![
-        stacks_seg(stacks, shared_awake, a),
+        stacks_seg(stacks, shared_awake, a, now),
         containers_seg(line, a),
         names_seg(checks, parts, a),
     ];

@@ -256,7 +256,7 @@ pub fn containers(e: &EngineState, docker: Option<&DockerSaid>, now_ms: u64) -> 
                 "the engine is not running",
                 "It starts when a container is run.",
             ),
-            Reach::Lost => ("…", "the engine is not answering", ""),
+            Reach::Lost => ("…", "the engine does not answer", ""),
         };
         return Containers {
             count: count.to_owned(),

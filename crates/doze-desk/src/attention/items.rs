@@ -86,6 +86,9 @@ pub fn stack_items(st: &StackView, f: &StackFacts<'_>, now: SystemTime) -> Vec<I
         }];
     }
     let mut out = Vec::new();
+    if st.folder.silent {
+        out.push(folder_item(base_item("folder", "folder"), st, &name));
+    }
     if let Some(fail) = f.failed {
         out.push(failed_item(base_item("failed", "failed"), fail, st.running));
     }
@@ -117,6 +120,19 @@ pub fn stack_items(st: &StackView, f: &StackFacts<'_>, now: SystemTime) -> Vec<I
         f,
     ));
     out
+}
+
+/// Its folder does not answer: only the person can bring its disk back.
+fn folder_item(base: Item, st: &StackView, name: &str) -> Item {
+    let dir = words::tilde(&st.dir, words::home().as_deref());
+    Item {
+        print: "silent".into(),
+        title: format!("{name}'s folder does not answer"),
+        detail: format!(
+            "the disk or the network of {dir} may be away; connect it again, and doze goes on by itself"
+        ),
+        ..base
+    }
 }
 
 /// The data its containers start without: put away on the stack's page, where all of it is read.
@@ -168,9 +184,9 @@ fn daemon_item(base: Item, st: &StackView, name: &str, now: SystemTime) -> Optio
     st.daemon_lost(now).then(|| Item {
         print: "down".into(),
         red: true,
-        title: format!("{name}'s daemon is not answering"),
+        title: format!("doze does not answer for {name}"),
         detail: format!(
-            "last heard {} ago; stop it now, then bring it up",
+            "last heard {} ago; if it stays like this, stop it now, then switch {name} on again",
             ago(now, st.link.last_frame)
         ),
         since: st.link.down_since,

@@ -177,6 +177,23 @@ impl Tokens {
         })
     }
 
+    /// These with no state in them, for what is only the last word of a daemon that does not answer: no colour says that
+    /// it is so now.
+    pub(crate) fn muted(&self) -> Tokens {
+        let dim = self.dim;
+        let shade = |pct| mix(dim, self.panel, pct);
+        Tokens {
+            text: dim,
+            accent: dim,
+            good: dim,
+            warn: dim,
+            cool: dim,
+            bad: dim,
+            cat: [shade(80.), shade(60.), shade(45.), shade(30.)],
+            ..*self
+        }
+    }
+
     /// The scrim under ⌘K and the bell: Go's ink, rgba(9, 8, 14), at the theme's `scrim` (Go's `.scrim.top` was .35;
     /// Graphite's is .5 dark, .3 light, so a popover parts from what is behind it).
     pub(crate) fn scrim(&self) -> Hsla {
@@ -375,6 +392,21 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    /// What is only the last word is in no colour that says how something is now.
+    #[test]
+    fn muted_tokens_have_no_colour_of_a_state() {
+        for dark in [true, false] {
+            let (_, t) = load(dark).unwrap();
+            let m = t.muted();
+            assert!(
+                [m.good, m.warn, m.cool, m.bad, m.accent]
+                    .iter()
+                    .all(|c| *c == t.dim)
+            );
+            assert_eq!((m.bright, m.panel), (t.bright, t.panel));
         }
     }
 }

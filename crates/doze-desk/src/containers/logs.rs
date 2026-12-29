@@ -5,6 +5,31 @@
 
 use doze_containers_view::logs::stamped;
 
+/// What was read of a container's log.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LogRead {
+    pub lines: Vec<String>,
+    /// Why these are not all of them, or none: a log that could not be read is not one with nothing in it.
+    pub unread: Option<String>,
+}
+
+impl LogRead {
+    /// The log that was asked for, with why it was not read in place of its lines.
+    #[must_use]
+    pub fn of(asked: Result<LogRead, String>) -> LogRead {
+        asked.unwrap_or_else(|why| LogRead {
+            unread: Some(why),
+            ..LogRead::default()
+        })
+    }
+
+    /// What stands in place of the lines when there are none.
+    #[must_use]
+    pub fn nothing(&self) -> &str {
+        self.unread.as_deref().unwrap_or("Nothing written yet.")
+    }
+}
+
 /// What the container wrote of a kept line, without the engine's stamp.
 #[must_use]
 pub fn text(line: &str) -> &str {

@@ -263,6 +263,9 @@ pub struct Instance {
     /// A shared container that cannot be here at all (its port is another program's, its settings cannot be read): it was
     /// never started, so it has no log that says why; `last_error` does.
     pub absent: bool,
+    /// What doze said last of an instance whose daemon does not answer any more: how it was, not how it is. No daemon says
+    /// this of itself; who shows it does.
+    pub last_word: bool,
 }
 
 /// Who holds a port a start could not listen on (`HeldByView`): this stack's own instance (`own`), another stack's

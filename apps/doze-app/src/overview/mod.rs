@@ -35,7 +35,7 @@ use gpui::{
 };
 use gpui_component::input::{InputEvent, InputState};
 
-pub(crate) use banners::{broken_banner, stale_banner, stale_words};
+pub(crate) use banners::{broken_banner, engine_banner, stale_banner, stale_words};
 pub(crate) use tiles::lock;
 pub(crate) use views::View;
 
@@ -298,6 +298,11 @@ impl OverviewView {
             .collect()
     }
 
+    /// The stack's daemon does not answer: what the page shows is its last word.
+    pub(super) fn lost(&self) -> bool {
+        self.home.banner.since.is_some()
+    }
+
     pub(super) fn say(&mut self, words: &str, cx: &mut Context<Self>) {
         cx.emit(OverviewEvent::Say(words.to_owned()));
     }
@@ -363,9 +368,10 @@ impl Render for OverviewView {
         self.filter_on = self.filter.read(cx).focus_handle(cx).is_focused(window);
         self.keep_names(window, cx);
         self.turning = self.busy_shown(cx).1;
+        let said = if self.lost() { t.muted() } else { t };
         let body = match self.view {
-            View::Tiles => tiles::view(&t, self, cx).into_any_element(),
-            View::List => list::view(&t, self, cx).into_any_element(),
+            View::Tiles => tiles::view(&said, self, cx).into_any_element(),
+            View::List => list::view(&said, self, cx).into_any_element(),
             View::Map => div()
                 .flex_1()
                 .min_h_0()
@@ -373,7 +379,7 @@ impl Render for OverviewView {
                 .mb(px(14.))
                 .child(self.map.clone())
                 .into_any_element(),
-            View::Grid => grid::view(&t, self, window, cx).into_any_element(),
+            View::Grid => grid::view(&said, self, window, cx).into_any_element(),
             View::Setup => setup::view(&t, self, cx),
         };
         let lit = self.map.read(cx).lit.is_some();
@@ -421,9 +427,14 @@ impl Render for OverviewView {
             .children(act::banners(&t, self, cx))
             .children(banners::banners(&t, self, cx))
             .when(self.view != View::Setup, |d| {
-                d.child(strip::strip(&t, self, width))
+                d.child(strip::strip(&said, self, width, cx))
             })
             .child(body)
-            .child(keys::keys(&t, self, (lit, lens, small)))
+            .child(keys::keys(
+                &t,
+                self,
+                (lit, lens, small),
+                self.starting(cx).is_some(),
+            ))
     }
 }

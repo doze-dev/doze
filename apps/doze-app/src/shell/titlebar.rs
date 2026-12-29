@@ -381,7 +381,7 @@ fn stack_tab(t: &Tokens, root: &Root, i: usize, tb: &Tab, cx: &mut Context<Root>
         if tb.broken {
             " · doze.hcl does not load"
         } else if tb.running && !tb.live {
-            " · daemon not answering"
+            " · doze does not answer for it"
         } else {
             ""
         },
