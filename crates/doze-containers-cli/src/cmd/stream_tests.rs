@@ -303,3 +303,73 @@ fn an_engine_that_does_not_say_how_a_command_ended_is_said() {
         "{err}"
     );
 }
+
+/// The output of `web` as its log has it, and the exit code and standard error of `logs`.
+fn logged(tag: &str, stream: serde_json::Value) -> (u8, String, String) {
+    let mut script = known(&container("web", "running", json!({}))).to_vec();
+    script.push(always("container.logs", json!({"stream": "T1"})));
+    script.push(stream.to_string());
+    Scripted::new(tag, &script).dzc(&["logs", "web"])
+}
+
+#[test]
+fn a_log_that_breaks_off_is_an_error_and_what_came_is_shown() {
+    // The head of a piece of nine bytes, and four of them.
+    let half = "\u{1}\0\0\0\0\0\0\u{9}half";
+    let half = json!({"on": "stream", "when": {"stream": "T1"}, "raw": half});
+    let (code, out, err) = logged("log-half", half);
+    assert_eq!((code, out.as_str()), (10, "half"), "{err}");
+    let said = "not all of web's output came: it ended in the middle of a piece";
+    assert!(err.contains(said) && err.lines().count() == 1, "{err}");
+}
+
+#[test]
+fn a_log_whose_engine_goes_away_is_an_error() {
+    let mut script = known(&container("web", "running", json!({}))).to_vec();
+    // Open until the engine ends it.
+    script.push(always("container.logs", json!({"stream": "T9"})));
+    let s = Scripted::new("log-gone", &script);
+    let engine = &s.engine;
+    let (code, _, err) = std::thread::scope(|scope| {
+        scope.spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            engine.hang_up();
+        });
+        s.dzc(&["logs", "-f", "web"])
+    });
+    let said = "not all of web's output came: the containers engine went away";
+    assert_eq!(code, 10, "{err}");
+    assert!(err.contains(said) && err.lines().count() == 1, "{err}");
+}
+
+#[test]
+fn a_log_with_a_loss_in_it_is_shown_and_does_not_end_with_0() {
+    let loss = "doze: 500 bytes of output are missing here. They were printed while no engine ran, and only the last 1 MiB is kept then.\n";
+    let lines = json!([[1, "one\n"], [2, loss], [1, "two\n"]]);
+    let lines = json!({"on": "stream", "when": {"stream": "T1"}, "frames": lines});
+    let (code, out, err) = logged("log-loss", lines);
+    assert_eq!((code, out.as_str()), (11, "one\ntwo\n"), "{err}");
+    let said = "some of web's output is missing from its log, which says where";
+    assert!(err.starts_with(loss) && err.contains(said), "{err}");
+    assert_eq!(err.lines().count(), 2, "{err}");
+}
+
+#[test]
+fn an_input_that_breaks_is_not_one_that_ends() {
+    let mut script = known(&container("web", "running", json!({}))).to_vec();
+    // Open until the input is closed.
+    script.push(always("container.exec", json!({"stream": "T9"})));
+    let ended =
+        json!({"seq": 1, "at_ms": 1, "event": "exec-exited", "stream": "T9", "exit_code": 0});
+    script.push(
+        json!({"on": "events", "repeat": true, "frames": [{"ok": {"done": {}}}, {"event": ended}]})
+            .to_string(),
+    );
+    let mut s = Scripted::new("input-breaks", &script);
+    assert_eq!(s.dzc(&["exec", "-i", "web", "cat"]).0, 0);
+    s.input_breaks = true;
+    let (code, _, err) = s.dzc(&["exec", "-i", "web", "cat"]);
+    assert_eq!(code, 126, "{err}");
+    let said = "not all of the input went to web: the disk is gone";
+    assert!(err.contains(said), "{err}");
+}

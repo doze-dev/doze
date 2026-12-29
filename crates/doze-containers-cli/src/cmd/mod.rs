@@ -27,10 +27,12 @@ mod limits;
 mod list;
 mod live;
 mod logs;
+mod losses;
 mod mac;
 mod mac_first;
 #[cfg(target_os = "macos")]
 mod mac_names;
+mod moment;
 mod names;
 mod networks;
 mod of_doze;

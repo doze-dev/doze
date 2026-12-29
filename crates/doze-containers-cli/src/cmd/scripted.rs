@@ -81,6 +81,8 @@ pub(crate) struct Scripted {
     pub(crate) gone: bool,
     /// The keys typed, and when, counted from the first read; the input ends a second after the last.
     pub(crate) typed: Vec<(Duration, u8)>,
+    /// Standard input fails before its end.
+    pub(crate) input_breaks: bool,
     pub(crate) size: Option<(u16, u16)>,
 }
 
@@ -96,6 +98,15 @@ impl Read for Typed {
         std::thread::sleep(at.saturating_sub(self.0.elapsed()));
         buf[0] = key;
         Ok(1)
+    }
+}
+
+/// An input that fails before its end.
+struct Broken;
+
+impl Read for Broken {
+    fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::other("the disk is gone"))
     }
 }
 
@@ -173,6 +184,9 @@ impl Host for Machine<'_> {
         self.0.gone
     }
     fn stdin(&self) -> Option<Box<dyn Read + Send>> {
+        if self.0.input_breaks {
+            return Some(Box::new(Broken));
+        }
         let typed = self.0.typed.clone();
         Some(match typed.is_empty() {
             true => Box::new(std::io::empty()),
@@ -214,6 +228,7 @@ impl Scripted {
             raw: Arc::default(),
             gone: false,
             typed: Vec::new(),
+            input_breaks: false,
             size: None,
         }
     }

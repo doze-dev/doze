@@ -147,6 +147,8 @@ pub mod codes {
     pub const CONTAINERS_RUNNING: Code = Code::new("DZ0714", Exit::NeedsConfirmation);
     /// A doze stack's daemon said it put its container to sleep or turned it off, and the engine still has it awake.
     pub const STACK_NOT_DONE: Code = Code::new("DZ0715", Exit::Failed);
+    /// A log was shown to its end, and the engine says in it that output is missing.
+    pub const OUTPUT_MISSING: Code = Code::new("DZ0717", Exit::Partial);
 }
 
 /// One problem, in the reader's words.

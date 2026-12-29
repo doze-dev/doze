@@ -265,6 +265,30 @@ pub fn stream_failed(why: &str) -> Problem {
     )
 }
 
+/// The output of `name` ended before the engine had sent all of it; `why`: what is known of that.
+#[must_use]
+pub fn output_cut(name: &str, why: &str) -> Problem {
+    let said = format!("not all of {name}'s output came: {why}");
+    Problem::new(codes::ENGINE_MACHINE, said)
+}
+
+/// This run's input did not all reach `name`.
+#[must_use]
+pub fn input_cut(name: &str, why: &str) -> Problem {
+    let said = format!("not all of the input went to {name}: {why}");
+    Problem::new(codes::ENGINE_MACHINE, said)
+}
+
+/// A log in which the engine says that some is missing.
+#[must_use]
+pub fn output_missing(name: &str) -> Problem {
+    let said = format!("some of {name}'s output is missing from its log, which says where");
+    Problem::new(codes::OUTPUT_MISSING, said)
+}
+
+/// The engine's sentence where output is missing from a log, which is its line's beginning and a part of it.
+pub const MISSING_HERE: (&str, &str) = ("doze: ", " of output are missing here. ");
+
 /// `run --name` with a name that `c` has.
 #[must_use]
 pub fn name_taken(c: &Container, inv: &Invocation) -> Problem {

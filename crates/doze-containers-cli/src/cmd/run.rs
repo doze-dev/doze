@@ -6,7 +6,7 @@
 use super::Run;
 use super::carry::{self, How, Next, Over, READER_GONE, Tick};
 use super::ending::{self, End, Meanwhile};
-use super::stream::{exited, not_started};
+use super::stream::{code_of, exited, not_started, whole};
 use super::verbs::{find, pull_image};
 use super::wait::{self, NOTICEABLE, millis};
 use crate::Signal;
@@ -370,7 +370,10 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
             };
             let made_so = (&made, a.rm, carried.detached);
             match ending::of(x, &place, made_so, &ends, now)? {
-                End::Code(code) => Ok(exited(code)),
+                End::Code(code) => {
+                    let code = whole(&made.name, code_of(code), carried.cut)?;
+                    Ok(exited(i32::from(code)))
+                }
                 End::Left => left(x, &place, &made, codes::INTERRUPTED.exit),
                 End::Told(signal) => told(x, &place, &made, signal),
                 End::Detached(c) => {

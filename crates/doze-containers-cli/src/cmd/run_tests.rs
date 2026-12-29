@@ -93,6 +93,45 @@ fn a_code_that_was_not_heard_is_an_error_and_never_0() {
     assert_eq!(attached("kept", &known(&kept)).0, 3);
 }
 
+/// `docker kill`: the program ends of a signal, and its code is that signal's, whatever the record says meanwhile.
+#[test]
+fn a_run_that_was_killed_ends_with_the_signals_code() {
+    assert_eq!(attached("killed", &[ended("web", 137)]).0, 137);
+    let stale = scripted("web", "running", json!({"exit_code": 0}));
+    let lines = [vec![ended("web", 137)], known(&stale).to_vec()].concat();
+    assert_eq!(attached("killed-stale", &lines).0, 137);
+}
+
+/// The machine's helper was killed: the engine hangs up, or goes on and knows no code, or has 255 for one it lost.
+#[test]
+fn a_run_whose_machine_was_killed_never_ends_with_0() {
+    let record = |code: Value, phase| scripted("web", phase, json!({"exit_code": code}));
+    for (tag, kept) in [
+        ("vm-none", record(Value::Null, "exited")),
+        ("vm-stale", record(json!(0), "running")),
+    ] {
+        let (code, err) = attached(tag, &known(&kept));
+        assert_eq!(code, 126, "{tag}: {err}");
+        assert!(err.contains("did not say how web ended"), "{tag}: {err}");
+    }
+    let lost = record(json!(255), "exited");
+    assert_eq!(attached("vm-lost", &known(&lost)).0, 255);
+}
+
+/// Output that broke off, of a program that ended well.
+#[test]
+fn a_run_of_which_not_all_came_never_ends_with_0() {
+    let half =
+        json!({"on": "stream", "when": {"stream": "T1"}, "raw": "\u{1}\0\0\0\0\0\0\u{9}half"});
+    let (code, err) = attached("half-0", &[half.to_string(), ended("web", 0)]);
+    assert_eq!(code, 126, "{err}");
+    assert!(err.contains("not all of web's output came"), "{err}");
+    assert_eq!(
+        attached("half-6", &[half.to_string(), ended("web", 6)]).0,
+        6
+    );
+}
+
 #[test]
 fn a_name_that_is_taken_says_by_what_and_how_to_free_it() {
     for (phase, says, frees) in [

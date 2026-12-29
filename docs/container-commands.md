@@ -17,7 +17,7 @@ that nothing uses. `logs` has `--since` and not `--until`. Ctrl-P Ctrl-Q leaves 
 |---|---|
 | `run`, attached, and `exec` | the program's own |
 | 125 | `run` ended before the program began: no such image or network, a name or a port that is taken, a `-p` that cannot be read |
-| 126, 127 | the program cannot be run, or is not there. 126 also when it is not known how it ended, with that sentence: never 0 |
+| 126, 127 | the program cannot be run, or is not there. 126 also, with a sentence that says so, when it is not known how it ended, or when it ended with 0 and not all of its output or input came through: never 0 |
 | 129 | the terminal closed (SIGHUP) |
 | 130 | the person left with Ctrl-C. Also `run` after a second SIGTERM, its container left running |
 | 143 | `exec`, or `run -it`, ended by SIGTERM |
@@ -27,8 +27,8 @@ that nothing uses. `logs` has `--since` and not `--until`. Ctrl-P Ctrl-Q leaves 
 | 4 | nothing by that name |
 | 7 | it needs a doze stack that is not running |
 | 9 | it needs a yes, and there is no terminal to ask on |
-| 10 | the engine or the machine: also an engine that runs and does not answer |
-| 11 | done, but not all of it could be checked |
+| 10 | the engine or the machine: also an engine that runs and does not answer, and `logs` whose engine went away or whose output broke off |
+| 11 | done, but not all of it could be checked. `logs`: shown to its end, and the engine says in it that some is missing |
 
 `-it` needs a terminal. With other input it is refused, as docker does; leave out `-t`.
 
@@ -73,6 +73,10 @@ ended for it.
 
 A reader that is slow slows the program in the container; what waits is at most a quarter of a megabyte here. No other
 program is started to learn the terminal's size, and there is no size when no stream is a terminal.
+
+A stream that breaks is not one that ends: what came is shown, one line on standard error says why the rest did not, and the
+exit code is not 0. The same holds for standard input that cannot be read to its end. What macOS refuses for a moment, when
+it is short of memory for sockets, is tried again, and nothing is said.
 
 `logs --since` works on whole lines, however long they are.
 

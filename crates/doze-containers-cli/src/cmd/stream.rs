@@ -3,7 +3,7 @@
 //! engine's events.
 
 use super::Run;
-use super::carry::{self, Came, How, Next, Over, READER_GONE, Tick};
+use super::carry::{self, Came, Cut, How, Next, Over, READER_GONE, Tick};
 use super::since::Since;
 use super::verbs::find;
 use super::wait::{self, Heard};
@@ -35,7 +35,7 @@ pub(crate) fn exited(code: i32) -> Done {
     }
 }
 
-fn code_of(code: i32) -> u8 {
+pub(super) fn code_of(code: i32) -> u8 {
     u8::try_from(code.clamp(0, 255)).unwrap_or(255)
 }
 
@@ -96,11 +96,50 @@ pub(crate) fn logs(x: &mut Run<'_, '_>, l: &Logs) -> Outcome {
         Tick::Told(_) => Next::Leave,
         _ => Next::Go,
     });
-    Ok(exited(match carried.over {
-        Over::ReaderGone => i32::from(READER_GONE),
-        Over::Told(signal) => i32::from(signal.exit()),
-        Over::Ended | Over::Left | Over::Unanswered => 0,
-    }))
+    let code = match carried.over {
+        Over::ReaderGone => READER_GONE,
+        Over::Told(signal) => signal.exit(),
+        Over::Left | Over::Unanswered => 0,
+        Over::Ended => {
+            // An engine that goes closes the stream as one that has said all of it does.
+            let still = Op::ContainerInspect {
+                container: c.id.clone(),
+            };
+            let gone = conn.call_within(still, ANSWERS_AFTER).is_none();
+            let why = || Cut::Output("the containers engine went away".to_owned());
+            if let Some(cut) = carried.cut.or_else(|| gone.then(why)) {
+                return Err(cut_off(&c.name, cut));
+            }
+            0
+        }
+    };
+    match carried.missing && code == 0 {
+        true => Err(verbs::output_missing(&c.name)),
+        false => Ok(exited(i32::from(code))),
+    }
+}
+
+/// How long an engine has to answer once a log has ended.
+const ANSWERS_AFTER: Duration = Duration::from_secs(10);
+
+fn cut_off(name: &str, cut: Cut) -> Problem {
+    match cut {
+        Cut::Output(why) => verbs::output_cut(name, &why),
+        Cut::Input(why) => verbs::input_cut(name, &why),
+    }
+}
+
+/// What a program's `code` is told as, 0 only when all of its output and input came through: that is said otherwise.
+pub(super) fn whole(name: &str, code: u8, cut: Option<Cut>) -> Result<u8, Problem> {
+    let Some(cut) = cut else {
+        return Ok(code);
+    };
+    let p = cut_off(name, cut);
+    let exit = if code == 0 { CANNOT_RUN } else { code };
+    Err(Problem {
+        code: Code::of(p.code.id, exit, p.code.kind),
+        ..p
+    })
 }
 
 /// The moment `--since` names.
@@ -281,7 +320,7 @@ pub(super) fn carry_to_end(
         .came
         .unwrap_or_else(|| crate::ctrl_c_alone(x.io.host.interrupt()));
     Ok(match exec_code(x, place, t, limit, &came) {
-        Some(code) => code_of(code),
+        Some(code) => whole(name, code_of(code), carried.cut)?,
         None if shell::is_missing(&not_run) => 127,
         None if !refused => {
             let p = verbs::no_reason(name, x.inv);

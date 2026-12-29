@@ -8,6 +8,8 @@
 
 use super::Run;
 use super::begins::{Begins, PATIENCE};
+use super::losses::Losses;
+use super::moment;
 use super::since::Since;
 use super::way_out::{Answers, Way, WayOut, ctrl_c};
 use crate::Signal;
@@ -16,7 +18,7 @@ use doze_containers_view::{Line, verbs};
 use doze_os::local::LocalStream;
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, OnceLock, mpsc};
 use std::time::Duration;
 
 /// How often the loop looks at Ctrl-C and the terminal's size while output is quiet.
@@ -73,9 +75,20 @@ pub(crate) struct Carried {
     pub came: Option<Came>,
     /// The keys that leave a session with a terminal (ctrl-p ctrl-q) were typed: the engine ends its output then.
     pub detached: bool,
+    /// Not all of the output came, or of the input went: what is known of why.
+    pub cut: Option<Cut>,
+    /// The engine said among the output that some is missing (looked for in a log alone).
+    pub missing: bool,
     /// The first of the output.
     pub first: Vec<u8>,
     pub over: Over,
+}
+
+/// What did not come through whole, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Cut {
+    Output(String),
+    Input(String),
 }
 
 /// What the loop is asked to do between chunks.
@@ -136,6 +149,15 @@ impl Frames {
             each(head.first().copied().unwrap_or(1), body);
             self.held.drain(..end);
         }
+    }
+
+    /// The beginning of a piece whose rest never came; whether there was one.
+    fn rest(&mut self, each: &mut impl FnMut(u8, &[u8])) -> bool {
+        let held = std::mem::take(&mut self.held);
+        if let (Some(which), Some(body)) = (held.first(), held.get(8..)) {
+            each(*which, body);
+        }
+        !held.is_empty()
     }
 }
 
@@ -199,7 +221,7 @@ fn write(
     } else {
         &mut *x.io.out
     };
-    to.write_all(bytes).and_then(|()| to.flush())
+    moment::write_all(to, bytes)
 }
 
 /// What is held of a stream's output between two reads.
@@ -210,6 +232,10 @@ struct Output {
     frames: Frames,
     lines: Option<Lines>,
     since: Option<Since>,
+    /// What the engine says is missing, for a log.
+    losses: Option<Losses>,
+    /// Why the stream broke.
+    cut: Option<String>,
 }
 
 impl Output {
@@ -222,17 +248,23 @@ impl Output {
             frames,
             lines,
             since,
+            losses,
             ..
         } = self;
         if self.tty {
-            return match since {
-                Some(s) => write(x, lines, 1, &s.feed(bytes)),
-                None => write(x, lines, 1, bytes),
-            };
+            let new = since.as_mut().map(|s| s.feed(bytes));
+            let new = new.as_deref().unwrap_or(bytes);
+            if let Some(l) = losses {
+                l.feed(new);
+            }
+            return write(x, lines, 1, new);
         }
         let mut done = Ok(());
         frames.feed(bytes, &mut |which, body| {
             let new = since.as_ref().map_or(body, |s| s.judged(body));
+            if let Some(l) = losses {
+                l.piece(new);
+            }
             if done.is_ok() {
                 done = write(x, lines, which, new);
             }
@@ -240,15 +272,21 @@ impl Output {
         done
     }
 
-    /// The last of it, now that no more comes; its first.
-    fn over(mut self, x: &mut Run<'_, '_>) -> Vec<u8> {
+    /// The last of it, now that no more comes. `ended`: by itself.
+    fn over(&mut self, x: &mut Run<'_, '_>, ended: bool) {
+        let lines = &mut self.lines;
+        let begun = self.frames.rest(&mut |which, body| {
+            let _ = write(x, lines, which, body);
+        });
+        if begun && ended && self.cut.is_none() {
+            self.cut = Some("it ended in the middle of a piece".to_owned());
+        }
         if let Some(rest) = self.since.as_mut().map(Since::rest) {
             let _ = write(x, &mut self.lines, 1, &rest);
         }
-        if let Some(l) = self.lines {
+        if let Some(l) = self.lines.take() {
             l.finish(x);
         }
-        self.first
     }
 }
 
@@ -259,30 +297,52 @@ fn detaches(last: &mut u8, typed: &[u8]) -> bool {
         .any(|key| (std::mem::replace(last, *key), *key) == (0x10, 0x11))
 }
 
+/// What is known of standard input.
+#[derive(Debug, Default)]
+struct Input {
+    /// The keys that leave the session were typed.
+    detached: AtomicBool,
+    /// Why not all of it was read, or sent.
+    cut: OnceLock<String>,
+}
+
+/// Whether `e`, of a write into a container, only says that nobody there reads on (`yes | dzc exec -i web head`).
+fn unread(e: &io::Error) -> bool {
+    use io::ErrorKind::{BrokenPipe, ConnectionReset, NotConnected};
+    matches!(e.kind(), BrokenPipe | ConnectionReset | NotConnected)
+}
+
 /// Standard input to `stream` on a thread of its own, until it ends (then the stream's input is closed); `pressed` is told
-/// of each Ctrl-C in it, and `detached` set by the keys that leave the session.
-fn pump(
-    x: &Run<'_, '_>,
-    stream: &LocalStream,
-    pressed: mpsc::Sender<()>,
-    detached: Arc<AtomicBool>,
-) {
+/// of each Ctrl-C in it, and `seen` of the rest.
+fn pump(x: &Run<'_, '_>, stream: &LocalStream, pressed: mpsc::Sender<()>, seen: Arc<Input>) {
     let (Some(mut input), Ok(mut to)) = (x.io.host.stdin(), stream.try_clone()) else {
         return;
     };
+    // A terminal that closes fails every read: the end of what is typed.
+    let typed_in = x.io.term.stdin;
     std::thread::spawn(move || {
         let (mut chunk, mut last) = ([0u8; 8192], 0);
-        while let Ok(n) = input.read(&mut chunk) {
+        let cut = loop {
+            let n = match moment::again(|| input.read(&mut chunk)) {
+                Ok(n) => n,
+                Err(e) => break Some(e).filter(|_| !typed_in),
+            };
             let typed = chunk.get(..n).unwrap_or_default();
             if ctrl_c(typed) {
                 let _ = pressed.send(());
             }
             if detaches(&mut last, typed) {
-                detached.store(true, Ordering::SeqCst);
+                seen.detached.store(true, Ordering::SeqCst);
             }
-            if n == 0 || to.write_all(typed).is_err() {
-                break;
+            if n == 0 {
+                break None;
             }
+            if let Err(e) = to.write_all(typed) {
+                break Some(e).filter(|e| !unread(e));
+            }
+        };
+        if let Some(e) = cut {
+            let _ = seen.cut.set(e.to_string());
         }
         let _ = to.shutdown(std::net::Shutdown::Write);
     });
@@ -349,13 +409,21 @@ fn stays(x: &mut Run<'_, '_>, after: &mut After, wrote: bool) -> bool {
     true
 }
 
-/// `stream`'s bytes as they come, read on a thread of its own until it ends.
-fn coming(mut from: LocalStream) -> mpsc::Receiver<Vec<u8>> {
-    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(AHEAD);
+/// `stream`'s bytes as they come, read on a thread of its own until it ends, or breaks: that is said last. `fed`: input is
+/// sent on it too, of which some may be unread when the engine closes it, and Linux calls such an end a reset.
+fn coming(mut from: impl Read + Send + 'static, fed: bool) -> mpsc::Receiver<io::Result<Vec<u8>>> {
+    let (tx, rx) = mpsc::sync_channel(AHEAD);
     std::thread::spawn(move || {
         let mut buf = vec![0u8; PIECE];
-        while let Ok(n) = from.read(&mut buf) {
-            if n == 0 || tx.send(buf.get(..n).unwrap_or_default().to_vec()).is_err() {
+        loop {
+            let piece = match from.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => Ok(buf.get(..n).unwrap_or_default().to_vec()),
+                Err(e) if fed && e.kind() == io::ErrorKind::ConnectionReset => break,
+                Err(e) => Err(e),
+            };
+            let broke = piece.is_err();
+            if tx.send(piece).is_err() || broke {
                 break;
             }
         }
@@ -378,12 +446,16 @@ fn resized(x: &Run<'_, '_>, size: &mut Option<(u16, u16)>, tick: &mut dyn FnMut(
 /// a reader that goes ends it, though there is nothing to write.
 fn turn(
     x: &mut Run<'_, '_>,
-    rx: &mpsc::Receiver<Vec<u8>>,
+    rx: &mpsc::Receiver<io::Result<Vec<u8>>>,
     output: &mut Output,
     quits: bool,
 ) -> Result<bool, Over> {
     match rx.recv_timeout(TICK) {
-        Ok(bytes) => match output.show(x, &bytes) {
+        Ok(Err(e)) => {
+            output.cut = Some(e.to_string());
+            Err(Over::Ended)
+        }
+        Ok(Ok(bytes)) => match output.show(x, &bytes) {
             Ok(()) => Ok(true),
             Err(_) => Err(Over::ReaderGone),
         },
@@ -408,23 +480,25 @@ pub(crate) fn carry(
     let keys = how.tty && how.stdin;
     // Before the terminal is changed: from here on nothing ends this run without it being put right.
     let told = (watch || keys).then(|| x.io.host.signals());
-    let detached = Arc::<AtomicBool>::default();
+    let seen = Arc::<Input>::default();
     let _raw = (keys && x.io.term.stdin).then(|| x.io.host.raw_terminal());
     let (pressed, presses) = mpsc::channel();
     if how.stdin {
-        pump(x, &stream, pressed, Arc::clone(&detached));
+        pump(x, &stream, pressed, Arc::clone(&seen));
     }
     let mut after = how.answers.map(|a| match keys {
         true => After::Keys(WayOut::new(presses, a)),
         false => After::Beginning(Begins::new(a)),
     });
-    let rx = coming(stream);
+    let rx = coming(stream, how.stdin);
     let mut output = Output {
         tty: how.tty,
         first: Vec::new(),
         frames: Frames::default(),
         lines: x.mode.v2.then(Lines::default),
         since: how.since,
+        losses: how.reads.then(Losses::default),
+        cut: None,
     };
     let (mut size, quits) = (None, how.reads && !x.mode.quiet);
     let over = loop {
@@ -443,11 +517,14 @@ pub(crate) fn carry(
             resized(x, &mut size, tick);
         }
     };
-    let first = output.over(x);
+    output.over(x, over == Over::Ended);
+    let sent = || seen.cut.get().cloned().map(Cut::Input);
     Carried {
         came: told,
-        detached: detached.load(Ordering::SeqCst),
-        first,
+        detached: seen.detached.load(Ordering::SeqCst),
+        cut: output.cut.map(Cut::Output).or_else(sent),
+        missing: output.losses.is_some_and(|l| l.seen()),
+        first: output.first,
         over,
     }
 }
@@ -472,7 +549,7 @@ mod tests {
     fn a_stream_that_nobody_writes_on_is_not_read_to_its_end() {
         let (mut theirs, ours) = std::os::unix::net::UnixStream::pair().unwrap();
         theirs.set_nonblocking(true).unwrap();
-        let rx = coming(ours.into());
+        let rx = coming(LocalStream::from(ours), false);
         let (mut taken, mut full) = (0, 0);
         while full < 20 && taken < 64 << 20 {
             match theirs.write(&[7; PIECE]) {
@@ -485,6 +562,31 @@ mod tests {
         }
         assert!(taken < 4 << 20, "{taken}");
         drop(rx);
+    }
+
+    /// Gives what it has, then fails with this.
+    struct Breaks(Option<Vec<u8>>, io::ErrorKind);
+
+    impl Read for Breaks {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let has = self.0.take().ok_or(self.1)?;
+            buf[..has.len()].copy_from_slice(&has);
+            Ok(has.len())
+        }
+    }
+
+    #[test]
+    fn a_stream_that_breaks_is_not_one_that_ends() {
+        let comes = |why, fed| -> Vec<Result<Vec<u8>, io::ErrorKind>> {
+            let rx = coming(Breaks(Some(b"half".to_vec()), why), fed);
+            rx.iter().map(|p| p.map_err(|e| e.kind())).collect()
+        };
+        let (reset, half) = (io::ErrorKind::ConnectionReset, Ok(b"half".to_vec()));
+        assert_eq!(comes(reset, false), [half.clone(), Err(reset)]);
+        let other = io::ErrorKind::Other;
+        assert_eq!(comes(other, true), [half.clone(), Err(other)]);
+        // The engine closed it with some of the input unread.
+        assert_eq!(comes(reset, true), [half]);
     }
 
     #[test]
