@@ -137,6 +137,10 @@ pub struct Model {
     pub refused: Option<(String, u64)>,
     /// The person asked to leave.
     pub quit: bool,
+    /// The person asked to leave while something was under way, and is told what.
+    pub leaving: bool,
+    /// What leaving would cut in half.
+    pub under_way: Vec<crate::leave::UnderWay>,
     /// The search box, while it is open.
     pub palette: Option<crate::palette::Palette>,
     /// While nothing answers: how many times the view has tried again by itself, and when it last did.
@@ -204,6 +208,8 @@ impl Model {
             said: None,
             refused: None,
             quit: false,
+            leaving: false,
+            under_way: Vec::new(),
             palette: None,
             retried: (0, 0),
             history: std::collections::BTreeMap::new(),

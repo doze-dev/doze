@@ -454,7 +454,7 @@ fn a_sample_that_reorders_the_members_reads_no_log_again_and_keeps_the_selection
         fn count(cmds: &[Cmd]) -> usize {
             let one = |c: &Cmd| match c {
                 Cmd::GroupLogs(_) => 1,
-                Cmd::Each(inner) => count(inner),
+                Cmd::Each(inner) | Cmd::Together(inner) => count(inner),
                 _ => 0,
             };
             cmds.iter().map(one).sum()

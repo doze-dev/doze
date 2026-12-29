@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Who this client is in the engine's log.
 const WHO: &str = "top";
@@ -151,7 +151,15 @@ fn open(a: &Address) -> Result<Option<String>, String> {
 
 /// What a command needs that is not the worker's own connection: a stream, a file, or a thread of its own to wait
 /// for the engine on.
-fn hand_off(reach: &Reach, reading: &Reading, cmd: &Cmd) {
+fn hand_off(reach: &Reach, reading: &Reading, cmd: &Cmd, under_way: &Arc<()>) {
+    // On a thread of its own, counted until it is over.
+    let apart = |act: fn(&Reach, &Cmd)| {
+        let (reach, cmd, under_way) = (reach.clone(), cmd.clone(), Arc::clone(under_way));
+        std::thread::spawn(move || {
+            act(&reach, &cmd);
+            drop(under_way);
+        });
+    };
     match cmd {
         Cmd::Logs { id, framed } => reading.start(reach, id.clone(), *framed),
         Cmd::Why { id, framed } => super::logs::why(reach, id.clone(), *framed),
@@ -159,16 +167,14 @@ fn hand_off(reach: &Reach, reading: &Reading, cmd: &Cmd) {
         Cmd::LogsAlso { id, framed } => reading.also(reach, id.clone(), *framed),
         Cmd::LogsStop => reading.stop(),
         Cmd::ReadFile(path) => super::files::read_host(reach, path.clone()),
-        // One after another on a thread of their own: the view keeps drawing while the engine works.
-        Cmd::Each(cmds) => {
-            let (reach, cmds) = (reach.clone(), cmds.clone());
-            std::thread::spawn(move || cmds.iter().for_each(|cmd| reach.act(cmd)));
+        Cmd::Together(cmds) => {
+            for cmd in cmds {
+                hand_off(reach, reading, cmd, under_way);
+            }
         }
         Cmd::Files { id, path } => super::files::list(reach, id.clone(), path.clone()),
         Cmd::Preview { id, path } => super::files::preview(reach, id.clone(), path.clone()),
-        Cmd::SaveFile { id, name, path } => {
-            super::files::save_file(reach, id.clone(), name.clone(), path.clone());
-        }
+        Cmd::SaveFile { .. } => apart(super::files::save_file),
         Cmd::SaveLog { file, lines } => {
             let _ = reach.tx.send(super::logs::save(file, lines));
         }
@@ -184,7 +190,8 @@ fn hand_off(reach: &Reach, reading: &Reading, cmd: &Cmd) {
         Cmd::EngineLog => reading.engine_log(reach, reach.log.clone()),
         // These wait for the engine (a wake takes as long as it takes): each on a thread of its own, so the
         // step can be read meanwhile. What they did arrives as events; only a refusal is said.
-        Cmd::WakeEngine
+        Cmd::Each(_)
+        | Cmd::WakeEngine
         | Cmd::Start(_)
         | Cmd::Stop(_)
         | Cmd::Sleep(_)
@@ -195,15 +202,9 @@ fn hand_off(reach: &Reach, reading: &Reading, cmd: &Cmd) {
         | Cmd::TurnOff { .. }
         | Cmd::TurnOn { .. }
         | Cmd::Remove { .. }
-        | Cmd::SleepEngine { .. } => {
-            let (reach, cmd) = (reach.clone(), cmd.clone());
-            std::thread::spawn(move || reach.act(&cmd));
-        }
+        | Cmd::SleepEngine { .. } => apart(Reach::act),
         // A removal may wait for the engine to wake: on a thread of its own too.
-        Cmd::RemoveImage(_) | Cmd::RemoveVolume(_) | Cmd::Clean { .. } => {
-            let (reach, cmd) = (reach.clone(), cmd.clone());
-            std::thread::spawn(move || reach.change(&cmd));
-        }
+        Cmd::RemoveImage(_) | Cmd::RemoveVolume(_) | Cmd::Clean { .. } => apart(Reach::change),
         Cmd::Tell => {
             let reach = reach.clone();
             std::thread::spawn(move || reach.tell());
@@ -218,11 +219,12 @@ fn hand_off(reach: &Reach, reading: &Reading, cmd: &Cmd) {
 
 /// The thread that answers what the model asks: the step of a wake on one connection kept between its questions,
 /// everything else handed off.
-fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
+fn work(reach: &Reach, asked: &mpsc::Receiver<(Cmd, Arc<()>)>) {
     let mut client: Option<Client> = None;
     let reading = Reading::default();
-    for cmd in asked {
-        hand_off(reach, &reading, &cmd);
+    for (cmd, under_way) in asked {
+        hand_off(reach, &reading, &cmd, &under_way);
+        drop(under_way);
         if matches!(cmd, Cmd::Reconnect(_)) {
             client = None;
         }
@@ -327,8 +329,19 @@ impl Reach {
         }
     }
 
-    /// One operation a key asked for, on a connection of its own.
+    /// What a key asked for, each request on a connection of its own.
     fn act(&self, cmd: &Cmd) {
+        if let Cmd::Each(cmds) = cmd {
+            cmds.iter().for_each(|cmd| self.act_once(cmd));
+        } else {
+            self.act_once(cmd);
+        }
+        if matches!(cmd, Cmd::Each(_) | Cmd::Restart { .. }) {
+            let _ = self.tx.send(Msg::Done(Box::new(cmd.clone())));
+        }
+    }
+
+    fn act_once(&self, cmd: &Cmd) {
         if self.ask_stack(cmd) {
             return;
         }
@@ -418,9 +431,15 @@ impl Reach {
 /// The engine, as the loop reaches it.
 #[derive(Debug)]
 pub(super) struct Engine {
-    asks: Sender<Cmd>,
+    asks: Sender<(Cmd, Arc<()>)>,
     reach: Reach,
+    /// Held once more by everything asked of the engine until it is over.
+    under_way: Arc<()>,
 }
+
+/// How long leaving waits for the answers to what a key asked for just before. The engine carries out what it was told
+/// also when nobody waits for the answer; it must have been told.
+const TOLD: Duration = Duration::from_millis(300);
 
 impl Engine {
     /// Opens the streams; the events' reads the stored state first.
@@ -439,7 +458,20 @@ impl Engine {
         reach.streams(None);
         let worker = reach.clone();
         std::thread::spawn(move || work(&worker, &asked));
-        Engine { asks, reach }
+        let under_way = Arc::new(());
+        Engine {
+            asks,
+            reach,
+            under_way,
+        }
+    }
+
+    /// Waits for what was asked just now to get to the engine, and no longer than [`TOLD`].
+    pub(super) fn leave(&self) {
+        let until = Instant::now() + TOLD;
+        while Arc::strong_count(&self.under_way) > 1 && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     /// A connection of the caller's own.
@@ -453,7 +485,7 @@ impl Engine {
     }
 
     pub(super) fn ask(&self, cmd: Cmd) {
-        let _ = self.asks.send(cmd);
+        let _ = self.asks.send((cmd, Arc::clone(&self.under_way)));
     }
 }
 

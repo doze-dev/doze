@@ -483,7 +483,7 @@ fn run(m: &mut Model, does: Does, sure: Option<&String>, cmds: &mut Vec<Cmd>) {
         }
         Does::On(id, key) => press_on(m, id, key, sure, cmds),
         // Leaving is leaving, whatever `q` would do from here.
-        Does::Press(Key::Char('q')) => m.quit = true,
+        Does::Press(Key::Char('q')) => crate::leave::leave(m),
         Does::Press(key) => {
             home(m, cmds);
             crate::update::on_key(m, key, cmds);

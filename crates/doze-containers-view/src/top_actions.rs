@@ -198,6 +198,34 @@ pub fn sleep_question(awake: &[String]) -> (Line, Line) {
     )
 }
 
+/// What becomes of a restart that is left between its two halves.
+#[must_use]
+pub fn half_restarted(name: &str) -> String {
+    format!("{name} is being restarted, and would stay stopped")
+}
+
+/// What becomes of a group's start that is left before its last member.
+#[must_use]
+pub fn half_started(group: &str) -> String {
+    format!("{group} is being started, and the rest of it would not be")
+}
+
+/// What becomes of a file's copy that is left before its end.
+#[must_use]
+pub fn half_saved(file: &str) -> String {
+    format!("{file} is being saved, and would not be whole")
+}
+
+/// Asked when the person leaves while `under_way` is: what it is, and the keys.
+#[must_use]
+pub fn leave_question(under_way: &[&str]) -> Vec<Line> {
+    let mut said: Vec<Line> = under_way.iter().map(|s| Line::of(format!(" {s}."))).collect();
+    let keys = Line::of("   ").bright("q");
+    let keys = keys.text(" leave now    ").bright("esc").text(" stay    ");
+    said.push(keys.text("or wait: it closes when this is done"));
+    said
+}
+
 /// The first line of the engine's own log: where the person is, and the engine's state at the right.
 #[must_use]
 pub fn engine_log_steps() -> [&'static str; 2] {

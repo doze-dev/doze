@@ -571,9 +571,18 @@ pub fn view(m: &Model, frame: &mut Frame<'_>) {
     };
     if let Some(down) = m.sheet {
         crate::sheet::draw(m, down, &mut pen);
-        return;
+    } else {
+        whole(m, &mut pen);
     }
-    main_view(m, &mut pen);
+    if m.leaving {
+        crate::leave::draw(m, &mut pen);
+    }
+}
+
+/// The view and what stands over it.
+fn whole(m: &Model, pen: &mut Pen<'_>) {
+    let area = pen.area;
+    main_view(m, pen);
     if matches!(m.link, Link::Down(_)) && area.height > 3 {
         // What is on screen is as the engine last said it, and may no longer be so: it is drawn quietly, under
         // the header that says nothing answers.
@@ -581,8 +590,8 @@ pub fn view(m: &Model, frame: &mut Frame<'_>) {
         let quiet = pen.paint.ink(Ink::Muted).add_modifier(Modifier::DIM);
         pen.tint(stale, quiet);
     }
-    whole_refusal(m, &mut pen);
+    whole_refusal(m, pen);
     if let Some(open) = &m.palette {
-        crate::draw_palette::draw(m, open, &mut pen);
+        crate::draw_palette::draw(m, open, pen);
     }
 }

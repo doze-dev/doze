@@ -24,12 +24,13 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
     m.now_ms = now_ms;
     let mut cmds = Vec::new();
     match msg {
+        Msg::Key(key) if m.leaving => crate::leave::on_key(&mut m, key),
         Msg::Key(key) if matches!(m.link, Link::Down(_)) => {
             on_key_while_down(&mut m, key, &mut cmds)
         }
         Msg::Key(key) => on_key_while_up(&mut m, key, &mut cmds),
         // Only ever text: pasted anywhere else it would run as keys.
-        Msg::Pasted(text) if typing_text(&m) => {
+        Msg::Pasted(text) if typing_text(&m) && !m.leaving => {
             for c in text.chars().filter(|c| !c.is_control()) {
                 on_key(&mut m, Key::Char(c), &mut cmds);
             }
@@ -74,6 +75,7 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
             }
         },
         Msg::StopAnswered { id } => m.stopping.retain(|s| *s != id),
+        Msg::Done(cmd) => crate::leave::done(&mut m, &cmd),
         Msg::NothingToStop { id } => crate::actions::nothing_to_stop(&mut m, &id),
         Msg::Cleaned(went) => m.shelf.cleaned = Some((went, m.cleaning_from.take())),
         Msg::Refused(why) => {
@@ -91,6 +93,7 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
     crate::files::beside(&mut m, &mut cmds);
     crate::stack::beside(&mut m, &mut cmds);
     crate::prefs::beside(&mut m, &mut cmds);
+    crate::leave::noted(&mut m, &cmds);
     (m, cmds)
 }
 
@@ -547,7 +550,7 @@ fn on_enter(m: &mut Model, cmds: &mut Vec<Cmd>) {
 
 pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     if key == Key::Interrupt {
-        m.quit = true;
+        crate::leave::leave(m);
         return;
     }
     if m.sheet.is_some() {
@@ -616,7 +619,7 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
 /// A key of the table of containers that moves in it, opens something or wakes.
 fn on_table_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     match key {
-        Key::Char('q') => m.quit = true,
+        Key::Char('q') => crate::leave::leave(m),
         Key::Char('/') => m.filter.typing = true,
         Key::Char(':') => m.go_to = Some(String::new()),
         Key::Char('d') => {

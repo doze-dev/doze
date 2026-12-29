@@ -314,7 +314,7 @@ fn all_sleep(m: &mut Model, kind: &GroupKind, cmds: &mut Vec<Cmd>) {
     m.refused = None;
     m.said = Some((said, m.now_ms));
     if !each.is_empty() {
-        cmds.push(Cmd::Each(each));
+        cmds.push(Cmd::Together(each));
     }
 }
 
@@ -334,8 +334,8 @@ pub(crate) fn would_stop(m: &Model, kind: &GroupKind) -> Vec<String> {
     stops.iter().map(|c| c.name.clone()).collect()
 }
 
-/// A yes to the question: every member that is not stopped is, dependants first; a doze stack's are turned off by
-/// their stack.
+/// A yes to the question: every member that is not stopped is, all asked at once, so that leaving the view leaves none
+/// of them running; a doze stack's are turned off by their stack.
 pub(crate) fn stop_all(m: &mut Model, kind: &GroupKind, cmds: &mut Vec<Cmd>) {
     let members = members(m, kind);
     let stops = words::to_stop(&members);
@@ -356,7 +356,7 @@ pub(crate) fn stop_all(m: &mut Model, kind: &GroupKind, cmds: &mut Vec<Cmd>) {
         }
     }
     if !each.is_empty() {
-        cmds.push(Cmd::Each(each));
+        cmds.push(Cmd::Together(each));
     }
 }
 

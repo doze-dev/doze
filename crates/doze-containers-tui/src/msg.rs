@@ -100,6 +100,8 @@ pub enum Msg {
         /// The container.
         id: String,
     },
+    /// What takes more than one request ([`Cmd::Restart`], [`Cmd::Each`], [`Cmd::SaveFile`]) is over, done or refused.
+    Done(Box<Cmd>),
     /// The engine found nothing to stop in container `id`: it had ended by itself.
     NothingToStop {
         /// The container.
@@ -227,8 +229,10 @@ pub enum Cmd {
     /// Read a file of this machine (a Compose project's file, for its screen). Nothing is asked of the engine.
     ReadFile(String),
     /// These, one after another, each once the one before it was answered: a group's members started in the order
-    /// they wait for each other, or stopped in the reverse of it.
+    /// they wait for each other.
     Each(Vec<Cmd>),
+    /// These at once: a group's members stopped or put to sleep. None is lost when the view is left meanwhile.
+    Together(Vec<Cmd>),
     /// Stop reading the log.
     LogsStop,
     /// Write `lines` to `file` in the folder the program was started in.
@@ -292,7 +296,7 @@ impl Cmd {
     /// Whether doing it can wake the engine or a container.
     #[must_use]
     pub fn wakes(&self) -> bool {
-        if let Cmd::Each(cmds) = self {
+        if let Cmd::Each(cmds) | Cmd::Together(cmds) = self {
             return cmds.iter().any(Cmd::wakes);
         }
         matches!(

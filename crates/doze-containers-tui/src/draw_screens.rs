@@ -88,6 +88,11 @@ pub(crate) fn foot(m: &Model, keys: &[Key], pen: &mut Pen<'_>) {
             return;
         }
     };
+    ask(&asked, pen);
+}
+
+/// A question, on the last rows.
+pub(crate) fn ask(asked: &[Line], pen: &mut Pen<'_>) {
     // A question is read whole and what is typed into it stays in sight: it wraps, upwards from the last row.
     let width = usize::from(pen.area.width);
     // A name longer than a row goes on under itself: it says what is about to be done to whom.

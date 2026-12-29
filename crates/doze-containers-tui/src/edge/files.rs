@@ -5,7 +5,7 @@
 
 use super::engine::Reach;
 use crate::files::Refusal;
-use crate::msg::Msg;
+use crate::msg::{Cmd, Msg};
 use doze_containers_client::Fault;
 use doze_containers_client::control::FileChunk;
 use doze_containers_client::files::{NotSaved, READ_MOST, asleep, save, unknown_op};
@@ -85,18 +85,19 @@ pub(super) fn save_into(
 
 /// Saves the file `path` of container `id` into the folder the program was started in, piece by piece on one
 /// connection.
-pub(super) fn save_file(reach: &Reach, id: String, name: String, path: String) {
-    let reach = reach.clone();
-    std::thread::spawn(move || {
-        let said = match (std::env::current_dir(), reach.connect()) {
-            (Err(e), _) => Msg::Refused(format!("the current folder could not be found: {e}")),
-            (_, Err(why)) => Msg::Refused(why),
-            (Ok(dir), Ok(mut c)) => save_into(&dir, (&name, &path), |at| {
-                c.read(&id, &path, (at, READ_MOST), false)
-            }),
-        };
-        let _ = reach.tx.send(said);
-    });
+pub(super) fn save_file(reach: &Reach, cmd: &Cmd) {
+    let Cmd::SaveFile { id, name, path } = cmd else {
+        return;
+    };
+    let said = match (std::env::current_dir(), reach.connect()) {
+        (Err(e), _) => Msg::Refused(format!("the current folder could not be found: {e}")),
+        (_, Err(why)) => Msg::Refused(why),
+        (Ok(dir), Ok(mut c)) => save_into(&dir, (name, path), |at| {
+            c.read(id, path, (at, READ_MOST), false)
+        }),
+    };
+    let _ = reach.tx.send(said);
+    let _ = reach.tx.send(Msg::Done(Box::new(cmd.clone())));
 }
 
 /// The text of the file `path` of this machine, as a group's screen shows it: all of it up to

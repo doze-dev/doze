@@ -108,7 +108,10 @@ pub fn run(o: &Options) -> io::Result<()> {
     if let Some(k) = open.keys.take() {
         k.stop();
     }
-    drop(open);
+    // The terminal first: the person has left.
+    let Open { screen, engine, .. } = open;
+    drop(screen);
+    engine.leave();
     result.map_err(io::Error::other)
 }
 
