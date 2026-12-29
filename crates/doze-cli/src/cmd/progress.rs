@@ -37,6 +37,8 @@ pub(crate) struct Boot {
     read: Instant,
     /// What was said last of the image it waits for, and when, where there is no terminal.
     image: Option<(Instant, String)>,
+    /// The log says how far a download is.
+    figures: bool,
     /// Where a task's output is, until it is said.
     output: Option<String>,
 }
@@ -70,6 +72,7 @@ impl Boot {
             start: now,
             read: now,
             image: None,
+            figures: false,
             output: None,
         }
     }
@@ -90,6 +93,7 @@ impl Boot {
         let mut lines: Vec<&str> = lines.iter().filter_map(|l| relayed(l)).collect();
         let works = image.is_none() && self.start.elapsed() >= OUTPUT_FROM;
         let output = if works { self.output.take() } else { None };
+        self.figures |= lines.iter().any(|l| l.starts_with("still downloading "));
         lines.extend(output.as_deref());
         for line in lines {
             let msg = format!("  {}", self.paint.dim(&format!("› {line}")));
@@ -103,7 +107,10 @@ impl Boot {
             Some((at, last)) => at.elapsed() >= IMAGE_EVERY && last != image,
             None => true,
         };
-        if let Some(image) = image.filter(|_| !self.tty).filter(news) {
+        // What is waited for is this download, which the log says better.
+        let twice = |image: &&str| self.figures && image.starts_with("downloading ");
+        let more = image.filter(|_| !self.tty).filter(news);
+        if let Some(image) = more.filter(|image| !twice(image)) {
             self.image = Some((Instant::now(), image.to_owned()));
             let _ = writeln!(err, "  {}", self.paint.dim(&format!("› {image}")));
         }
@@ -209,6 +216,8 @@ fn progress_line(line: &str) -> bool {
         "a stopped daemon left behind",
         "still waiting for ",
         "but nothing listens on its port",
+        // The daemon of the shared containers.
+        "does not answer yet: ",
     ]
     .iter()
     .any(|w| line.contains(w))
@@ -231,6 +240,14 @@ mod tests {
         }
     }
 
+    /// The start of a stack that waits for the daemon of the shared containers says so.
+    #[test]
+    fn a_silent_daemon_of_shared_containers_is_relayed() {
+        let who = "shared containers: doze's daemon for shared containers (pid 7)";
+        let line = format!("{who} does not answer yet: it said nothing for 5s");
+        assert_eq!(relayed(&format!("doze daemon: {line}")), Some(&*line));
+    }
+
     /// In a log every line stays: the count that moves each second is said every ten.
     #[test]
     fn without_a_terminal_an_image_is_said_now_and_then() {
@@ -248,6 +265,37 @@ mod tests {
         let said: Vec<&str> = said.lines().skip(1).collect();
         let line = |n: u8| format!("  › pulling db:8 · {n} of 25 MB");
         assert_eq!(said, [0, 10, 20].map(line));
+    }
+
+    /// A download is in the log with its figures, and is what the start waits for too.
+    #[test]
+    fn a_download_is_said_once() {
+        let log = std::env::temp_dir().join(format!("dz-download-{}", std::process::id()));
+        std::fs::write(&log, "").unwrap();
+        let mut err = Vec::new();
+        let mut b = Boot::begin(&mut err, Paint::new(false), (log.clone(), false), "db");
+        for n in 0..3 {
+            if n > 0 {
+                let mut f = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
+                writeln!(f, "doze: still downloading http://a/b: {n}.0 of 3.0 MB").unwrap();
+            }
+            b.read = Instant::now().checked_sub(EVERY).unwrap();
+            if let Some((at, _)) = &mut b.image {
+                *at = at.checked_sub(IMAGE_EVERY).unwrap();
+            }
+            b.poll(&mut err, Some(&format!("downloading http://a/b · {n}0s")));
+        }
+        std::fs::remove_file(&log).unwrap();
+        let said = String::from_utf8(err).unwrap();
+        let said: Vec<&str> = said.lines().skip(1).collect();
+        assert_eq!(
+            said,
+            [
+                "  › downloading http://a/b · 00s",
+                "  › still downloading http://a/b: 1.0 of 3.0 MB",
+                "  › still downloading http://a/b: 2.0 of 3.0 MB"
+            ]
+        );
     }
 
     #[test]
