@@ -73,21 +73,16 @@ fn ended(how: &str, signal: Option<rustix::process::Signal>) -> (ExitStatus, Str
         .spawn()
         .unwrap();
     let (mut from, mut wrote) = (File::from(ours), Vec::new());
-    let mut read_until = move |mark: &str| {
-        let mut buf = [0u8; 4096];
-        while !String::from_utf8_lossy(&wrote).contains(mark) {
-            let n = from.read(&mut buf).unwrap();
-            wrote.extend_from_slice(&buf[..n]);
-        }
-        String::from_utf8_lossy(&wrote).into_owned()
-    };
-    read_until("READY");
+    read_until(&mut from, &mut wrote, "READY");
     if let Some(signal) = signal {
         let pid = rustix::process::Pid::from_child(&child);
         rustix::process::kill_process(pid, signal).unwrap();
     }
     // Read while it ends, as a terminal does.
-    let reader = std::thread::spawn(move || read_until("DONE"));
+    let reader = std::thread::spawn(move || {
+        read_until(&mut from, &mut wrote, "DONE");
+        (from, wrote)
+    });
     let until = Instant::now() + Duration::from_secs(10);
     let status = loop {
         if let Some(status) = child.try_wait().unwrap() {
@@ -100,9 +95,22 @@ fn ended(how: &str, signal: Option<rustix::process::Signal>) -> (ExitStatus, Str
         std::thread::sleep(Duration::from_millis(10));
     };
     (&tty).write_all(b"DONE").unwrap();
-    let all = reader.join().unwrap();
+    let (open, wrote) = reader.join().unwrap();
+    // While our end is open: Linux hangs a terminal up when that closes, and tells nothing of it any more.
     let again = tcgetattr(&tty).unwrap().local_modes.contains(cooked);
+    drop(open);
+    let all = String::from_utf8_lossy(&wrote).into_owned();
     (status, all, again)
+}
+
+/// Reads what is written to a terminal, from its other end, until `mark` is in it.
+fn read_until(from: &mut File, wrote: &mut Vec<u8>, mark: &str) {
+    let mut buf = [0u8; 4096];
+    while !String::from_utf8_lossy(wrote).contains(mark) {
+        let n = from.read(&mut buf).unwrap();
+        assert!(n > 0, "no {mark}: {:?}", String::from_utf8_lossy(wrote));
+        wrote.extend_from_slice(&buf[..n]);
+    }
 }
 
 /// Off the alternate screen, the cursor shown, pastes unmarked: as `q` leaves it.

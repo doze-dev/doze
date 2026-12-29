@@ -87,6 +87,15 @@ fn now_ms() -> u64 {
 /// # Errors
 /// The terminal could not be put into, or drawn in, the view's mode.
 pub fn run(o: &Options) -> io::Result<()> {
+    let done = opened(o);
+    if let Err(e) = &done {
+        // It may have gone before the view stood.
+        terminal::end_if_gone(e);
+    }
+    done
+}
+
+fn opened(o: &Options) -> io::Result<()> {
     let (tx, rx) = inbox::channel();
     let engine = engine::Engine::start(o, tx.clone());
     // The screen first: a key typed before the terminal is raw is held back by it, and a reader that was there by then

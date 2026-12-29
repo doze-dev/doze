@@ -19,8 +19,9 @@ pub fn raw() -> Option<Raw> {
     terminal::enable_raw_mode().ok().map(|()| Raw(()))
 }
 
-/// This process's terminal's size: columns, then rows.
+/// This process's terminal's size: columns, then rows. `None` when it has none, or has gone: crossterm's own `size` then
+/// starts `tput` twice, each time it is asked, and takes what that makes up.
 #[must_use]
 pub fn size() -> Option<(u16, u16)> {
-    terminal::size().ok()
+    terminal::window_size().ok().map(|w| (w.columns, w.rows))
 }

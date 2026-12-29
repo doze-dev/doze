@@ -127,7 +127,11 @@ impl Host for System {
         run_parts(
             plan,
             |part, script| {
-                eprintln!("  {}", part.asking());
+                // Not `eprintln`: that is a panic on a terminal that has gone.
+                let _ = io::Write::write_all(
+                    &mut io::stderr(),
+                    format!("  {}\n", part.asking()).as_bytes(),
+                );
                 run_as_user(script, part)
             },
             |plan| {

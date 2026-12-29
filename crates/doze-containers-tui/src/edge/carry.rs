@@ -142,7 +142,7 @@ pub(super) fn carry(
             ours::again();
         }
         // The shell's terminal is kept the size of this one.
-        if let Ok(now) = terminal::size()
+        if let Ok(now) = terminal::window_size().map(|w| (w.columns, w.rows))
             && now != size
         {
             size = now;

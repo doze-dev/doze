@@ -280,6 +280,8 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
                 cols,
                 rows,
             },
+            // Nobody reads it, and its code is still waited for.
+            Tick::Unread => return true,
         };
         let _ = conn.try_call(op);
         true
