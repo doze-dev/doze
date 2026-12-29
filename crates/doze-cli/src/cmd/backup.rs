@@ -56,7 +56,9 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Backup) -> Outcome {
     if blocks.all.iter().all(|b| b.parts().next().is_none()) {
         let none = match blocks.unfinished.is_empty() {
             true => "there is no data to copy yet",
-            false => "nothing was copied: no first start is finished yet",
+            false => {
+                "nothing was copied: all the data there is, is of a first start that is not finished"
+            }
         };
         let none = Diagnostic::new(ids::NOTHING_TO_DO, none);
         let left = blocks.left_out();

@@ -65,3 +65,12 @@ fn it_says_the_programs_error_the_way_out_and_who_waits() {
         "{notes}"
     );
 }
+
+#[test]
+fn another_failure_does_not_hide_it() {
+    let d = Diagnostic::new(ids::DAEMON_REFUSED, "web: exited (1)");
+    let d = refused().noted(d);
+    assert_eq!(d.message, "web: exited (1)");
+    let note = "db: the first start of db was not finished: it ended by itself with exit code 3";
+    assert_eq!(d.notes, [note]);
+}

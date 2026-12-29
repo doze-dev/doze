@@ -153,7 +153,7 @@ fn one_up_is_stopped_and_only_once() {
     assert_eq!(fake.ops(), ["container.inspect"]);
 }
 
-/// `doze down --now`: what still runs there is killed, also while it is being stopped or put to sleep. One asleep has no
+/// `doze down --now`: what still runs there is killed, also while it is being stopped. One asleep has no
 /// process, and is only stopped.
 #[test]
 fn one_that_takes_too_long_is_killed() {
@@ -184,6 +184,30 @@ fn one_that_takes_too_long_is_killed() {
     let kill = answer("container.signal", &err("conflict", "not running"));
     let fake = engine(&s, &[first, kill]);
     super::engine::kill_if_up(fake.socket(), NAME).unwrap();
+}
+
+/// `doze down --now` asks the engine for the short stop itself, and goes on although that one is not over.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_told_to_stop_now_has_two_seconds_in_the_engine() {
+    use super::reset_tests::{DB, OURS, always, done, made, ours, planner, start};
+    let s = super::reset_tests::Scratch::new("stopsoon");
+    let p = planner(&s.0, DB);
+    let mut up = made(OURS, "shop-db", &ours());
+    up["ok"]["container"]["phase"] = "running".into();
+    let answers = [
+        always("container.inspect", &up),
+        always("container.stop", &done()),
+    ];
+    let fake = start(&s.0, &answers);
+    fake.hold("container.stop");
+    super::stop_soon(&[p]).await;
+    let stop = fake
+        .seen()
+        .into_iter()
+        .find(|l| l.contains("container.stop"));
+    let stop = stop.expect("the engine was asked before the stack's own stop begins");
+    assert!(stop.contains(r#""grace_secs":2"#), "{stop}");
+    fake.let_go("container.stop");
 }
 
 /// The stop that takes too long keeps its turn (`ends.rs`), and the kill does not wait for it.

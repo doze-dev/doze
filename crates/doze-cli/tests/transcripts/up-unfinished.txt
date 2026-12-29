@@ -1,7 +1,7 @@
 # A container whose first start was not finished is not started, and says every way out. What does not need it starts, what
 # does says why it does not. A person at a terminal is asked: Enter changes nothing, 1 starts it empty, 2 uses it as it is.
 @ project bare
-@ file project/doze.hcl stack = "shop"\ncontainer "db" {\n  image = "postgres:18"\n  port = 5432\n  volume "data" { path = "/var/lib/postgresql" }\n}\ncontainer "files" {\n  image = "minio/minio"\n  port = 9000\n  volume "data" { path = "/data" }\n}\napp "web" { run = "sleep 1" }\napp "api" {\n  run = "sleep 1"\n  needs = [container.db]\n}\napp "front" {\n  run = "sleep 1"\n  needs = [app.api]\n}\n
+@ file project/doze.hcl stack = "shop"\ncontainer "db" {\n  image = "postgres:18"\n  port = 5432\n  volume "data" { path = "/var/lib/postgresql" }\n}\ncontainer "files" {\n  image = "minio/minio"\n  port = 9000\n  volume "data" { path = "/data" }\n}\napp "web" { run = "sleep 1" }\napp "api" {\n  run = "sleep 1"\n  after = [container.db]\n}\napp "front" {\n  run = "sleep 1"\n  after = [app.api]\n}\n
 @ unix
 @ daemon up-unfinished
 @ tty
@@ -11,9 +11,227 @@
 @ types 2
 
 $ doze up
+exit 1
+stdout:
+| ✓ web awake
+stderr:
+| → web waking…
+| → db waking…
+| → files waking…
+| error[DZ0703]: db: the first start of db was not finished: it was stopped before it was ready
+|   its volume shop-db-data is only partly set up, and db would take that for all of it. Nothing was started or deleted
+|   files: the first start of files was not finished: it was stopped before it was ready
+|   `doze reset files` deletes what is there and begins again; `doze backup files` keeps a copy first; `doze up --as-is files` uses it as it is
+|   api was not started: it needs db
+|   front was not started: it needs db
+|   fix: `doze reset db` deletes what is there and begins again; `doze backup db` keeps a copy first; `doze up --as-is db` uses it as it is
+json exit 1
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze up",
+|   "ok": false,
+|   "data": {
+|     "results": [
+|       {
+|         "name": "web",
+|         "state": "awake"
+|       },
+|       {
+|         "error": "the first start of db was not finished: it was stopped before it was ready\nfix: `doze reset db` deletes what is there and begins again; `doze backup db` keeps a copy first; `doze up --as-is db` uses it as it is\nits volume shop-db-data is only partly set up, and db would take that for all of it. Nothing was started or deleted",
+|         "name": "db"
+|       },
+|       {
+|         "error": "the first start of files was not finished: it was stopped before it was ready\nfix: `doze reset files` deletes what is there and begins again; `doze backup files` keeps a copy first; `doze up --as-is files` uses it as it is\nits volume shop-files-data is only partly set up, and files would take that for all of it. Nothing was started or deleted",
+|         "name": "files"
+|       }
+|     ]
+|   },
+|   "error": {
+|     "code": "failed",
+|     "message": "db: the first start of db was not finished: it was stopped before it was ready",
+|     "exit": 1,
+|     "id": "DZ0703",
+|     "notes": [
+|       "its volume shop-db-data is only partly set up, and db would take that for all of it. Nothing was started or deleted",
+|       "files: the first start of files was not finished: it was stopped before it was ready",
+|       "`doze reset files` deletes what is there and begins again; `doze backup files` keeps a copy first; `doze up --as-is files` uses it as it is",
+|       "api was not started: it needs db",
+|       "front was not started: it needs db"
+|     ],
+|     "fix": "`doze reset db` deletes what is there and begins again; `doze backup db` keeps a copy first; `doze up --as-is db` uses it as it is"
+|   }
+| }
+json stderr:
+| → web waking…
+| → db waking…
+| → files waking…
+tty exit 1
+tty stdout:
+| ⟨32m✓⟨0m web awake
+tty stderr:
+| ⟨2m→⟨0m web waking…⟨cr⟩⟨K⟨2m→⟨0m db waking…⟨cr⟩⟨K⟨2m→⟨0m files waking…⟨cr⟩⟨K
+| the first start of db was not finished: it was stopped before it was ready
+|   its volume shop-db-data is only partly set up, and db would take that for all of it. Nothing was started or deleted
+|   1  start it empty: deletes container shop-db, volume shop-db-data
+|   2  use it as it is; doze does not ask again
+| Which? (Enter: neither, and nothing changes) 
+| the first start of files was not finished: it was stopped before it was ready
+|   its volume shop-files-data is only partly set up, and files would take that for all of it. Nothing was started or deleted
+|   1  start it empty: deletes container shop-files, volume shop-files-data
+|   2  use it as it is; doze does not ask again
+| Which? (Enter: neither, and nothing changes) ⟨1;31merror[DZ0703]:⟨0m ⟨1mdb: the first start of db was not finished: it was stopped before it was ready⟨0m
+|   its volume shop-db-data is only partly set up, and db would take that for all of it. Nothing was started or deleted
+|   files: the first start of files was not finished: it was stopped before it was ready
+|   `doze reset files` deletes what is there and begins again; `doze backup files` keeps a copy first; `doze up --as-is files` uses it as it is
+|   api was not started: it needs db
+|   front was not started: it needs db
+|   ⟨2mfix:⟨0m ⟨36m`doze reset db` deletes what is there and begins again; `doze backup db` keeps a copy first; `doze up --as-is db` uses it as it is⟨0m
+tty spawned:
+| __refresh --latest
 
 $ doze up front
+exit 1
+stderr:
+| → db waking…
+| error[DZ0703]: db: the first start of db was not finished: it was stopped before it was ready
+|   its volume shop-db-data is only partly set up, and db would take that for all of it. Nothing was started or deleted
+|   api was not started: it needs db
+|   front was not started: it needs db
+|   fix: `doze reset db` deletes what is there and begins again; `doze backup db` keeps a copy first; `doze up --as-is db` uses it as it is
+json exit 1
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze up",
+|   "ok": false,
+|   "data": {
+|     "results": [
+|       {
+|         "error": "the first start of db was not finished: it was stopped before it was ready\nfix: `doze reset db` deletes what is there and begins again; `doze backup db` keeps a copy first; `doze up --as-is db` uses it as it is\nits volume shop-db-data is only partly set up, and db would take that for all of it. Nothing was started or deleted",
+|         "name": "db"
+|       }
+|     ]
+|   },
+|   "error": {
+|     "code": "failed",
+|     "message": "db: the first start of db was not finished: it was stopped before it was ready",
+|     "exit": 1,
+|     "id": "DZ0703",
+|     "notes": [
+|       "its volume shop-db-data is only partly set up, and db would take that for all of it. Nothing was started or deleted",
+|       "api was not started: it needs db",
+|       "front was not started: it needs db"
+|     ],
+|     "fix": "`doze reset db` deletes what is there and begins again; `doze backup db` keeps a copy first; `doze up --as-is db` uses it as it is"
+|   }
+| }
+json stderr:
+| → db waking…
+tty exit 0
+tty stdout:
+| ⟨32m✓⟨0m db reset — deleted container shop-db, volume shop-db-data; the next wake starts it empty
+| ⟨32m✓⟨0m db awake
+| ⟨32m✓⟨0m api awake
+| ⟨32m✓⟨0m front awake
+| ⟨2m›⟨0m up — supervised in the background. ⟨2mdoze status shows it · doze down stops it⟨0m
+tty stderr:
+| ⟨2m→⟨0m db waking…⟨cr⟩⟨K
+| the first start of db was not finished: it was stopped before it was ready
+|   its volume shop-db-data is only partly set up, and db would take that for all of it. Nothing was started or deleted
+|   1  start it empty: deletes container shop-db, volume shop-db-data
+|   2  use it as it is; doze does not ask again
+| Which? (Enter: neither, and nothing changes) ⟨2m→⟨0m db waking…⟨cr⟩⟨K⟨2m→⟨0m api waking…⟨cr⟩⟨K⟨2m→⟨0m front waking…⟨cr⟩⟨K
 
 $ doze up files
+exit 1
+stderr:
+| → files waking…
+| error[DZ0703]: files: the first start of files was not finished: it was stopped before it was ready
+|   its volume shop-files-data is only partly set up, and files would take that for all of it. Nothing was started or deleted
+|   fix: `doze reset files` deletes what is there and begins again; `doze backup files` keeps a copy first; `doze up --as-is files` uses it as it is
+json exit 1
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze up",
+|   "ok": false,
+|   "data": {
+|     "results": [
+|       {
+|         "error": "the first start of files was not finished: it was stopped before it was ready\nfix: `doze reset files` deletes what is there and begins again; `doze backup files` keeps a copy first; `doze up --as-is files` uses it as it is\nits volume shop-files-data is only partly set up, and files would take that for all of it. Nothing was started or deleted",
+|         "name": "files"
+|       }
+|     ]
+|   },
+|   "error": {
+|     "code": "failed",
+|     "message": "files: the first start of files was not finished: it was stopped before it was ready",
+|     "exit": 1,
+|     "id": "DZ0703",
+|     "notes": [
+|       "its volume shop-files-data is only partly set up, and files would take that for all of it. Nothing was started or deleted"
+|     ],
+|     "fix": "`doze reset files` deletes what is there and begins again; `doze backup files` keeps a copy first; `doze up --as-is files` uses it as it is"
+|   }
+| }
+json stderr:
+| → files waking…
+tty exit 0
+tty stdout:
+| ⟨32m✓⟨0m files awake
+| ⟨2m›⟨0m up — supervised in the background. ⟨2mdoze status shows it · doze down stops it⟨0m
+tty stderr:
+| ⟨2m→⟨0m files waking…⟨cr⟩⟨K
+| the first start of files was not finished: it was stopped before it was ready
+|   its volume shop-files-data is only partly set up, and files would take that for all of it. Nothing was started or deleted
+|   1  start it empty: deletes container shop-files, volume shop-files-data
+|   2  use it as it is; doze does not ask again
+| Which? (Enter: neither, and nothing changes) ⟨2m→⟨0m files waking…⟨cr⟩⟨K
 
 $ doze up --as-is db front
+exit 0
+stdout:
+| ✓ db awake
+| ✓ api awake
+| ✓ front awake
+| › up — supervised in the background. doze status shows it · doze down stops it
+stderr:
+| → db waking…
+| → api waking…
+| → front waking…
+json exit 0
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze up",
+|   "ok": true,
+|   "data": {
+|     "results": [
+|       {
+|         "name": "db",
+|         "state": "awake"
+|       },
+|       {
+|         "name": "api",
+|         "state": "awake"
+|       },
+|       {
+|         "name": "front",
+|         "state": "awake"
+|       }
+|     ]
+|   }
+| }
+json stderr:
+| → db waking…
+| → api waking…
+| → front waking…
+tty exit 0
+tty stdout:
+| ⟨32m✓⟨0m db awake
+| ⟨32m✓⟨0m api awake
+| ⟨32m✓⟨0m front awake
+| ⟨2m›⟨0m up — supervised in the background. ⟨2mdoze status shows it · doze down stops it⟨0m
+tty stderr:
+| ⟨2m→⟨0m db waking…⟨cr⟩⟨K⟨2m→⟨0m api waking…⟨cr⟩⟨K⟨2m→⟨0m front waking…⟨cr⟩⟨K

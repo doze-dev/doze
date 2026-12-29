@@ -308,6 +308,14 @@ pub fn look(socket: &Path, name: &str) -> Result<super::truth::Heard, String> {
 /// going): a stop of a sleeper ends nothing, it only says it is stopped and lets its ports go, so no connection to
 /// them wakes it behind the stack's back. One stopped or gone is left.
 pub fn stop_if_up(socket: &Path, name: &str) -> Result<(), String> {
+    stop_within(socket, name, None)
+}
+
+/// [`stop_if_up`], killed `grace_secs` after it was asked to end instead of after its own stop time.
+///
+/// # Errors
+/// As [`stop_if_up`].
+pub fn stop_within(socket: &Path, name: &str, grace_secs: Option<u32>) -> Result<(), String> {
     let mut c = connect(socket)?;
     match inspect(&mut c, name)? {
         Some(v) if !matches!(v.phase, ContainerPhase::Created | ContainerPhase::Exited) => {}
@@ -315,7 +323,7 @@ pub fn stop_if_up(socket: &Path, name: &str) -> Result<(), String> {
     }
     match c.call(Op::ContainerStop {
         container: name.to_owned(),
-        grace_secs: None,
+        grace_secs,
     }) {
         Ok(_) => Ok(()),
         Err(f) if matches!(f.code, ErrorCode::Unchanged | ErrorCode::NotFound) => Ok(()),
@@ -323,7 +331,8 @@ pub fn stop_if_up(socket: &Path, name: &str) -> Result<(), String> {
     }
 }
 
-/// Kills what runs in the container `name`, also while it is being stopped or put to sleep.
+/// Kills what runs in the container `name`, also while it is being stopped. Not while it is being put to sleep: its
+/// record says asleep from the first moment, and the engine kills none that sleeps.
 ///
 /// # Errors
 /// The engine does not say that it did.

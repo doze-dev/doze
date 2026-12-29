@@ -121,10 +121,13 @@ its group with `setsid` escapes this.
 
 `doze down` stops blocks before what they need, so an app can write its last to the database. It says what it still
 waits for, and it is safe to run twice: a second one only waits. Only `doze down --now` cuts the time short, to two
-seconds each, and says what that may cost. A container has its own stop time in the engine, so one that still runs after
-those two seconds is killed there too (`settle::cut_short`). It always ends. A daemon that is not gone after 15 seconds is killed, but only
-the process that is proven to hold the project's daemon lock at that moment (`state_folder::kill`), and what it left is
-stopped as [below](#when-the-daemon-was-killed), still with two seconds each. It waits five seconds for another `doze up`
+seconds each, and says what that may cost. A container has its own stop time in the engine, so its daemon asks there for a
+stop of two seconds before anything else (`settle::stop_soon`), and kills there what still runs after that
+(`settle::cut_short`). A container that is being put to sleep already, by a `doze down` or a `doze sleep` before it, is
+the exception: the engine cuts no sleep short, so it goes on there for its own stop time. It always ends. A daemon that
+is not gone after 15 seconds is killed, but only the process that is proven to hold the project's daemon lock at that
+moment (`state_folder::kill`), and what it left is stopped as [below](#when-the-daemon-was-killed), still with two
+seconds each. It waits five seconds for another `doze up`
 or `doze down` that has the project's lock, and then goes on without it. It
 needs nothing of the project's folder: one that does not answer within five seconds, or is gone, is found by its name in
 what doze wrote down (`cmd/folder_away.rs`), and its containers are then not looked at. A `doze.hcl` that no longer loads does not keep the project from stopping.

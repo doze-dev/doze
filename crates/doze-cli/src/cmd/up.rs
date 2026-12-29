@@ -506,7 +506,7 @@ fn boot(
     };
     let under = (stack, &ask, Some(&mut lock));
     let mut done = verbs::timed_under(ctx, mode, under, Verb::Up, closure, &label)?;
-    done.problem = done.problem.map(|d| unless_stopped(d, &lock));
+    said_if_stopped(&mut done, &lock);
     if ctx.interactive()
         && !mode.json
         && let View::Verbs(r) = &mut done.view
@@ -521,7 +521,7 @@ fn boot(
         lock = BootLock::of(stack, stack::lock(ctx, stack)?);
         let under = (stack, &ask, Some(&mut lock));
         done = verbs::timed_under(ctx, mode, under, Verb::Up, &again, &label)?;
-        done.problem = done.problem.map(|d| unless_stopped(d, &lock));
+        said_if_stopped(&mut done, &lock);
     }
     let (View::Verbs(r), None) = (&done.view, &done.problem) else {
         return Ok(done);
@@ -544,6 +544,14 @@ fn boot(
     drop(lock); // following the logs holds nothing: a `down` from another terminal stops the stack
     follow(ctx, mode, &ask, &processes(cfg, closure));
     Ok(done)
+}
+
+/// What went wrong may be that somebody stopped the stack. A first start that was not finished never is that.
+fn said_if_stopped(done: &mut Done, lock: &BootLock) {
+    let refused = matches!(&done.view, View::Verbs(r) if !r.refused.is_empty());
+    if !refused {
+        done.problem = done.problem.take().map(|d| unless_stopped(d, lock));
+    }
 }
 
 /// `d`, or that somebody stopped the stack meanwhile. That shows as a connection that is cut, or, a moment before, as a

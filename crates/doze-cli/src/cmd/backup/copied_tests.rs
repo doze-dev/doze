@@ -205,7 +205,7 @@ fn a_first_start_that_is_not_finished_is_left_out_of_a_whole_copy_and_said() {
         let (all, out) = super::super::blocks::finished(vec![b, other]);
         let case = format!("{sets_up} {unfinished:?} {refused:?}");
         assert_eq!(all.len(), if left.is_some() { 1 } else { 2 }, "{case}");
-        assert_eq!(out.first().is_some(), left.is_some(), "{case}");
+        assert_eq!(!out.is_empty(), left.is_some(), "{case}");
         if let (Some(l), Some(words)) = (out.first(), left) {
             assert_eq!(l.block, "db");
             assert!(l.why.contains(words), "{case}: {}", l.why);

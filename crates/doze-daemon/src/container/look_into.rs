@@ -21,6 +21,9 @@ const LOOKS_WITHIN: Duration = Duration::from_secs(60);
 /// How many of the last lines of a program that failed are kept.
 const LINES: usize = 3;
 
+/// Whether something was written into each of these volumes of the container, in their order.
+type Written = fn(&Engine, &str, &[At]) -> Result<Vec<bool>, String>;
+
 /// What the engine is asked; a test answers in its place.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Eyes {
@@ -28,8 +31,7 @@ pub(super) struct Eyes {
     pub(super) declares: fn(&Engine, &[String]) -> Result<Vec<String>, String>,
     /// Whether the image of this container, which never started, has something at this path.
     pub(super) has: fn(&Engine, &str, &str) -> bool,
-    /// Whether something was written into each of these volumes of the container.
-    pub(super) written: fn(&Engine, &str, &[At]) -> Result<Vec<bool>, String>,
+    pub(super) written: Written,
     pub(super) said: fn(&Engine, &str) -> Vec<String>,
 }
 
@@ -138,7 +140,7 @@ impl ContainerPlanner {
         };
         let mounts = self.mounts(Some(it));
         let its = |m: &&Mark| place(&mounts, &m.volume).is_some_and(|at| lies_at(&at, &own));
-        let sets_up = volumes.iter().any(|m| its(m)) && (self.eyes.has)(&engine, &it.id, SCRIPTS);
+        let sets_up = volumes.iter().any(&its) && (self.eyes.has)(&engine, &it.id, SCRIPTS);
         let of = |m: &&Mark| match (its(m), sets_up) {
             (false, _) => Keeps::Elsewhere,
             (true, false) => Keeps::Own,

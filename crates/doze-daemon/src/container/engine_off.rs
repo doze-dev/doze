@@ -159,3 +159,11 @@ pub fn kill_if_up(_socket: &Path, _name: &str) -> Result<(), String> {
 pub fn stop_if_up(_socket: &Path, _name: &str) -> Result<(), String> {
     Ok(())
 }
+
+/// As above.
+///
+/// # Errors
+/// None.
+pub fn stop_within(_socket: &Path, _name: &str, _grace_secs: Option<u32>) -> Result<(), String> {
+    Ok(())
+}

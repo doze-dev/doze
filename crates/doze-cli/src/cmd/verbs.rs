@@ -121,15 +121,8 @@ pub(crate) fn timed_under(
     // `up` says each boot as it goes (Go `bootOne`); the others say only the result.
     let log = (verb == Verb::Up).then(|| (stack.run_dir().log_file(), ctx.term.stderr));
     for (at, name) in targets.iter().enumerate() {
-        if !r.refused.is_empty() {
-            let all = stack_is.get_or_insert_with(|| {
-                let snap = ask.conn.snapshot();
-                snap.map(|s| s.instances).unwrap_or_default()
-            });
-            if let Some(on) = r.refused.needed_by(name, all) {
-                r.refused.waits.push((name.clone(), on));
-                continue;
-            }
+        if r.refused.keeps(name, ask, &mut stack_is) {
+            continue;
         }
         let start = Instant::now();
         let asked = match &log {
@@ -168,9 +161,10 @@ pub(crate) fn timed_under(
                 Some(rest) => d.note(rest),
                 None => d,
             };
+            let problem = Some(r.refused.noted(d));
             return Ok(Done {
                 view: View::Verbs(r),
-                problem: Some(d),
+                problem,
             });
         }
         let took = ready.of(name, start.elapsed());

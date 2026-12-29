@@ -157,7 +157,7 @@ pub use namesake::Holder;
 pub(crate) use request::volume_of;
 pub use request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, TRUST_LABEL, Want, name_of};
 pub(crate) use reset::AT_WORK;
-pub use settle::{cut_short, keep_off_stopped, stop_all_left};
+pub use settle::{cut_short, keep_off_stopped, stop_all_left, stop_soon};
 pub use truth::{Asked, Seen};
 #[cfg(unix)]
 pub use truth_run::{after_verb, align, follow as follow_engine};

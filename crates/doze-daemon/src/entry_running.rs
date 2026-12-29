@@ -76,6 +76,9 @@ pub(super) async fn shut_down(
     mut stop: doze_os::signal::Stop,
     told: &crate::stopping::Stopping,
 ) {
+    if told.is_told_now() {
+        crate::container::stop_soon(&containers.now()).await;
+    }
     let shutdown = engine.shutdown();
     tokio::pin!(shutdown);
     let mut hurried = false;

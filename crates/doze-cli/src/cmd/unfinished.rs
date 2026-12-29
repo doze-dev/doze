@@ -50,6 +50,36 @@ impl Refused {
         None
     }
 
+    /// Whether `name` is not tried, for it needs one of these. `stack`: what is declared, once it is asked for.
+    pub(crate) fn keeps(
+        &mut self,
+        name: &str,
+        ask: &Asker,
+        stack: &mut Option<Vec<InstanceView>>,
+    ) -> bool {
+        if self.is_empty() {
+            return false;
+        }
+        let all = stack.get_or_insert_with(|| {
+            let snap = ask.conn.snapshot();
+            snap.map(|s| s.instances).unwrap_or_default()
+        });
+        let on = self.needed_by(name, all);
+        self.waits
+            .extend(on.iter().map(|on| (name.to_owned(), on.clone())));
+        on.is_some()
+    }
+
+    /// `d`, why something else did not start, with these.
+    pub(crate) fn noted(&self, d: Diagnostic) -> Diagnostic {
+        let first = |why: &str| why.lines().next().unwrap_or_default().to_owned();
+        let each = self
+            .blocks
+            .iter()
+            .map(|(name, why)| format!("{name}: {}", first(why)));
+        each.fold(d, Diagnostic::note)
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.blocks.is_empty()
     }
