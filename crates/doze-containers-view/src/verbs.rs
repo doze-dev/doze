@@ -262,6 +262,33 @@ pub fn ignores_ctrl_c(name: &str) -> Line {
     ))
 }
 
+/// In a session, or under `run`, when the engine did not answer after Ctrl-C.
+#[must_use]
+pub fn no_answer_leave() -> Line {
+    Line::of("the containers engine does not answer. Press Ctrl-C again to leave this session")
+}
+
+/// A session a person left because the engine did not answer.
+#[must_use]
+pub fn no_answer_left(name: &str, inv: &Invocation) -> Problem {
+    Problem::new(
+        codes::ENGINE_DOWN,
+        "the containers engine does not answer, so its session was left",
+    )
+    .note(format!("what ran in {name} may still run"))
+    .fix(inv.cmd("doctor"))
+}
+
+/// A command the engine neither ran nor said why.
+#[must_use]
+pub fn no_reason(name: &str, inv: &Invocation) -> Problem {
+    Problem::new(
+        codes::ENGINE_MACHINE,
+        format!("the engine did not say how the command in {name} ended"),
+    )
+    .fix(inv.cmd("doctor"))
+}
+
 /// `web still runs. End it: dzc stop web`: a run that ended before its container did.
 #[must_use]
 pub fn still_runs(name: &str, inv: &Invocation) -> Line {

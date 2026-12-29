@@ -34,7 +34,15 @@ pub(crate) fn wake(x: &mut Run<'_, '_>) -> Outcome {
         return Ok(Done::ok(e));
     }
     let usually = before.wakes_in_ms;
-    let (answer, took) = super::wait::said(x, true, usually, move || conn.call(Op::EngineWake))?;
+    let (answer, took) = super::wait::said(
+        x,
+        super::wait::Wait {
+            to: "to wake",
+            wakes: true,
+            usually,
+        },
+        move || conn.call(Op::EngineWake),
+    )?;
     let answer = answer?;
     let mut e = Engine::status(engine_of(answer, "engine.wake")?, x.now_ms(), *x.inv);
     e.did = Some(Did::Woke);

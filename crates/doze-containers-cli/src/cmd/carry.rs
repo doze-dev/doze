@@ -6,8 +6,9 @@
 //! `-o json` writes each line as a `LogLine` document (NDJSON) in place of the bytes; `-q` writes nothing.
 
 use super::Run;
+use super::way_out::{Answers, Way, WayOut, ctrl_c};
 use crate::out::{SCHEMA, text};
-use doze_containers_view::Line;
+use doze_containers_view::{Line, verbs};
 use doze_os::local::LocalStream;
 use std::io::{self, Read, Write};
 use std::sync::mpsc;
@@ -19,7 +20,6 @@ const TICK: Duration = Duration::from_millis(100);
 const FIRST: usize = 512;
 
 /// What carrying a stream needs to know.
-#[derive(Debug, Clone, Copy)]
 pub(crate) struct How {
     /// The container's (or the command's) terminal: bytes as they are, no frames.
     pub tty: bool,
@@ -28,6 +28,8 @@ pub(crate) struct How {
     /// Only its output matters (`logs -f`), so it ends when the reader goes, before there is more to write. What a
     /// command does (`run`, `exec`) goes on until its output has nowhere to go.
     pub reads: bool,
+    /// With keys that go to the container: whether the engine still answers for the session ([`super::way_out`]).
+    pub answers: Option<Answers>,
 }
 
 /// The exit code of a run whose reader went away before it ended: a program's that a closed pipe ended (128 + SIGPIPE),
@@ -41,6 +43,8 @@ pub(crate) enum Over {
     Ended,
     /// The person left it, by Ctrl-C.
     Left,
+    /// The person left it, by Ctrl-C, once the engine did not answer.
+    Unanswered,
     /// Nobody reads this run's output any more: the container or its command may still run.
     ReaderGone,
 }
@@ -191,15 +195,20 @@ fn show(
         .try_for_each(|(which, body)| write(x, lines, which, &body))
 }
 
-/// Standard input to `stream` on a thread of its own, until it ends (then the stream's input is closed).
-fn pump(x: &Run<'_, '_>, stream: &LocalStream) {
+/// Standard input to `stream` on a thread of its own, until it ends (then the stream's input is closed); `pressed` is told
+/// of each Ctrl-C in it.
+fn pump(x: &Run<'_, '_>, stream: &LocalStream, pressed: mpsc::Sender<()>) {
     let (Some(mut input), Ok(mut to)) = (x.io.host.stdin(), stream.try_clone()) else {
         return;
     };
     std::thread::spawn(move || {
         let mut chunk = [0u8; 8192];
         while let Ok(n) = input.read(&mut chunk) {
-            if n == 0 || to.write_all(chunk.get(..n).unwrap_or_default()).is_err() {
+            let typed = chunk.get(..n).unwrap_or_default();
+            if ctrl_c(typed) {
+                let _ = pressed.send(());
+            }
+            if n == 0 || to.write_all(typed).is_err() {
                 break;
             }
         }
@@ -219,6 +228,22 @@ fn go_on(x: &mut Run<'_, '_>, next: Next) -> bool {
     !matches!(next, Next::Leave)
 }
 
+/// Looks for the way out of a session; whether to go on.
+fn stays(x: &mut Run<'_, '_>, way_out: &mut Option<WayOut>, wrote: bool) -> bool {
+    let size = x.io.host.terminal_size();
+    match way_out.as_mut().map(|w| w.look(wrote, size)) {
+        Some(Way::Leave) => return false,
+        Some(Way::Tell) => {
+            let said = x.mode.err().block(&[verbs::no_answer_leave()]);
+            // In raw mode a new line does not go back to the first column by itself.
+            let _ = write!(x.io.err, "\r\n{}", said.replace('\n', "\r\n"));
+            let _ = x.io.err.flush();
+        }
+        Some(Way::Go) | None => {}
+    }
+    true
+}
+
 /// Carries `stream` until it ends; `tick` is told of Ctrl-C (when `watch` takes it over), of a new terminal size and of
 /// time that goes by, and says whether to go on.
 pub(crate) fn carry(
@@ -235,9 +260,14 @@ pub(crate) fn carry(
     } else {
         None
     };
+    let (pressed, presses) = mpsc::channel();
     if how.stdin {
-        pump(x, &stream);
+        pump(x, &stream, pressed);
     }
+    let mut way_out = how
+        .answers
+        .filter(|_| keys)
+        .map(|a| WayOut::new(presses, a));
     let (tx, rx) = mpsc::channel::<Vec<u8>>();
     let mut from = stream;
     std::thread::spawn(move || {
@@ -257,8 +287,10 @@ pub(crate) fn carry(
     let mut lines = x.mode.v2.then(Lines::default);
     let (mut size, mut over) = (None, Over::Ended);
     loop {
+        let mut wrote = false;
         match rx.recv_timeout(TICK) {
             Ok(bytes) => {
+                wrote = true;
                 if first.len() < FIRST {
                     first.extend_from_slice(&bytes);
                 }
@@ -274,6 +306,10 @@ pub(crate) fn carry(
                 }
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+        if !stays(x, &mut way_out, wrote) {
+            over = Over::Unanswered;
+            break;
         }
         let pressed = interrupted.as_ref().is_some_and(|pressed| pressed());
         let next = tick(match pressed {

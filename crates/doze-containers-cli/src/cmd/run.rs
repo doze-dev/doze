@@ -7,16 +7,16 @@ use super::Run;
 use super::carry::{self, How, Next, Over, READER_GONE, Tick};
 use super::stream::{exited, not_started};
 use super::verbs::{find, pull_image};
-use super::wait::{self, NOTICEABLE, millis};
+use super::wait::{self, Heard, NOTICEABLE, millis};
 use crate::args::RunArgs;
 use crate::out::{Done, Outcome, Render, short_id};
 use crate::paint::Paint;
 use crate::place::{self, Conn, Place};
 use crate::render::verbs::{Acted, Verbed};
-use doze_containers_client::ErrorCode;
 use doze_containers_client::control::{
     Answer, ContainerPhase, Create, EngineView, EventKind, Op, Sleep, VmPhase,
 };
+use doze_containers_client::{ErrorCode, StreamTicket};
 use doze_containers_view::Container;
 use doze_containers_view::card;
 use doze_containers_view::container;
@@ -26,6 +26,7 @@ use doze_containers_view::problem::{Problem, codes};
 use doze_containers_view::verbs::{self, Did};
 use doze_containers_view::{Invocation, Line};
 use serde_json::Value;
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 /// How long a run with a terminal looks for its container to end after its output did, before it is taken as
@@ -109,8 +110,14 @@ fn create(
             auto_remove: a.rm,
         }))
     };
+    let to = format!("to make a container of {}", a.image());
+    let quick = wait::Wait {
+        to: &to,
+        wakes: false,
+        usually: None,
+    };
     let mut pulled = false;
-    let made = match conn.try_call(make()) {
+    let made = match wait::said(x, quick, || conn.try_call(make()))?.0 {
         Err(f) if f.code == ErrorCode::NotFound => {
             if !x.mode.quiet && !x.mode.v2 {
                 let line = verbs::pulling_first(a.image());
@@ -118,7 +125,7 @@ fn create(
             }
             pull_image(x, conn, a.image(), None)?;
             pulled = true;
-            conn.try_call(make())
+            wait::said(x, quick, || conn.try_call(make()))?.0
         }
         other => other,
     };
@@ -128,20 +135,29 @@ fn create(
     }
 }
 
-/// Starts `id`, saying the wait; the container as it started, and how long that took when it was worth saying.
+/// Starts `made`, saying the wait; the container as it started, and how long that took when it was worth saying.
 fn start(
     x: &mut Run<'_, '_>,
     place: &Place,
-    id: &str,
+    made: &Container,
     vm: VmPhase,
     usually: Option<u64>,
 ) -> Result<(Container, Option<u64>), Problem> {
     let mut conn = Conn::open(x, place)?;
     let op = Op::ContainerStart {
-        container: id.to_owned(),
+        container: made.id.clone(),
     };
     let wakes = vm != VmPhase::Awake;
-    let (answer, took) = wait::said(x, wakes, usually, move || conn.try_call(op))?;
+    let to = format!("to start {}", made.name);
+    let (answer, took) = wait::said(
+        x,
+        wait::Wait {
+            to: &to,
+            wakes,
+            usually,
+        },
+        move || conn.try_call(op),
+    )?;
     let view = match answer {
         Ok(Answer::Container(c)) => *c,
         Ok(_) => return Err(problem::unexpected("container.start")),
@@ -219,11 +235,10 @@ fn detached(
     engine: &EngineView,
 ) -> Outcome {
     let begun = x.now_ms();
-    let (view, took_ms) =
-        start(x, place, &made.id, engine.vm, engine.wakes_in_ms).map_err(|p| {
-            let others = conn.containers().unwrap_or_default();
-            said(p, made, &others, false, x.inv)
-        })?;
+    let (view, took_ms) = start(x, place, made, engine.vm, engine.wakes_in_ms).map_err(|p| {
+        let others = conn.containers().unwrap_or_default();
+        said(p, made, &others, false, x.inv)
+    })?;
     let styled = x.mode.color_out && x.mode.columns.is_some();
     let steps = if styled {
         steps(&view, pulled, x.now_ms().saturating_sub(begun))
@@ -280,7 +295,7 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
         .0
         .open(&ticket)
         .map_err(|e| verbs::stream_failed(&e.to_string()))?;
-    if let Err(p) = start(x, &place, &made.id, engine.vm, engine.wakes_in_ms) {
+    if let Err(p) = start(x, &place, &made, engine.vm, engine.wakes_in_ms) {
         if a.rm {
             let _ = conn.try_call(Op::ContainerRemove {
                 container: made.id.clone(),
@@ -291,10 +306,12 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
         let others = conn.containers().unwrap_or_default();
         return Err(said(p, &made, &others, a.rm, x.inv));
     }
+    let session = StreamTicket(made.id.clone());
     let how = How {
         tty: a.tty,
         stdin: a.interactive,
         reads: false,
+        answers: Some(super::stream::answers(x, &place, session)),
     };
     let id = made.id.clone();
     let (name, mut pressed, mut told) = (made.name.clone(), None::<Instant>, false);
@@ -304,10 +321,15 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
             Tick::Interrupted if pressed.is_some() => return Next::Leave,
             Tick::Interrupted => {
                 pressed = Some(Instant::now());
-                Op::ContainerSignal {
+                let told_it = conn.tell(Op::ContainerSignal {
                     container: id.clone(),
                     signal: "SIGINT".into(),
+                });
+                if told_it {
+                    return Next::Go;
                 }
+                told = true;
+                return Next::Say(verbs::no_answer_leave());
             }
             Tick::Passing => {
                 let ignored = pressed.is_some_and(|at| at.elapsed() >= IGNORED);
@@ -318,16 +340,18 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
                 return Next::Say(verbs::ignores_ctrl_c(&name));
             }
             Tick::Resized(cols, rows) => Op::StreamResize {
-                stream: doze_containers_client::StreamTicket(id.clone()),
+                stream: StreamTicket(id.clone()),
                 cols,
                 rows,
             },
         };
-        let _ = conn.try_call(op);
+        conn.tell(op);
         Next::Go
     });
     match carried.over {
         Over::ReaderGone => Ok(left(x, &mut conn, &made, READER_GONE)),
+        Over::Unanswered => Err(verbs::no_answer_left(&made.name, x.inv)),
+        Over::Left if conn.0.is_lost() => Err(verbs::no_answer_left(&made.name, x.inv)),
         Over::Left => Ok(left(x, &mut conn, &made, codes::INTERRUPTED.exit)),
         Over::Ended => ended(x, &place, &made, a.tty),
     }
@@ -366,17 +390,35 @@ fn ended(x: &mut Run<'_, '_>, place: &Place, made: &Container, tty: bool) -> Out
             Ok(_) | Err(_) => break,
         }
     }
-    let mut code = None;
-    let id = made.id.clone();
-    conn.events(Some(0), |e| match e.kind {
-        EventKind::Container(c) if c.id == id && c.phase == ContainerPhase::Exited => {
-            code = c.exit_code;
-            false
+    let to = format!("to say how {} ended", made.name);
+    let ends = end_of(conn, made.id.clone());
+    match wait::heard(x, &to, &ends, None) {
+        Heard::Said(code) => Ok(exited(code?)),
+        Heard::Nothing => Ok(exited(0)),
+        Heard::Pressed => {
+            let line = verbs::still_runs(&made.name, x.inv);
+            let _ = write!(x.io.err, "{}", x.mode.err().block(&[line]));
+            Ok(exited(i32::from(codes::INTERRUPTED.exit)))
         }
-        EventKind::ContainerRemoved { id: gone } if gone == id => false,
-        _ => true,
-    })?;
-    Ok(exited(code.unwrap_or(0)))
+    }
+}
+
+/// The code the container `id` ends with, once the engine's events say it; heard on a thread of its own.
+fn end_of(mut conn: Conn, id: String) -> mpsc::Receiver<Result<i32, Problem>> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut code = None;
+        let heard = conn.events(Some(0), |e| match e.kind {
+            EventKind::Container(c) if c.id == id && c.phase == ContainerPhase::Exited => {
+                code = c.exit_code;
+                false
+            }
+            EventKind::ContainerRemoved { id: gone } if gone == id => false,
+            _ => true,
+        });
+        let _ = tx.send(heard.map(|()| code.unwrap_or(0)));
+    });
+    rx
 }
 
 #[cfg(test)]

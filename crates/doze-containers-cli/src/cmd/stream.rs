@@ -5,11 +5,13 @@
 use super::Run;
 use super::carry::{self, How, Next, Over, READER_GONE, Tick};
 use super::verbs::find;
+use super::wait::{self, Heard};
+use super::way_out::Answers;
 use crate::args::{ExecArgs, Logs};
 use crate::out::{Done, Outcome, View};
 use crate::place::{self, Conn, Place};
-use doze_containers_client::StreamTicket;
 use doze_containers_client::control::{Answer, ContainerPhase, EventKind, Exec, Op, VmPhase};
+use doze_containers_client::{Client, StreamTicket};
 use doze_containers_view::problem::{self, Code, Problem, codes};
 use doze_containers_view::{shell, verbs};
 use std::sync::mpsc;
@@ -17,6 +19,9 @@ use std::time::Duration;
 
 /// How long `exec` waits, after its output ends, to hear how the command ended.
 const EXIT_WAIT: Duration = Duration::from_secs(10);
+
+/// The same once the engine said that the command did not start: only a program that writes those very words is heard.
+const REFUSED_WAIT: Duration = Duration::from_millis(200);
 
 /// What an ended stream leaves: the process's own code.
 pub(crate) fn exited(code: i32) -> Done {
@@ -75,6 +80,7 @@ pub(crate) fn logs(x: &mut Run<'_, '_>, l: &Logs) -> Outcome {
         tty: c.request.tty,
         stdin: false,
         reads: true,
+        answers: None,
     };
     // Ctrl-C ends a follow, its last line written.
     let carried = carry::carry(x, stream, how, l.follow, &mut |tick| match tick {
@@ -83,12 +89,17 @@ pub(crate) fn logs(x: &mut Run<'_, '_>, l: &Logs) -> Outcome {
     });
     Ok(exited(match carried.over {
         Over::ReaderGone => i32::from(READER_GONE),
-        Over::Ended | Over::Left => 0,
+        Over::Ended | Over::Left | Over::Unanswered => 0,
     }))
 }
 
 /// The code `ticket`'s command ended with, from the engine's events (those it still holds, then what comes).
-fn exec_code(place: &Place, x: &Run<'_, '_>, ticket: StreamTicket) -> Option<i32> {
+fn exec_code(
+    x: &mut Run<'_, '_>,
+    place: &Place,
+    ticket: StreamTicket,
+    limit: Duration,
+) -> Option<i32> {
     let mut conn = Conn::open(x, place).ok()?;
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
@@ -102,7 +113,11 @@ fn exec_code(place: &Place, x: &Run<'_, '_>, ticket: StreamTicket) -> Option<i32
             _ => true,
         });
     });
-    rx.recv_timeout(EXIT_WAIT).ok()
+    match wait::heard(x, "to say how the command ended", &rx, Some(limit)) {
+        Heard::Said(code) => Some(code),
+        Heard::Pressed => Some(i32::from(codes::INTERRUPTED.exit)),
+        Heard::Nothing => None,
+    }
 }
 
 /// `exec [-it] NAME CMD…`: exits with the command's code.
@@ -124,9 +139,32 @@ pub(crate) fn exec(x: &mut Run<'_, '_>, e: &ExecArgs) -> Outcome {
         tty: e.tty,
         stdin: e.interactive,
         reads: false,
+        answers: Some(answers(x, &place, opened.1.clone())),
     };
-    let code = carry_to_end(x, &place, opened, how)?;
+    let code = carry_to_end(x, &place, (opened, &e.container), how)?;
     Ok(exited(i32::from(code)))
+}
+
+/// How long an engine has to answer for a session with a terminal.
+const ANSWERS_IN: Duration = Duration::from_secs(3);
+
+/// Whether the engine answers for `session`, asked as this terminal's size is told ([`super::way_out`]).
+pub(super) fn answers(x: &Run<'_, '_>, place: &Place, session: StreamTicket) -> Answers {
+    let (socket, version) = (place.socket(), x.io.version.to_owned());
+    std::sync::Arc::new(move |size| {
+        let Ok(mut client) = Client::connect_within(&socket, "cli", &version, ANSWERS_IN) else {
+            return false;
+        };
+        let Some((cols, rows)) = size else {
+            return true;
+        };
+        let _ = client.call(Op::StreamResize {
+            stream: session.clone(),
+            cols,
+            rows,
+        });
+        !client.is_lost()
+    })
 }
 
 /// Whether `-it` can be done here: with `-t` the input is a person's keys, so it is a terminal or none.
@@ -162,10 +200,19 @@ pub(super) fn begin(
     let id = c.id.clone();
     let op = Op::ContainerExec(Box::new(make(id.clone())));
     let wakes = c.phase == ContainerPhase::Asleep || engine.vm != VmPhase::Awake;
-    let (answer, _) = super::wait::said(x, wakes, engine.wakes_in_ms, move || {
-        let a = conn.try_call(op);
-        (conn, a)
-    })?;
+    let to = format!("to run a command in {}", c.name);
+    let (answer, _) = wait::said(
+        x,
+        wait::Wait {
+            to: &to,
+            wakes,
+            usually: engine.wakes_in_ms,
+        },
+        move || {
+            let a = conn.try_call(op);
+            (conn, a)
+        },
+    )?;
     let (mut conn, answer) = answer;
     match answer {
         Ok(a) => Ok((conn, ticket(a, "container.exec")?)),
@@ -178,14 +225,14 @@ pub(super) fn begin(
 pub(super) fn carry_to_end(
     x: &mut Run<'_, '_>,
     place: &Place,
-    (mut conn, t): (Conn, StreamTicket),
+    ((mut conn, t), name): ((Conn, StreamTicket), &str),
     how: How,
 ) -> Result<u8, Problem> {
     let stream = conn
         .0
         .open(&t)
         .map_err(|err| verbs::stream_failed(&err.to_string()))?;
-    let resize = t.clone();
+    let (resize, tty) = (t.clone(), how.tty);
     let carried = carry::carry(x, stream, how, false, &mut |tick| {
         if let Tick::Resized(cols, rows) = tick {
             let op = Op::StreamResize {
@@ -193,17 +240,29 @@ pub(super) fn carry_to_end(
                 cols,
                 rows,
             };
-            let _ = conn.try_call(op);
+            conn.tell(op);
         }
         Next::Go
     });
-    if carried.over == Over::ReaderGone {
-        return Ok(READER_GONE);
+    match carried.over {
+        Over::ReaderGone => return Ok(READER_GONE),
+        Over::Unanswered => return Err(verbs::no_answer_left(name, x.inv)),
+        Over::Ended | Over::Left => {}
     }
     let not_run = String::from_utf8_lossy(&carried.first);
-    Ok(match exec_code(place, x, t) {
+    // The engine says why a program did not start in place of its output, and then nothing of how it ended.
+    let refused = shell::not_started(&not_run) || (!tty && carried.first.first() > Some(&2));
+    let limit = if refused { REFUSED_WAIT } else { EXIT_WAIT };
+    Ok(match exec_code(x, place, t, limit) {
         Some(code) => code_of(code),
         None if shell::is_missing(&not_run) => 127,
+        None if !refused => {
+            let p = verbs::no_reason(name, x.inv);
+            return Err(Problem {
+                code: Code::of(p.code.id, 126, p.code.kind),
+                ..p
+            });
+        }
         None => 126,
     })
 }

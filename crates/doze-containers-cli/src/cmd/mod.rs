@@ -53,6 +53,7 @@ mod volumes;
 mod volumes_of;
 mod wait;
 mod warm;
+mod way_out;
 
 pub(crate) use install_plan::quote;
 

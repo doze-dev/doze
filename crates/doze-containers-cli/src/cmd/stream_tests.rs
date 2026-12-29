@@ -144,3 +144,39 @@ fn ctrl_c_twice_leaves_a_program_that_ignores_it_and_names_it() {
     assert_eq!(s.asked("container.signal").len(), 1, "told once");
     assert!(s.asked("container.remove").is_empty());
 }
+
+/// `exec web <what>` on an engine whose stream says `said`; how long it took too.
+fn exec_said(tag: &str, stream: serde_json::Value) -> (u8, String, Duration) {
+    let web = container("web", "running", json!({}));
+    let mut script = known(&web).to_vec();
+    script.push(always("container.exec", json!({"stream": "T1"})));
+    script.push(stream.to_string());
+    let s = Scripted::new(tag, &script);
+    let since = std::time::Instant::now();
+    let (code, _, err) = s.dzc(&["exec", "web", "nope"]);
+    (code, err, since.elapsed())
+}
+
+/// The engine says nothing of how a program ended that it could not start, so nothing is waited for.
+#[test]
+fn a_program_that_is_not_there_is_said_at_once() {
+    let said =
+        "unable to start container process: exec: \"nope\": executable file not found in $PATH\n";
+    let raw = json!({"on": "stream", "when": {"stream": "T1"}, "raw": said});
+    let (code, err, took) = exec_said("nope", raw);
+    assert_eq!((code, err.as_str()), (127, said));
+    assert!(took < Duration::from_secs(2), "{took:?}");
+}
+
+/// Output that ended and no word of the command's end: said, never a bare 126.
+#[test]
+fn an_engine_that_does_not_say_how_a_command_ended_is_said() {
+    let out = json!({"on": "stream", "when": {"stream": "T1"}, "frames": [[1, "hi\n"]]});
+    let (code, err, _) = exec_said("mute", out);
+    assert_eq!(code, 126);
+    assert!(
+        err.contains("the engine did not say how the command in web ended")
+            && err.contains("fix: dzc doctor"),
+        "{err}"
+    );
+}

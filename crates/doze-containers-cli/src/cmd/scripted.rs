@@ -56,6 +56,24 @@ pub(crate) struct Scripted {
     pub(crate) presses: Vec<Duration>,
     /// Standard output's reader is gone.
     pub(crate) gone: bool,
+    /// The keys typed, and when, counted from the first read; the input ends a second after the last.
+    pub(crate) typed: Vec<(Duration, u8)>,
+    pub(crate) size: Option<(u16, u16)>,
+}
+
+/// Keys that come in their time.
+struct Typed(Instant, std::vec::IntoIter<(Duration, u8)>);
+
+impl Read for Typed {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let Some((at, key)) = self.1.next() else {
+            std::thread::sleep(Duration::from_secs(1));
+            return Ok(0);
+        };
+        std::thread::sleep(at.saturating_sub(self.0.elapsed()));
+        buf[0] = key;
+        Ok(1)
+    }
 }
 
 /// An output whose reader leaves after `left` writes, as `head` does: what it read is kept.
@@ -107,7 +125,14 @@ impl Host for Machine<'_> {
         self.0.gone
     }
     fn stdin(&self) -> Option<Box<dyn Read + Send>> {
-        Some(Box::new(std::io::empty()))
+        let typed = self.0.typed.clone();
+        Some(match typed.is_empty() {
+            true => Box::new(std::io::empty()),
+            false => Box::new(Typed(Instant::now(), typed.into_iter())),
+        })
+    }
+    fn terminal_size(&self) -> Option<(u16, u16)> {
+        self.0.size
     }
 }
 
@@ -136,6 +161,8 @@ impl Scripted {
             term: Terminals::default(),
             presses: Vec::new(),
             gone: false,
+            typed: Vec::new(),
+            size: None,
         }
     }
 

@@ -12,6 +12,7 @@ use doze_containers_view::Container;
 use doze_containers_view::problem::{self, Down};
 use doze_containers_view::{Os, Problem};
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 pub(crate) use doze_containers_client::place::Place;
 
@@ -87,6 +88,16 @@ impl Conn {
     /// A unary request; the engine's refusal as a problem.
     pub(crate) fn call(&mut self, op: Op) -> Result<Answer, Problem> {
         self.0.call(op).map_err(|f| problem::fault(&f))
+    }
+
+    /// Tells the engine of a small thing whose answer does not matter (a terminal's new size, Ctrl-C), and waits two
+    /// seconds for it at most: whether it answered. An engine that did not is told no more on this connection.
+    pub(crate) fn tell(&mut self, op: Op) -> bool {
+        if !self.0.is_lost() {
+            self.0.give_up_at(Instant::now() + Duration::from_secs(2));
+            let _ = self.0.call(op);
+        }
+        !self.0.is_lost()
     }
 
     /// A unary request, its fault as it came (the caller branches on its code).

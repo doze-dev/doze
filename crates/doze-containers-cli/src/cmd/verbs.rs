@@ -146,7 +146,16 @@ fn start_one(x: &mut Run<'_, '_>, place: &Place, name: &str) -> Result<Turned, P
     let op = Op::ContainerStart {
         container: before.id.clone(),
     };
-    let (answer, took) = wait::said(x, wakes, engine.wakes_in_ms, move || conn.try_call(op))?;
+    let to = format!("to start {}", before.name);
+    let (answer, took) = wait::said(
+        x,
+        wait::Wait {
+            to: &to,
+            wakes,
+            usually: engine.wakes_in_ms,
+        },
+        move || conn.try_call(op),
+    )?;
     let (view, did) = match answer {
         Ok(a) => (
             container_of(a, "container.start")?,
