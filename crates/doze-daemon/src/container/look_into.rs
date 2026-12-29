@@ -2,6 +2,7 @@
 //! volumes (`unfinished.rs`), and, for one that began and ended, what is in them. That look mounts them in a container of
 //! doze's own for a moment, so it is made only when a first start ended without being ready, and once for each.
 
+use super::first_run::{OUTSIDE, run_of};
 use super::first_start::VOLUME_LABEL;
 use super::last;
 use super::unfinished::{
@@ -18,8 +19,6 @@ use std::time::{Duration, Instant};
 
 /// How long the look may take. What is not known by then may have been written.
 const LOOKS_WITHIN: Duration = Duration::from_secs(60);
-/// How many of the last lines of a program that failed are kept.
-const LINES: usize = 3;
 
 /// Whether something was written into each of these volumes of the container, in their order.
 type Written = fn(&Engine, &str, &[At]) -> Result<Vec<bool>, String>;
@@ -32,7 +31,6 @@ pub(super) struct Eyes {
     /// Whether the image of this container, which never started, has something at this path.
     pub(super) has: fn(&Engine, &str, &str) -> bool,
     pub(super) written: Written,
-    pub(super) said: fn(&Engine, &str) -> Vec<String>,
 }
 
 impl Default for Eyes {
@@ -41,7 +39,6 @@ impl Default for Eyes {
             declares,
             has,
             written,
-            said,
         }
     }
 }
@@ -69,11 +66,6 @@ fn written(engine: &Engine, container: &str, volumes: &[At]) -> Result<Vec<bool>
     as_made::written(engine, container, volumes, &stop).map_err(|e| e.to_string())
 }
 
-fn said(engine: &Engine, container: &str) -> Vec<String> {
-    let until = Instant::now() + LOOKS_WITHIN;
-    as_made::last_said(engine, container, LINES, &|| Instant::now() > until)
-}
-
 /// The container's program runs, or is about to.
 fn runs(v: Option<&ContainerView>) -> bool {
     use ContainerPhase::{Asleep, Created, Exited};
@@ -87,7 +79,7 @@ fn lies_at(path: &str, all: &[String]) -> bool {
     all.iter().any(near)
 }
 
-/// How the run of `v` ended that was never ready, and whether it did so by itself: then its last words say why.
+/// How the run of `v` ended that was never ready, and whether it did so by itself: then its log says why.
 fn how(v: Option<&ContainerView>) -> (String, bool) {
     const KILLED: i32 = 128 + 9;
     let stopped = ("it was stopped before it was ready".to_owned(), false);
@@ -106,6 +98,21 @@ fn how(v: Option<&ContainerView>) -> (String, bool) {
     }
 }
 
+/// What is said of `m` when doze may have missed that its first start was finished; `there`: its container, as it is now.
+fn missed(m: &Mark, there: Option<&ContainerView>) -> Option<Cut> {
+    let run = there.map(run_of).unwrap_or_default();
+    let how = match m.missed.as_str() {
+        "" if m.run == run && !run.is_empty() => return None,
+        "" => OUTSIDE,
+        why => why,
+    };
+    Some(Cut {
+        how: how.to_owned(),
+        failed: false,
+        whole: true,
+    })
+}
+
 /// Where `volume` is mounted.
 fn place(mounts: &[Mount], volume: &str) -> Option<String> {
     let is = |m: &&Mount| kept::named(std::slice::from_ref(*m)).any(|n| n == volume);
@@ -115,14 +122,17 @@ fn place(mounts: &[Mount], volume: &str) -> Option<String> {
 impl ContainerPlanner {
     /// A program is about to be started on its volumes: noted before it is.
     pub(super) fn first_begins(&self) -> Result<(), String> {
+        self.first.mend();
         let its = self.all_its();
-        let marks = self.first.marks(&its)?;
+        let marks = self.first.marks(&its);
         let first = |m: &&Mark| !m.settled && matches!(m.came, Came::New | Came::Begun);
         let first: Vec<&Mark> = marks.iter().filter(first).collect();
-        if first.is_empty() {
-            return Ok(());
+        if !first.is_empty() {
+            self.first.begins(&its, &self.keeps(&first))?;
         }
-        self.first.begins(&its, &self.keeps(&first))
+        let new = first.iter().any(|m| m.came == Came::New);
+        self.began.begins(&self.first.marks(&its), new);
+        Ok(())
     }
 
     /// What its image does with each of these volumes. Asked before its container starts for the first time, and noted; empty
@@ -149,8 +159,8 @@ impl ContainerPlanner {
         volumes.iter().map(|m| (m.volume.clone(), of(m))).collect()
     }
 
-    /// Why nothing starts on what a first start left (blocking, for a moment); `None`: it may start. A record that does not
-    /// read, or an engine that does not say, is no reason to refuse: the start itself says what is wrong.
+    /// Why nothing starts on what a first start left (blocking, for a moment); `None`: it may start. An engine that does not
+    /// say is no reason to refuse: the start itself says what is wrong.
     pub(crate) fn unfinished(&self) -> Option<Unfinished> {
         match self.judge() {
             Ok((Judged::Refused(volumes, cut), _)) => {
@@ -209,7 +219,7 @@ impl ContainerPlanner {
     pub(crate) fn use_as_it_is(&self) -> Result<(), String> {
         let _held = crate::lock(&self.work);
         let its = self.all_its();
-        let marks = self.first.marks(&its)?;
+        let marks = self.first.marks(&its);
         if judged(&marks, false) == Judged::Goes || runs(self.now()?.as_ref()) {
             return Ok(());
         }
@@ -226,7 +236,7 @@ impl ContainerPlanner {
     /// As its volumes are noted, once those that a start began on and nothing runs on are looked into; and whether it runs.
     fn judge(&self) -> Result<(Judged, bool), String> {
         let its = self.all_its();
-        let marks = self.first.marks(&its)?;
+        let marks = self.first.marks(&its);
         // Nothing is asked of the engine for one that was ready once.
         if judged(&marks, false) == Judged::Goes {
             return Ok((Judged::Goes, false));
@@ -246,7 +256,7 @@ impl ContainerPlanner {
     /// that the note speaks of.
     fn noted_there(&self, its: &[String]) -> Result<Vec<Mark>, String> {
         let all = engine::all_volumes(&mut engine::connect(&self.socket)?)?;
-        let mut marks = self.first.marks(its)?;
+        let mut marks = self.first.marks(its);
         marks.retain(|m| {
             all.iter().any(|v| {
                 let id = v.labels.get(VOLUME_LABEL).unwrap_or(&v.name);
@@ -269,16 +279,19 @@ impl ContainerPlanner {
         let engine = self.engine();
         let written = self.written(&engine, &all);
         let (how, by_itself) = how(there);
-        let said = match by_itself {
-            true => (self.eyes.said)(&engine, &self.want.container),
-            false => Vec::new(),
+        let cut = Cut {
+            how,
+            failed: by_itself,
+            whole: false,
         };
-        let cut = Cut { how, said };
+        let marks = self.first.marks(begun);
         for (a, written) in all.iter().zip(&written) {
             let its = std::slice::from_ref(&a.volume);
+            let mark = marks.iter().find(|m| m.volume == a.volume);
+            let cut = mark.and_then(|m| missed(m, there)).unwrap_or(cut.clone());
             self.first.looked(its, *written, &cut)?;
         }
-        let half = self.first.marks(begun)?.iter().any(|m| m.came.is_half());
+        let half = self.first.marks(begun).iter().any(|m| m.came.is_half());
         if written.contains(&true) && !half {
             let it = Unfinished::of(&self.want, begun.to_vec(), cut);
             crate::say::say(format_args!("{}", it.goes_on()));

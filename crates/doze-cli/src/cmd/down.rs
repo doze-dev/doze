@@ -150,6 +150,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Down, notices: &mut Notice
             ended || left
         }
         Found::Daemon(pid) => {
+            super::unfinished::says_what_is_cut(ctx, cfg.as_ref(), snap.as_ref(), &[]);
             let costs = costs(snap.as_ref());
             end_daemon(ctx, notices, &stack, pid, (&costs, cfg.as_ref(), pace))?
         }

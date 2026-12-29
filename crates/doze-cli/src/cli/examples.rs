@@ -24,7 +24,10 @@ pub(crate) const BACKUP: &str = "Examples:
   doze backup                everything with data: databases, topics, $DATA
   doze backup db             db alone
   doze backup --to ~/demo.tar    a file to hand to somebody
-  doze backup --list         the backups there are";
+  doze backup --list         the backups there are
+
+Exit code 1 with a file written: the file is good, and the output names what of the project is not in it (a container whose
+first start is not finished).";
 
 pub(crate) const RESTORE: &str = "Examples:
   doze restore               everything, from the newest backup (it asks first)

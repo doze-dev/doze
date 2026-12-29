@@ -55,6 +55,9 @@ struct Filled {
     came: Came,
     /// What the image does with it, as it was asked before its first start; nothing is meant by it once it is settled.
     keeps: Keeps,
+    /// As [`Mark::run`] and [`Mark::missed`]; nothing is meant by them once it is settled.
+    run: String,
+    missed: String,
     /// Each variable's hash; `None`: it was filled before doze kept these.
     values: Option<BTreeMap<String, String>>,
     /// The image that last became ready on it, and its digest; empty: not known.
@@ -68,9 +71,25 @@ pub(super) struct Ran {
     pub(super) image: String,
     pub(super) digest: String,
     pub(super) volumes: BTreeMap<String, String>,
+    /// Which run of the container it is ([`super::engine::run_of`]).
+    pub(super) run: String,
+}
+
+/// Those of `volumes` in `all` that a first start has begun on.
+fn begun<'a>(all: &'a mut Record, volumes: &'a [String]) -> impl Iterator<Item = &'a mut Filled> {
+    let its = all.iter_mut().filter(|(name, _)| volumes.contains(name));
+    its.map(|(_, f)| f)
+        .filter(|f| !f.settled && f.came == Came::Begun)
 }
 
 impl Filled {
+    fn is_settled(&mut self) {
+        self.settled = true;
+        self.came = Came::default();
+        self.run.clear();
+        self.missed.clear();
+    }
+
     fn json(&self) -> serde_json::Value {
         let mut v = serde_json::json!({"id": self.id, "settled": self.settled});
         let Some(all) = v.as_object_mut() else {
@@ -85,6 +104,8 @@ impl Filled {
         }
         for (key, said) in [
             ("salt", &self.salt),
+            ("run", &self.run),
+            ("missed", &self.missed),
             ("image", &self.image),
             ("digest", &self.digest),
         ] {
@@ -104,15 +125,17 @@ impl Filled {
         };
         Some(Filled {
             salt: said("salt").to_owned(),
+            run: said("run").to_owned(),
+            missed: said("missed").to_owned(),
             image: said("image").to_owned(),
             digest: said("digest").to_owned(),
             id: f.get("id")?.as_str()?.to_owned(),
             settled: f.get("settled")?.as_bool()?,
-            came: Came::read(f.get("first"))?,
-            keeps: match f.get("keeps") {
-                Some(keeps) => serde_json::from_value(keeps.clone()).ok()?,
-                None => Keeps::default(),
-            },
+            came: Came::read(f.get("first")),
+            keeps: f
+                .get("keeps")
+                .and_then(|keeps| serde_json::from_value(keeps.clone()).ok())
+                .unwrap_or_default(),
             values,
         })
     }
@@ -174,7 +197,7 @@ impl FirstStart {
                     if f.salt.is_empty() {
                         f.salt = was;
                     }
-                    f.came = f.came.restored(f.keeps);
+                    f.came = f.came.restored(f.keeps, &f.missed);
                     all.insert((*volume).to_owned(), f);
                 }
             }
@@ -216,12 +239,10 @@ impl FirstStart {
         })
     }
 
-    /// How far the first start of each of `volumes` came, as far as it is noted.
-    ///
-    /// # Errors
-    /// The record does not read.
-    pub(super) fn marks(&self, volumes: &[String]) -> Result<Vec<Mark>, String> {
-        let all = self.known()?;
+    /// How far the first start of each of `volumes` came, as far as it is noted. A record that does not read says nothing of
+    /// them: that is no reason to refuse data.
+    pub(super) fn marks(&self, volumes: &[String]) -> Vec<Mark> {
+        let all = self.read();
         let of = |n: &String| {
             all.get(n).map(|f| Mark {
                 volume: n.clone(),
@@ -229,9 +250,48 @@ impl FirstStart {
                 settled: f.settled,
                 came: f.came.clone(),
                 keeps: f.keeps,
+                run: f.run.clone(),
+                missed: f.missed.clone(),
             })
         };
-        Ok(volumes.iter().filter_map(of).collect())
+        volumes.iter().filter_map(of).collect()
+    }
+
+    /// A record that does not read is put aside, and said: the next one is begun.
+    pub(super) fn mend(&self) {
+        if self.known().is_err()
+            && let Err(why) = self.change(|_| {})
+        {
+            crate::say::say(format_args!("{why}"));
+        }
+    }
+
+    /// The first start that has begun on `volumes` is the run `run` of the container.
+    pub(super) fn runs_as(&self, volumes: &[String], run: &str) -> Result<(), String> {
+        self.change(|all| {
+            for f in begun(all, volumes).filter(|f| f.run.is_empty()) {
+                run.clone_into(&mut f.run);
+            }
+        })
+    }
+
+    /// doze may miss, for `why`, that the first start on `volumes` is finished.
+    pub(super) fn missed(&self, volumes: &[String], why: &str) -> Result<(), String> {
+        self.change(|all| {
+            for f in begun(all, volumes) {
+                why.clone_into(&mut f.missed);
+            }
+        })
+    }
+
+    /// A client of `volumes` was answered at doze's own address by the run `run`: a person's data may be in them from here
+    /// on. Which image is good for them is not said by that.
+    pub(super) fn used(&self, volumes: &[String], run: &str) -> Result<(), String> {
+        self.change(|all| {
+            for f in begun(all, volumes).filter(|f| !run.is_empty() && f.run == run) {
+                f.is_settled();
+            }
+        })
     }
 
     /// Each of `volumes` whose first start is not finished is `to(what it was)` from here on. It is on the disk once this
@@ -274,6 +334,10 @@ impl FirstStart {
                 let Some(f) = all.get_mut(name).filter(|f| !f.settled) else {
                     continue;
                 };
+                if f.came == Came::New {
+                    f.run.clear();
+                    f.missed.clear();
+                }
                 f.came = std::mem::take(&mut f.came).begins();
                 if let Some(now) = keeps.get(name) {
                     f.keeps = *now;
@@ -284,13 +348,16 @@ impl FirstStart {
 
     /// The container is ready: what its volumes hold was made with the values recorded, and is what `ran` writes; `None`:
     /// the engine does not say which that is. One that is known to be half made stays so: a program that starts on it makes
-    /// it no more whole.
-    pub(super) fn settle(&self, want: &Want, ran: Option<&Ran>) -> Result<(), String> {
+    /// it no more whole. So does one that another run began on than the one that is ready: `docker start` on what was cut
+    /// off is ready at once. `here`: this daemon began the first start just now, and waited for it.
+    pub(super) fn settle(&self, want: &Want, ran: Option<&Ran>, here: bool) -> Result<(), String> {
+        let began = |f: &Filled| here || ran.is_some_and(|r| !r.run.is_empty() && f.run == r.run);
         super::last::ran(self.folder(), want);
         self.change(|all| {
             for f in all.values_mut().filter(|f| !f.came.is_half()) {
-                f.settled = true;
-                f.came = Came::default();
+                if f.came != Came::Begun || f.keeps != Keeps::SetsUp || began(f) {
+                    f.is_settled();
+                }
             }
             written_by(all, want, ran);
         })

@@ -58,7 +58,7 @@ impl Stack {
 
     fn settle(&self) {
         let cfg = self.cfg("");
-        self.record(&cfg).settle(&want(&cfg), None).unwrap();
+        self.record(&cfg).settle(&want(&cfg), None, true).unwrap();
     }
 
     /// What is said to have changed while the engine has the volume with the id `has`.
@@ -170,23 +170,28 @@ fn a_volume_is_of_the_image_that_was_last_ready_on_it() {
     let ran = |image: &str, id: &str| Ran {
         image: image.into(),
         digest: "sha256:a".into(),
+        run: String::new(),
         volumes: BTreeMap::from([(VOLUME.to_owned(), id.to_owned())]),
     };
     s.begin(OLD, "v1");
     assert_eq!(by("v1"), None, "nothing was ready");
-    record.settle(&now, Some(&ran("db:17", "v1"))).unwrap();
+    record
+        .settle(&now, Some(&ran("db:17", "v1")), true)
+        .unwrap();
     now.image = "db:18".into();
     record.begin(&now, &BTreeMap::new()).unwrap();
     assert_eq!(by("v1").as_deref(), Some("db:17"), "18 never came up");
     assert_eq!(by("v2"), None, "another volume");
     // A copy of it takes that along.
     let copies = record.of_copies(&[("data", VOLUME)]);
-    record.settle(&now, Some(&ran("db:18", "v1"))).unwrap();
+    record
+        .settle(&now, Some(&ran("db:18", "v1")), true)
+        .unwrap();
     assert_eq!(by("v1").as_deref(), Some("db:18"));
     record.restored(&[("data", VOLUME, "v3")], &copies).unwrap();
     assert_eq!(by("v3").as_deref(), Some("db:17"));
     // One that the engine says nothing of may have been written by any.
-    record.settle(&now, None).unwrap();
+    record.settle(&now, None, true).unwrap();
     assert_eq!(by("v3"), None);
 }
 
@@ -197,10 +202,11 @@ fn a_volume_without_a_record_has_one_once_something_was_ready_on_it() {
     let ran = Ran {
         image: "db:1".into(),
         digest: String::new(),
+        run: String::new(),
         volumes: BTreeMap::from([(VOLUME.to_owned(), "v1".to_owned())]),
     };
     let record = s.record(&s.cfg(OLD));
-    record.settle(&want(&s.cfg(OLD)), Some(&ran)).unwrap();
+    record.settle(&want(&s.cfg(OLD)), Some(&ran), true).unwrap();
     let by = record.written_by(&[(VOLUME, "v1")]).unwrap();
     assert_eq!(by.0, "db:1");
     assert!(s.changed(NEW, Some("v1")).is_empty(), "not known");

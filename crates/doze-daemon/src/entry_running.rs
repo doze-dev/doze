@@ -20,7 +20,11 @@ pub(super) async fn reap_modules(catalog: Arc<Catalog>) {
 /// stop and given its grace, so a database writes what it holds; the new daemon then starts each from its data, as
 /// after any stop. A leftover is never kept running: its output went to the dead daemon, and an app was reached on a
 /// port only that daemon knew.
-pub(super) async fn stop_leftovers(engine: &doze_engine::Engine, cfg: &doze_config::Config) {
+pub(super) async fn stop_leftovers(
+    engine: &doze_engine::Engine,
+    cfg: &doze_config::Config,
+    containers: &[Arc<crate::container::ContainerPlanner>],
+) {
     // Each line reaches the log as it is said: whoever started this daemon waits on its log, and a database that
     // takes its time to stop must not look like a daemon that hangs.
     let (run, of) = (engine.stack().run_dir(), cfg.clone());
@@ -28,10 +32,13 @@ pub(super) async fn stop_leftovers(engine: &doze_engine::Engine, cfg: &doze_conf
     let (holds, silent) = doze_os::task::apart("look", order)
         .await
         .unwrap_or_default();
-    if let Some(why) = silent {
+    if let Some(why) = &silent {
         say(format_args!(
             "{why}: what a stopped daemon left behind is stopped all at once"
         ));
+    }
+    if silent.is_none() {
+        first_starts_left(engine, containers).await;
     }
     match engine
         .reconcile(holds, |line| say(format_args!("{line}")))
@@ -41,6 +48,24 @@ pub(super) async fn stop_leftovers(engine: &doze_engine::Engine, cfg: &doze_conf
         Ok(swept) => say(format_args!("{}", leftovers_said(&swept))),
         Err(e) => say(format_args!("{e}")),
     }
+}
+
+/// Of what a killed daemon had started, a first start that is not finished has some time to be, before all of it is stopped:
+/// cut off, it would leave a part of a set-up.
+async fn first_starts_left(
+    engine: &doze_engine::Engine,
+    containers: &[Arc<crate::container::ContainerPlanner>],
+) {
+    let ran = doze_engine::leftovers::recorded(&engine.stack().run_dir());
+    let mut each = tokio::task::JoinSet::new();
+    for p in containers.iter().filter(|p| ran.contains(&p.want().block)) {
+        let p = p.clone();
+        each.spawn(doze_os::task::apart("look", move || {
+            let mut line = |l: String| say(format_args!("{l}"));
+            p.left_alone(crate::container::LEFT_WAITS, &mut line);
+        }));
+    }
+    while each.join_next().await.is_some() {}
 }
 
 /// Finishes the resets an earlier daemon was stopped in the middle of, and answers those that outlast the wait

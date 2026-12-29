@@ -8,11 +8,9 @@ use crate::{Engine, Stop};
 use doze_containers_client::docker::{Docker, Ends};
 use sha2::{Digest as _, Sha256};
 use std::collections::BTreeMap;
-use std::io::{self, BufReader, Read};
+use std::io::{self, Read};
 use std::path::PathBuf;
 
-/// The most of what a program printed that is read for its last lines.
-const PRINTED_MOST: u64 = 1 << 20;
 /// The most of what the engine says of an image.
 const IMAGE_MOST: u64 = 4 << 20;
 
@@ -165,44 +163,6 @@ pub fn has(engine: &Engine, container: &str, path: &str, stop: Stop<'_>) -> bool
     Docker::at(engine.docker.clone())
         .get(&path, until(stop))
         .is_ok()
-}
-
-/// The last `lines` lines `container` printed that say something; none when the engine does not say.
-#[must_use]
-pub fn last_said(engine: &Engine, container: &str, lines: usize, stop: Stop<'_>) -> Vec<String> {
-    let docker = Docker::at(engine.docker.clone());
-    let path = format!("/containers/{container}/logs?stdout=1&stderr=1&tail=50");
-    let mut said = Vec::new();
-    let read = docker
-        .get(&path, until(stop))
-        .and_then(|from| printed(&mut BufReader::new(from.take(PRINTED_MOST)), &mut said));
-    if read.is_err() && said.is_empty() {
-        return Vec::new();
-    }
-    let text = String::from_utf8_lossy(&said).into_owned();
-    let plain = |l: &str| -> String { l.chars().filter(|c| !c.is_control()).take(400).collect() };
-    let all: Vec<String> = text
-        .lines()
-        .map(plain)
-        .filter(|l| !l.trim().is_empty())
-        .collect();
-    all.get(all.len().saturating_sub(lines)..)
-        .unwrap_or_default()
-        .to_vec()
-}
-
-/// The text of both streams, whose pieces each come behind eight bytes: which stream it is, and how long the piece.
-fn printed(from: &mut impl Read, to: &mut Vec<u8>) -> io::Result<()> {
-    let mut head = [0u8; 8];
-    loop {
-        match from.read_exact(&mut head) {
-            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
-            read => read?,
-        }
-        let [_, _, _, _, a, b, c, d] = head;
-        let long = u64::from(u32::from_be_bytes([a, b, c, d]));
-        from.by_ref().take(long).read_to_end(to)?;
-    }
 }
 
 fn until(stop: Stop<'_>) -> Ends<'_> {

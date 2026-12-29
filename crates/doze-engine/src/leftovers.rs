@@ -220,6 +220,15 @@ pub fn running(run_dir: &Path) -> Vec<(String, u32)> {
     out
 }
 
+/// The instances that the records in `run_dir` name, whether they run or not: a daemon that ends in order leaves none.
+#[must_use]
+pub fn recorded(run_dir: &Path) -> std::collections::BTreeSet<String> {
+    let all = records_in(run_dir);
+    let read = all.found.into_iter().map(|f| f.instance);
+    read.chain(all.unread.into_iter().map(|(_, instance)| instance))
+        .collect()
+}
+
 /// The pids that the records in `run_dir` name and that are not proven gone, those that cannot be proven ours too, each with
 /// the instance it is of. It signals nothing and removes no record.
 pub fn still_there(run_dir: &Path) -> Vec<(String, u32)> {

@@ -1,0 +1,202 @@
+//! Which run finishes a first start, against the scripted engine: the one that began it, and no other.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+
+use super::super::reset_tests::*;
+use super::super::unfinished::Unfinished;
+use super::*;
+use doze_containers_client::fake::FakeEngine;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+const NAME: &str = "shop-db-data";
+/// When the run of the first start began, and another one after it.
+const FIRST: u64 = 5;
+const LATER: u64 = 9;
+
+/// db's container in `phase`, its run begun at `at`, its probe in `ready`.
+fn its(phase: &str, at: u64, ready: Option<&str>) -> Value {
+    let mut v = made(OURS, "shop-db", &ours());
+    let c = v["ok"]["container"].as_object_mut().unwrap();
+    c.insert("id".into(), "c1".into());
+    c.insert("phase".into(), phase.into());
+    if at > 0 {
+        c.insert("started_ms".into(), at.into());
+    }
+    if let Some(state) = ready {
+        let ready = json!({"state": state, "probe": "port 5432", "within_ms": 1000});
+        c.insert("ready".into(), ready);
+    }
+    v
+}
+
+fn engine_with(s: &Scratch, container: &Value) -> FakeEngine {
+    let labels =
+        json!({"dev.doze.stack": "shop", "dev.doze.block": "db", super::super::VOLUME_LABEL: "v1"});
+    start(
+        &s.0,
+        &[
+            always("container.inspect", container),
+            always("volume.list", &volumes(&[volume(NAME, labels, &[OURS])])),
+        ],
+    )
+}
+
+/// db, of an image that sets itself up, and its first start begun by a daemon; its run is not known yet.
+fn begins(s: &Scratch) -> Arc<ContainerPlanner> {
+    let eyes = super::super::look_into::Eyes {
+        declares: |_, _| Ok(vec!["/var/lib/postgresql/data".into()]),
+        has: |_, _, _| true,
+        written: |_, _, all| Ok(vec![true; all.len()]),
+    };
+    let p = Arc::new(ContainerPlanner {
+        eyes,
+        ..ContainerPlanner::clone(&planner(&s.0, DB))
+    });
+    let made = BTreeMap::from([(NAME.to_owned(), "v1".to_owned())]);
+    p.first.begin(&p.want, &made).unwrap();
+    let _fake = engine_with(s, &its("created", 0, None));
+    p.first_begins().unwrap();
+    assert!(p.began.is_here() && p.is_open());
+    p
+}
+
+/// The same, once it runs.
+fn began(s: &Scratch) -> Arc<ContainerPlanner> {
+    let p = begins(s);
+    let _fake = engine_with(s, &its("running", FIRST, Some("starting")));
+    p.notes_run(&AtomicBool::new(false), Instant::now() + LEFT_WAITS);
+    assert_eq!(mark(&p).run, format!("c1/{FIRST}"));
+    assert!(!p.began.is_here());
+    p
+}
+
+fn mark(p: &ContainerPlanner) -> Mark {
+    p.first.marks(&[NAME.to_owned()]).remove(0)
+}
+
+/// The next start of `p`, whose container sleeps after the run that began at `at`.
+fn next(s: &Scratch, p: &ContainerPlanner, at: u64) -> Option<Unfinished> {
+    let _fake = engine_with(s, &its("asleep", at, None));
+    p.unfinished()
+}
+
+#[test]
+fn the_run_that_began_it_finishes_it() {
+    let s = Scratch::new("fr-own");
+    let p = began(&s);
+    let _fake = engine_with(&s, &its("running", FIRST, Some("ready")));
+    p.is_ready_now();
+    assert!(mark(&p).settled);
+}
+
+/// `docker start` on what was cut off: ready at once, with a part of the scripts.
+#[test]
+fn another_run_that_is_ready_does_not() {
+    let s = Scratch::new("fr-other");
+    let p = began(&s);
+    {
+        let _fake = engine_with(&s, &its("running", LATER, Some("ready")));
+        p.first_begins().unwrap();
+        p.is_ready_now();
+        p.answered();
+    }
+    assert!(!mark(&p).settled);
+    let it = next(&s, &p, LATER).unwrap();
+    // Nor is it surely half made: somebody may have used it so.
+    assert!(it.happened().ends_with(OUTSIDE), "{it:?}");
+    assert!(it.there().contains("may be whole"), "{it:?}");
+}
+
+/// The engine says nothing at the moment that it is ready: a whole one is not called half made for that.
+#[test]
+fn one_that_this_daemon_began_and_waited_for_is_finished_by_it() {
+    let s = Scratch::new("fr-here");
+    let p = begins(&s);
+    p.is_ready_now();
+    assert!(mark(&p).settled);
+}
+
+/// The wrong `ready`: whole, late for ever, and a client writes to it.
+#[test]
+fn a_client_that_is_answered_finishes_a_late_one() {
+    let s = Scratch::new("fr-client");
+    let p = began(&s);
+    p.is_late();
+    {
+        let _fake = engine_with(&s, &its("running", FIRST, Some("not-ready")));
+        p.answered();
+    }
+    assert!(mark(&p).settled && !p.is_open());
+    assert_eq!(next(&s, &p, FIRST), None);
+    p.is_ready_now();
+}
+
+#[test]
+fn an_answer_that_could_not_be_noted_is_noted_with_the_next() {
+    let s = Scratch::new("fr-again");
+    let p = began(&s);
+    p.answered();
+    assert!(p.is_open() && !mark(&p).settled, "no engine answers here");
+    let _fake = engine_with(&s, &its("running", FIRST, Some("not-ready")));
+    p.answered();
+    assert!(mark(&p).settled);
+}
+
+#[test]
+fn a_late_one_nobody_used_may_be_whole() {
+    let s = Scratch::new("fr-late");
+    let p = began(&s);
+    p.is_late();
+    let it = next(&s, &p, FIRST).unwrap();
+    assert!(it.happened().ends_with(LATE), "{it:?}");
+    assert!(it.there().contains("may be whole"), "{it:?}");
+    // And one that was cut in its time may be only partly set up.
+    let s = Scratch::new("fr-cut");
+    let it = next(&s, &began(&s), FIRST).unwrap();
+    assert!(it.there().contains("may be only partly set up"), "{it:?}");
+}
+
+/// A daemon was killed during it. What the next one finds, and whether it is finished then.
+#[test]
+fn one_that_a_killed_daemon_left_is_finished_when_that_is_sure() {
+    let zero = Duration::ZERO;
+    for (tag, phase, at, ready, finished) in [
+        ("ready", "running", FIRST, Some("ready"), true),
+        ("at work", "running", FIRST, Some("starting"), false),
+        ("late", "running", FIRST, Some("not-ready"), false),
+        ("another run", "running", LATER, Some("ready"), false),
+        ("ended", "exited", FIRST, None, false),
+        ("asleep", "asleep", FIRST, None, false),
+    ] {
+        let s = Scratch::new("fr-left");
+        let p = began(&s);
+        {
+            let _fake = engine_with(&s, &its(phase, at, ready));
+            p.watched_again(zero, &mut |_| ());
+        }
+        assert_eq!(mark(&p).settled, finished, "{tag}");
+        let it = next(&s, &p, at);
+        assert_eq!(it.is_none(), finished, "{tag}");
+        let whole = it.is_none_or(|it| it.there().contains("may be whole"));
+        assert!(whole, "{tag}: nobody saw how it went");
+    }
+}
+
+/// Stopped at once it would leave a part of a set-up.
+#[test]
+fn one_at_work_has_time_to_finish_and_that_is_said_once() {
+    let s = Scratch::new("fr-waits");
+    let p = began(&s);
+    let at_work = on(
+        "container.inspect",
+        &its("running", FIRST, Some("starting")),
+    );
+    let ready = always("container.inspect", &its("running", FIRST, Some("ready")));
+    let none = always("volume.list", &volumes(&[]));
+    let _fake = start(&s.0, &[at_work.clone(), at_work, ready, none]);
+    let mut said = Vec::new();
+    p.watched_again(LEFT_WAITS, &mut |l| said.push(l));
+    assert!(mark(&p).settled);
+    assert_eq!(said.len(), 1, "{said:?}");
+}

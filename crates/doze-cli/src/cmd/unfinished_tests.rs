@@ -8,7 +8,7 @@ fn view(name: &str, needs: &[&str]) -> InstanceView {
     }
 }
 
-const WHY: &str = "the first start of db was not finished: it ended by itself with exit code 3\nfix: after correcting that, `doze reset db` deletes what is there and begins again\nit said: ERROR: syntax error";
+const WHY: &str = "the first start of db was not finished: it ended by itself with exit code 3\nfix: `doze logs db` says why; after correcting that, `doze reset db` deletes what is there and begins again\nits volume shop-db-data may be only partly set up";
 
 fn refused() -> Refused {
     let mut r = Refused::default();
@@ -47,7 +47,7 @@ fn another_failure_is_not_taken_for_it() {
 }
 
 #[test]
-fn it_says_the_programs_error_the_way_out_and_who_waits() {
+fn it_says_what_is_there_the_way_out_and_who_waits() {
     let mut r = refused();
     r.waits.push(("api".into(), "db".into()));
     let d = r.said().unwrap();
@@ -59,7 +59,7 @@ fn it_says_the_programs_error_the_way_out_and_who_waits() {
         "{d:?}"
     );
     let notes = d.notes.join("\n");
-    assert!(notes.contains("ERROR: syntax error"), "{notes}");
+    assert!(notes.contains("its volume shop-db-data"), "{notes}");
     assert!(
         notes.contains("api was not started: it needs db"),
         "{notes}"
@@ -73,4 +73,50 @@ fn another_failure_does_not_hide_it() {
     assert_eq!(d.message, "web: exited (1)");
     let note = "db: the first start of db was not finished: it ended by itself with exit code 3";
     assert_eq!(d.notes, [note]);
+}
+
+/// Whoever stops it has to know first; of one that sleeps, or was finished, nothing is said.
+#[test]
+fn stopping_a_first_start_that_is_under_way_is_said() {
+    let dir = std::env::temp_dir().join(format!("dz-cut-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let block = |n: &str| {
+        format!(
+            "container {n:?} {{\n  image = \"postgres:18\"\n  port = 5432\n  volume \"data\" {{\n    path = \"/var/lib/postgresql\"\n  }}\n}}\n"
+        )
+    };
+    let src = format!("stack = \"cut\"\n{}{}", block("db"), block("old"));
+    let mut cfg = crate::config::Loader::process(&dir)
+        .parse_shape(&src, &dir.join("doze.hcl"))
+        .unwrap();
+    cfg.data_dir = dir.join("state").to_string_lossy().into_owned();
+    for (name, settled) in [("db", false), ("old", true)] {
+        let folder = std::path::PathBuf::from(cfg.cluster_dir(name));
+        std::fs::create_dir_all(&folder).unwrap();
+        let volume = format!("cut-{name}-data");
+        let noted = serde_json::json!({volume: {
+            "id": "v1", "settled": settled, "first": "begun", "keeps": "sets-up",
+        }});
+        std::fs::write(folder.join("first-start.json"), noted.to_string()).unwrap();
+    }
+    let runs = |state: &str| Snapshot {
+        instances: ["db", "old"]
+            .map(|n| InstanceView {
+                state: state.into(),
+                ..view(n, &[])
+            })
+            .into(),
+        ..Snapshot::default()
+    };
+    let cut = |snap: Option<&Snapshot>, names: &[&str]| {
+        let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
+        cut_by(Some(&cfg), snap, &names)
+    };
+    assert_eq!(cut(Some(&runs("starting")), &[]), ["db"]);
+    assert_eq!(cut(Some(&runs("awake")), &["old", "db"]), ["db"]);
+    assert_eq!(cut(None, &[]), ["db"], "a daemon that does not answer");
+    assert!(cut(Some(&runs("starting")), &["old"]).is_empty());
+    assert!(cut(Some(&runs("asleep")), &[]).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -11,6 +11,8 @@ use std::sync::Arc;
 
 const NAME: &str = "shop-db-data";
 const ID: &str = "v1";
+/// The run of its container that its first start was: as [`its`] shows it, but for `created`.
+const RUN: &str = "c1/5";
 
 fn own(_: &Engine, _: &[String]) -> Result<Vec<String>, String> {
     Ok(vec!["/var/lib/postgresql/data".into()])
@@ -40,10 +42,6 @@ fn never(_: &Engine, _: &str, _: &[At]) -> Result<Vec<bool>, String> {
     panic!("nothing is looked into here")
 }
 
-fn says(_: &Engine, _: &str) -> Vec<String> {
-    vec!["ERROR: syntax error".into()]
-}
-
 fn scripts(_: &Engine, _: &str, _: &str) -> bool {
     true
 }
@@ -56,7 +54,6 @@ const LOOKS: Eyes = Eyes {
     declares: own,
     has: scripts,
     written: full,
-    said: says,
 };
 
 fn seeing(p: &ContainerPlanner, eyes: Eyes) -> Arc<ContainerPlanner> {
@@ -70,6 +67,8 @@ fn began(s: &Scratch, eyes: Eyes) -> Arc<ContainerPlanner> {
     p.first.begin(&p.want, &made).unwrap();
     let _fake = engine_with(s, &its("created", &json!({})), &[labelled(ID)]);
     p.first_begins().unwrap();
+    p.first.runs_as(&[NAME.to_owned()], RUN).unwrap();
+    p.began.is_noted();
     p
 }
 
@@ -82,7 +81,11 @@ fn labelled(id: &str) -> Value {
 fn its(phase: &str, fields: &Value) -> Value {
     let mut v = made(OURS, "shop-db", &ours());
     let c = v["ok"]["container"].as_object_mut().unwrap();
+    c.insert("id".into(), "c1".into());
     c.insert("phase".into(), phase.into());
+    if phase != "created" {
+        c.insert("started_ms".into(), 5.into());
+    }
     for (k, v) in fields.as_object().unwrap() {
         c.insert(k.clone(), v.clone());
     }
@@ -100,7 +103,7 @@ fn engine_with(s: &Scratch, container: &Value, all: &[Value]) -> FakeEngine {
 }
 
 fn came(p: &ContainerPlanner) -> Came {
-    p.first.marks(&[NAME.to_owned()]).unwrap()[0].came.clone()
+    p.first.marks(&[NAME.to_owned()])[0].came.clone()
 }
 
 fn deletes_nothing(fake: &FakeEngine) {
@@ -124,7 +127,7 @@ fn a_cut_first_start_is_refused_and_stays_so() {
         it.happened()
             .ends_with("it was stopped before it was ready")
     );
-    assert!(it.said().is_empty(), "a stop is no mistake of its program");
+    assert!(!it.cut.failed, "a stop is no mistake of its program");
     // It is looked into once.
     let again = seeing(
         &p,
@@ -140,13 +143,13 @@ fn a_cut_first_start_is_refused_and_stays_so() {
 }
 
 #[test]
-fn a_mistake_in_a_script_is_told_in_the_programs_words() {
+fn a_mistake_in_a_script_is_told_with_where_it_is_said() {
     let s = Scratch::new("mistake");
     let p = began(&s, LOOKS);
     let fake = engine_with(&s, &exited(3), &[labelled(ID)]);
     let it = p.unfinished().unwrap();
     assert!(it.happened().contains("exit code 3"), "{it:?}");
-    assert_eq!(it.said(), ["ERROR: syntax error"]);
+    assert!(it.ways().starts_with("`doze logs db` says why"), "{it:?}");
     deletes_nothing(&fake);
 }
 
@@ -333,7 +336,7 @@ fn one_that_was_ready_once_is_never_asked_about() {
             ..LOOKS
         },
     );
-    p.first.settle(&p.want, None).unwrap();
+    p.first.settle(&p.want, None, true).unwrap();
     // No engine answers here, and none is needed.
     assert_eq!(p.unfinished(), None);
     assert_eq!(p.copies().unwrap().0, Copies::AsAny);
@@ -429,7 +432,7 @@ fn being_ready_on_a_half_made_one_makes_it_no_more_whole() {
     let p = began(&s, LOOKS);
     let _fake = engine_with(&s, &its("asleep", &json!({})), &[labelled(ID)]);
     assert!(p.unfinished().is_some());
-    p.first.settle(&p.want, None).unwrap();
+    p.first.settle(&p.want, None, true).unwrap();
     assert!(p.unfinished().is_some());
 }
 
@@ -442,8 +445,8 @@ fn a_late_one_is_settled_once_it_is_ready() {
     assert!(p.unfinished().is_some());
     p.use_as_it_is().unwrap();
     p.first_begins().unwrap();
-    p.first.settle(&p.want, None).unwrap();
-    assert!(p.first.marks(&[NAME.to_owned()]).unwrap()[0].settled);
+    p.first.settle(&p.want, None, true).unwrap();
+    assert!(p.first.marks(&[NAME.to_owned()])[0].settled);
 }
 
 /// A restore puts back what the copy was: half made, and nothing starts on it by itself.
@@ -459,6 +462,52 @@ fn a_restored_copy_of_a_half_made_one_is_half_made() {
     let fake = engine_with(&s, &its("asleep", &json!({})), &[labelled("v2")]);
     assert!(p.unfinished().is_some());
     deletes_nothing(&fake);
+}
+
+/// Whatever is in the record, a whole database starts, is copied, and can be used as it is; what did not read is kept.
+#[test]
+fn a_record_that_does_not_read_refuses_nothing() {
+    let whole = json!({NAME: {"id": ID, "settled": true}}).to_string();
+    for text in ["", "null", "[]", "{ not json", "{\"a\": 1}", &whole[..20]] {
+        let s = Scratch::new("unread");
+        let p = seeing(&planner(&s.0, DB), LOOKS);
+        let file = p.first.folder().join("first-start.json");
+        std::fs::create_dir_all(p.first.folder()).unwrap();
+        std::fs::write(&file, text).unwrap();
+        let _fake = engine_with(&s, &its("asleep", &json!({})), &[labelled(ID)]);
+        assert_eq!(p.unfinished(), None, "{text}");
+        assert_eq!(p.copies().unwrap().0, Copies::AsAny, "{text}");
+        p.use_as_it_is().unwrap();
+        p.first_begins().unwrap();
+        let aside = file.with_file_name("first-start.json.bad");
+        assert_eq!(std::fs::read_to_string(aside).unwrap(), text);
+        // The next one is begun, and says that the volume holds data.
+        let ran = super::super::first_start::Ran {
+            volumes: BTreeMap::from([(NAME.to_owned(), ID.to_owned())]),
+            ..Default::default()
+        };
+        p.first.settle(&p.want, Some(&ran), false).unwrap();
+        assert!(p.first.marks(&[NAME.to_owned()])[0].settled, "{text}");
+    }
+}
+
+/// A word that this version does not know says nothing, and what stands beside it counts.
+#[test]
+fn a_record_of_a_newer_doze_refuses_nothing() {
+    let s = Scratch::new("newer");
+    let p = seeing(&planner(&s.0, DB), LOOKS);
+    let file = p.first.folder().join("first-start.json");
+    std::fs::create_dir_all(p.first.folder()).unwrap();
+    let newer = json!({
+        NAME: {"id": ID, "settled": false, "first": {"odd": 1}, "keeps": "odd"},
+        "other": {"id": "v9", "settled": true},
+    });
+    std::fs::write(&file, newer.to_string()).unwrap();
+    let _fake = engine_with(&s, &its("asleep", &json!({})), &[labelled(ID)]);
+    assert_eq!(p.unfinished(), None);
+    p.first_begins().unwrap();
+    assert!(file.exists(), "it reads");
+    assert!(p.first.marks(&["other".to_owned()])[0].settled);
 }
 
 /// Killed at each write of the record: the file is the one before or the one after, and neither lets a half made volume
@@ -477,7 +526,7 @@ fn killed_at_every_write_of_the_record() {
         (|p| p.first_begins().unwrap(), true),
         (|p| drop(p.unfinished()), true),
         (|p| p.use_as_it_is().unwrap(), false),
-        (|p| p.first.settle(&p.want, None).unwrap(), false),
+        (|p| p.first.settle(&p.want, None, true).unwrap(), false),
     ];
     p.first.begin(&p.want, &made).unwrap();
     assert_eq!(p.unfinished(), None, "nothing was started on it");
@@ -507,7 +556,7 @@ fn an_unnamed_volume_is_noted_before_its_container_starts() {
     p.first.came(&name, Came::begins).unwrap();
     // Noted again, as at each `up` before it ran: what began stays.
     p.first.unnamed(&name).unwrap();
-    assert_eq!(p.first.marks(&name).unwrap()[0].came, Came::Begun);
+    assert_eq!(p.first.marks(&name)[0].came, Came::Begun);
 }
 
 #[test]

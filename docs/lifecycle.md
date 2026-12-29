@@ -87,12 +87,12 @@ its tables or half of its scripts. So doze notes how far the first start of each
 
 | The first start | The next start |
 |---|---|
-| was ready once | goes on, whatever happens later |
+| was ready once, or answered a client that came to doze's address | goes on, whatever happens later |
 | still runs, also after Ctrl-C or a second `doze up` | is waited for |
 | ended before it wrote anything: no password, a wrong option | goes on as if it were the first |
 | ended after it wrote something, and the image sets itself up only once | **is refused**, with the ways out |
 | the same with any other image | goes on; when that was the image's own data, one line says what happened |
-| was begun by an older doze, or the volume is not doze's | goes on |
+| was begun by an older doze, or the volume is not doze's, or doze's note of it does not read | goes on |
 
 An image that sets itself up only once declares where its data is (`VOLUME`) and has the folder
 `/docker-entrypoint-initdb.d`. doze asks the image before the container first starts, so scripts that you mount there count
@@ -100,12 +100,22 @@ for nothing, and it needs no list of databases. What it cannot ask, it does not 
 is seen by comparing the volume with the image's own files; folders do not count. That look takes about a second and is
 made once, after a first start that failed.
 
-The refusal says what happened and, when the program ended by itself, its last three lines. The ways out are
-`doze reset db` (starts empty and runs every script again), `doze backup db` first for a copy, and
-`doze up --as-is db`, which uses what is there. That is remembered until the volume is reset. At a terminal `doze up` asks,
-and Enter changes nothing. Everywhere else, in the app, with `--json`, for a client's connection and for `wake` and
+The refusal says what happened. When the program ended by itself, `doze logs db` says why: its lines are not repeated, for a
+password can be in them. The ways out are `doze reset db` (starts empty and runs every script again), `doze backup db` first
+for a copy, and `doze up --as-is db`, which uses what is there. That is remembered until the volume is reset.
+
+doze can miss that a first start was finished. Then the refusal says that the volume may be whole, and names the reset last:
+
+- its `ready` check did not pass in its time, and no client came to doze's address meanwhile;
+- it was started without doze, with `docker start` for example. Only the run of the container that began the first start
+  finishes it: another one is ready at once, on whatever is there;
+- doze's daemon was killed during it, and it did not finish afterwards while doze could see it. The next daemon gives one that
+  is still at work two minutes before it stops it (`container/first_run.rs`). At a terminal `doze up` asks,
+also with `-y`, and Enter changes nothing. Everywhere else, in the app, with `--json`, for a client's connection and for `wake` and
 `restart`, it is a failure with those words. `doze status`, `doze why` and `doze doctor --look` say it too, also when doze is
 stopped.
+
+`down`, `sleep`, `off` and `restart` say it before they cut a first start short.
 
 Only that block is held back. What does not need it starts, and what does is named with what it waits for.
 

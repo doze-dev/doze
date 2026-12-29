@@ -70,7 +70,7 @@ stdout:
 |           Print nothing on stdout: the exit code is the answer
 | 
 |   -y, --yes
-|           Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
+|           Answer yes to questions about this project (DOZE_YES=1); one about another project's containers or an unfinished first start is still asked
 | 
 |       --no-color
 |           No colour (NO_COLOR=1)
@@ -102,7 +102,7 @@ stdout:
 |           Print nothing on stdout: the exit code is the answer
 | 
 |   -y, --yes
-|           Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
+|           Answer yes to questions about this project (DOZE_YES=1); one about another project's containers or an unfinished first start is still asked
 | 
 |       --no-color
 |           No colour (NO_COLOR=1)

@@ -14,13 +14,17 @@
 //! | looked into: written, and the image sets itself up   | `Came::Half`       | is refused, with the ways out            |
 //! | looked into: written, and the image does not         | `Came::New`        | goes on, and is warned of                |
 //! | a person said to use it as it is                     | `Came::AsItIs`     | goes on, until a reset                   |
-//! | of an older doze, or not made by doze                | `Came::Unknown`    | goes on                                  |
-//! | the program was ready on it                          | settled              | goes on                                  |
+//! | of an older doze or a newer, or not made by doze     | `Came::Unknown`    | goes on                                  |
+//! | the run that began was ready, or answered a client   | settled              | goes on                                  |
 //!
 //! What the image does with the volume (`Keeps`) is asked of the image before the first start: whether it declares it as its
 //! own data (`VOLUME`), and whether it has the folder for scripts that run on a first start alone (`SCRIPTS`), as images
 //! have that set something up once. doze knows no image by name. Of a volume that is not its data nothing is ever said. A
 //! program that still runs is never refused: it is taken up, and waited for.
+//!
+//! doze can miss that a first start was finished: a `ready` check that asks for the wrong thing never passes, a daemon can
+//! be killed meanwhile, and a person can start the container without doze. A person's data may be in such a volume, so it is
+//! told in other words, and a reset is the last way out that is named (`Cut::whole`).
 
 use super::Want;
 use super::request::is_shared;
@@ -59,11 +63,15 @@ pub(super) enum Came {
 /// How a first start ended before it was ready.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Cut {
-    /// In words that go on after "its first start was not finished: ".
+    /// In words that go on after "its first start was not finished: ". Never what its program said: a password can be in
+    /// that, and this is kept, shown and sent.
     pub(super) how: String,
-    /// What its program said last, when it ended by itself.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(super) said: Vec<String>,
+    /// It ended by itself, so its log says why.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) failed: bool,
+    /// doze did not see all of it: it may have been finished, and used.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) whole: bool,
 }
 
 impl Came {
@@ -74,12 +82,10 @@ impl Came {
         }
     }
 
-    /// `None`: it is there and does not read.
-    pub(super) fn read(said: Option<&serde_json::Value>) -> Option<Came> {
-        match said {
-            None => Some(Came::Unknown),
-            Some(v) => serde_json::from_value(v.clone()).ok(),
-        }
+    /// A word that this version does not know says nothing.
+    pub(super) fn read(said: Option<&serde_json::Value>) -> Came {
+        let known = said.and_then(|v| serde_json::from_value(v.clone()).ok());
+        known.unwrap_or_default()
     }
 
     pub(super) fn is_half(&self) -> bool {
@@ -95,11 +101,13 @@ impl Came {
     }
 
     /// Of a copy that was put into another volume: what was not finished is not, there.
-    pub(super) fn restored(self, keeps: Keeps) -> Came {
+    /// `missed`: as [`Mark::missed`].
+    pub(super) fn restored(self, keeps: Keeps, missed: &str) -> Came {
         match self {
             Came::Begun if keeps == Keeps::SetsUp => Came::Half(Cut {
                 how: "it was copied before that".into(),
-                said: Vec::new(),
+                failed: false,
+                whole: !missed.is_empty(),
             }),
             came => came,
         }
@@ -124,6 +132,10 @@ pub(super) struct Mark {
     pub(super) settled: bool,
     pub(super) came: Came,
     pub(super) keeps: Keeps,
+    /// The run of the container that its first start was; empty: not known.
+    pub(super) run: String,
+    /// Why doze may have missed that its first start was finished; empty: it did not.
+    pub(super) missed: String,
 }
 
 /// What a start does.
@@ -147,11 +159,12 @@ pub(super) fn judged(marks: &[Mark], runs: bool) -> Judged {
         let its = open().filter(|m| of(&m.came));
         its.map(|m| m.volume.clone()).collect()
     };
-    let cut = open().find_map(|m| match &m.came {
-        Came::Half(cut) => Some(cut.clone()),
+    let cuts = open().filter_map(|m| match &m.came {
+        Came::Half(cut) => Some(cut),
         _ => None,
     });
-    if let Some(cut) = cut {
+    // One that may be whole decides how all of them are told.
+    if let Some(cut) = cuts.max_by_key(|cut| cut.whole).cloned() {
         return Judged::Refused(names(Came::is_half), cut);
     }
     // It was ready once on what it has, or a person says that it is good.
@@ -163,6 +176,12 @@ pub(super) fn judged(marks: &[Mark], runs: bool) -> Judged {
         none if none.is_empty() => Judged::Goes,
         begun => Judged::Looks(begun),
     }
+}
+
+/// A program began to set one of them up, and is not known to have finished.
+pub(super) fn sets_up(marks: &[Mark]) -> bool {
+    let its = |m: &Mark| !m.settled && m.came == Came::Begun && m.keeps == Keeps::SetsUp;
+    marks.iter().any(its)
 }
 
 /// What a backup does with volumes noted so.
@@ -201,6 +220,7 @@ pub fn is_warning(line: &str) -> bool {
 }
 
 const WAS_NOT: &str = " was not finished: ";
+const NOT_SEEN: &str = " was not seen to finish: ";
 const FIRST: &str = "the first start of ";
 
 /// Whether `why`, why something did not start, is that a first start was not finished ([`Unfinished::refusal`]).
@@ -209,7 +229,7 @@ pub fn is_refusal(why: &str) -> bool {
     // What a program printed is on a later line.
     let first = why.lines().next().unwrap_or_default();
     let after = first.split_once(FIRST).map(|(_, rest)| rest);
-    after.is_some_and(|rest| rest.contains(WAS_NOT))
+    after.is_some_and(|rest| rest.contains(WAS_NOT) || rest.contains(NOT_SEEN))
 }
 
 /// How a person is told, everywhere in the same words.
@@ -258,26 +278,30 @@ impl Unfinished {
     /// What happened, in one sentence.
     #[must_use]
     pub fn happened(&self) -> String {
-        format!("{FIRST}{}{WAS_NOT}{}", self.block, self.cut.how)
-    }
-
-    /// The last its program said, a line each.
-    #[must_use]
-    pub fn said(&self) -> &[String] {
-        &self.cut.said
+        let how = match self.cut.whole {
+            true => NOT_SEEN,
+            false => WAS_NOT,
+        };
+        format!("{FIRST}{}{how}{}", self.block, self.cut.how)
     }
 
     /// What is there now, and why nothing starts on it.
     #[must_use]
     pub fn there(&self) -> String {
-        let (volume, is) = match self.volumes.as_slice() {
-            [_] => ("its volume", "is"),
-            _ => ("its volumes", "are"),
+        let volume = match self.volumes.as_slice() {
+            [_] => "its volume",
+            _ => "its volumes",
+        };
+        let is = match self.cut.whole {
+            true => "may be whole, with data in it".to_owned(),
+            false => format!(
+                "may be only partly set up, and {} would take that for all of it",
+                self.block
+            ),
         };
         format!(
-            "{volume} {} {is} only partly set up, and {} would take that for all of it. Nothing was started or deleted",
-            self.volumes.join(", "),
-            self.block
+            "{volume} {} {is}. Nothing was started or deleted",
+            self.volumes.join(", ")
         )
     }
 
@@ -285,31 +309,43 @@ impl Unfinished {
     #[must_use]
     pub fn ways(&self) -> String {
         let (block, reset) = (&self.block, self.reset());
-        let after = match self.cut.said.is_empty() {
-            true => "",
-            false => "after correcting that, ",
-        };
-        let others = match self.shared {
-            // It has another name in each project's doze.hcl.
-            true => "in a project that uses it, with the name it has there, `doze backup <name>` keeps a copy first and `doze up --as-is <name>`".to_owned(),
-            false => format!(
-                "`doze backup {block}` keeps a copy first; `doze up --as-is {block}`"
+        // A shared one has another name in each project's doze.hcl.
+        let (its, there) = match self.shared {
+            true => (
+                "<name>",
+                "in a project that uses it, with the name it has there, ",
             ),
+            false => (block.as_str(), ""),
+        };
+        let as_is = format!("`doze up --as-is {its}` uses it as it is");
+        let copy = format!("`doze backup {its}` keeps a copy");
+        if self.cut.whole {
+            return format!(
+                "{there}{as_is}, and {copy}; only if nothing in it is wanted, `{reset}` deletes it and begins again"
+            );
+        }
+        let after = match (self.cut.failed, self.shared) {
+            (false, _) => String::new(),
+            (true, false) => format!("`doze logs {block}` says why; after correcting that, "),
+            (true, true) => {
+                "`doze logs <name>` in a project that uses it says why; after correcting that, "
+                    .to_owned()
+            }
         };
         format!(
-            "{after}`{reset}` deletes what is there and begins again; {others} uses it as it is"
+            "{after}`{reset}` deletes what is there and begins again; {there}{copy} first, and {as_is}"
         )
     }
 
     /// All of it, a line each. What to do comes second, where a client looks for it.
     #[must_use]
     pub fn refusal(&self) -> String {
-        let mut out = format!("{}\nfix: {}", self.happened(), self.ways());
-        for line in self.said() {
-            out.push_str("\nit said: ");
-            out.push_str(line);
-        }
-        format!("{out}\n{}", self.there())
+        format!(
+            "{}\nfix: {}\n{}",
+            self.happened(),
+            self.ways(),
+            self.there()
+        )
     }
 }
 

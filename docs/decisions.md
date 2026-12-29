@@ -18,11 +18,11 @@ silent, and leaves the rest to the person, who can press Ctrl-C.
 
 **A half made database is never deleted by itself.** When the first start of a database was cut off, starting again from an
 empty volume would nearly always be right. Nearly is not enough. A person's rows can be in there: a database that is
-complete but listens on another port than `doze.hcl` says is never ready for doze, and can be in use for weeks. doze
-cannot find out that nobody used it, for the engine does not report it: a program in another container that writes to it by
-its network address, a client at the container's own published port, or a file put there with `docker cp` leave no trace
-that doze could look for. So a start is refused and a person decides. The price is one more command after a Ctrl-C at the
-wrong moment.
+complete but listens on another port than `doze.hcl` says is never ready for doze, and can be in use for weeks. A client that
+was answered at doze's own address counts as use, and settles it. Of any other use doze hears nothing: a program in another
+container that writes to it by its network address, a client at the container's own published port, or a file put there with
+`docker cp` leave no trace that doze could look for. So a start is refused and a person decides. The price is one more
+command after a Ctrl-C at the wrong moment.
 
 **Only an image that sets itself up once is refused.** Three things have to be true: something was written into the volume,
 the image declares that path as its data (`VOLUME`), and the image has the folder `/docker-entrypoint-initdb.d`, where images

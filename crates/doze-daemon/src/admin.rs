@@ -147,11 +147,19 @@ pub(crate) async fn as_it_is(d: &Daemon, name: &str) -> Response {
         Err(why) => return failed(why, ""),
     };
     let noted = doze_os::task::apart("note", move || block.use_as_it_is()).await;
-    match noted.and_then(|n| n) {
-        Ok(()) => Response {
-            ok: true,
-            ..Response::default()
-        },
+    is_good(d, name, noted.and_then(|n| n))
+}
+
+fn is_good(d: &Daemon, name: &str, noted: Result<(), String>) -> Response {
+    match noted {
+        Ok(()) => {
+            // It is a person's word: the next start is not held back for those before it.
+            d.engine().let_go(name);
+            Response {
+                ok: true,
+                ..Response::default()
+            }
+        }
         Err(why) => failed(why, ""),
     }
 }

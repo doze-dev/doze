@@ -170,6 +170,13 @@ pub fn stop(
         .iter()
         .map(|c| (c.container.clone(), c.block.clone()));
     let had: Vec<(String, String)> = had.collect();
+    for p in cfg.into_iter().flat_map(own) {
+        let its = |c: &LeftContainer| c.container == p.want().container && !c.asleep;
+        // Nobody waits for a first start here: a person wants it down.
+        if up.known.iter().any(its) {
+            p.left_alone(Duration::ZERO, &mut |_| ());
+        }
+    }
     let mut holds = cfg.map(|c| up.holds(c)).unwrap_or_default();
     let mut sweep = Sweep::begin(run.path());
     let patience = match pace {
@@ -336,11 +343,7 @@ const NO_ENGINE: &str = "the containers engine does not run, but its virtual mac
 /// engine does not say in time ends the asking.
 fn up(run: &Path, cfg: Option<&Config>, asks: Asks) -> Up {
     let mut up = Up::default();
-    let own = cfg.into_iter().flat_map(|cfg| {
-        let own = cfg.instances.iter().filter(|i| i.shared().is_none());
-        own.filter_map(|i| ContainerPlanner::new(cfg, i, PathBuf::new()))
-    });
-    let own: Vec<ContainerPlanner> = own.collect();
+    let own: Vec<ContainerPlanner> = cfg.into_iter().flat_map(own).collect();
     let (there, mut others) = not_stopped::read(run).unwrap_or_default();
     others.retain(|c| own.iter().all(|p| p.want().container != c.name()));
     up.socket = match own.first() {
@@ -373,6 +376,12 @@ fn up(run: &Path, cfg: Option<&Config>, asks: Asks) -> Up {
         up.unknown = Some(engine::not_in_time(&up.socket, within));
     }
     up
+}
+
+/// The planners of the containers of `cfg` that are its own.
+fn own(cfg: &Config) -> impl Iterator<Item = ContainerPlanner> + '_ {
+    let own = cfg.instances.iter().filter(|i| i.shared().is_none());
+    own.filter_map(|i| ContainerPlanner::new(cfg, i, PathBuf::new()))
 }
 
 fn ask(

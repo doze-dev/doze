@@ -40,6 +40,41 @@ async fn until(what: &str, is: impl Fn() -> bool) {
     }
 }
 
+/// The refusals before a person's word do not hold the next start back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_a_person_calls_good_is_tried_at_once() {
+    let (_, _, dir) = stack("as-is");
+    let e = Engine::builder("t", &dir)
+        .state_file(dir.join("project/.doze/state.json"))
+        .service(Service::process(
+            "db",
+            ProcessSpec::new(["/bin/sh", "-c", "exit 3"], &dir),
+        ))
+        .build()
+        .unwrap();
+    let sock = dir.join("run/doze.admin.sock");
+    let d = Daemon::at(
+        e.clone(),
+        BTreeMap::new(),
+        crate::StackInfo::default(),
+        sock,
+    );
+    let woke = |e: Engine| async move {
+        let woke = e.wake("db", Cause::Connection).await;
+        woke.unwrap_err().to_string()
+    };
+    for _ in 0..3 {
+        let _ = e.wake("db", Cause::Command).await;
+    }
+    assert!(woke(e.clone()).await.contains("the next try is in"));
+    assert!(!is_good(&d, "db", Err("a full disk".into())).ok);
+    assert!(woke(e.clone()).await.contains("the next try is in"));
+    assert!(is_good(&d, "db", Ok(())).ok);
+    let why = woke(e).await;
+    assert!(!why.contains("the next try is in"), "{why}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A reset waiting for its wipe refuses every wake of the instance (a pooled client reconnecting must not start the
 /// engine on the folder about to be deleted), refuses a second reset of the same name, and leaves the instance in the
 /// run, asleep and startable, once the data is gone.

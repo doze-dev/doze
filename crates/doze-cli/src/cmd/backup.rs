@@ -117,6 +117,7 @@ fn not_all(copied: &Copied) -> Option<Diagnostic> {
     );
     Some(
         Diagnostic::new(ids::DAEMON_REFUSED, what)
+            .note("the backup that was written is good: it has all the others")
             .note("the first start of a container has to be finished before its data is whole")
             .fix(format!("doze why {first}")),
     )

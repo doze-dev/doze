@@ -53,17 +53,6 @@ impl Drop for Over {
     }
 }
 
-impl ContainerPlanner {
-    /// It is ready: its first start is finished, if this was it.
-    fn is_ready_now(&self) {
-        // Not knowing what it runs is no reason to say that it is not ready.
-        let ran = engine::ran(&self.socket, &self.want).ok();
-        if let Err(e) = self.first.settle(&self.want, ran.as_ref()) {
-            crate::say::say(format_args!("container {}: {e}", self.want.block));
-        }
-    }
-}
-
 impl Readiness for ContainerPlanner {
     fn wait(&self) -> BoxFuture<'_, Result<Readied, NotReady>> {
         let over = Arc::new(AtomicBool::new(false));
@@ -86,6 +75,7 @@ impl Readiness for ContainerPlanner {
         Box::pin(async move {
             let _over = Over(over);
             let run = move || {
+                me.notes_run(&wait.over, wait.until);
                 let said = wait.run().map_err(|e| match e {
                     NotReady::Late(why) => {
                         NotReady::Late(match super::awaited::instead(&wait.socket, &want) {
@@ -95,9 +85,12 @@ impl Readiness for ContainerPlanner {
                     }
                     e => e,
                 });
-                if said.is_ok() {
-                    me.is_ready_now();
+                match &said {
+                    Ok(_) => me.is_ready_now(),
+                    Err(NotReady::Late(_) | NotReady::Timeout(_)) => me.is_late(),
+                    Err(_) => {}
                 }
+                me.began.is_noted();
                 said
             };
             let ends = doze_os::task::apart("wait", run);

@@ -24,6 +24,8 @@ pub mod engine;
 #[cfg(not(unix))]
 #[path = "engine_off.rs"]
 pub mod engine;
+mod first_run;
+pub(crate) use first_run::LEFT_WAITS;
 pub mod first_start;
 #[cfg(unix)]
 mod follow;
@@ -282,6 +284,8 @@ pub struct ContainerPlanner {
     /// Held while its volumes are looked into (`look_into.rs`).
     #[cfg_attr(not(unix), allow(dead_code))]
     looks: Arc<Mutex<()>>,
+    /// What is seen of its first start (`first_run.rs`).
+    began: Arc<first_run::Began>,
     #[cfg_attr(not(unix), allow(dead_code))]
     eyes: look_into::Eyes,
     /// How long the engine may say nothing to a reset ([`SAYS_WITHIN`]).
@@ -315,6 +319,7 @@ impl ContainerPlanner {
             unopened: Arc::default(),
             held: Arc::default(),
             looks: Arc::default(),
+            began: Arc::default(),
             eyes: look_into::Eyes::default(),
             says_within: SAYS_WITHIN,
         })
@@ -419,7 +424,7 @@ impl ContainerPlanner {
 
     /// Its first start, when it is noted that it was not finished.
     fn noted_unfinished(&self) -> Option<unfinished::Unfinished> {
-        let marks = self.first.marks(&self.all_its()).ok()?;
+        let marks = self.first.marks(&self.all_its());
         match unfinished::judged(&marks, false) {
             unfinished::Judged::Refused(volumes, cut) => {
                 Some(unfinished::Unfinished::of(&self.want, volumes, cut))
@@ -735,6 +740,19 @@ pub fn unfinished_noted(cfg: &Config) -> Vec<unfinished::Unfinished> {
     let all = cfg.instances.iter().filter(own);
     all.filter_map(|i| ContainerPlanner::new(cfg, i, PathBuf::new())?.noted_unfinished())
         .collect()
+}
+
+/// The blocks of `cfg` that a first start has begun on and is not known to be finished: one that is stopped now is asked about
+/// by the next start. Only doze's own notes are read. The shared ones are another daemon's.
+#[must_use]
+pub fn setting_up(cfg: &Config) -> Vec<String> {
+    let own = |i: &&Instance| i.enabled && i.shared().is_none();
+    let all = cfg.instances.iter().filter(own);
+    let sets_up = |i: &&Instance| {
+        let p = ContainerPlanner::new(cfg, i, PathBuf::new());
+        p.is_some_and(|p| unfinished::sets_up(&p.first.marks(&p.all_its())))
+    };
+    all.filter(sets_up).map(|i| i.name.clone()).collect()
 }
 
 /// Why nothing about the containers of the doze home `home` works now: their engine runs and does not answer, with what

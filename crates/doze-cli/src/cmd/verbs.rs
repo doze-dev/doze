@@ -87,6 +87,7 @@ pub(crate) fn restart(ctx: &mut Ctx<'_>, mode: &Mode, a: &SomeNames) -> Outcome 
         let plan = dry::restart(&looked.snap, &names);
         return Ok(Done::ok(View::Plan(looked.planned(plan))));
     }
+    looked.says_what_is_cut(ctx, &names);
     let (stack, ask) = looked.connect(ctx, mode, "doze restart")?;
     let what = |_: &str| ("restarted", "restarted");
     timed(ctx, mode, (&stack, &ask), Verb::Restart, &names, &what)
@@ -207,8 +208,12 @@ fn not_tried(rest: &[String]) -> Option<String> {
 /// `doze sleep [name…]`: with no name, everything awake; the daemon keeps running.
 pub(crate) fn sleep(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
     let names = stack::unique(&a.names);
-    let Looked { conn, snap, .. } = Looked::new(ctx, mode, &names)?;
-    shared::not_for_one(&snap.instances, &names, SharedAct::Sleep)?;
+    let looked = Looked::new(ctx, mode, &names)?;
+    shared::not_for_one(&looked.snap.instances, &names, SharedAct::Sleep)?;
+    if !a.dry.dry_run {
+        looked.says_what_is_cut(ctx, &names);
+    }
+    let Looked { conn, snap, .. } = looked;
     let Some(conn) = conn else {
         // Nothing of the project runs, so nothing of it is awake: done, with no results.
         let r = Report::new(mode);
@@ -264,7 +269,11 @@ pub(crate) fn sleep(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
 pub(crate) fn on_off(ctx: &mut Ctx<'_>, mode: &Mode, a: &SomeNames, off: bool) -> Outcome {
     let what = if off { "doze off" } else { "doze on" };
     let names = stack::unique(&a.names);
-    let Looked { conn, snap, .. } = Looked::new(ctx, mode, &names)?;
+    let looked = Looked::new(ctx, mode, &names)?;
+    if off && !a.dry.dry_run {
+        looked.says_what_is_cut(ctx, &names);
+    }
+    let Looked { conn, snap, .. } = looked;
     let act = if off { SharedAct::Off } else { SharedAct::On };
     shared::not_for_one(&snap.instances, &names, act)?;
     let ask = Asker::new(conn.ok_or_else(|| stack::down(what))?, ctx, mode);
@@ -314,6 +323,15 @@ pub(crate) struct Looked {
 }
 
 impl Looked {
+    /// [`crate::cmd::unfinished::says_what_is_cut`], when a daemon runs the stack.
+    fn says_what_is_cut(&self, ctx: &mut Ctx<'_>, names: &[String]) {
+        if self.conn.is_some()
+            && let Ok(cfg) = self.stack.loader.shape(&self.stack.project)
+        {
+            crate::cmd::unfinished::says_what_is_cut(ctx, Some(&cfg), Some(&self.snap), names);
+        }
+    }
+
     pub(crate) fn new(ctx: &Ctx<'_>, mode: &Mode, names: &[String]) -> Result<Looked, Diagnostic> {
         let stack = Stack::find(ctx, mode)?;
         let conn = stack.open(mode.timeout)?;

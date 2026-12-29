@@ -114,14 +114,6 @@ fn the_image_is_read_before_the_volume_is_opened() {
 }
 
 #[test]
-fn what_both_streams_print_is_read_without_its_framing() {
-    let mut from: &[u8] = b"\x01\0\0\0\0\0\0\x03hi\n\x02\0\0\0\0\0\0\x04oh!\n";
-    let mut to = Vec::new();
-    printed(&mut from, &mut to).unwrap();
-    assert_eq!(to, b"hi\noh!\n");
-}
-
-#[test]
 fn a_path_is_a_part_of_an_address() {
     assert_eq!(escaped("/var/lib/my sql?a&b"), "/var/lib/my%20sql%3Fa%26b");
     assert_eq!(escaped("db@sha256:0a"), "db@sha256:0a");

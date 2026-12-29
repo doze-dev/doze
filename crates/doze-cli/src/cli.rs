@@ -47,7 +47,7 @@ pub struct Global {
     /// Print nothing on stdout: the exit code is the answer
     #[arg(short, long, global = true)]
     pub quiet: bool,
-    /// Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
+    /// Answer yes to questions about this project (DOZE_YES=1); one about another project's containers or an unfinished first start is still asked
     #[arg(short = 'y', long, global = true)]
     pub yes: bool,
     /// How long to wait for one service to become ready, not counting the time its image takes to download

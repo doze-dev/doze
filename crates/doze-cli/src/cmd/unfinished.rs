@@ -10,7 +10,8 @@ use crate::diag::{Diagnostic, ids};
 use crate::output::Mode;
 use crate::shared;
 use crate::stack::daemon_error;
-use doze_control::{Error, InstanceView, Op, Request};
+use doze_config::Config;
+use doze_control::{Error, InstanceView, Op, Request, Snapshot};
 use doze_daemon::container::unfinished;
 
 /// What an `up` did not start for that.
@@ -149,12 +150,12 @@ fn one(
         ),
         why => format!("(it cannot be started empty now: {why})"),
     };
-    let _ = writeln!(ctx.err, "  1  {empty}");
-    let _ = writeln!(ctx.err, "  2  use it as it is; doze does not ask again");
+    let _ = writeln!(ctx.err, "  1  use it as it is; doze does not ask again");
+    let _ = writeln!(ctx.err, "  2  {empty}");
     let _ = write!(ctx.err, "Which? (Enter: neither, and nothing changes) ");
     let _ = ctx.err.flush();
     match ctx.host.read_line().unwrap_or_default().trim() {
-        "1" if plan.refused.is_empty() => {
+        "2" if plan.refused.is_empty() => {
             let request = Request::reset(name, Some(plan.agreed()));
             let done = ask.call_while(request, mode.timeout, &mut || {});
             let done = done.map_err(|stop| r.stopped(name, &stop))?;
@@ -163,7 +164,7 @@ fn one(
             }
             Ok(true)
         }
-        "2" => {
+        "1" => {
             let request = Request::on(Op::AsItIs, name);
             ask.conn.call(request).map_err(|e| failed(&e))?;
             Ok(true)
@@ -209,6 +210,30 @@ pub(crate) fn use_as_is(
         done.map_err(|e| failed(&e))?;
     }
     Ok(())
+}
+
+/// Says, before `names` (none: all) are stopped, of which of them that cuts the first start short: the next start will ask.
+/// `snap`: what runs, where a daemon says it.
+pub(crate) fn says_what_is_cut(
+    ctx: &mut Ctx<'_>,
+    cfg: Option<&Config>,
+    snap: Option<&Snapshot>,
+    names: &[String],
+) {
+    for name in cut_by(cfg, snap, names) {
+        let _ = writeln!(
+            ctx.err,
+            "{name} has not finished its first start: cut off now, it is not started again before you say what becomes of its data"
+        );
+    }
+}
+
+fn cut_by(cfg: Option<&Config>, snap: Option<&Snapshot>, names: &[String]) -> Vec<String> {
+    let of = |name: &str| snap?.instances.iter().find(|v| v.name == name);
+    let sleeps = |name: &str| of(name).is_some_and(|v| v.state == "asleep");
+    let all = cfg.into_iter().flat_map(doze_daemon::container::setting_up);
+    all.filter(|n| !sleeps(n) && (names.is_empty() || names.contains(n)))
+        .collect()
 }
 
 /// As the daemon answered it.

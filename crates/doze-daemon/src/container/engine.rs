@@ -530,6 +530,7 @@ pub(super) fn ran(socket: &Path, want: &Want) -> Result<Ran, String> {
     Ok(Ran {
         image: want.image.clone(),
         digest: is.image_digest.to_string(),
+        run: super::first_run::run_of(&is),
         volumes: all_volumes(&mut c)?.into_iter().filter(its).map(id).keyed(),
     })
 }

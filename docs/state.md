@@ -78,7 +78,7 @@ them and not `std::fs::remove_dir_all`.
 A database that is still setting itself up is never put to sleep for a copy. Named, it is refused; in a backup of the whole
 project it is left out. One whose first start was cut off is copied only when it is named, and the output and the backup's
 `manifest.json` (`unfinished`) say that it is not whole. A backup of the project that left one of these out says which, and
-ends with exit code 1. A restore puts such a copy back as what it was: half made, and still not started by itself.
+ends with exit code 1; the file it wrote is good. A restore puts such a copy back as what it was: half made, and still not started by itself.
 
 From before the first file is replaced until the last one is in place, a note in `restores/` says what is going on,
 and nothing in any project starts on that data. If the restore is killed, the next doze that sees the note puts all of
