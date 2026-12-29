@@ -327,9 +327,9 @@ mod tests {
         assert_eq!(looks(Some(Before::of(&file)), &save), 1, "made");
         assert_eq!(looks(Some(Before::of(&file)), &|| {}), 0, "as it was");
         // The same size and the same time: only who can compare is told, and only of a file that was just saved.
-        let compared = Before::of(&file).to_compare();
+        let compared = Before::of(&file).for_comparing();
         assert_eq!(looks(Some(compared), &|| {}), 1, "just saved");
-        assert_eq!(looks(Some(aged().to_compare()), &|| {}), 0, "long ago");
+        assert_eq!(looks(Some(aged().for_comparing()), &|| {}), 0, "long ago");
     }
 
     /// A glob two watchers share is looked at once: market's apps all watch `platform/**/*.go` beside globs of their own.

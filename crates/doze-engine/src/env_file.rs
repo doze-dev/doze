@@ -113,7 +113,7 @@ impl Given {
     /// The program is started with these, read from the file as it was `before`.
     pub(crate) fn given(&mut self, vars: BTreeMap<String, String>, before: Option<Before>) {
         self.vars = Some(vars);
-        self.before = before.map(Before::to_compare);
+        self.before = before.map(Before::for_comparing);
     }
 
     /// The program was given its variables.

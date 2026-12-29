@@ -73,7 +73,7 @@ impl Before {
 
     /// For one who can compare what is in the file: when it was saved only just now, the next save may leave the same time and
     /// size, so the first look at it is a change in any case.
-    pub(crate) fn to_compare(mut self) -> Before {
+    pub(crate) fn for_comparing(mut self) -> Before {
         let long_ago = |at: &SystemTime| at.elapsed().is_ok_and(|ago| ago >= SAME_TIME);
         if let Some((_, at)) = &mut self.look {
             *at = at.filter(long_ago);
