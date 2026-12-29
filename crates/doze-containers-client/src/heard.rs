@@ -71,6 +71,10 @@ impl<'a> Heard<'a> {
                 Err(e) => return Err(e.into()),
             }
             match what(&self.stream) {
+                // The engine is ready and the system is not: a moment, for `poll` would not wait.
+                Err(e) if doze_local::short_of_memory(&e) => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
                 Err(e)
                     if matches!(
                         e.kind(),
@@ -138,6 +142,25 @@ mod tests {
             sent.unwrap_err()
         });
         std::fs::remove_file(&at).unwrap();
+    }
+
+    #[test]
+    fn a_call_the_system_has_no_memory_for_is_made_again() {
+        let (ours, _theirs) = UnixStream::pair().unwrap();
+        let ends = Ends {
+            asked: &|| false,
+            says: "stopped",
+        };
+        let heard = Heard::new(ours, ends).unwrap();
+        let mut refusals = 2;
+        let sent = heard.once(PollFlags::OUT, |_| {
+            refusals -= 1;
+            match refusals {
+                0 => Ok(7),
+                _ => Err(rustix::io::Errno::NOBUFS.into()),
+            }
+        });
+        assert_eq!(sent.unwrap(), 7);
     }
 
     #[test]

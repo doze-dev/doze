@@ -65,6 +65,55 @@ pub struct LocalListener {
     inner: Never,
 }
 
+/// How long until a call that the system had no memory for is made again.
+#[cfg(unix)]
+const SHORT: Duration = Duration::from_millis(5);
+
+/// Whether `e` is the system's want of memory for sockets (`ENOBUFS`), which macOS says of a sound connection when much
+/// is sent on the whole machine: nothing was sent or read, and a moment later it goes on. A [`LocalStream`] never says it.
+#[must_use]
+pub fn short_of_memory(e: &io::Error) -> bool {
+    #[cfg(unix)]
+    {
+        Errno::from_io_error(e) == Some(Errno::NOBUFS)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = e;
+        false
+    }
+}
+
+/// Waits a moment for memory; an error once `until` has come.
+#[cfg(unix)]
+fn for_memory(until: Option<Instant>) -> io::Result<()> {
+    if until.is_some_and(|until| Instant::now() >= until) {
+        return Err(io::ErrorKind::WouldBlock.into());
+    }
+    std::thread::sleep(SHORT);
+    Ok(())
+}
+
+/// Makes the call `send`, again for as long as the system has no memory for it, for `limit` at most.
+#[cfg(unix)]
+fn write(
+    mut send: impl FnMut() -> io::Result<usize>,
+    limit: impl FnOnce() -> Option<Duration>,
+) -> io::Result<usize> {
+    let (mut limit, mut until) = (Some(limit), None);
+    loop {
+        match send() {
+            Err(e) if short_of_memory(&e) => {
+                if let Some(limit) = limit.take() {
+                    until = limit().and_then(|limit| Instant::now().checked_add(limit));
+                }
+                for_memory(until)?;
+            }
+            done => return done,
+        }
+    }
+}
+
 /// Waits until `socket` has bytes to read or has ended, or `until` has come: `false` then.
 #[cfg(unix)]
 fn wait(socket: &UnixStream, until: Option<Instant>) -> io::Result<bool> {
@@ -87,22 +136,38 @@ fn read(
     buf: &mut [u8],
     limit: impl FnOnce() -> Option<Duration>,
 ) -> io::Result<usize> {
+    read_by(socket, buf, limit, |buf| {
+        recv(socket, buf, RecvFlags::DONTWAIT).map(|(read, _)| read)
+    })
+}
+
+/// [`read`], by the call `take`, which waits for nothing.
+#[cfg(unix)]
+fn read_by(
+    socket: &UnixStream,
+    buf: &mut [u8],
+    limit: impl FnOnce() -> Option<Duration>,
+    mut take: impl FnMut(&mut [u8]) -> Result<usize, Errno>,
+) -> io::Result<usize> {
     if buf.is_empty() {
         return Ok(0);
     }
     let mut limit = Some(limit);
     let mut until = None;
     loop {
-        match recv(socket, &mut *buf, RecvFlags::DONTWAIT) {
-            Ok((read, _)) => return Ok(read),
+        let short = match take(&mut *buf) {
+            Ok(read) => return Ok(read),
             Err(Errno::INTR) => continue,
-            Err(Errno::WOULDBLOCK) => {}
+            Err(Errno::WOULDBLOCK) => false,
+            Err(Errno::NOBUFS) => true,
             Err(e) => return Err(e.into()),
-        }
+        };
         if let Some(limit) = limit.take() {
             until = limit().and_then(|limit| Instant::now().checked_add(limit));
         }
-        if !wait(socket, until)? {
+        if short {
+            for_memory(until)?;
+        } else if !wait(socket, until)? {
             return Err(io::ErrorKind::WouldBlock.into());
         }
     }
@@ -254,7 +319,8 @@ impl Write for &LocalStream {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         #[cfg(unix)]
         {
-            (&self.inner).write(buf)
+            let limit = || self.inner.write_timeout().unwrap_or_default();
+            write(|| (&self.inner).write(buf), limit)
         }
         #[cfg(not(unix))]
         {
@@ -308,5 +374,46 @@ impl LocalListener {
         }
         #[cfg(not(unix))]
         match self.inner {}
+    }
+}
+
+#[cfg(all(test, unix))]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    /// `call`, refused twice for want of memory first.
+    fn refused<T>(mut call: impl FnMut() -> T) -> impl FnMut() -> Result<T, Errno> {
+        let mut left = 2;
+        move || {
+            if left > 0 {
+                left -= 1;
+                return Err(Errno::NOBUFS);
+            }
+            Ok(call())
+        }
+    }
+
+    #[test]
+    fn a_call_the_system_has_no_memory_for_is_made_again() {
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        let mut send = refused(|| (&ours).write(b"abc").unwrap());
+        assert_eq!(write(|| Ok(send()?), || None).unwrap(), 3);
+        let mut buf = [0; 8];
+        let mut there = refused(|| 3);
+        let read = read_by(&theirs, &mut buf, || None, |_| there()).unwrap();
+        assert_eq!(read, 3);
+        theirs.read_exact(&mut buf[..3]).unwrap();
+        assert_eq!(&buf[..3], b"abc");
+    }
+
+    #[test]
+    fn a_limit_holds_for_a_want_of_memory_too() {
+        let (ours, _theirs) = UnixStream::pair().unwrap();
+        let limit = || Some(Duration::from_millis(30));
+        let late = write(|| Err(Errno::NOBUFS.into()), limit).unwrap_err();
+        assert_eq!(late.kind(), io::ErrorKind::WouldBlock);
+        let late = read_by(&ours, &mut [0; 8], limit, |_| Err(Errno::NOBUFS)).unwrap_err();
+        assert_eq!(late.kind(), io::ErrorKind::WouldBlock);
     }
 }
