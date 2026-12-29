@@ -34,7 +34,7 @@ for that reason, though on a Mac they are one folder.
 
 | | |
 |---|---|
-| `project.json` | where the project is, its name, and its folder's number on the disk, by which a moved folder is known |
+| `project.json` | where the project is (its `doze.hcl`, also when `-c` named the folder), its name, and its folder's number on the disk, by which a moved folder is known |
 | `clusters/<name>/` | a block's own data, its `$DATA`. A container's volumes are in the engine instead |
 | `logs/<name>/` | what it printed |
 | `run/doze.daemon.lock` | held by the daemon for its whole life, with its pid in it |
