@@ -60,8 +60,7 @@ output "db_url" {{ value = service.db.url }}
 }
 
 fn free_port() -> u16 {
-    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    l.local_addr().unwrap().port()
+    doze_engine::ports::free_port().unwrap()
 }
 
 fn hcl(stack: &str, port: u16, ran: &Path) -> String {

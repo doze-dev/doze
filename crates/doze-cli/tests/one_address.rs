@@ -56,11 +56,7 @@ fn line(r: &mut BufReader<doze_os::local::LocalStream>) -> Value {
 }
 
 fn free_tcp() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    doze_engine::ports::free_port().unwrap()
 }
 
 fn free_udp() -> String {

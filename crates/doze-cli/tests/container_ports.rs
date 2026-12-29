@@ -51,9 +51,7 @@ fn every_command_says_where_the_page_is() {
     }
     for shared in [false, true] {
         let two = Two::new();
-        let free = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let web = free.local_addr().unwrap().port();
-        drop(free);
+        let web = doze_engine::ports::free_port().unwrap();
         queue(&two, "shop", web, shared);
         let page = format!("http://127.0.0.1:{web}");
         if !shared {

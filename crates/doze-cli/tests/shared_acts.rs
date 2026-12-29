@@ -36,9 +36,7 @@ impl Home {
     /// One whose project has been up and is down again; the daemon of the shared containers runs.
     fn used() -> Home {
         let home = Home(setup::prepare(&[]).0);
-        let free = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = free.local_addr().unwrap().port();
-        drop(free);
+        let port = doze_engine::ports::free_port().unwrap();
         let hcl = format!(
             "stack = \"market\"\n\napp \"web\" {{\n  run = \"exec sleep 600\"\n}}\n\ncontainer \"db\" {{\n  image  = \"postgres:18\"\n  port   = {port}\n  shared = true\n}}\n"
         );

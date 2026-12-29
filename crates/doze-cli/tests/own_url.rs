@@ -20,7 +20,7 @@ mod program;
 use doze_daemon::ctl::{self, RunDir};
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Write};
-use std::net::{TcpListener, UdpSocket};
+use std::net::UdpSocket;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -41,11 +41,7 @@ fn temp(test: &str) -> Temp {
 }
 
 fn free_tcp() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    doze_engine::ports::free_port().unwrap()
 }
 
 struct Stack {

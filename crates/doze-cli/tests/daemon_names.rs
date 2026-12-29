@@ -45,11 +45,7 @@ fn ask(sock: &Path, line: &str) -> serde_json::Value {
 }
 
 fn free_tcp() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    doze_engine::ports::free_port().unwrap()
 }
 
 fn free_udp() -> String {

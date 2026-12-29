@@ -46,8 +46,7 @@ impl Two {
 
     /// With an engine that answers by `script`.
     pub(crate) fn on(script: &str) -> Two {
-        let free = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = free.local_addr().unwrap().port();
+        let port = doze_engine::ports::free_port().unwrap();
         let sandbox = setup::prepare(&[]).0;
         let engine = FakeEngine::start(&sandbox.home().join("containers/run"), script).unwrap();
         let two = Two(sandbox, port, engine);

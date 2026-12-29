@@ -89,8 +89,7 @@ fn ask(run: &RunDir, line: &str) -> serde_json::Value {
 }
 
 fn free_tcp() -> u16 {
-    let l = TcpListener::bind("127.0.0.1:0").unwrap();
-    l.local_addr().unwrap().port()
+    doze_engine::ports::free_port().unwrap()
 }
 
 fn app(name: &str, port: u16) -> String {
