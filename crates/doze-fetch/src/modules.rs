@@ -327,7 +327,7 @@ impl Modules {
         };
         let what = format!("module {src} {version} ({})", self.triple);
         let content = self.content_dir(src, version);
-        let (bin, _) = verified::download(&url, &content, &what, &want)?;
+        let (bin, _) = verified::download(&url, &content, &what, &want, self.registry.waiting)?;
         // The verified release's protocol, beside the build: the offline fallback takes only builds this doze speaks
         // (the Go doze shares this cache, and its builds speak protocol 1).
         std::fs::write(content.join(PROTOCOL_FILE), format!("{}\n", rel.protocol))

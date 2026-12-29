@@ -114,6 +114,21 @@ pub fn look(data_dir: &Path, cfg: Option<&Config>) -> Left {
     }
 }
 
+/// How what is left is stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pace {
+    /// What needs another before that, and each with its whole time.
+    InOrder,
+    /// As a daemon stops at `doze down --now`: all at once, a process killed when it still runs two seconds later. A
+    /// container keeps its own stop time, which its engine sees to; that is not waited for.
+    Now,
+}
+
+/// How long a process has after `doze down --now`, as in a daemon's own stop.
+const CUT_AFTER: Duration = Duration::from_secs(2);
+/// How long the engine has then to take in what it is asked, and to say what is up.
+const ASKED_WITHIN: Duration = Duration::from_secs(3);
+
 /// Ends all of it. It holds the daemon's lock meanwhile, blocks while they stop, and
 /// tells `say` what it waits for.
 ///
@@ -122,13 +137,22 @@ pub fn look(data_dir: &Path, cfg: Option<&Config>) -> Left {
 pub fn stop(
     data_dir: &Path,
     cfg: Option<&Config>,
+    pace: Pace,
     say: &mut dyn FnMut(String),
 ) -> Result<Done, NotStopped> {
     let _held = crate::hold_to_stop(data_dir).map_err(NotStopped::Held)?;
     let mut up = cfg.map(up).unwrap_or_default();
-    let holds = cfg.map(|c| up.holds(c)).unwrap_or_default();
+    let mut holds = cfg.map(|c| up.holds(c)).unwrap_or_default();
     let mut sweep = Sweep::begin(RunDir::of(data_dir).path());
-    let (mut names, mut failed) = (Vec::new(), Vec::new());
+    let patience = match pace {
+        Pace::InOrder => None,
+        Pace::Now => {
+            holds = Holds::default();
+            sweep.at_most(CUT_AFTER);
+            Some(ASKED_WITHIN)
+        }
+    };
+    let (mut names, mut failed, mut goes_on) = (Vec::new(), Vec::new(), Vec::new());
     loop {
         let mut left = sweep.left();
         left.extend(up.known.iter().map(|(_, c)| c.block.clone()));
@@ -142,13 +166,14 @@ pub fn stop(
             .into_iter()
             .partition(|(_, c)| next.contains(&c.block));
         up.known = later;
-        let (ended, not) = stopped(now, say);
-        names.extend(ended);
-        failed.extend(not);
+        let stops = stopped(now, patience, say);
+        names.extend(stops.ended);
+        failed.extend(stops.failed);
+        goes_on.extend(stops.asked);
     }
     let swept = sweep.end(say);
     let mut done = Done {
-        ended: !swept.is_empty() || !names.is_empty(),
+        ended: !swept.is_empty() || !names.is_empty() || !goes_on.is_empty(),
         said: Vec::new(),
     };
     if !swept.is_empty() {
@@ -162,6 +187,12 @@ pub fn stop(
         let names = names.join(", ");
         done.said.push(format!(
             "stopped the {what} {names} that ran on without doze"
+        ));
+    }
+    if !goes_on.is_empty() {
+        done.said.push(format!(
+            "the containers engine still stops {}, which has its own stop time: doze containers ps shows when it is down",
+            goes_on.join(", ")
         ));
     }
     let not = up.unsure.into_iter();
@@ -267,12 +298,23 @@ fn ask(socket: &Path, all: Vec<ContainerPlanner>, up: &mut Up) -> Result<(), Str
     Ok(())
 }
 
-/// Stops them side by side, each in its own stop time, which its engine keeps; those that did, and why each that did not
-/// stop did not.
+/// How the stop of some containers went, by their names.
+#[derive(Default)]
+struct Stops {
+    ended: Vec<String>,
+    /// Why each that did not stop did not.
+    failed: Vec<String>,
+    /// Those not waited for any longer.
+    asked: Vec<String>,
+}
+
+/// Stops them side by side, each in its own stop time, which its engine keeps, and waits for them, no longer than
+/// `patience` when there is one.
 fn stopped(
     up: Vec<(ContainerPlanner, LeftContainer)>,
+    patience: Option<Duration>,
     say: &mut dyn FnMut(String),
-) -> (Vec<String>, Vec<String>) {
+) -> Stops {
     let (tx, rx) = channel();
     let mut waits: Vec<String> = Vec::new();
     for (p, left) in up {
@@ -285,16 +327,22 @@ fn stopped(
     }
     drop(tx);
     let since = Instant::now();
-    let (mut ended, mut failed) = (Vec::new(), Vec::new());
+    let mut stops = Stops::default();
     while !waits.is_empty() {
-        match rx.recv_timeout(doze_engine::leftovers::SAY_EVERY) {
+        let left = patience.map(|p| p.saturating_sub(since.elapsed()));
+        if left.is_some_and(|left| left.is_zero()) {
+            break;
+        }
+        let step = doze_engine::leftovers::SAY_EVERY;
+        match rx.recv_timeout(left.map_or(step, |left| left.min(step))) {
             Ok((name, done)) => {
                 waits.retain(|w| *w != name);
                 match done {
-                    Ok(()) => ended.push(name),
-                    Err(why) => failed.push(why),
+                    Ok(()) => stops.ended.push(name),
+                    Err(why) => stops.failed.push(why),
                 }
             }
+            Err(RecvTimeoutError::Timeout) if patience.is_some() => {}
             Err(RecvTimeoutError::Timeout) => say(format!(
                 "waiting for {} to stop ({}s so far)",
                 waits.join(", "),
@@ -303,8 +351,9 @@ fn stopped(
             Err(RecvTimeoutError::Disconnected) => break,
         }
     }
-    ended.order();
-    (ended, failed)
+    stops.ended.order();
+    stops.asked = waits;
+    stops
 }
 
 #[cfg(all(test, unix))]

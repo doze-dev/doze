@@ -38,6 +38,11 @@ start.
 5. `on_ready` runs. If it fails the program keeps running, the block is `failed`, and the next wake runs only
    `on_ready` again.
 
+A step has ten minutes, and so has an `env_file` that is a named pipe to be written to. A download has no limit on the
+whole, only on silence: 60 seconds without a byte. While a start is at one of these, `up`, `status` and `why` say which,
+by its command or its file, and for how long (`InstanceView.doing`). The time that a download takes does not count against
+`--timeout`; that of a command does. `wake`, `restart`, `sleep` and `task` say it after five seconds, or that they still wait.
+
 Commands are lists of words and never go through a shell. A string is split into words by doze itself; whoever wants a
 shell writes `["sh", "-c", "…"]`.
 
@@ -83,7 +88,12 @@ its group with `setsid` escapes this.
 
 `doze down` stops blocks before what they need, so an app can write its last to the database. It says what it still
 waits for, and it is safe to run twice: a second one only waits. Only `doze down --now` cuts the time short, to two
-seconds each, and says what that may cost. A `doze.hcl` that no longer loads does not keep the project from stopping.
+seconds each, and says what that may cost. It always ends. A daemon that is not gone after 15 seconds is killed, but only
+the process that is proven to hold the project's daemon lock at that moment (`state_folder::kill`), and what it left is
+stopped as [below](#when-the-daemon-was-killed), still with two seconds each. It waits five seconds for another `doze up`
+or `doze down` that has the project's lock, and then goes on without it. It
+needs nothing of the project's folder: one that does not answer within five seconds, or is gone, is found by its name in
+what doze wrote down (`cmd/folder_away.rs`), and its containers are then not looked at. A `doze.hcl` that no longer loads does not keep the project from stopping.
 
 In the desktop app a start can be ended on the way: Stop starting, or the switch, ends the `doze up` that runs and then
 runs `doze down`. A stop that has taken ten seconds offers Stop it now, which asks first and runs `doze down --now`. The
@@ -167,6 +177,10 @@ of it has another value, is new or is gone. A comment restarts nothing, and neit
 `env` sets too. What sleeps, is off or was stopped stays so, and reads the file when it next starts. A program that
 changes its own `env_file` at each start is restarted three times; then doze says so and leaves it. No value is ever
 said, only the file and the names (`crates/doze-engine/src/env_file.rs`).
+
+An `env_file` can be a named pipe, as some password managers offer one. Each start of an app, a service or a task reads it
+once, and nothing else opens it (`crates/doze-engine/src/env_at_start.rs`). A container refuses one, for its variables are
+compared each time it is looked at.
 
 ## What is written down
 

@@ -19,7 +19,7 @@ fn a_build_is_fetched_verified_cached_and_held_to_its_pin() {
             expected,
             key: None,
         };
-        download(&url, &d.join(to), "viewdb 9.1.1", &want)
+        download(&url, &d.join(to), "viewdb 9.1.1", &want, |_| {})
     };
     let (bin, digest) = get("home/9.1.1", None).unwrap();
     assert!(bin.join("viewdb-server").exists());
@@ -45,6 +45,28 @@ fn a_remote_manifest_may_not_name_a_local_file() {
         );
     }
     assert!(local_only_from_local("https://cdn.example/a.tgz", "https://mirror.example").is_ok());
+}
+
+/// Another doze has the build: who waits hears which one, and does not wait for one that was suspended.
+#[cfg(unix)]
+#[test]
+fn a_build_that_another_doze_downloads_is_waited_for_and_said() {
+    static SAID: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let d = tempfile::tempdir().unwrap();
+    let content = d.path().join("tool");
+    let held = lock_build(&content, "tool", |_| {}).unwrap();
+    let after = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(400));
+        drop(held);
+    });
+    lock_build(&content, "tool", |s| {
+        SAID.lock().unwrap().push(s.to_owned())
+    })
+    .unwrap();
+    after.join().unwrap();
+    let me = std::process::id();
+    let said = format!("still downloading tool: another doze (pid {me}) is at it (0s so far)");
+    assert_eq!(*SAID.lock().unwrap(), [said]);
 }
 
 /// A tmp left beside a build that is already cached is swept when the build is used.

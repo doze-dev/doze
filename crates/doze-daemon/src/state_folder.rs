@@ -134,6 +134,28 @@ pub fn recorded(dir: &Path) -> Vec<u32> {
     all.into_iter().map(|(_, pid)| pid).collect()
 }
 
+/// Ends the daemon `pid` of `dir` where it stands (SIGKILL), for one that does not end when it is told to. Only the process
+/// that is proven at this moment: it holds the folder's lock, by the pid and the mark that it wrote there, and leads its
+/// own group. No pid file is believed, for its number may be another program's by now. What it ran runs on
+/// ([`crate::left_running`]).
+///
+/// # Errors
+/// It cannot be proven, so nothing was killed; or it could not be.
+pub fn kill(dir: &Path, pid: u32) -> Result<(), String> {
+    match lock_holder(dir) {
+        LockHolder::Named {
+            pid: holder,
+            mark: Some(mark),
+        } if holder == pid && is_it(pid, &mark) => {
+            doze_os::process::kill(pid).map_err(|e| format!("pid {pid} could not be killed: {e}"))
+        }
+        LockHolder::Nobody => Ok(()),
+        _ => Err(format!(
+            "pid {pid} could not be proven to be this stack's daemon, so it was not killed"
+        )),
+    }
+}
+
 /// Stops the daemon of `dir` as `doze down` does: it is asked, and waited for as long as its whole stop can take, and never
 /// killed. What it left running is stopped too. The answer is what still runs all the same. `say` hears what is waited for.
 ///

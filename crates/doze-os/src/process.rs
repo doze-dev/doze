@@ -4,6 +4,7 @@
 
 use std::io;
 use std::process::ExitStatus;
+use std::time::Duration;
 
 /// Whether a process with this pid exists. On Unix a process owned by someone else counts (the signal-0 probe says
 /// `EPERM`: it exists). On Windows a process that has exited does not count even while some handle keeps its pid
@@ -16,6 +17,38 @@ pub fn alive(pid: u32) -> bool {
 /// one that wrote it (PostgreSQL's own lock check reads EPERM so), e.g. after a reboot reused the number.
 pub fn alive_own(pid: u32) -> bool {
     pid != 0 && imp::alive_own(pid)
+}
+
+/// Runs `cmd` to its end and gives what it wrote, but not for longer than `most`: then it is killed. For the programs that
+/// say something of the system (`lsof`, `scutil`), which look at disks and ask services that may not answer.
+///
+/// # Errors
+/// It cannot be started, or took too long ([`io::ErrorKind::TimedOut`]).
+pub fn output_within(cmd: &mut std::process::Command, most: Duration) -> io::Result<String> {
+    use std::io::Read as _;
+    use std::process::Stdio;
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    if let Some(mut out) = child.stdout.take() {
+        std::thread::Builder::new()
+            .name("doze-output".into())
+            .spawn(move || {
+                let mut all = Vec::new();
+                let _ = out.read_to_end(&mut all);
+                let _ = tx.send(all);
+            })?;
+    }
+    let came = rx.recv_timeout(most);
+    if came.is_err() {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+    let all = came.map_err(|_| io::Error::from(io::ErrorKind::TimedOut))?;
+    Ok(String::from_utf8_lossy(&all).into_owned())
 }
 
 /// Asks a process to stop: SIGTERM on Unix, which it may catch and finish its work for. Windows has no such polite

@@ -94,7 +94,7 @@ impl Readiness for ContainerPlanner {
                 }
                 said
             };
-            let ends = super::pulling::on_its_own("wait", run);
+            let ends = doze_os::task::apart("wait", run);
             tokio::pin!(ends);
             let ended = tokio::select! {
                 ended = &mut ends => ended,
@@ -128,7 +128,7 @@ impl Readiness for ContainerPlanner {
             match now {
                 Ok(None) if main => {
                     let ask = move || ask_again(&socket, name, judged);
-                    let _ = super::pulling::on_its_own("ready", ask).await;
+                    let _ = doze_os::task::apart("ready", ask).await;
                     None
                 }
                 Ok(late) => late,

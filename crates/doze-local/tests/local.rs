@@ -150,3 +150,20 @@ fn no_end_is_slept_through_at_the_entry() {
         assert!(ends.is_ok(), "slept through: {ends:?}");
     }
 }
+
+/// What the peer said before it closed is read by who sets a limit first (macOS has an error for that).
+#[test]
+fn the_last_words_of_a_peer_that_has_closed_are_read_with_a_limit() {
+    let (mut ours, mut theirs) = pair();
+    theirs.write_all(b"bye").unwrap();
+    drop(theirs);
+    for limit in [Some(Duration::from_secs(1)), None] {
+        ours.set_read_timeout(limit).unwrap();
+        ours.set_write_timeout(limit).unwrap();
+    }
+    let mut said = String::new();
+    ours.read_to_string(&mut said).unwrap();
+    assert_eq!(said, "bye");
+    let none = ours.set_read_timeout(Some(Duration::ZERO));
+    assert!(none.is_err(), "no time at all is no limit");
+}

@@ -371,7 +371,7 @@ impl ContainerPlanner {
             return Err("its settings changed meanwhile".into());
         }
         mounted::there(&self.want)?;
-        if let Some(p) = self.made() {
+        if let Some(p) = self.made()? {
             return Ok(p);
         }
         // Again: a reset may have had the work until now, and not finished.
@@ -391,9 +391,17 @@ impl ContainerPlanner {
     }
 
     /// The container that was made ready, when the engine has it still (blocking).
-    fn made(&self) -> Option<engine::Prepared> {
-        self.prepared()
-            .filter(|p| !engine::is_gone(&self.socket, &p.id))
+    ///
+    /// # Errors
+    /// The engine says nothing: a start would only wait for the same silence once more.
+    fn made(&self) -> Result<Option<engine::Prepared>, String> {
+        let Some(p) = self.prepared() else {
+            return Ok(None);
+        };
+        if engine::is_gone(&self.socket, &p.id) {
+            return Ok(None);
+        }
+        engine::just_said_nothing(&self.socket).map_or(Ok(Some(p)), Err)
     }
 
     /// The container gone from the engine, its volumes left for the next one, and which they are (blocking). It waits for one
@@ -494,8 +502,22 @@ impl ContainerPlanner {
 
     fn blocked_now(&self) -> Option<String> {
         self.uninstalled()
+            .or_else(|| self.piped())
             .or_else(|| self.half_reset())
             .or_else(|| self.taken())
+    }
+
+    /// Its `env_file` is no file. What a container gets is part of what it is made with, which is compared each time it is
+    /// looked at: a named pipe gives its variables only once.
+    fn piped(&self) -> Option<String> {
+        let at = std::path::Path::new(&self.want.env_file);
+        let other = std::fs::metadata(at).is_ok_and(|m| !m.is_file());
+        other.then(|| {
+            format!(
+                "its env_file {} is not a regular file, and a container's variables are read more than once\nfix: name a file, or give the variables in env",
+                at.display()
+            )
+        })
     }
 
     fn planned(&self, p: &engine::Prepared) -> Planned {
@@ -591,9 +613,10 @@ impl Planner for ContainerPlanner {
 /// Makes every container ready in the background (`doze up`: pulls and creates, starts nothing). A wake meanwhile
 /// waits for its own container's turn; one that fails here is said in the daemon's log and tried again at its wake.
 ///
-/// One whose reset is not finished is left out: that was said when the daemon started, and its next wake makes it.
+/// One whose reset is not finished is left out: that was said when the daemon started, and its next wake makes it. So is one whose `env_file` cannot be read, which a wake says.
 pub fn prepare_all(all: &[Arc<ContainerPlanner>]) {
-    for p in all.iter().filter(|p| p.half_reset().is_none()) {
+    let can = |p: &&Arc<ContainerPlanner>| p.half_reset().is_none() && p.piped().is_none();
+    for p in all.iter().filter(can) {
         let p = p.clone();
         doze_os::task::spawn(async move {
             if let Err(e) = p.make_ready().await
@@ -657,9 +680,9 @@ pub fn holder(cfg: &Config, old: &std::path::Path, new: bool) -> Option<Holder> 
 }
 
 /// The containers of `cfg` that lose something when they are made again as doze.hcl has them now, each as a person
-/// names it. The engine is asked, for a moment; one that does not answer says nothing. The shared ones are another daemon's.
+/// names it; and why an engine that runs does not say, which is asked for a moment. The shared ones are another daemon's.
 #[must_use]
-pub fn unseen_by(cfg: &Config) -> Vec<(String, GoesAway)> {
+pub fn unseen_by(cfg: &Config) -> (Vec<(String, GoesAway)>, Option<String>) {
     let mut out = Vec::new();
     let own = |i: &&Instance| i.enabled && i.shared().is_none();
     for i in cfg.instances.iter().filter(own) {
@@ -670,10 +693,27 @@ pub fn unseen_by(cfg: &Config) -> Vec<(String, GoesAway)> {
             Ok(Some(lost)) if lost != GoesAway::default() => out.push((i.title(), lost)),
             Ok(_) => {}
             // Nor will it say more of the next.
-            Err(_) => break,
+            Err(why) => {
+                let runs = doze_containers_client::daemon_runs(p.socket());
+                return (out, runs.then_some(why));
+            }
         }
     }
-    out
+    (out, None)
+}
+
+/// Why nothing about the containers of the doze home `home` works now: their engine runs and does not answer, with what
+/// ends that. For whoever looks at a stack: it is only greeted, which wakes nothing, and one that does not run is not
+/// started for it.
+#[must_use]
+pub fn silent_engine(home: &std::path::Path) -> Option<String> {
+    /// A person waits for a list.
+    const GREETS_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
+    let socket = engine_socket(home);
+    if !doze_containers_client::daemon_runs(&socket) {
+        return None;
+    }
+    engine::silent(&socket, GREETS_WITHIN)
 }
 
 impl crate::Daemon {

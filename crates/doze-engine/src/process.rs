@@ -180,7 +180,7 @@ impl ProcessSpec {
     }
 
     /// [`Self::env_for`], with what [`Self::env_file_vars`] read.
-    fn env_with(
+    pub(crate) fn env_with(
         &self,
         ctx: &PlanCtx,
         private: Option<u16>,
@@ -202,11 +202,15 @@ impl ProcessSpec {
         let Some(file) = &self.env_file else {
             return Ok(BTreeMap::new());
         };
-        let mut vars = read_env_file(file)?;
+        Ok(self.gets_of(read_env_file(file)?))
+    }
+
+    /// What its program gets of the `vars` of its `env_file`.
+    pub(crate) fn gets_of(&self, mut vars: BTreeMap<String, String>) -> BTreeMap<String, String> {
         let dozes =
             |name: &str| name == "DATA" || self.proxied() && ["PORT", "HOST"].contains(&name);
         vars.retain(|name, _| !self.env.contains_key(name) && !dozes(name));
-        Ok(vars)
+        vars
     }
 
     fn ready_check(&self, port: Option<u16>) -> Option<Ready> {
@@ -404,8 +408,12 @@ pub fn parse_env_file(path: &Path) -> BTreeMap<String, String> {
     read_env_file(path).unwrap_or_default()
 }
 
-/// [`parse_env_file`], where one that cannot be read is an error.
+/// [`parse_env_file`], where one that cannot be read is an error. A named pipe is one: it would be waited for, and what is
+/// written to it is meant for a start ([`crate::env_at_start`]).
 fn read_env_file(path: &Path) -> std::io::Result<BTreeMap<String, String>> {
+    if !std::fs::metadata(path)?.is_file() {
+        return Err(std::io::Error::other("it is not a regular file"));
+    }
     Ok(doze_os::dotenv::parse(&std::fs::read_to_string(path)?))
 }
 

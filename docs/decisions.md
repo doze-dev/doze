@@ -12,6 +12,13 @@ by whichever doze program has them, and the next takes over.
 output and the port it was given. Running on, it could not be shown, held or reached properly. It is stopped in order,
 with its own time.
 
+**A limit is on silence, not on the whole.** A slow download, a long migration and a database that takes minutes to set
+itself up are not faults. What says nothing at all is. So doze says what it waits for and since when, gives up what is
+silent, and leaves the rest to the person, who can press Ctrl-C.
+
+**`doze down --now` may kill the daemon.** There has to be a way out that needs no `ps` and no `kill`. Plain `doze down`
+never does it: databases keep their whole time.
+
 **`doze update` stops things for a moment.** Keeping programs running through an update would need the old daemon to
 hand its listeners and connections to the new one. That is not built. Until it is, doze says that they restart.
 

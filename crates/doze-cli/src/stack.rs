@@ -14,7 +14,7 @@ use crate::diag::{Diagnostic, ids};
 use crate::output::Mode;
 use crate::project::Project;
 use doze_control::{Client, Connection, Error, InstanceView, Snapshot, fault};
-use doze_daemon::ctl::{RunDir, StackLock};
+use doze_daemon::ctl::{RunDir, StackLock, Waited};
 use doze_projects::StackKey;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -111,7 +111,30 @@ impl Stack {
         match self.client(timeout).dial() {
             Ok(c) => Ok(Some(c)),
             Err(Error::Connect(_)) => Ok(None),
+            Err(Error::NoHello(why)) => Err(self.silent(&why)),
             Err(e) => Err(daemon_error(&e, None)),
+        }
+    }
+
+    /// The daemon takes a connection and says nothing: `why`.
+    fn silent(&self, why: &str) -> Diagnostic {
+        let pid = doze_projects::daemon_pid(&self.key).filter(|p| p.alive);
+        let (who, stopped) = match pid {
+            Some(p) => (
+                format!(" (pid {})", p.pid),
+                doze_os::identity::stopped(p.pid),
+            ),
+            None => (String::new(), false),
+        };
+        let what = format!("doze runs{who} but does not answer: {why}");
+        let d = Diagnostic::new(ids::DAEMON_UNREADABLE, what)
+            .fix("doze down --now ends it, and stops what it runs");
+        match pid.filter(|_| stopped) {
+            Some(p) => d.note(format!(
+                "it is suspended; kill -CONT {} lets it go on",
+                p.pid
+            )),
+            None => d,
         }
     }
 
@@ -158,6 +181,19 @@ pub(crate) fn is_default(ctx: &Ctx<'_>, project: &Project, key: &StackKey) -> bo
 /// stops it, so none of them races another. Its folder is made when it is missing. Waiting for another holder is said
 /// on stderr.
 pub(crate) fn lock(ctx: &mut Ctx<'_>, stack: &Stack) -> Result<StackLock, Diagnostic> {
+    loop {
+        if let Some(held) = lock_within(ctx, stack, None)? {
+            return Ok(held);
+        }
+    }
+}
+
+/// The same for one who does not wait longer than `most`: `None`, somebody has it still.
+pub(crate) fn lock_within(
+    ctx: &mut Ctx<'_>,
+    stack: &Stack,
+    most: Option<Duration>,
+) -> Result<Option<StackLock>, Diagnostic> {
     let run = stack.run_dir();
     let failed = |e: std::io::Error| {
         Diagnostic::new(
@@ -169,14 +205,10 @@ pub(crate) fn lock(ctx: &mut Ctx<'_>, stack: &Stack) -> Result<StackLock, Diagno
         )
         .fix("check that the doze home is writable")
     };
-    if let Some(held) = StackLock::try_take(&run).map_err(failed)? {
-        return Ok(held);
-    }
-    let _ = writeln!(
-        ctx.err,
-        "waiting for another doze up, run or down on this stack…"
-    );
-    StackLock::take(&run).map_err(failed)
+    let mut say = |waited: &Waited| {
+        let _ = writeln!(ctx.err, "{waited}…");
+    };
+    StackLock::take_saying(&run, most, &mut say).map_err(failed)
 }
 
 /// How long a daemon that hangs up is given to be gone.
@@ -302,6 +334,10 @@ fn refusal(e: &Error, subject: Option<&str>, first: &str) -> Diagnostic {
                 .note("the daemon may still finish it")
                 .fix("doze status · --timeout gives it longer"),
             Error::Daemon { .. } => Diagnostic::new(ids::DAEMON_REFUSED, words),
+            // So many at once are soon gone again, and the stack is well.
+            Error::Refused(why) if why.contains("control connections") => {
+                Diagnostic::new(ids::DAEMON_UNREADABLE, words).fix("try again in a few seconds")
+            }
             _ => Diagnostic::new(ids::DAEMON_UNREADABLE, words).fix("doze down, then doze up"),
         },
     }

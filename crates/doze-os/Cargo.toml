@@ -38,7 +38,7 @@ multiple_unsafe_ops_per_block = "deny"
 [dependencies]
 doze-local = { path = "../doze-local" }
 doze-order = { path = "../doze-order" }
-tokio = { version = "1.54", features = ["net", "process", "io-util", "time", "rt", "signal", "macros"] }
+tokio = { version = "1.54", features = ["net", "process", "io-util", "time", "rt", "sync", "signal", "macros"] }
 
 # The desktop app's native surface (module `ui`): the menu-bar item and the Dock badge, through objc2 on macOS. Off unless
 # the app asks for it, so nothing else links AppKit.
@@ -88,7 +88,7 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [dev-dependencies]
-tokio = { version = "1.54", features = ["net", "process", "io-util", "time", "rt", "macros"] }
+tokio = { version = "1.54", features = ["net", "process", "io-util", "time", "rt", "sync", "macros"] }
 tempfile = "3"
 
 [[bin]]

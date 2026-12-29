@@ -51,9 +51,7 @@ impl BuiltIn {
         f: impl FnOnce(PathBuf) -> Result<T, String> + Send + 'static,
     ) -> Result<T, String> {
         let home = self.home.clone();
-        doze_os::task::blocking(move || f(home))
-            .await
-            .map_err(|e| e.to_string())?
+        doze_os::task::apart("containers engine's answer", move || f(home)).await?
     }
 }
 
@@ -90,9 +88,9 @@ impl ContainerHost for BuiltIn {
 
 #[cfg(unix)]
 mod imp {
-    use super::super::engine::{connect, said};
+    use super::super::engine::{connect, connected, greeted, said};
     use super::super::engine_socket;
-    use doze_containers_client::Client;
+    use doze_containers_client::{Client, ConnectError};
     use doze_containers_proto::ErrorCode;
     use doze_containers_proto::control::{Answer, ContainerPhase, ContainerView, Op};
     use doze_module_proto::msg::instance::{Address, OWNER_LABEL};
@@ -127,14 +125,10 @@ mod imp {
         if doze_containers_client::uninstalled::read(home).is_some() {
             return Ok(0);
         }
-        let mut c = match Client::connect_as(
-            &engine_socket(home),
-            super::super::engine::CLIENT,
-            env!("CARGO_PKG_VERSION"),
-        ) {
+        let mut c = match greeted(&engine_socket(home)) {
             Ok(c) => c,
-            Err(doze_containers_client::ConnectError::NoEngine { .. }) => return Ok(0),
-            Err(e) => return Err(format!("the containers engine: {e}")),
+            Err(ConnectError::NoEngine { .. }) => return Ok(0),
+            made => connected(made)?,
         };
         let mut done = 0;
         for v in owned(&mut c, owner)? {
@@ -235,6 +229,15 @@ pub async fn stop_all(d: &crate::Daemon, watching: tokio::task::JoinHandle<()>) 
     for mi in d.modules() {
         stop_one(&mi).await;
     }
+}
+
+/// The same all at once, for a daemon that waits for none.
+pub(crate) async fn stop_all_now(d: &crate::Daemon) {
+    let mut each = tokio::task::JoinSet::new();
+    for mi in d.modules() {
+        each.spawn(doze_os::task::boxed(async move { stop_one(&mi).await }));
+    }
+    while each.join_next().await.is_some() {}
 }
 
 pub(crate) async fn stop_one(mi: &doze_engine::modules::ModuleInstance) {

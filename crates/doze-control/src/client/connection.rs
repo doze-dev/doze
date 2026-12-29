@@ -123,10 +123,21 @@ impl Connection {
     ) -> Result<Connection, Error> {
         let mut conn = dialer.dial().map_err(Error::Connect)?;
         conn.set_read_timeout(Some(HELLO_TIMEOUT))?;
-        conn.write_all(&codec::encode(&Request::hello(name))?)?;
+        // One that has hung up takes no hello, and may have said why before that.
+        let sent = conn.write_all(&codec::encode(&Request::hello(name))?);
         let mut dec = Decoder::new();
-        let hello =
-            read_frame(conn.as_mut(), &mut dec).map_err(|e| Error::NoHello(e.to_string()))?;
+        let hello = read_frame(conn.as_mut(), &mut dec);
+        if hello.is_err() {
+            sent?;
+        }
+        let hello = hello.map_err(|e| {
+            Error::NoHello(match e.kind() {
+                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => {
+                    format!("it said nothing for {}s", HELLO_TIMEOUT.as_secs())
+                }
+                _ => e.to_string(),
+            })
+        })?;
         if let Some(r) = hello.leaves() {
             return Err(Error::from_response(r));
         }

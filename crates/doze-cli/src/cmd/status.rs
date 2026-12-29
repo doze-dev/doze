@@ -31,7 +31,7 @@ use std::borrow::Cow;
 use std::time::{Duration, SystemTime};
 
 /// `doze status`.
-pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, _notices: &mut Notices) -> Outcome {
+pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, notices: &mut Notices) -> Outcome {
     let stack = Stack::find(ctx, mode)?;
     if a.watch {
         return watch::run(ctx, mode, &stack, a.graph);
@@ -42,6 +42,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, _notices: &mut Not
             shared::fold(&ctx.home, &mut r.views, true);
             r.daemon = Some(c.daemon().cloned().unwrap_or_default());
             r.crashed = crashes(ctx, &stack, &r.views);
+            engine_silent(ctx, &r.views, notices);
             // A file that does not load now has nothing to say here.
             let read = || crate::config::shape_of(ctx, mode, &stack.project).ok();
             let cfg = (mode.json || !a.graph).then(read).flatten();
@@ -73,6 +74,15 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, _notices: &mut Not
     } else {
         View::Status(Box::new(report))
     }))
+}
+
+/// Says that the containers engine does not answer, when one of `views` is a container: nothing about it works then.
+pub(crate) fn engine_silent(ctx: &Ctx<'_>, views: &[InstanceView], notices: &mut Notices) {
+    if views.iter().any(|v| v.kind == "container")
+        && let Some(why) = doze_daemon::container::silent_engine(&ctx.home)
+    {
+        notices.add(why);
+    }
 }
 
 /// Those that run, after a run that crashed.

@@ -349,12 +349,22 @@ fn test_registry_key() -> Option<ed25519_dalek::VerifyingKey> {
 /// Mac), as Go's `os.Getwd` gives it, so the paths the CLI prints are the ones the person typed. The state folder no
 /// longer depends on the spelling: its slug hashes the project folder's real path (#186, `doze_projects::slug`).
 fn working_dir() -> io::Result<PathBuf> {
-    let real = std::env::current_dir()?;
-    let shell = std::env::var_os("PWD").map(PathBuf::from);
-    Ok(match shell {
-        Some(p) if p.is_absolute() && p.canonicalize().ok() == real.canonicalize().ok() => p,
-        _ => real,
-    })
+    let shell = || {
+        std::env::var_os("PWD")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+    };
+    let look = move || -> io::Result<PathBuf> {
+        let real = std::env::current_dir()?;
+        Ok(match shell() {
+            Some(p) if p.canonicalize().ok() == real.canonicalize().ok() => p,
+            _ => real,
+        })
+    };
+    // On a disk that does not answer the shell is believed: `doze down --now` needs no more than the name.
+    crate::cmd::folder_away::within(look)
+        .or_else(|| shell().map(Ok))
+        .unwrap_or_else(|| Err(io::ErrorKind::TimedOut.into()))
 }
 
 #[cfg(test)]

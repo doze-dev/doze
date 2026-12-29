@@ -1,9 +1,9 @@
 //! An instance as the wire carries it (Go's `handler.view` and `snapshot`): what the engine knows (state, pid, conns,
 //! holders, times, restarts, a task's last run) with what the config says ([`Labels`]).
 
-use doze_control::{GoDuration, HolderView, InstanceView, TaskView, Timestamp};
+use doze_control::{GoDuration, HolderView, InstanceView, PullingView, TaskView, Timestamp};
 use doze_engine::applied::TaskRecord;
-use doze_engine::{Engine, Holder, Instance};
+use doze_engine::{Engine, Holder, Instance, State};
 use doze_order::Order;
 
 /// What the config says about one instance, for the view (the engine does not know these).
@@ -282,6 +282,16 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around
             .collect(),
         ..declared(&i.name, l, around.names.as_ref())
     };
+    if let Some(doing) = e.doing(&i.name) {
+        // Its program runs while `on_ready` does, and its start is not over: who connects waits still.
+        if matches!(i.state, State::Active | State::Idle) {
+            v.state = State::Booting.as_str().into();
+        }
+        v.doing = Some(PullingView {
+            said: doing.said,
+            since: stamp(Some(doing.since)),
+        });
+    }
     if let Some(why) = e.unreachable(&i.name) {
         v.nowhere(why.lines().next().unwrap_or_default());
     }

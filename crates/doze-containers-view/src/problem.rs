@@ -345,6 +345,12 @@ pub fn other_protocol(message: impl Into<String>, inv: &Invocation) -> Problem {
     Problem::new(codes::ENGINE_PROTOCOL, message).fix(inv.cmd("install"))
 }
 
+/// The engine runs and does not answer: `said` by who asked it, with what ends that.
+#[must_use]
+pub fn engine_silent(said: String, fix: String) -> Problem {
+    Problem::new(codes::ENGINE_DOWN, said).fix(fix)
+}
+
 /// The engine answered `op` with a payload of another kind.
 #[must_use]
 pub fn unexpected(op: &str) -> Problem {

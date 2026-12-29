@@ -53,10 +53,16 @@ pub fn keep_off_stopped(
 
 /// At the daemon's end, once nothing of the stack runs: every one of its containers the engine still has up (asleep,
 /// or awake behind the stack's back) is stopped, since no front door is left to wake it and no daemon to sleep it.
+/// All at once: nothing of the stack uses one any more, and an engine that hangs is waited for once.
 pub async fn stop_all_left(all: &[Arc<ContainerPlanner>]) {
+    let mut each = tokio::task::JoinSet::new();
     for p in all {
-        stop(p, || true).await;
+        let p = p.clone();
+        each.spawn(doze_os::task::boxed(async move {
+            stop(&p, || true).await;
+        }));
     }
+    while each.join_next().await.is_some() {}
 }
 
 /// Stops the container of `p`, while that is still `wanted` (`ends.rs`) and unless it is another's (`namesake.rs`).

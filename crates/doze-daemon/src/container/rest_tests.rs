@@ -114,3 +114,42 @@ fn a_use_ends_with_a_command_run_in_it() {
         ended.borrow_and_update();
     }
 }
+
+/// More containers fall asleep at once than the daemon has threads that serve commands, and the engine takes its time with
+/// each: the threads stay free for who asks something else.
+#[test]
+fn many_that_fall_asleep_hold_up_nobody() {
+    use doze_engine::rest::Rest as _;
+    const MANY: usize = 6;
+    let s = Scratch::new("rest-many");
+    let fake = FakeEngine::start(&s.0.join("run"), HELLO).unwrap();
+    fake.hold("container.sleep");
+    let p = planner(&s.0, SHOP);
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .max_blocking_threads(4)
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        for _ in 0..MANY {
+            let p = p.clone();
+            tokio::spawn(async move { p.rest().await.is_some() });
+        }
+        let until = Instant::now() + Duration::from_secs(10);
+        while fake
+            .ops()
+            .iter()
+            .filter(|op| *op == "container.sleep")
+            .count()
+            < MANY
+        {
+            assert!(Instant::now() < until, "{:?}", fake.ops());
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let other = tokio::task::spawn_blocking(|| ());
+        let other = tokio::time::timeout(Duration::from_secs(2), other).await;
+        assert!(other.is_ok(), "nobody is served");
+    });
+    rt.shutdown_background();
+}

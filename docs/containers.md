@@ -39,6 +39,12 @@ From inside a container, `127.0.0.1` is the container itself. So where a block's
 doze writes `host.docker.internal` for a loopback address and leaves a `.doze` name as it is. On Linux neither leads
 back to the project yet, and `doze lint` and `doze up` say so.
 
+**An engine that does not answer** is named with its process and with how to end it, and holds up nothing that is no
+container. The limits are in `doze-containers-client` (`patience.rs`), so every caller has them: 5 seconds for the hello
+of an engine that runs, 30 for one that is just being started, 10 for a question that only looks. A request that acts has
+no limit, since a stop or a pull takes what it takes. While it says nothing, the engine is greeted beside it every 15
+seconds, and given up when two greetings in a row stay without an answer.
+
 What the block does not take: `build`, resource limits, networks and aliases. An image's `HEALTHCHECK` is not used.
 
 ## `url`, and values that are secret
