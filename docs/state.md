@@ -22,7 +22,7 @@ says who writes what, and which rules keep it from being lost.
 | `backups/<stack>/` | what `doze backup` wrote and what a restore replaced. Never deleted by doze itself |
 | `restores/`, `resets/`, `held/` | notes about somebody's data: a restore under way, a reset not finished, which folder has a container |
 | `locks/` | files that are only locked, never read |
-| `containers/` | the container engine's own: on a Mac its data too, on Linux that is `/var/lib/doze-containers` |
+| `containers/` | the container engine's own: on a Mac its data too, on Linux that is `/var/lib/doze-containers`. `left-volumes.json` in it is the command's: whose each unnamed volume was that `rm` kept |
 | `names.json`, `names.ports.json`, `routes.json`, `ca/` | names, their ports, the domains sent to doze, and the certificate authority |
 | `modules/`, `downloads/`, `cache/`, `registry/`, `registry-seen` | what was fetched, and the newest index seen |
 | `desk/`, `reports/` | the app's settings; what `doze bug` wrote |

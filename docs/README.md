@@ -12,6 +12,7 @@ How it behaves:
 | [State](state.md) | every file doze keeps, and which may be deleted |
 | [`doze.hcl`](doze-hcl.md) | how the file is read and evaluated |
 | [Containers](containers.md) | from a block to a running container, and whose data is whose |
+| [The containers' commands](container-commands.md) | what a script may rely on, and what differs from docker's |
 | [Shared containers](shared-containers.md) | one database for several projects |
 | [Docker compatibility](docker.md) | what works like the `docker` command, and what does not |
 | [Names](names.md) | `.doze`, https and the network helper |

@@ -4,7 +4,7 @@ How a `container` block becomes a running container, and what doze promises abou
 the block is on the website, in [Run a container](https://doze-dev.com/docs/reference/doze-hcl/) and the `doze.hcl`
 reference; the words of the block are in `crates/doze-config/src/container.rs`. Containers that several projects use
 together have a page of their own: [shared-containers.md](shared-containers.md). What the docker CLI can do with the
-engine: [docker.md](docker.md).
+engine: [docker.md](docker.md). The commands `doze containers …`: [container-commands.md](container-commands.md).
 
 The engine is another program, from [doze-containers](https://github.com/doze-dev/doze-containers). doze speaks to it
 over its protocol (`doze-containers-client`) and never links it. There is one engine for a machine.

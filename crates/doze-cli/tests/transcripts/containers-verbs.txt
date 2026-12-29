@@ -212,8 +212,8 @@ stdout:
 |   "name": "job",
 |   "published": [],
 |   "request": {
-|     "network_mode": "Bridge",
-|     "restart": "No"
+|     "network": "bridge",
+|     "restart": "no"
 |   },
 |   "schema": "doze/v2",
 |   "sleep": {
@@ -237,8 +237,8 @@ tty stdout:
 |   "name": "job",
 |   "published": [],
 |   "request": {
-|     "network_mode": "Bridge",
-|     "restart": "No"
+|     "network": "bridge",
+|     "restart": "no"
 |   },
 |   "schema": "doze/v2",
 |   "sleep": {
