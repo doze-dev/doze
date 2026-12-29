@@ -71,8 +71,9 @@ impl<'a> Heard<'a> {
                 Err(e) => return Err(e.into()),
             }
             match what(&self.stream) {
-                // The engine is ready and the system is not: a moment, for `poll` would not wait.
-                Err(e) if doze_local::short_of_memory(&e) => {
+                // The engine is ready and the system is not: a moment, for `poll` would not wait. A write is not made again:
+                // some of it may have gone.
+                Err(e) if flags == PollFlags::IN && doze_local::short_of_memory(&e) => {
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 Err(e)
@@ -94,7 +95,9 @@ impl Read for Heard<'_> {
 
 impl Write for Heard<'_> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.once(PollFlags::OUT, |mut s| s.write(buf))
+        self.once(PollFlags::OUT, |s| {
+            doze_local::write_once(s, |s| s.write(buf))
+        })
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -145,22 +148,30 @@ mod tests {
     }
 
     #[test]
-    fn a_call_the_system_has_no_memory_for_is_made_again() {
-        let (ours, _theirs) = UnixStream::pair().unwrap();
+    fn a_read_the_system_has_no_memory_for_is_made_again_and_a_write_is_not() {
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
         let ends = Ends {
             asked: &|| false,
             says: "stopped",
         };
         let heard = Heard::new(ours, ends).unwrap();
         let mut refusals = 2;
-        let sent = heard.once(PollFlags::OUT, |_| {
+        theirs.write_all(b"abc").unwrap();
+        let mut call = |_: &UnixStream| {
             refusals -= 1;
             match refusals {
                 0 => Ok(7),
                 _ => Err(rustix::io::Errno::NOBUFS.into()),
             }
+        };
+        assert_eq!(heard.once(PollFlags::IN, &mut call).unwrap(), 7);
+        let mut calls = 0;
+        let sent = heard.once(PollFlags::OUT, |_| {
+            calls += 1;
+            Err(rustix::io::Errno::NOBUFS.into())
         });
-        assert_eq!(sent.unwrap(), 7);
+        assert!(doze_local::short_of_memory(&sent.unwrap_err()));
+        assert_eq!(calls, 1);
     }
 
     #[test]

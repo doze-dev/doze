@@ -70,7 +70,8 @@ pub struct LocalListener {
 const SHORT: Duration = Duration::from_millis(5);
 
 /// Whether `e` is the system's want of memory for sockets (`ENOBUFS`), which macOS says of a sound connection when much
-/// is sent on the whole machine: nothing was sent or read, and a moment later it goes on. A [`LocalStream`] never says it.
+/// is sent on the whole machine. A read took nothing then, and is made again. Of a write nobody knows how much went: macOS
+/// sends a long one in parts, and says this of a later part as of the first. It must not be made again.
 #[must_use]
 pub fn short_of_memory(e: &io::Error) -> bool {
     #[cfg(unix)]
@@ -94,24 +95,18 @@ fn for_memory(until: Option<Instant>) -> io::Result<()> {
     Ok(())
 }
 
-/// Makes the call `send`, again for as long as the system has no memory for it, for `limit` at most.
+/// What the call `send` on `socket` gives. When the system had no memory for it, nothing more is sent on the connection: what
+/// came next would follow a piece of which some may be missing. What the other side says can still be read.
 #[cfg(unix)]
-fn write(
-    mut send: impl FnMut() -> io::Result<usize>,
-    limit: impl FnOnce() -> Option<Duration>,
+pub fn write_once(
+    mut socket: &UnixStream,
+    send: impl FnOnce(&mut &UnixStream) -> io::Result<usize>,
 ) -> io::Result<usize> {
-    let (mut limit, mut until) = (Some(limit), None);
-    loop {
-        match send() {
-            Err(e) if short_of_memory(&e) => {
-                if let Some(limit) = limit.take() {
-                    until = limit().and_then(|limit| Instant::now().checked_add(limit));
-                }
-                for_memory(until)?;
-            }
-            done => return done,
-        }
+    let sent = send(&mut socket);
+    if sent.as_ref().is_err_and(short_of_memory) {
+        let _ = socket.shutdown(std::net::Shutdown::Write);
     }
+    sent
 }
 
 /// Waits until `socket` has bytes to read or has ended, or `until` has come: `false` then.
@@ -319,8 +314,7 @@ impl Write for &LocalStream {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         #[cfg(unix)]
         {
-            let limit = || self.inner.write_timeout().unwrap_or_default();
-            write(|| (&self.inner).write(buf), limit)
+            write_once(&self.inner, |socket| socket.write(buf))
         }
         #[cfg(not(unix))]
         {
@@ -395,10 +389,9 @@ mod tests {
     }
 
     #[test]
-    fn a_call_the_system_has_no_memory_for_is_made_again() {
+    fn a_read_the_system_has_no_memory_for_is_made_again() {
         let (ours, mut theirs) = UnixStream::pair().unwrap();
-        let mut send = refused(|| (&ours).write(b"abc").unwrap());
-        assert_eq!(write(|| Ok(send()?), || None).unwrap(), 3);
+        (&ours).write_all(b"abc").unwrap();
         let mut buf = [0; 8];
         let mut there = refused(|| 3);
         let read = read_by(&theirs, &mut buf, || None, |_| there()).unwrap();
@@ -408,11 +401,27 @@ mod tests {
     }
 
     #[test]
+    fn after_a_write_the_system_had_no_memory_for_nothing_more_is_sent() {
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        let mut ours = LocalStream::from(ours);
+        // As macOS does it: some of it went.
+        let refused = write_once(&ours.inner, |socket| {
+            socket.write_all(b"ab")?;
+            Err(Errno::NOBUFS.into())
+        });
+        assert!(short_of_memory(&refused.unwrap_err()));
+        assert!(ours.write(b"abcd").is_err());
+        let mut came = Vec::new();
+        theirs.read_to_end(&mut came).unwrap();
+        assert_eq!(came, b"ab");
+        theirs.write_all(b"yes").unwrap();
+        assert_eq!(ours.read(&mut [0; 8]).unwrap(), 3);
+    }
+
+    #[test]
     fn a_limit_holds_for_a_want_of_memory_too() {
         let (ours, _theirs) = UnixStream::pair().unwrap();
         let limit = || Some(Duration::from_millis(30));
-        let late = write(|| Err(Errno::NOBUFS.into()), limit).unwrap_err();
-        assert_eq!(late.kind(), io::ErrorKind::WouldBlock);
         let late = read_by(&ours, &mut [0; 8], limit, |_| Err(Errno::NOBUFS)).unwrap_err();
         assert_eq!(late.kind(), io::ErrorKind::WouldBlock);
     }
