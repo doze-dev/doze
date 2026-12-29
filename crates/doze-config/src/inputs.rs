@@ -24,7 +24,7 @@ const ENV_FILE: &str = "env_file ";
 pub const NO_NAMES: &str = "=";
 /// Under `env_file BLOCK`: it was read, and which names are written down was decided by [`may_be_said`] as it is now. When
 /// that gets stricter, this is another one: what an older doze wrote down as a name is then not said.
-const READ: &str = "read-2";
+pub const READ: &str = "read-2";
 
 /// Long enough to see that it is another one. It does not hide a value that can be guessed: who has the print can try each
 /// guess, and a short one only makes a wrong guess likelier to pass. So the file with them is its owner's alone.
