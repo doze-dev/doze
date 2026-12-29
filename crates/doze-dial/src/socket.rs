@@ -93,6 +93,9 @@ fn send(
     sent
 }
 
+/// The longest wait between two tries of a read.
+const LONGEST: Duration = Duration::from_millis(100);
+
 impl Socket {
     /// Reads once by `read`, and again after what is not the end of a read, with what is left of the time `want`.
     fn receive(
@@ -103,10 +106,15 @@ impl Socket {
     ) -> Result<usize, ureq::Error> {
         let started = Instant::now();
         let into = self.buffers.input_append_buf();
+        let mut wait = SHORT;
         loop {
             match read(&mut &*self.stream, into) {
-                // The system has no memory for it: a moment, and once more.
-                Err(e) if short_of_memory(&e) => std::thread::sleep(SHORT),
+                // The system has no memory for it: a moment, longer each time, and once more.
+                Err(e) if short_of_memory(&e) => {
+                    let left = want.map(|total| total.saturating_sub(started.elapsed()));
+                    std::thread::sleep(left.map_or(wait, |left| left.min(wait)));
+                    wait = (wait * 2).min(LONGEST);
+                }
                 // A signal (EINTR) is not the end of the read (Linux does not restart a socket read with a timeout
                 // set): read again with what is left of the time, as ureq's own read does. Without a timeout the
                 // signal is the caller's own interruption, and is said as it is.
@@ -221,8 +229,13 @@ mod tests {
             from.read(into)
         });
         assert_eq!(read.unwrap(), 3);
-        let limit = Duration::from_millis(30);
-        let late = s.receive(Some(limit), within(limit), |_, _| Err(no_memory()));
+        let (limit, mut tries) = (Duration::from_secs(1), 0);
+        let late = s.receive(Some(limit), within(limit), |_, _| {
+            tries += 1;
+            Err(no_memory())
+        });
+        // 5, 10, 20, 40, 80 and then 100 ms apart.
+        assert!(tries <= 15, "{tries}");
         assert!(matches!(late, Err(ureq::Error::Timeout(_))), "{late:?}");
     }
 
