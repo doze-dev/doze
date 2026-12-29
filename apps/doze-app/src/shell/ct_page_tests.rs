@@ -21,6 +21,8 @@ use crate::source::Source;
 
 #[path = "ct_clean_tests.rs"]
 mod clean;
+#[path = "ct_read_again_tests.rs"]
+mod read_again;
 #[path = "ct_settings_tests.rs"]
 mod settings;
 
@@ -234,6 +236,12 @@ fn sleep_now_sends_container_sleep_for_that_container_and_nothing_for_one_asleep
     cx: &mut TestAppContext,
 ) {
     let (engine, _src, _root, c, vcx) = window(cx, "sleep");
+    // By its id: another engine may have one of the same name.
+    let names = |name: &str| {
+        let day = with_stacks();
+        let c = day.containers.iter().find(|c| c.name == name).unwrap();
+        format!(r#""container":"{}""#, c.id)
+    };
     let sleeps = |e: &Engine| -> Vec<String> {
         e.fake
             .seen()
@@ -245,7 +253,7 @@ fn sleep_now_sends_container_sleep_for_that_container_and_nothing_for_one_asleep
     click("ct-sleep", vcx);
     until("the button's sleep", || !sleeps(&engine).is_empty());
     assert!(
-        sleeps(&engine)[0].contains(r#""container":"happy_kare""#),
+        sleeps(&engine)[0].contains(&names("happy_kare")),
         "{:?}",
         sleeps(&engine)
     );
@@ -256,7 +264,7 @@ fn sleep_now_sends_container_sleep_for_that_container_and_nothing_for_one_asleep
     vcx.simulate_keystrokes("z");
     vcx.run_until_parked();
     until("z's sleep", || sleeps(&engine).len() == 2);
-    assert!(sleeps(&engine)[1].contains(r#""container":"blog-web-1""#));
+    assert!(sleeps(&engine)[1].contains(&names("blog-web-1")));
     // A sleeping one has no Sleep now: `z` sends nothing, and its page offers Wake.
     vcx.update(|_, cx| c.update(cx, |v, _| v.selected = Some("blog-db-1".into())));
     vcx.simulate_keystrokes("z");

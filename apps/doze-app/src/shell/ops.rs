@@ -42,11 +42,19 @@ impl Root {
                 .collect(),
             needs: self.attn.list.items.clone(),
         };
+        let readings = self.hub.engine().readings;
         let p = cx.new(|cx| Palette::new(hub, current, inst, told, window, cx));
-        cx.subscribe_in(&p, window, |this, _, ev: &PaletteEvent, window, cx| {
+        cx.subscribe_in(&p, window, move |this, _, ev: &PaletteEvent, window, cx| {
             let PaletteEvent::Do(d) = ev;
             let d = d.clone();
             this.shut(window, cx);
+            // A row names a container, a volume or an image of the engine that it was made from.
+            if d.kind == doze_desk::palette::DoKind::Engine
+                && this.hub.engine().readings != readings
+            {
+                this.say(doze_desk::containers::last_word::READ_AGAIN, cx);
+                return;
+            }
             this.run_doing(&d, window, cx);
         })
         .detach();

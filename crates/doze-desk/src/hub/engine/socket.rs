@@ -26,28 +26,14 @@ const REDIAL_MAX: Duration = Duration::from_secs(30);
 /// How often the meters are sampled while a window shows, in milliseconds.
 const STATS_EVERY_MS: u32 = 2000;
 
-/// One connection's life: from where the app's model left (`next`), or from the engine read whole when it has
-/// nothing yet or the engine no longer holds that far back, then every event until the engine goes or the hub does.
-/// A list is read on a new connection only, and only when resuming cannot be exact (`Client::follow`).
+/// One connection's life: the engine read whole, then every event from that reading on, until the engine goes or the hub
+/// does. Each new connection reads anew: who answers on the socket now may be another engine (an update, another home),
+/// whose numbers say nothing of the one before. Until it has been read, the last word stays on the pages and the engine
+/// is not said to answer. A shell whose end was told meanwhile ends with its own stream (`shell_socket`).
+#[allow(clippy::disallowed_methods, reason = "the engine's own thread")]
 fn follow(weak: &Weak<Shared>, socket: &Path) -> bool {
     let Ok(mut c) = dial::follow(socket) else {
         return false;
-    };
-    let next = {
-        let Some(shared) = weak.upgrade() else {
-            return true;
-        };
-        let mut state = lock(&shared.engine);
-        let next = state.next;
-        // Resuming, it answers now; a read says so once it has been read.
-        state.heard_ms = now_ms(&shared);
-        if next.is_some() && state.reach != Reach::Connected {
-            state.hangs_since = None;
-            state.reach = Reach::Connected;
-            drop(state);
-            tell(&shared);
-        }
-        next
     };
     let read = |c: &mut Client| -> Result<Option<u64>, Fault> {
         let s = Snapshot::read(|op| c.call(op))?;
@@ -55,16 +41,16 @@ fn follow(weak: &Weak<Shared>, socket: &Path) -> bool {
         let Some(shared) = weak.upgrade() else {
             return Ok(seq);
         };
-        let at = now_ms(&shared);
+        // With the names' addresses, or a page would show them without until the hub looks next. Read before the lock.
+        let names = doze_names::peek(&shared.o.home);
         let mut state = lock(&shared.engine);
-        state.load(s, at);
-        (state.heard_ms, state.hangs_since) = (at, None);
-        state.reach = Reach::Connected;
+        state.read_anew(s, now_ms(&shared));
+        state.name_addresses(&names, doze_names::Net::native());
         drop(state);
         tell(&shared);
         Ok(seq)
     };
-    let _ = c.follow(next, read, |event| {
+    let _ = c.follow(None, read, |event| {
         let Some(shared) = weak.upgrade() else {
             return false;
         };

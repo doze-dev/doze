@@ -21,6 +21,7 @@ mod page;
 mod parts;
 mod pending;
 mod project;
+mod read_again;
 pub(crate) mod routed;
 pub(crate) mod row_menu;
 mod settings;
@@ -154,9 +155,8 @@ pub(crate) struct ContainersView {
     pub(crate) log: Option<(String, doze_desk::containers::logs::LogRead)>,
     /// The last lines read of each container that stopped, for why it did (`why`).
     pub(crate) tails: doze_desk::containers::why::Tails,
-    /// Containers to remove once the Undo bar has gone, which round of it this is, and the Compose project they
-    /// are when Remove project asked.
-    pub(crate) pending: Option<(u64, Vec<String>, Option<String>)>,
+    /// Containers to remove once the Undo bar has gone.
+    pub(crate) pending: Option<undo::Leaving>,
     /// What the person asked of a container or a project that the engine has not shown done (its button and row
     /// say `stopping…` meanwhile): kept beside the engine's fold, never in it.
     pub(crate) acts: doze_desk::containers::pending::Pending,
@@ -288,6 +288,7 @@ impl ContainersView {
     /// Reads the engine again; redraws only when what the page shows changed.
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
         let state = self.hub.engine();
+        self.read_again(&state, cx);
         why::watch(self, &state, cx);
         self.settle(&state, cx);
         self.shared = self.hub.shared();

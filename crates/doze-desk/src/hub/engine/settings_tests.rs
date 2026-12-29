@@ -167,26 +167,37 @@ fn a_sheet_is_checked_then_sent_and_a_refusal_is_said_under_its_field() {
     );
     let values = |v: &str| BTreeMap::from([(VALUE.to_owned(), v.to_owned())]);
     assert!(
-        matches!(settings::send(&h, "Addresses", &values("x")), FormOutcome::Refused { field, .. } if field.is_empty()),
+        matches!(settings::send(&h, 0, "Addresses", &values("x")), FormOutcome::Refused { field, .. } if field.is_empty()),
         "the settings are not known before they are read"
     );
     h.engine_settings();
-    let wrong = settings::send(&h, "Memory", &values("8"));
+    let wrong = settings::send(&h, h.engine().readings, "Memory", &values("8"));
     let FormOutcome::Refused { message, field } = wrong else {
         panic!("sent a size with no unit");
     };
     assert_eq!(field, VALUE);
     assert!(message.contains("is not a size of memory"), "{message}");
+    let before = h.engine().readings + 1;
+    assert!(
+        matches!(settings::send(&h, before, "Addresses", &values("10.210.0.0/16")),
+            FormOutcome::Refused { message, .. } if message == crate::containers::last_word::READ_AGAIN),
+        "a sheet filled from another reading"
+    );
     assert_eq!(count(&fake, "engine.configure"), 0);
     assert_eq!(
-        settings::send(&h, "Addresses", &values("8.8.0.0/16")),
+        settings::send(&h, h.engine().readings, "Addresses", &values("8.8.0.0/16")),
         FormOutcome::Refused {
             message: "8.8.0.0/16 is not a private range".into(),
             field: VALUE.into()
         }
     );
     assert_eq!(
-        settings::send(&h, "Addresses", &values("10.210.0.0/16")),
+        settings::send(
+            &h,
+            h.engine().readings,
+            "Addresses",
+            &values("10.210.0.0/16")
+        ),
         FormOutcome::Done("Addresses: 10.210.0.0/16".into())
     );
 }

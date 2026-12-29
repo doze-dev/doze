@@ -35,6 +35,11 @@ MB for each container that is awake, and does not wake the processor.
 - **Off is the project's fact.** Only the daemon of the project knows it, and the app lays it over what the engine
   says.
 
+**The app reads the engine anew on every connection**, since another engine may answer there after an update. Until it has
+read, it shows the last word and does not say that the engine answers. It asks the engine for a container by its id, so a
+click or an Undo bar from before never reaches another engine's container of the same name. The yes to a question that was
+open meanwhile is not sent, and the app says so.
+
 From inside a container, `127.0.0.1` is the container itself. So where a block's `env` reads another block's address,
 doze writes `host.docker.internal` for a loopback address and leaves a `.doze` name as it is. On Linux neither leads
 back to the project yet, and `doze lint` and `doze up` say so.

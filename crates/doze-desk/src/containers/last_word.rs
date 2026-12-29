@@ -14,6 +14,9 @@ pub const NOT_ANSWERED: &str = "the containers engine does not answer";
 /// What is said to who asks something of it all the same.
 pub const NOT_SENT: &str = "the containers engine does not answer, so nothing was sent";
 
+/// What is said to a yes to a question from before the engine was read again.
+pub const READ_AGAIN: &str = "doze lost the containers engine and found it again since this was asked, so nothing was done: ask it again";
+
 impl EngineState {
     /// Whether what is known of it is only the last it said.
     #[must_use]

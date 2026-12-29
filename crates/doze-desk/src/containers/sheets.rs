@@ -26,6 +26,20 @@ pub const VERB_SHOW: &str = "containers-show";
 /// "Remove `<volume>`": `volume.remove` on the one target, after its name was typed.
 pub const VERB_REMOVE_VOLUME: &str = "containers-remove-volume";
 
+/// Whether the yes `verb` acts on what the engine held as the question was put: another engine is not asked it
+/// (`super::state::EngineState::still`).
+#[must_use]
+pub fn asks_the_engine(verb: &str) -> bool {
+    [
+        VERB_SLEEP,
+        VERB_REMOVE,
+        VERB_TURN_OFF,
+        VERB_CLEAR,
+        VERB_REMOVE_VOLUME,
+    ]
+    .contains(&verb)
+}
+
 /// "Remove…" on a Volumes row: a volume is data, so its name is typed first (as a reset asks), and Cancel is the
 /// default. One that a container mounts is not offered for removal: the dialog says which and closes. Nothing
 /// when the engine holds no such volume.
