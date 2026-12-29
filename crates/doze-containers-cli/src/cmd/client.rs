@@ -40,7 +40,11 @@ pub(crate) fn client_inside(
         working_dir: None,
         tty,
     })?;
-    let how = super::carry::How { tty, stdin: true };
+    let how = super::carry::How {
+        tty,
+        stdin: true,
+        reads: false,
+    };
     let code = carry_to_end(x, &place, opened, how)?;
     Ok(ClientRan::Exited(code))
 }

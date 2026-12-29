@@ -6,7 +6,7 @@ use crate::{Host, Invocation, Io, Terminals};
 use doze_containers_client::fake::FakeEngine;
 use serde_json::{Value, json};
 use std::cell::Cell;
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -54,6 +54,32 @@ pub(crate) struct Scripted {
     pub(crate) term: Terminals,
     /// When Ctrl-C is pressed, counted from the run's start.
     pub(crate) presses: Vec<Duration>,
+    /// Standard output's reader is gone.
+    pub(crate) gone: bool,
+}
+
+/// An output whose reader leaves after `left` writes, as `head` does: what it read is kept.
+pub(crate) struct Head {
+    pub(crate) read: String,
+    pub(crate) left: usize,
+}
+
+impl Head {
+    pub(crate) fn new(left: usize) -> Head {
+        let read = String::new();
+        Head { read, left }
+    }
+}
+
+impl Write for Head {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.left = self.left.checked_sub(1).ok_or(ErrorKind::BrokenPipe)?;
+        self.read.push_str(&String::from_utf8_lossy(bytes));
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 struct Machine<'a>(&'a Scripted, Instant);
@@ -77,6 +103,9 @@ impl Host for Machine<'_> {
             due
         })
     }
+    fn reader_gone(&self) -> bool {
+        self.0.gone
+    }
     fn stdin(&self) -> Option<Box<dyn Read + Send>> {
         Some(Box::new(std::io::empty()))
     }
@@ -99,17 +128,26 @@ impl Scripted {
         let mut script = vec![json!({"hello": {"proto": 1, "version": "0.1.11"}}).to_string()];
         script.extend_from_slice(lines);
         script.push(always("engine.status", json!({"engine": status})));
+        script.push(always("events", json!({"done": {}})));
         let engine = FakeEngine::start(&dir.join("run"), &script.join("\n")).unwrap();
         Scripted {
             dir,
             engine,
             term: Terminals::default(),
             presses: Vec::new(),
+            gone: false,
         }
     }
 
+    /// A file under the run's Doze home.
+    pub(crate) fn home_file(&self, path: &str, text: &str) {
+        let at = self.dir.join("home").join(path);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, text).unwrap();
+    }
+
     /// The exit code of `dzc <args>`, its output written to `out` and `err`.
-    pub(crate) fn into(&self, args: &[&str], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    pub(crate) fn runs(&self, args: &[&str], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
         let host = Machine(self, Instant::now());
         let mut io = Io {
             host: &host,
@@ -127,13 +165,15 @@ impl Scripted {
     /// `dzc <args>`: its exit code, standard output and standard error.
     pub(crate) fn dzc(&self, args: &[&str]) -> (u8, String, String) {
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = self.into(args, &mut out, &mut err);
+        let code = self.runs(args, &mut out, &mut err);
         let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
         (code, text(out), text(err))
     }
 
-    /// Whether the engine was asked for `op`.
-    pub(crate) fn asked(&self, op: &str) -> bool {
-        self.engine.ops().iter().any(|o| o == op)
+    /// The requests for `op`, in order.
+    pub(crate) fn asked(&self, op: &str) -> Vec<Value> {
+        let seen = self.engine.seen().into_iter();
+        let all = seen.filter_map(|l| serde_json::from_str::<Value>(&l).ok());
+        all.filter(|r| r["op"] == op).collect()
     }
 }

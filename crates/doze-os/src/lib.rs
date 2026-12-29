@@ -26,6 +26,7 @@
 //! - `ui` (feature `ui`): the desktop app's menu-bar item and Dock badge.
 //! - [`browse`]: open a web page in the person's browser.
 //! - [`pty`]: a pseudo-terminal, for tests that must see what a person sees.
+//! - [`reader`]: whether anyone still reads this process's standard output.
 //! - [`interrupt`]: Ctrl-C and SIGTERM as a flag a blocking command checks, so a follow ends cleanly.
 //! - [`meters`]: what a process and the ones under it cost (resident memory, CPU).
 //! - [`usage`]: what this process costs (its memory footprint, its CPU time), for the app's status line.
@@ -52,6 +53,7 @@ pub mod net;
 pub mod privilege;
 pub mod process;
 pub mod pty;
+pub mod reader;
 pub mod shell_env;
 pub mod signal;
 pub mod task;

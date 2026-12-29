@@ -301,7 +301,8 @@ pub(crate) fn follow(
     let s = conn
         .subscribe(sub.unwrap_or(&Subscription::to(&[Topic::Instances])))
         .map_err(|e| stack::daemon_error(&e, None))?;
-    let interrupt = ctx.host.watch_interrupt();
+    let host = ctx.host;
+    let interrupt = host.watch_interrupt();
     let since = since.map(|t| Timestamp::from_system_time(t).unix_nanos().unwrap_or(0));
     let p = mode.out();
     let mut line = |l: LogFrame| {
@@ -314,7 +315,7 @@ pub(crate) fn follow(
         writeln!(ctx.out, "{}", page.line(&l, p))?;
         ctx.out.flush()
     };
-    let ended = stream::follow(&s, &interrupt, |f| {
+    let ended = stream::follow(&s, (&interrupt, &|| host.reader_gone()), |f| {
         while let Some(l) = theirs.as_ref().and_then(Theirs::next) {
             line(l)?;
         }

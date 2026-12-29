@@ -4,7 +4,7 @@
 //! ctrl-q leaves it running). With `-d` it is started and named, and the run ends.
 
 use super::Run;
-use super::carry::{self, How, Tick};
+use super::carry::{self, How, Over, READER_GONE, Tick};
 use super::stream::{exited, not_started};
 use super::verbs::{find, pull_image};
 use super::wait::{self, NOTICEABLE, millis};
@@ -266,9 +266,10 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
     let how = How {
         tty: a.tty,
         stdin: a.interactive,
+        reads: false,
     };
     let id = made.id.clone();
-    carry::carry(x, stream, how, true, &mut |tick| {
+    let carried = carry::carry(x, stream, how, true, &mut |tick| {
         let op = match tick {
             // Docker's sig-proxy: Ctrl-C is the container's to act on; a second ends this run.
             Tick::Interrupted => Op::ContainerSignal {
@@ -284,7 +285,21 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
         let _ = conn.try_call(op);
         true
     });
+    if carried.over == Over::ReaderGone {
+        return Ok(reader_gone(x, &mut conn, &made));
+    }
     ended(x, &place, &made, a.tty)
+}
+
+/// The run's reader went away: the container is not its output's, so it is left to run, and said to when it does.
+fn reader_gone(x: &mut Run<'_, '_>, conn: &mut Conn, made: &Container) -> Done {
+    if let Ok(c) = find(conn, &made.id, x.inv)
+        && container::is_awake(&c)
+    {
+        let line = verbs::still_runs(&c.name, x.inv);
+        let _ = write!(x.io.err, "{}", x.mode.err().block(&[line]));
+    }
+    exited(i32::from(READER_GONE))
 }
 
 /// How the run ends once the container's output has: its exit code; or, with a terminal, left running.

@@ -96,6 +96,9 @@ impl doze_containers_cli::Host for Machine<'_> {
         let interrupt = self.host.watch_interrupt();
         Box::new(move || interrupt.raised())
     }
+    fn reader_gone(&self) -> bool {
+        self.host.reader_gone()
+    }
     fn privileged(&self, what: &str, script: &str) -> Result<(), Problem> {
         let plan = Plan::root(what, Shell::Sh, script);
         self.host

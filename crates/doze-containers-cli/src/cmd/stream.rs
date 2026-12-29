@@ -3,7 +3,7 @@
 //! engine's events.
 
 use super::Run;
-use super::carry::{self, How, Tick};
+use super::carry::{self, How, Over, READER_GONE, Tick};
 use super::verbs::find;
 use crate::args::{ExecArgs, Logs};
 use crate::out::{Done, Outcome, View};
@@ -74,10 +74,14 @@ pub(crate) fn logs(x: &mut Run<'_, '_>, l: &Logs) -> Outcome {
     let how = How {
         tty: c.request.tty,
         stdin: false,
+        reads: true,
     };
     // Ctrl-C ends a follow, its last line written.
-    carry::carry(x, stream, how, l.follow, &mut |_| false);
-    Ok(exited(0))
+    let carried = carry::carry(x, stream, how, l.follow, &mut |_| false);
+    Ok(exited(match carried.over {
+        Over::ReaderGone => i32::from(READER_GONE),
+        Over::Ended => 0,
+    }))
 }
 
 /// The code `ticket`'s command ended with, from the engine's events (those it still holds, then what comes).
@@ -115,6 +119,7 @@ pub(crate) fn exec(x: &mut Run<'_, '_>, e: &ExecArgs) -> Outcome {
     let how = How {
         tty: e.tty,
         stdin: e.interactive,
+        reads: false,
     };
     let code = carry_to_end(x, &place, opened, how)?;
     Ok(exited(i32::from(code)))
@@ -165,7 +170,7 @@ pub(super) fn carry_to_end(
         .open(&t)
         .map_err(|err| verbs::stream_failed(&err.to_string()))?;
     let resize = t.clone();
-    let first = carry::carry(x, stream, how, false, &mut |tick| {
+    let carried = carry::carry(x, stream, how, false, &mut |tick| {
         if let Tick::Resized(cols, rows) = tick {
             let op = Op::StreamResize {
                 stream: resize.clone(),
@@ -176,7 +181,10 @@ pub(super) fn carry_to_end(
         }
         true
     });
-    let not_run = String::from_utf8_lossy(&first);
+    if carried.over == Over::ReaderGone {
+        return Ok(READER_GONE);
+    }
+    let not_run = String::from_utf8_lossy(&carried.first);
     Ok(match exec_code(place, x, t) {
         Some(code) => code_of(code),
         None if shell::is_missing(&not_run) => 127,

@@ -8,7 +8,7 @@
 use super::Run;
 use crate::out::{SCHEMA, text};
 use doze_os::local::LocalStream;
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -24,6 +24,29 @@ pub(crate) struct How {
     pub tty: bool,
     /// Standard input to the stream.
     pub stdin: bool,
+    /// Only its output matters (`logs -f`), so it ends when the reader goes, before there is more to write. What a
+    /// command does (`run`, `exec`) goes on until its output has nowhere to go.
+    pub reads: bool,
+}
+
+/// The exit code of a run whose reader went away before it ended: a program's that a closed pipe ended (128 + SIGPIPE),
+/// as Docker's `logs` and `exec` have.
+pub(crate) const READER_GONE: u8 = 141;
+
+/// How the carrying ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Over {
+    /// The stream ended, or the person did.
+    Ended,
+    /// Nobody reads this run's output any more: the container or its command may still run.
+    ReaderGone,
+}
+
+/// What was carried.
+pub(crate) struct Carried {
+    /// The first of the output.
+    pub first: Vec<u8>,
+    pub over: Over,
 }
 
 /// What the loop is asked to do between chunks.
@@ -83,7 +106,7 @@ struct Lines {
     err: Vec<u8>,
 }
 
-fn json_line(x: &mut Run<'_, '_>, which: u8, line: &[u8]) {
+fn json_line(x: &mut Run<'_, '_>, which: u8, line: &[u8]) -> io::Result<()> {
     let line = String::from_utf8_lossy(line);
     let doc = serde_json::json!({
         "schema": SCHEMA,
@@ -91,11 +114,12 @@ fn json_line(x: &mut Run<'_, '_>, which: u8, line: &[u8]) {
         "source": if which == 2 { "stderr" } else { "stdout" },
         "text": line.trim_end_matches(['\n', '\r']),
     });
-    let _ = writeln!(x.io.out, "{}", text(doc, false));
+    writeln!(x.io.out, "{}", text(doc, false))?;
+    x.io.out.flush()
 }
 
 impl Lines {
-    fn feed(&mut self, x: &mut Run<'_, '_>, which: u8, bytes: &[u8]) {
+    fn feed(&mut self, x: &mut Run<'_, '_>, which: u8, bytes: &[u8]) -> io::Result<()> {
         let held = if which == 2 {
             &mut self.err
         } else {
@@ -104,33 +128,53 @@ impl Lines {
         held.extend_from_slice(bytes);
         while let Some(at) = held.iter().position(|b| *b == b'\n') {
             let line: Vec<u8> = held.drain(..=at).collect();
-            json_line(x, which, &line);
+            json_line(x, which, &line)?;
         }
+        Ok(())
     }
 
     fn finish(self, x: &mut Run<'_, '_>) {
         for (which, rest) in [(1, self.out), (2, self.err)] {
             if !rest.is_empty() {
-                json_line(x, which, &rest);
+                let _ = json_line(x, which, &rest);
             }
         }
     }
 }
 
-fn write(x: &mut Run<'_, '_>, lines: &mut Option<Lines>, which: u8, bytes: &[u8]) {
+fn write(
+    x: &mut Run<'_, '_>,
+    lines: &mut Option<Lines>,
+    which: u8,
+    bytes: &[u8],
+) -> io::Result<()> {
     if x.mode.quiet && which != 2 {
-        return;
+        return Ok(());
     }
     if let Some(l) = lines {
-        l.feed(x, which, bytes);
-        return;
+        return l.feed(x, which, bytes);
     }
     let to: &mut dyn Write = if which == 2 {
         &mut *x.io.err
     } else {
         &mut *x.io.out
     };
-    let _ = to.write_all(bytes).and_then(|()| to.flush());
+    to.write_all(bytes).and_then(|()| to.flush())
+}
+
+/// `bytes` of the stream written where they go: taken out of Docker's frames unless the container has a terminal.
+fn show(
+    x: &mut Run<'_, '_>,
+    (tty, frames, lines): (bool, &mut Frames, &mut Option<Lines>),
+    bytes: &[u8],
+) -> io::Result<()> {
+    if tty {
+        return write(x, lines, 1, bytes);
+    }
+    let mut got = Vec::new();
+    frames.feed(bytes, &mut |which, body| got.push((which, body.to_vec())));
+    got.into_iter()
+        .try_for_each(|(which, body)| write(x, lines, which, &body))
 }
 
 /// Standard input to `stream` on a thread of its own, until it ends (then the stream's input is closed).
@@ -150,14 +194,14 @@ fn pump(x: &Run<'_, '_>, stream: &LocalStream) {
 }
 
 /// Carries `stream` until it ends; `tick` is told of Ctrl-C (when `watch` takes it over) and of a new terminal
-/// size, and says whether to go on. Gives back the first of the output.
+/// size, and says whether to go on.
 pub(crate) fn carry(
     x: &mut Run<'_, '_>,
     stream: LocalStream,
     how: How,
     watch: bool,
     tick: &mut dyn FnMut(Tick) -> bool,
-) -> Vec<u8> {
+) -> Carried {
     let _raw = if how.tty && x.io.term.stdin {
         x.io.host.raw_terminal()
     } else {
@@ -183,24 +227,24 @@ pub(crate) fn carry(
     };
     let (mut first, mut frames, mut said) = (Vec::new(), Frames::default(), false);
     let mut lines = x.mode.v2.then(Lines::default);
-    let mut size = None;
+    let (mut size, mut over) = (None, Over::Ended);
     loop {
         match rx.recv_timeout(TICK) {
             Ok(bytes) => {
                 if first.len() < FIRST {
                     first.extend_from_slice(&bytes);
                 }
-                if how.tty {
-                    write(x, &mut lines, 1, &bytes);
-                } else {
-                    let mut got = Vec::new();
-                    frames.feed(&bytes, &mut |which, body| got.push((which, body.to_vec())));
-                    for (which, body) in got {
-                        write(x, &mut lines, which, &body);
-                    }
+                if show(x, (how.tty, &mut frames, &mut lines), &bytes).is_err() {
+                    over = Over::ReaderGone;
+                    break;
                 }
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if how.reads && !x.mode.quiet && x.io.host.reader_gone() {
+                    over = Over::ReaderGone;
+                    break;
+                }
+            }
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
         if !said && interrupted.as_ref().is_some_and(|raised| raised()) {
@@ -222,7 +266,7 @@ pub(crate) fn carry(
     if let Some(l) = lines {
         l.finish(x);
     }
-    first
+    Carried { first, over }
 }
 
 #[cfg(test)]

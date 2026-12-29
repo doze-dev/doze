@@ -67,6 +67,10 @@ impl Host for Process {
         Interrupt::watch().unwrap_or_else(|_| Interrupt::never())
     }
 
+    fn reader_gone(&self) -> bool {
+        doze_os::reader::gone()
+    }
+
     fn ask(&self) -> Option<bool> {
         let mut answer = String::new();
         io::stdin().read_line(&mut answer).ok()?;

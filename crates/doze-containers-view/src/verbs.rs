@@ -196,6 +196,12 @@ pub fn ran_detached(c: &Container, inv: &Invocation) -> Line {
         .dim(format!("   ·   {}", inv.cmd(&format!("stop {}", c.name))))
 }
 
+/// `web still runs. End it: dzc stop web`: a run that ended before its container did.
+#[must_use]
+pub fn still_runs(name: &str, inv: &Invocation) -> Line {
+    Line::of(format!("{name} still runs. End it: ")).cool(inv.cmd(&format!("stop {name}")))
+}
+
 /// `Unable to find nginx here; pulling it`: said before a `run` pulls what it was not given.
 #[must_use]
 pub fn pulling_first(image: &str) -> Line {

@@ -98,6 +98,11 @@ pub trait Host {
     fn interrupt(&self) -> Box<dyn Fn() -> bool> {
         Box::new(|| false)
     }
+    /// Whether the reader of standard output has gone (`| head` that has its lines): a follow ends then, though it has
+    /// nothing to write.
+    fn reader_gone(&self) -> bool {
+        false
+    }
     /// Standard input as bytes, for `run -i` and `exec -i`: `None` when it is not this host's to hand over.
     fn stdin(&self) -> Option<Box<dyn io::Read + Send>> {
         None

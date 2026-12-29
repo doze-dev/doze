@@ -1,7 +1,7 @@
 //! `exec` and `logs` against the scripted engine.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-use crate::cmd::scripted::{Scripted, container, id, known, refuses};
+use crate::cmd::scripted::{Head, Scripted, always, container, id, known, refuses};
 use serde_json::json;
 
 fn stopped(tag: &str, phase: &str) -> Scripted {
@@ -37,4 +37,60 @@ fn removal_by_force_is_advised_only_of_a_container_that_runs() {
     assert!(!err.contains("rm -f"), "{err}");
     let (_, _, err) = stopped("exec-paused", "paused").dzc(&["exec", "web", "ls"]);
     assert!(!err.contains("rm -f"), "{err}");
+}
+
+/// The container `web`, awake, whose output (`logs`), command (`exec`) and own process (`run`) write two lines.
+fn writes(tag: &str) -> Scripted {
+    let web = container("web", "running", json!({}));
+    let mut script = known(&web).to_vec();
+    for op in ["container.logs", "container.exec", "container.attach"] {
+        script.push(always(op, json!({"stream": "T1"})));
+    }
+    script.push(always("container.create", json!({"container": web})));
+    script.push(always("container.start", json!({"container": web})));
+    let lines = json!([[1, "one\n"], [1, "two\n"], [1, "three\n"]]);
+    let bytes = json!({"on": "stream", "when": {"stream": "T1"}, "repeat": true, "frames": lines});
+    script.push(bytes.to_string());
+    Scripted::new(tag, &script)
+}
+
+#[test]
+fn a_reader_that_leaves_ends_the_run_at_once_with_a_broken_pipes_code() {
+    let s = writes("head");
+    for args in [
+        &["logs", "-f", "web"][..],
+        &["logs", "web"],
+        &["-o", "json", "logs", "web"],
+        &["exec", "web", "yes"],
+    ] {
+        let (mut out, mut err) = (Head::new(1), Vec::new());
+        assert_eq!(s.runs(args, &mut out, &mut err), 141, "{args:?}");
+        assert!(out.read.contains("one") && !out.read.contains("two"));
+        assert_eq!(String::from_utf8(err).unwrap(), "", "quietly: {args:?}");
+    }
+    // What `run` made goes on without its reader, as under Docker, and is said to.
+    let (mut out, mut err) = (Head::new(1), Vec::new());
+    let args = ["run", "--name", "web", "alpine", "yes"];
+    assert_eq!(s.runs(&args, &mut out, &mut err), 141);
+    let err = String::from_utf8(err).unwrap();
+    assert_eq!(err, "  web still runs. End it: dzc stop web\n");
+    assert!(s.asked("container.remove").is_empty());
+}
+
+#[test]
+fn a_quiet_follow_notices_that_its_reader_left() {
+    let web = container("web", "running", json!({}));
+    let mut script = known(&web).to_vec();
+    // A ticket with no bytes in the script: the stream stays open and says nothing.
+    script.push(always("container.logs", json!({"stream": "T9"})));
+    let mut s = Scripted::new("head-quiet", &script);
+    s.gone = true;
+    assert_eq!(s.dzc(&["logs", "-f", "web"]).0, 141);
+    // The engine's own, which end as they always did.
+    s.home_file(
+        "containers/logs/engine.log",
+        "2026-12-29T08:28:19.121Z starting\n",
+    );
+    assert_eq!(s.dzc(&["engine", "logs", "-f"]).0, 0);
+    assert_eq!(s.dzc(&["status", "-w"]).0, 0);
 }

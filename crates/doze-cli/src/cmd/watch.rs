@@ -35,14 +35,15 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack, graph: bool) ->
     let stream = conn
         .subscribe(&Subscription::to(&[Topic::Instances, Topic::Stats]))
         .map_err(|e| stack::daemon_error(&e, None))?;
-    let interrupt = ctx.host.watch_interrupt();
+    let host = ctx.host;
+    let interrupt = host.watch_interrupt();
     let mut screen = Screen {
         mode,
         tty: ctx.term.stdout,
         last: String::new(),
     };
     let _ = screen.draw(ctx, &report);
-    let ended = stream::follow(&stream, &interrupt, |f| {
+    let ended = stream::follow(&stream, (&interrupt, &|| host.reader_gone()), |f| {
         let heard = shared.as_mut().is_some_and(shared::Followed::heard);
         if f.is_some_and(|f| apply(&mut own, f)) || heard {
             report.now = ctx.host.now();

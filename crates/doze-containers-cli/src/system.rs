@@ -78,6 +78,10 @@ impl Host for System {
         Box::new(move || flag.load(std::sync::atomic::Ordering::SeqCst))
     }
 
+    fn reader_gone(&self) -> bool {
+        doze_os::reader::gone()
+    }
+
     fn stdin(&self) -> Option<Box<dyn io::Read + Send>> {
         Some(Box::new(io::stdin()))
     }
