@@ -56,7 +56,7 @@ impl Host for Process {
     }
 
     fn spawn_background(&self, args: &[&str]) -> io::Result<()> {
-        let mut cmd = Command::new(std::env::current_exe()?);
+        let mut cmd = doze_os::start::program(std::env::current_exe()?);
         cmd.args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -105,7 +105,7 @@ impl Host for Process {
     }
 
     fn output(&self, program: &std::path::Path, args: &[String]) -> io::Result<(i32, Vec<u8>)> {
-        let out = std::process::Command::new(program)
+        let out = doze_os::start::program(program)
             .args(args)
             .stdin(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -151,6 +151,7 @@ impl Host for Process {
         // command's alone (a shell cancels its query and stays), and a SIGINT or SIGTERM sent to doze by another
         // process (an IDE's stop) is passed on to it, once. doze waits for it and gives its code. Go's `doze run` died
         // on Ctrl-C, leaving a command that stays without doze. One ended by a signal gives 128 + it (130).
+        // start:as-is, the person's own files go with it (`doze run diff <(a) <(b)`), and this doze runs one thing.
         let mut cmd = Command::new(program);
         cmd.args(args).envs(env.iter().map(|(k, v)| (k, v)));
         let status = doze_os::foreground::run(cmd)?;
@@ -253,7 +254,7 @@ fn after_restart(argv: &[OsString]) -> u8 {
         let boot = Process.boot_id();
         let theirs = || doze_os::shell_env::whole(after_restart::SHELL_WITHIN);
         after_restart::begin(&home, boot.as_deref(), theirs, &|vars| {
-            let mut go = Command::new(std::env::current_exe()?);
+            let mut go = doze_os::start::program(std::env::current_exe()?);
             go.args([after_restart::ARG, after_restart::GO]).envs(vars);
             go.stdin(Stdio::null()).status()
         });

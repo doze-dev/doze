@@ -242,7 +242,7 @@ fn module_pass(
     let config = ctx
         .cwd
         .join(project.source.as_ref().unwrap_or(&project.config));
-    let out = std::process::Command::new(&exe)
+    let out = doze_os::start::program(&exe)
         .args([
             doze_daemon::ctl::ARG,
             doze_daemon::entry::LINT_ARG,

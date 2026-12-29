@@ -236,7 +236,7 @@ pub fn write_script(path: &Path, text: &str) -> io::Result<()> {
     if cfg!(windows) {
         return write_executable(path, text.as_bytes());
     }
-    let mut child = std::process::Command::new("/bin/sh")
+    let mut child = crate::start::program("/bin/sh")
         .args(["-c", "cat > \"$0\" && chmod 755 \"$0\""])
         .arg(path)
         .stdin(std::process::Stdio::piped())
@@ -294,7 +294,7 @@ pub fn file_id(path: &Path) -> Option<u64> {
 /// Runs `cp` (no shell) and turns a failure into an error carrying its message.
 #[cfg(unix)]
 fn run_cp(args: &[&std::ffi::OsStr]) -> io::Result<()> {
-    let out = std::process::Command::new("cp")
+    let out = crate::start::program("cp")
         .args(args)
         .stdin(std::process::Stdio::null())
         .output()?;

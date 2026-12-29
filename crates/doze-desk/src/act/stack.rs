@@ -459,7 +459,7 @@ impl Cli {
 
     fn command<A: AsRef<std::ffi::OsStr>>(&self, args: &[A], at: &Path) -> Command {
         crate::drawing::not_here("a command is made to be run");
-        let mut cmd = Command::new(&self.program);
+        let mut cmd = doze_os::start::program(&self.program);
         doze_os::shell_env::give(&mut cmd)
             .args(args)
             .current_dir(at)

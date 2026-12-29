@@ -234,7 +234,7 @@ impl SettingsView {
         self.checking = true;
         cx.notify();
         let job = cx.background_executor().aside(move || {
-            let mut cmd = std::process::Command::new(doze);
+            let mut cmd = doze_os::start::program(doze);
             let _ = doze_os::shell_env::give(&mut cmd)
                 .args(["__refresh", "--latest"])
                 .env_remove("DOZE_APP_CHILD")

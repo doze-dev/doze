@@ -80,7 +80,7 @@ pub fn admin(what: &str, script: &str) -> Result<(), AdminError> {
 /// `osascript` asking for the password and running the script as root.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))] // WHY: the macOS prompt; its test runs everywhere
 fn osascript(what: &str, script: &str) -> Command {
-    let mut c = Command::new("/usr/bin/osascript");
+    let mut c = crate::start::program("/usr/bin/osascript");
     c.args([
         "-e",
         "on run argv",
@@ -165,7 +165,7 @@ mod imp {
     }
 
     pub(super) fn command(_what: &str, script: &str) -> Command {
-        let mut c = Command::new("pkexec");
+        let mut c = crate::start::program("pkexec");
         c.args(["/bin/sh", "-c", script]);
         c
     }
@@ -184,7 +184,7 @@ mod imp {
     }
 
     pub(super) fn command(_what: &str, _script: &str) -> Command {
-        Command::new("false")
+        crate::start::program("false")
     }
 
     pub(super) fn classify(_code: Option<i32>, _stderr: &str) -> AdminError {

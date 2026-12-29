@@ -4,7 +4,6 @@
 #![allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 
 use std::collections::HashMap;
-use std::process::Command;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -51,7 +50,7 @@ pub fn forget(port: u16) {
 }
 
 fn lsof(port: u16) -> Option<Holder> {
-    let out = Command::new("lsof")
+    let out = doze_os::start::program("lsof")
         .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-Fpcn"])
         .output()
         .ok()?;
@@ -95,7 +94,7 @@ fn in_the_way(at: &str) -> u8 {
 }
 
 fn ss(port: u16) -> Option<Holder> {
-    let out = Command::new("ss")
+    let out = doze_os::start::program("ss")
         .args(["-ltnpH", &format!("sport = :{port}")])
         .output()
         .ok()?;
@@ -130,7 +129,7 @@ fn held(port: u16, pid: i64, command: String) -> Holder {
 /// Marks a holder that is one of doze's own: a service of a stack the hub knows (its pid, or its parent's, is that
 /// service's), so the page says which and does not offer to stop it. `stacks` are (stack, service, pid).
 pub fn owned_by<'a>(h: &mut Holder, stacks: impl IntoIterator<Item = (&'a str, &'a str, i64)>) {
-    let parent = Command::new("ps")
+    let parent = doze_os::start::program("ps")
         .args(["-o", "ppid=", "-p", &h.pid.to_string()])
         .output()
         .ok()

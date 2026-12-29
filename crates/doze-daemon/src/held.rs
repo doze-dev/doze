@@ -262,10 +262,11 @@ fn listeners(
 ) -> Option<(u32, String)> {
     let said = |cmd: &mut Command| doze_os::process::output_within(cmd, SAID_WITHIN).ok();
     let spec = format!("-iTCP:{port}");
-    let lsof = said(Command::new("lsof").args(["-nP", &spec, "-sTCP:LISTEN", "-Fpcn"]))
+    let lsof = said(doze_os::start::program("lsof").args(["-nP", &spec, "-sTCP:LISTEN", "-Fpcn"]))
         .and_then(|out| picks(parse_lsof(&out)));
     lsof.or_else(|| {
-        let out = said(Command::new("ss").args(["-ltnpH", &format!("sport = :{port}")]))?;
+        let out =
+            said(doze_os::start::program("ss").args(["-ltnpH", &format!("sport = :{port}")]))?;
         picks(out.lines().filter_map(parse_ss).collect())
     })
 }

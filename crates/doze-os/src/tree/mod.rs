@@ -260,7 +260,7 @@ async fn run_stop_command(argv: &[OsString], grace: Duration) -> io::Result<()> 
     let (prog, args) = argv
         .split_first()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "empty stop command"))?;
-    let mut cmd = tokio::process::Command::new(prog);
+    let mut cmd = crate::start::async_program(prog);
     cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

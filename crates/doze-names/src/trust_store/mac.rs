@@ -134,7 +134,7 @@ pub(crate) fn root_trusted(cert_file: &Path) -> bool {
     if let Some(t) = super::fake::with(|s| s.file_trusted(cert_file)) {
         return t;
     }
-    std::process::Command::new("security")
+    doze_os::start::program("security")
         .args(["verify-cert", "-L", "-l", "-q", "-p", "basic", "-c"])
         .arg(cert_file)
         .stdout(std::process::Stdio::null())

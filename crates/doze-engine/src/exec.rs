@@ -78,7 +78,7 @@ fn spawn_one(
     log: &RunLog,
     several: bool,
 ) -> Result<(Tree, Option<crate::health::Channel>), String> {
-    let mut cmd = tokio::process::Command::new(crate::short::program_in(&p.program, Some(&p.env)));
+    let mut cmd = doze_os::start::async_program(crate::short::program_in(&p.program, Some(&p.env)));
     cmd.args(&p.args)
         .envs(&p.env)
         .stdin(Stdio::null())

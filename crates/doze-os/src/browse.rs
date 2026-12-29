@@ -3,7 +3,7 @@
 //! the URL). Nothing waits for the browser; only a launcher that could not start is an error.
 
 use std::io;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// Opens `url` (an `http`/`https` URL) in the default browser.
 pub fn open(url: &str) -> io::Result<()> {
@@ -13,7 +13,7 @@ pub fn open(url: &str) -> io::Result<()> {
             "only http and https URLs are opened",
         ));
     }
-    let mut cmd = Command::new(launcher());
+    let mut cmd = crate::start::program(launcher());
     cmd.arg(url)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

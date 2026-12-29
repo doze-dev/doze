@@ -123,7 +123,7 @@ pub fn root_part(plan: &Plan, prompt: bool, sudo: &Path) -> Result<(), Refused> 
             doze_containers_cli::to_stderr(&format!("doze needs sudo once: {}\n", plan.what));
             sudo
         };
-        return match begun::run(std::process::Command::new(to_root), &plan.script) {
+        return match begun::run(doze_os::start::program(to_root), &plan.script) {
             Ok((s, _)) if s.success() => Ok(()),
             Ok((s, true)) => Err(Refused::Failed(format!("the script exited with {s}"))),
             Ok((s, false)) => Err(Refused::NotBegun(format!("sudo did not run it ({s})"))),

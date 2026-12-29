@@ -14,7 +14,7 @@ use doze_containers_view::root;
 use std::ffi::OsString;
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 #[cfg(unix)]
 mod download;
@@ -49,7 +49,7 @@ impl Host for System {
     }
 
     fn output(&self, program: &Path, args: &[String]) -> io::Result<(i32, Vec<u8>)> {
-        let out = Command::new(program)
+        let out = doze_os::start::program(program)
             .args(args)
             .stdin(Stdio::null())
             .stderr(Stdio::null())
@@ -167,7 +167,7 @@ impl System {
         if !self.asks {
             return Err((Box::new(root::no_terminal(what)), false));
         }
-        let mut sudo = Command::new("sudo");
+        let mut sudo = doze_os::start::program("sudo");
         sudo.arg("-p").arg(root::sudo_prompt(what));
         let (why, began) = match doze_os::privilege::begun::run(sudo, script) {
             Ok((ended, _)) if ended.success() => return Ok(()),

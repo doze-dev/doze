@@ -323,7 +323,7 @@ fn survey(live: &[String]) -> (Vec<Orphan>, Vec<String>) {
 
 /// A program's standard output when it succeeded.
 pub(crate) fn output(program: &str, args: &[&str]) -> Option<String> {
-    let out = std::process::Command::new(program)
+    let out = doze_os::start::program(program)
         .args(args)
         .stderr(std::process::Stdio::null())
         .output()

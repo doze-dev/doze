@@ -253,7 +253,7 @@ impl ChildDownloads {
     pub async fn ask(&self, req: &Request) -> Result<Reply, Error> {
         let line = serde_json::to_string(req)
             .map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))?;
-        let mut child = tokio::process::Command::new(&self.program)
+        let mut child = doze_os::start::async_program(&self.program)
             .args(&self.args)
             .arg("__fetch")
             .envs(self.env.iter().map(|(k, v)| (k, v)))

@@ -115,6 +115,7 @@ pub(super) fn as_person() -> io::Result<()> {
     check(rc, "initgroups")?;
     set_ids(uid, gid)?;
     let mut args = std::env::args_os();
+    // start:as-is, it takes this process's place, with the files it was started with.
     let mut again = std::process::Command::new(&program);
     if let Some(name) = args.next() {
         again.arg0(name);

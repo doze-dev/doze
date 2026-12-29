@@ -447,7 +447,7 @@ async fn a_reset_whose_daemon_is_killed_is_finished_by_the_next() {
         // This daemon goes without a word, as a killed one does; the child is the one that resets.
         s.e.shutdown().await;
         let note = s.p.place.record(&s.p.want.container);
-        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        let mut child = doze_os::start::program(std::env::current_exe().unwrap())
             .args(["the_daemon_that_is_killed", "--ignored", "--nocapture"])
             .env("DOZE_RESET_KILLED", &dir)
             .spawn()
@@ -495,7 +495,7 @@ async fn half_reset(dir: &Path) {
         s.marked().await;
         s.e.wake("migrate", Cause::Connection).await.unwrap();
         s.e.shutdown().await;
-        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        let mut child = doze_os::start::program(std::env::current_exe().unwrap())
             .args(["the_daemon_that_is_killed", "--ignored", "--nocapture"])
             .env("DOZE_RESET_KILLED", dir)
             .spawn()
@@ -614,7 +614,7 @@ async fn a_copied_and_a_moved_project_with_a_reset_half_done() {
     let (a, home) = (dir.join("a"), home_of(&dir.join("a")));
     half_reset(&a).await;
     let copy = dir.join("copy");
-    let done = std::process::Command::new("cp")
+    let done = doze_os::start::program("cp")
         .arg("-R")
         .args([&a, &copy])
         .status();

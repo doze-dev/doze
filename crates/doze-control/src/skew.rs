@@ -7,7 +7,6 @@
 //! one field. A stand-in CLI (`DOZE_APP_CLI`) is asked `doze --json version` ([`ask`]): it is a program, not a daemon.
 
 use std::path::Path;
-use std::process::Command;
 use std::time::Duration;
 
 use crate::Build;
@@ -76,7 +75,7 @@ pub fn ask(program: &Path) -> Option<Build> {
 }
 
 fn ask_within(program: &Path, limit: Duration) -> Option<Build> {
-    let mut cmd = Command::new(program);
+    let mut cmd = doze_os::start::program(program);
     cmd.args(["--json", "version"]).env_remove("DOZE_APP_CHILD");
     let said = doze_os::answer::within(&mut cmd, limit)
         .ok()

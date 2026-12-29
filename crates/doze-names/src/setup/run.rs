@@ -163,7 +163,7 @@ pub fn run_as_user(script: &str, part: UserPart) -> Result<(), UserRefused> {
     }
     doze_os::guard::real_machine("macOS's trust dialog (security, as the person)");
     let script = format!("set -e\n{script}");
-    let out = Command::new("sh")
+    let out = doze_os::start::program("sh")
         .args(["-c", &script])
         .stdin(Stdio::null())
         .output()
@@ -221,7 +221,7 @@ fn run_root(o: &mut Options<'_>, plan: &Plan) -> Result<(), Error> {
         How::With(runner) => runner(plan).map_err(|e| failed(plan, e)),
         How::Terminal if plan.shell == Shell::Sh => {
             writeln!(o.out, "doze needs sudo once: {}", plan.what)?;
-            let status = Command::new("sudo")
+            let status = doze_os::start::program("sudo")
                 .args(["/bin/sh", "-c", &as_root(&plan.script)])
                 .stdin(Stdio::inherit())
                 .status();
@@ -236,12 +236,12 @@ fn run_root(o: &mut Options<'_>, plan: &Plan) -> Result<(), Error> {
 fn direct(plan: &Plan) -> Command {
     match plan.shell {
         Shell::Sh => {
-            let mut c = Command::new("/bin/sh");
+            let mut c = doze_os::start::program("/bin/sh");
             c.args(["-c", &as_root(&plan.script)]);
             c
         }
         Shell::PowerShell => {
-            let mut c = Command::new("powershell");
+            let mut c = doze_os::start::program("powershell");
             c.args(powershell_args(&plan.script));
             c
         }

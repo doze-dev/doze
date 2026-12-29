@@ -20,7 +20,6 @@ use crate::resolvconf::{Manager, can_route_domain, detect};
 use crate::{Error, RESOLVER_IP, RESOLVER_PORT, SUFFIX};
 use std::fmt::Write as _;
 use std::path::Path;
-use std::process::Command;
 
 /// What setup found on the machine: everything the check and the script depend on, so both are functions of it.
 #[derive(Debug, Clone)]
@@ -47,7 +46,7 @@ impl Facts {
 }
 
 fn active(unit: &str) -> bool {
-    Command::new("systemctl")
+    doze_os::start::program("systemctl")
         .args(["is-active", unit])
         .output()
         .is_ok_and(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).trim() == "active")
@@ -62,7 +61,7 @@ fn dnsmasq_running(dir: &Path) -> bool {
     }
     // No systemd, or a dnsmasq started some other way: ask whether the process is there at all.
     active("dnsmasq")
-        || Command::new("pgrep")
+        || doze_os::start::program("pgrep")
             .args(["-x", "dnsmasq"])
             .output()
             .is_ok_and(|o| o.status.success())

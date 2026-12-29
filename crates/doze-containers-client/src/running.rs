@@ -69,7 +69,7 @@ pub fn daemon_pid(socket: &Path) -> Option<u32> {
     if let Some(pid) = lock_holder::pid(&lock) {
         return Some(pid);
     }
-    let mut lsof = std::process::Command::new("lsof")
+    let mut lsof = doze_start::program("lsof")
         .args(["-w", "-t", "--"])
         .arg(&lock)
         .stdin(std::process::Stdio::null())

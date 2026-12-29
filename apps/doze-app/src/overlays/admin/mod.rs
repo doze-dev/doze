@@ -100,7 +100,7 @@ fn admin_runner() -> Option<PathBuf> {
 #[allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 fn printed(cli: &Cli, dir: &Path, args: &[String]) -> Option<String> {
     let print = cli.print_args(args)?;
-    let out = Command::new(&cli.program)
+    let out = doze_os::start::program(&cli.program)
         .args(&print)
         .current_dir(dir)
         .env("NO_COLOR", "1")

@@ -118,7 +118,7 @@ pub(crate) fn install_engine() {
     let _ = std::thread::Builder::new()
         .name("engine-install".into())
         .spawn(move || {
-            match std::process::Command::new(&program)
+            match doze_os::start::program(&program)
                 .args(["-q", "containers", "install"])
                 .output()
             {

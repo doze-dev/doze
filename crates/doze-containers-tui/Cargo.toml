@@ -14,6 +14,7 @@ workspace = true
 [dependencies]
 doze-display = { path = "../doze-display" }
 doze-order = { path = "../doze-order" }
+doze-start = { path = "../doze-start" }
 # Every word, mark and figure drawn comes from here; this crate adds none.
 doze-containers-view = { path = "../doze-containers-view" }
 # The engine over its control protocol: the views and events the model is made of, and (on Unix) the connection.

@@ -304,7 +304,7 @@ fn spawn(
     // This start's lines are the ones after what earlier daemons wrote.
     let mut lines = LogLines::from_end(run.log_file());
     let err = log.try_clone().map_err(|e| e.to_string())?;
-    let mut cmd = std::process::Command::new(s.exe);
+    let mut cmd = doze_os::start::program(s.exe);
     cmd.arg(ARG)
         .arg("--config")
         .arg(s.config)

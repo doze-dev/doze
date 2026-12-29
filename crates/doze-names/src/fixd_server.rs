@@ -24,7 +24,7 @@ mod imp {
 
     impl Machine for Root {
         fn run(&self, program: &str, args: &[&str]) -> Result<(), String> {
-            let out = std::process::Command::new(program)
+            let out = doze_os::start::program(program)
                 .args(args)
                 .env_clear()
                 .stdin(std::process::Stdio::null())
@@ -48,7 +48,7 @@ mod imp {
 
         fn run_input(&self, program: &str, args: &[&str], input: &str) -> Result<(), String> {
             use std::io::Write as _;
-            let mut child = std::process::Command::new(program)
+            let mut child = doze_os::start::program(program)
                 .args(args)
                 .env_clear()
                 .stdin(std::process::Stdio::piped())

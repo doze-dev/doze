@@ -169,7 +169,7 @@ fn detach(home: &Path, args: &[String]) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", path.display()))?;
     let from = log.metadata().map(|m| m.len()).unwrap_or(0);
     let err = log.try_clone().map_err(|e| e.to_string())?;
-    let mut c = Command::new(&exe);
+    let mut c = doze_os::start::program(&exe);
     c.args(args)
         .env(CHILD, "1")
         .stdin(Stdio::null())

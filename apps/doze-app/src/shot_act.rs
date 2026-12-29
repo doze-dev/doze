@@ -118,7 +118,7 @@ fn folder(found: bool) -> PathBuf {
 fn hold_port(port: u16) {
     // The shell stops its own `nc` (by the pid it started) after a few seconds, even when the shot has exited first.
     let script = format!("nc -l 127.0.0.1 {port} & p=$!; sleep 6; kill $p");
-    if std::process::Command::new("sh")
+    if doze_os::start::program("sh")
         .args(["-c", &script])
         .spawn()
         .is_ok()

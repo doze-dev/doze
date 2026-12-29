@@ -175,7 +175,7 @@ fn trees(roots: &[u32]) -> Option<Vec<Raw>> {
 
 #[cfg(unix)]
 async fn table() -> Option<String> {
-    let out = tokio::process::Command::new("ps")
+    let out = crate::start::async_program("ps")
         .args(["-Ao", "pid=,ppid=,rss=,%cpu=,comm="])
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

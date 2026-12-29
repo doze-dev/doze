@@ -175,11 +175,11 @@ fn terminal_in(dir: &str) -> Result<(), String> {
         return Err(format!("{dir} is not a folder"));
     }
     #[cfg(target_os = "macos")]
-    let opened = std::process::Command::new("open")
+    let opened = doze_os::start::program("open")
         .args(["-a", "Terminal", dir])
         .spawn();
     #[cfg(not(target_os = "macos"))]
-    let opened = std::process::Command::new("x-terminal-emulator")
+    let opened = doze_os::start::program("x-terminal-emulator")
         .current_dir(dir)
         .spawn();
     opened

@@ -8,7 +8,6 @@
 use doze_order::Distinct;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
-use tokio::process::Command;
 
 /// How long asking the system may take. Go gave `ps` and `lsof` 3 s each, which a loaded machine outlasts: lsof
 /// answered right but late, and the hint was dropped, so a start that timed out said only "did not become ready"
@@ -139,7 +138,7 @@ async fn output_any(prog: &str, args: &[&str]) -> Option<String> {
 }
 
 async fn run(prog: &str, args: &[&str]) -> Option<std::process::Output> {
-    let mut cmd = Command::new(prog);
+    let mut cmd = doze_os::start::async_program(prog);
     cmd.args(args)
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

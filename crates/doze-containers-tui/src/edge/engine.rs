@@ -188,7 +188,7 @@ fn open(a: &Address) -> Result<Option<String>, String> {
     } else {
         "xdg-open"
     };
-    std::process::Command::new(opener)
+    doze_start::program(opener)
         .arg(url)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())

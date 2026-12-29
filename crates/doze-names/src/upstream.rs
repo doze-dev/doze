@@ -60,7 +60,7 @@ pub fn resolv_conf_servers(text: &str) -> Vec<SocketAddr> {
 
 fn find() -> Vec<SocketAddr> {
     if cfg!(target_os = "macos") {
-        let mut cmd = std::process::Command::new("/usr/sbin/scutil");
+        let mut cmd = doze_os::start::program("/usr/sbin/scutil");
         return doze_os::process::output_within(cmd.arg("--dns"), TIMEOUT)
             .map(|out| scutil_servers(&out))
             .unwrap_or_default();

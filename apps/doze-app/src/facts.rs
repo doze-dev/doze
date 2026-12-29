@@ -115,7 +115,7 @@ pub(crate) fn run(doze: &Path, dir: &Path, args: &[&str]) -> Option<String> {
 
 #[allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 fn command(doze: &Path, dir: &Path, args: &[&str]) -> Command {
-    let mut cmd = Command::new(doze);
+    let mut cmd = doze_os::start::program(doze);
     doze_os::shell_env::give(&mut cmd)
         .arg("--json")
         .args(args)

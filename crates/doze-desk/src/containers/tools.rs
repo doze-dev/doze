@@ -6,7 +6,7 @@
 use std::ffi::OsString;
 use std::io;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use doze_containers_cli::{Host, Invocation, Io, Terminals};
 use doze_containers_view::default::Decision;
@@ -26,7 +26,7 @@ impl Host for Here {
     }
 
     fn output(&self, program: &Path, args: &[String]) -> io::Result<(i32, Vec<u8>)> {
-        let out = Command::new(program)
+        let out = doze_os::start::program(program)
             .args(args)
             .stdin(Stdio::null())
             .stderr(Stdio::null())

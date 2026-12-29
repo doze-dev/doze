@@ -3,7 +3,7 @@
 //! in-process client says.
 
 use super::{Budget, Comes, Failure, TOO_BIG, UNTRUSTED, dns_failure, no_connection, timed_out};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 pub(super) fn get(url: &str, budget: Budget, limit: u64) -> Result<Vec<u8>, Failure> {
@@ -27,7 +27,7 @@ pub(super) fn archive<S: Fn(&str)>(
 }
 
 fn fetch(url: &str, ends: &[String], budget: Budget, limit: u64) -> Result<Vec<u8>, Failure> {
-    let out = Command::new("curl")
+    let out = doze_os::start::program("curl")
         .args([
             "--silent",
             "--show-error",

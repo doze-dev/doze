@@ -36,6 +36,7 @@ disallowed-methods = [
   { path = "std::path::Path::canonicalize", reason = "may wait for a disk: not on the thread that draws" },
   { path = "std::path::Path::read_dir", reason = "may wait for a disk: not on the thread that draws" },
   { path = "std::process::Command::new", reason = "starts a program: not on the thread that draws" },
+  { path = "doze_start::program", reason = "starts a program: not on the thread that draws" },
   { path = "std::net::TcpStream::connect", reason = "waits for a socket: not on the thread that draws" },
   { path = "std::sync::Mutex::lock", reason = "another thread may have it across slow work: use `apart::lock`, or say who has it and for how long" },
   { path = "std::thread::sleep", reason = "waits: not on the thread that draws" },

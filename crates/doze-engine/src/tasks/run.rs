@@ -519,7 +519,7 @@ async fn exec(
     }
     env.extend(ts.env.clone());
     crate::process::with_extra(&mut env, &e.stack().extra_env);
-    let mut cmd = tokio::process::Command::new(crate::short::program_in(prog, Some(&env)));
+    let mut cmd = doze_os::start::async_program(crate::short::program_in(prog, Some(&env)));
     cmd.args(args)
         .envs(&env)
         .current_dir(&ts.dir)
