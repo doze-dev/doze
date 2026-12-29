@@ -231,6 +231,17 @@ fn a_session_ends_with_the_terminal_it_is_on() {
     }
 }
 
+/// `stty rows 0 cols 0`: the session goes on, and its container keeps the size it had.
+#[test]
+fn a_terminal_that_is_set_to_no_size_is_still_there() {
+    let mut s = quiet("no-size", &[always("stream.resize", json!({"done": {}}))]);
+    (s.term.stdout, s.size, s.no_size_after) = (true, Some((80, 24)), 4);
+    s.told = vec![(Duration::from_millis(1500), Signal::Terminate)];
+    assert_eq!(s.dzc(&["exec", "-t", "web", "x"]).0, 143);
+    let sizes = s.asked("stream.resize").into_iter();
+    assert!(sizes.map(|r| r["cols"].clone()).all(|cols| cols == 80));
+}
+
 /// The same where only its input is the terminal (`run -it x | tee log`): a raw terminal ends only when it goes. macOS goes on
 /// saying the size.
 #[test]

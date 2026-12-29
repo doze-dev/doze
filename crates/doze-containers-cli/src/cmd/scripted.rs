@@ -88,6 +88,8 @@ pub(crate) struct Scripted {
     pub(crate) size: Option<(u16, u16)>,
     /// How often it has one, until it has gone.
     pub(crate) sizes: usize,
+    /// It is set to 0 by 0 once it was asked that often.
+    pub(crate) no_size_after: usize,
 }
 
 /// Keys that come in their time.
@@ -212,7 +214,11 @@ impl Host for Machine<'_> {
     fn terminal_size(&self) -> Option<(u16, u16)> {
         let asked = self.0.sized.get();
         self.0.sized.set(asked + 1);
-        self.0.size.filter(|_| asked < self.0.sizes)
+        let size = self.0.size.filter(|_| asked < self.0.sizes);
+        match asked < self.0.no_size_after {
+            true => size,
+            false => size.map(|_| (0, 0)),
+        }
     }
 }
 
@@ -249,6 +255,7 @@ impl Scripted {
             input_breaks: false,
             size: None,
             sizes: usize::MAX,
+            no_size_after: usize::MAX,
         }
     }
 

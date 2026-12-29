@@ -400,7 +400,7 @@ enum After {
 /// Looks for the way out of a session; whether to go on.
 fn stays(x: &mut Run<'_, '_>, after: &mut After, wrote: bool) -> bool {
     let host = x.io.host;
-    let size = || host.terminal_size();
+    let size = || host.terminal_size().filter(is_one);
     let (way, tell) = match after {
         After::Keys(w) => (w.look(wrote, &size), verbs::no_answer_leave()),
         After::Beginning(b) => (b.look(wrote, &size), verbs::no_answer_waits(PATIENCE)),
@@ -447,6 +447,11 @@ fn coming(mut from: impl Read + Send + 'static, fed: bool) -> mpsc::Receiver<io:
     rx
 }
 
+/// Whether it is a size a container's terminal can have.
+fn is_one((cols, rows): &(u16, u16)) -> bool {
+    *cols > 0 && *rows > 0
+}
+
 /// Tells `tick` of the terminal's size when it is another than `size`. `false`: the terminal has gone, for it had one and has
 /// none any more, or nobody is at its other end, which nothing else says to a run that hears no hang-up (`nohup`).
 fn resized(
@@ -457,7 +462,7 @@ fn resized(
     let now = x.io.host.terminal_size();
     if now.is_some() && now != *size {
         *size = now;
-        if let Some((cols, rows)) = now {
+        if let Some((cols, rows)) = now.filter(is_one) {
             tick(Tick::Resized(cols, rows));
         }
     }

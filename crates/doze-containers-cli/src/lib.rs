@@ -175,7 +175,8 @@ pub trait Host {
     fn raw_terminal(&self) -> Option<Box<dyn Send>> {
         None
     }
-    /// The terminal's size, columns then rows, for a container's own terminal. It is asked often, so it starts no program.
+    /// The terminal's size, columns then rows, for a container's own terminal: 0 and 0 when it was given none, `None` when
+    /// there is no terminal (any more). It is asked often, so it starts no program.
     fn terminal_size(&self) -> Option<(u16, u16)> {
         None
     }

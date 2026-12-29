@@ -1,8 +1,8 @@
 //! The size of the terminal this process has. Asked of the system alone, by one call that costs nothing and starts nothing:
 //! crossterm's `terminal::size` starts `tput` twice when there is no terminal, for each time it is asked.
 
-/// The columns and rows of the terminal that standard output, input or error is; `None` when none of them is one, or it was
-/// never given a size.
+/// The columns and rows of the terminal that standard output, input or error is; `None` when none of them is one. One that
+/// was never given a size, or was set to none, says 0 and 0.
 #[cfg(unix)]
 #[must_use]
 pub fn size() -> Option<(u16, u16)> {
@@ -14,7 +14,7 @@ pub fn size() -> Option<(u16, u16)> {
 #[cfg(unix)]
 fn of(stream: impl std::os::fd::AsFd) -> Option<(u16, u16)> {
     let size = rustix::termios::tcgetwinsize(stream).ok()?;
-    (size.ws_col > 0 && size.ws_row > 0).then_some((size.ws_col, size.ws_row))
+    Some((size.ws_col, size.ws_row))
 }
 
 #[cfg(all(test, unix))]
@@ -31,7 +31,7 @@ mod tests {
         // macOS gives the size only while the other side is open.
         let name = rustix::pty::ptsname(&terminal, Vec::new()).unwrap();
         let side = std::fs::File::open(std::ffi::OsStr::new(name.to_str().unwrap())).unwrap();
-        assert_eq!(of(&side), None, "it was never given one");
+        assert_eq!(of(&side), Some((0, 0)), "it was never given one");
         let size = Winsize {
             ws_col: 101,
             ws_row: 33,
