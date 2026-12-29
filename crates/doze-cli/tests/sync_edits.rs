@@ -175,6 +175,47 @@ fn a_variable_that_differs_is_named_and_not_the_file() {
     w.fails(&["sync"], ".env changed (web)");
 }
 
+/// A container gets its variables when it is made, so a save of its `env_file` waits for `doze up`; no text says a value.
+/// That of an app is not said: a save starts it again by itself.
+#[test]
+fn an_env_file_with_other_variables_is_an_edit() {
+    if !setup::sockets() {
+        return;
+    }
+    let w = World::new();
+    let file = w.sb.project().join("db.env");
+    let save = |text: &str| std::fs::write(&file, text).unwrap();
+    save("PASS=hunter1\nHERE=1\n");
+    w.write(&format!(
+        "{}container \"db\" {{\n  image = \"nowhere.invalid/db:1\"\n  env_file = \"db.env\"\n  env = {{ HERE = \"mine\" }}\n}}\n",
+        APPS.replace("app \"mail\" {", "app \"mail\" {\n  env_file = \"mail.env\"")
+    ));
+    std::fs::write(w.sb.project().join("mail.env"), "A=1\n").unwrap();
+    let up = w.run(&["up", "web", "mail"]);
+    assert_eq!(up.code, 0, "{}{}", up.stdout, up.stderr);
+    w.goes_on(&["sync"]);
+    save("# the database\nPASS='hunter1'\nHERE=2\n");
+    std::fs::write(w.sb.project().join("mail.env"), "A=2\n").unwrap();
+    assert!(!w.goes_on(&["sync"]).contains("env_file"));
+    save("PASS=hunter2\nMORE=1\n");
+    for args in [&["sync"][..], &["sync", "db"]] {
+        w.fails(args, "db.env changed (db: MORE, PASS)");
+        let said = w.run(args);
+        let said = format!("{}{}", said.stdout, said.stderr);
+        assert!(
+            said.contains("~ db             db.env  MORE, PASS"),
+            "{said}"
+        );
+        assert!(!said.contains("hunter"), "{said}");
+    }
+    w.goes_on(&["sync", "web"]);
+    let up = w.run(&["up", "web"]);
+    assert_eq!(up.code, 0, "{}{}", up.stdout, up.stderr);
+    let why = "restarted the doze daemon: db.env changed (db: MORE, PASS)";
+    assert!(up.stderr.contains(why), "{}", up.stderr);
+    w.goes_on(&["sync"]);
+}
+
 /// doze.lock keeps the pins of modules that are in no block any more: nothing runs those.
 #[test]
 fn a_pin_that_no_block_has_is_nothing() {

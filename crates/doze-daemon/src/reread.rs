@@ -117,6 +117,9 @@ fn read_again(live: &Live, run: &ctl::RunDir, told: &crate::share::AsTold) -> Re
     )?;
     let then = ctl::blocks(run).ok_or(no_record)?;
     let names = only_urls(&then, &shape.block_fingerprints())?;
+    if let Some(inputs) = ctl::inputs(run) {
+        same_env_files(&inputs, &shape.inputs)?;
+    }
     let cfg = entry::load(path, version, live.catalog(), live.env().clone(), told)?;
     Ok(Read {
         at,
@@ -136,6 +139,21 @@ fn same_settings(
 ) -> Result<(), String> {
     match doze_config::differing(then, now).first() {
         Some(name) => Err(restart(name)),
+        None => Ok(()),
+    }
+}
+
+/// Refuses while a container gets other variables of its `env_file` than it was started with: the record made anew would
+/// have them, and nothing would say any more that the container has not.
+fn same_env_files(
+    then: &doze_config::inputs::Inputs,
+    now: &doze_config::inputs::Inputs,
+) -> Result<(), String> {
+    let edited = doze_config::inputs::Edited::between(then, now);
+    match edited.env_files.keys().next() {
+        Some(name) => Err(format!(
+            "the env_file of {name} changed, which takes a restart"
+        )),
         None => Ok(()),
     }
 }
@@ -233,6 +251,18 @@ mod tests {
             missing.remove(name);
             assert!(same_settings(&missing, &then).is_err(), "{name}");
         }
+    }
+
+    /// Taken in with a `url`, what the file says now would pass for what the container has.
+    #[test]
+    fn an_edit_to_an_env_file_is_refused() {
+        let read = |print: &str| {
+            let of = [("env_file db", "read"), ("env_file db KEY", print)];
+            of.map(|(k, v)| (k.to_owned(), v.to_owned())).into()
+        };
+        assert_eq!(same_env_files(&read("1"), &read("1")), Ok(()));
+        let why = same_env_files(&read("1"), &read("2")).unwrap_err();
+        assert_eq!(why, "the env_file of db changed, which takes a restart");
     }
 
     /// Every way a block can differ: only a `url`, written, changed or taken out, is taken without a restart.

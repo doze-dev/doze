@@ -176,11 +176,17 @@ impl ProcessSpec {
 
     /// The variables it is given on top of doze's environment (Go's `envFor`).
     pub fn env_for(&self, ctx: &PlanCtx, private: Option<u16>) -> BTreeMap<String, String> {
-        let mut env = self
-            .env_file
-            .as_deref()
-            .map(parse_env_file)
-            .unwrap_or_default();
+        self.env_with(ctx, private, self.from_env_file().unwrap_or_default())
+    }
+
+    /// [`Self::env_for`], with what [`Self::from_env_file`] read.
+    fn env_with(
+        &self,
+        ctx: &PlanCtx,
+        private: Option<u16>,
+        from_file: BTreeMap<String, String>,
+    ) -> BTreeMap<String, String> {
+        let mut env = from_file;
         env.extend(self.env.clone());
         env.insert("DATA".into(), ctx.data_dir.to_string_lossy().into_owned());
         if let (true, Some(p)) = (self.proxied(), private) {
@@ -188,6 +194,19 @@ impl ProcessSpec {
             env.insert("HOST".into(), PRIVATE_HOST.into());
         }
         env
+    }
+
+    /// What its program gets of its `env_file` as the file is now: not a variable that the block's `env` or doze sets
+    /// over it. Nothing without an `env_file`; an error when the file cannot be read.
+    pub(crate) fn from_env_file(&self) -> std::io::Result<BTreeMap<String, String>> {
+        let Some(file) = &self.env_file else {
+            return Ok(BTreeMap::new());
+        };
+        let mut vars = read_env_file(file)?;
+        let dozes =
+            |name: &str| name == "DATA" || self.proxied() && ["PORT", "HOST"].contains(&name);
+        vars.retain(|name, _| !self.env.contains_key(name) && !dozes(name));
+        Ok(vars)
     }
 
     fn ready_check(&self, port: Option<u16>) -> Option<Ready> {
@@ -260,6 +279,16 @@ impl ProcessSpec {
 
     /// The plan for one start, `private` being the port picked for it when fronted.
     pub fn planned(&self, ctx: &PlanCtx, private: Option<u16>) -> Result<Planned, String> {
+        self.planned_with(ctx, private, self.from_env_file().unwrap_or_default())
+    }
+
+    /// [`Self::planned`], with what [`Self::from_env_file`] read.
+    pub(crate) fn planned_with(
+        &self,
+        ctx: &PlanCtx,
+        private: Option<u16>,
+        from_file: BTreeMap<String, String>,
+    ) -> Result<Planned, String> {
         self.check(&ctx.name)?;
         let (program, args) = self.run.split_first().ok_or("an empty run line")?;
         let port = self.listen_port(private);
@@ -267,7 +296,7 @@ impl ProcessSpec {
             name: ctx.name.clone(),
             program: program.clone(),
             args: args.to_vec(),
-            env: self.env_for(ctx, private),
+            env: self.env_with(ctx, private, from_file),
             dir: Some(self.dir.to_string_lossy().into_owned()),
             after: Vec::new(),
             ready: self.ready_check(port),
@@ -372,7 +401,12 @@ pub fn stays(i: &crate::Instance, svc: &crate::Service) -> Option<Stays> {
 
 /// What an `env_file` sets, read as every `.env` is ([`doze_os::dotenv`]). A missing file gives nothing.
 pub fn parse_env_file(path: &Path) -> BTreeMap<String, String> {
-    doze_os::dotenv::parse(&std::fs::read_to_string(path).unwrap_or_default())
+    read_env_file(path).unwrap_or_default()
+}
+
+/// [`parse_env_file`], where one that cannot be read is an error.
+fn read_env_file(path: &Path) -> std::io::Result<BTreeMap<String, String>> {
+    Ok(doze_os::dotenv::parse(&std::fs::read_to_string(path)?))
 }
 
 #[cfg(test)]

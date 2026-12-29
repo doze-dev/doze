@@ -112,6 +112,9 @@ block, a setting of the whole project, a module's version in `doze.lock` or the 
 `doze sync` lists what differs, applies nothing and ends with exit code 1. A restart of the daemon stops everything for a
 moment and wakes what was awake.
 
+The `env_file` of a container belongs to this too, for a container gets its variables when it is made: `doze sync` names
+the file and the variables, and `doze up` applies it.
+
 An edit to a block's `url` alone is the exception. It only says how clients reach the block, so the daemon reads it
 again and nothing stops.
 
@@ -153,6 +156,12 @@ removed just before the command starts: if the daemon dies in the middle, the ta
 
 With `watch`, a changed file runs the tasks the block waits for while the old program still runs, and only then
 replaces it. A task that fails leaves the old program running.
+
+A save of an app's or a service's `env_file` does the same, with or without `watch`, when a variable that the program got
+of it has another value, is new or is gone. A comment restarts nothing, and neither does a variable that the block's
+`env` sets too. What sleeps, is off or was stopped stays so, and reads the file when it next starts. A program that
+changes its own `env_file` at each start is restarted three times; then doze says so and leaves it. No value is ever
+said, only the file and the names (`crates/doze-engine/src/env_file.rs`).
 
 ## What is written down
 

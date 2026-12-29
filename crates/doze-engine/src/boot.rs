@@ -242,6 +242,7 @@ fn finish(
     e.run(fx);
     if ok {
         tracing::info!("\"{name}\" ready");
+        crate::saved::started(e, name);
         Ok(ep)
     } else {
         Err(Error::Failed(format!(
@@ -416,9 +417,17 @@ async fn plan_for(
                     tracing::warn!("could not record setup for \"{}\": {err}", svc.name);
                 }
             }
-            let planned = spec.planned(ctx, private).map_err(Error::Failed)?;
+            // Read once, after `setup`, which may write it: what the program gets is what a save is compared with.
+            let from_file = spec.from_env_file().unwrap_or_default();
+            let planned = spec
+                .planned_with(ctx, private, from_file.clone())
+                .map_err(Error::Failed)?;
             let steps = (spec.on_ready.clone(), spec.stop.clone(), at);
-            e.update(|c| c.live.entry(svc.name.clone()).or_default().steps = Some(steps));
+            e.update(|c| {
+                let live = c.live.entry(svc.name.clone()).or_default();
+                live.steps = Some(steps);
+                live.env_file.given(from_file);
+            });
             planned
         }
         SvcKind::Planned(p) => {

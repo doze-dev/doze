@@ -1,0 +1,190 @@
+//! A save of an `env_file` restarts the app or service that runs with it, without `watch`: when a variable changed, and
+//! only one that runs.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+
+mod common;
+
+use common::*;
+use doze_engine::events::Kind;
+use doze_engine::{Cause, Engine, ProcessSpec, State, Step};
+use std::time::Duration;
+
+const LONG: Duration = Duration::from_secs(20);
+
+/// Longer than a save takes to be noticed.
+async fn a_while() {
+    tokio::time::sleep(Duration::from_millis(3000)).await;
+}
+
+/// `spec` with `app.env`, whose KEY it writes to the file `got` once it is ready.
+fn with_file(d: &Dir, mut spec: ProcessSpec) -> ProcessSpec {
+    let got = d.file("got").to_string_lossy().into_owned();
+    spec.env_file = Some(d.file("app.env"));
+    spec.on_ready = vec![Step::argv(run(&["envto", &got, "KEY"]))];
+    spec
+}
+
+fn save(d: &Dir, text: &str) {
+    std::fs::write(d.file("app.env"), text).unwrap();
+}
+
+fn got(d: &Dir) -> Vec<String> {
+    let text = std::fs::read_to_string(d.file("got")).unwrap_or_default();
+    text.lines().map(str::to_owned).collect()
+}
+
+fn up(e: &Engine) -> bool {
+    e.get("api").is_some_and(|i| i.state.running())
+}
+
+/// Behind doze, holding its port itself, and without one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_saved_variable_restarts_what_runs_with_it() {
+    for how in ["fronted", "direct", "portless"] {
+        let d = Dir::new(&format!("envsaved{how}"));
+        save(&d, "KEY=one\nPORT=9\nSTARTS=/nowhere\n");
+        let mut spec = with_file(&d, listener(&d, 0));
+        match how {
+            "direct" => {
+                spec.direct = true;
+                let port = doze_engine::ports::free_port().unwrap();
+                spec = spec.port(port).env("PORT", &port.to_string());
+            }
+            "portless" => {
+                spec.port = None;
+                spec = spec.env("PORT", "0");
+            }
+            _ => {}
+        }
+        let e = Engine::builder("t", d.path())
+            .service(svc("api", spec))
+            .build()
+            .unwrap();
+        let mut rx = e.events();
+        e.wake("api", Cause::Command).await.unwrap();
+        let first = pid_of(&e, "api");
+        // Nothing it runs with: a comment, the same again, and variables that the block or doze sets over the file.
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        save(&d, "# said\nexport KEY='one'\nPORT=10\nSTARTS=/elsewhere\n");
+        a_while().await;
+        assert_eq!(pid_of(&e, "api"), first, "{how}: no variable changed");
+        save(&d, "KEY=two\n");
+        assert!(eventually(LONG, || got(&d).len() == 2 && up(&e)).await);
+        assert_eq!(got(&d), ["one", "two"], "{how}");
+        let path = d.file("app.env").to_string_lossy().into_owned();
+        let mut causes = Vec::new();
+        while let Ok(ev) = rx.try_recv() {
+            if matches!(ev.kind, Kind::Sleep | Kind::Wake) {
+                causes.push((ev.kind, ev.cause));
+            }
+        }
+        assert_eq!(
+            causes,
+            [
+                (Kind::Wake, Cause::Command),
+                (Kind::Sleep, Cause::Watch(path.clone())),
+                (Kind::Wake, Cause::Watch(path))
+            ]
+        );
+        // Gone for a moment, as some editors leave it: nothing is known to have changed.
+        let second = pid_of(&e, "api");
+        std::fs::remove_file(d.file("app.env")).unwrap();
+        a_while().await;
+        assert_eq!(pid_of(&e, "api"), second, "{how}: the file is gone");
+        e.shutdown().await;
+    }
+}
+
+/// Asleep, off or stopped, it stays so and has the new value when it wakes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_saved_variable_wakes_nothing() {
+    let d = Dir::new("envasleep");
+    save(&d, "KEY=one\n");
+    let e = Engine::builder("t", d.path())
+        .service(svc("api", with_file(&d, listener(&d, 0))))
+        .build()
+        .unwrap();
+    for how in ["idle", "stop", "off"] {
+        e.wake("api", Cause::Command).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        match how {
+            "idle" => e.stop("api", Cause::Idle).await.unwrap(),
+            "stop" => e.stop("api", Cause::Command).await.unwrap(),
+            _ => e.set_off("api", true).await.unwrap(),
+        }
+        save(&d, &format!("KEY={how}\n"));
+        a_while().await;
+        assert_eq!(e.get("api").unwrap().state, State::Reaped, "{how}");
+    }
+    e.set_off("api", false).await.unwrap();
+    e.wake("api", Cause::Command).await.unwrap();
+    assert_eq!(got(&d), ["one", "idle", "stop", "off"]);
+    e.shutdown().await;
+}
+
+/// What is saved after the program was given its variables, and before it is ready, is not lost.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_save_during_the_start_counts() {
+    let d = Dir::new("envstarting");
+    save(&d, "KEY=one\n");
+    let e = Engine::builder("t", d.path())
+        .service(svc("api", with_file(&d, listener(&d, 1500))))
+        .build()
+        .unwrap();
+    let woken = e.clone();
+    let woken = tokio::spawn(async move { woken.wake("api", Cause::Command).await });
+    assert!(eventually(LONG, || lines(&d.file("starts")) == 1).await);
+    save(&d, "KEY=two\n");
+    woken.await.unwrap().unwrap();
+    assert!(eventually(LONG, || lines(&d.file("starts")) == 2 && up(&e)).await);
+    assert!(eventually(LONG, || got(&d).len() == 2).await);
+    a_while().await;
+    assert_eq!(lines(&d.file("starts")), 2, "and only once");
+    e.shutdown().await;
+}
+
+/// The next save starts one that failed for want of a variable, and one whose file was not there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_failed_one_is_started_by_the_save_that_mends_it() {
+    let d = Dir::new("envmended");
+    let e = Engine::builder("t", d.path())
+        .service(svc("api", with_file(&d, listener(&d, 0))))
+        .build()
+        .unwrap();
+    e.wake("api", Cause::Command).await.unwrap_err();
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    save(&d, "KEY=there\n");
+    assert!(eventually(LONG, || up(&e) && got(&d) == ["there"]).await);
+    e.shutdown().await;
+}
+
+/// A program that writes another value into its own file at each start is followed three times, and then said.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_that_writes_its_own_file_is_not_restarted_for_ever() {
+    let d = Dir::new("envown");
+    save(&d, "KEY=one\n");
+    let mut spec = with_file(&d, listener(&d, 0));
+    let file = d.file("app.env").to_string_lossy().into_owned();
+    spec.on_ready = vec![Step::argv([
+        "sh",
+        "-c",
+        "echo KEY=secret$$ > \"$0\"",
+        &file,
+    ])];
+    let e = Engine::builder("t", d.path())
+        .service(svc("api", spec))
+        .build()
+        .unwrap();
+    e.wake("api", Cause::Command).await.unwrap();
+    let said = || e.get("api").unwrap().conditions;
+    assert!(eventually(LONG, || !said().is_empty()).await);
+    let said = said();
+    assert!(said[0].title.contains("doze restart api"), "{said:?}");
+    assert!(said[0].detail.ends_with("app.env: KEY"), "{said:?}");
+    assert!(!format!("{said:?}").contains("secret"), "{said:?}");
+    a_while().await;
+    assert_eq!(lines(&d.file("starts")), 4);
+    assert!(up(&e), "it runs on");
+    e.shutdown().await;
+}

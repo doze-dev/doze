@@ -120,6 +120,11 @@ impl SharedSettings {
         &self.ports
     }
 
+    /// Its variables, those of the block's `env_file` among them.
+    pub(crate) fn env(&self) -> &BTreeMap<String, String> {
+        &self.container.env
+    }
+
     /// The folders and files of this machine it mounts.
     pub(crate) fn mounts(&self) -> &[Mount] {
         &self.container.mounts
