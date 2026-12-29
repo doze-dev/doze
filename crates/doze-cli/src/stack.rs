@@ -14,7 +14,7 @@ use crate::diag::{Diagnostic, ids};
 use crate::output::Mode;
 use crate::project::Project;
 use doze_control::{Client, Connection, Error, InstanceView, Snapshot, fault};
-use doze_daemon::ctl::{RunDir, StackLock};
+use doze_daemon::ctl::{RunDir, StackLock, Waited};
 use doze_projects::StackKey;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -158,6 +158,19 @@ pub(crate) fn is_default(ctx: &Ctx<'_>, project: &Project, key: &StackKey) -> bo
 /// stops it, so none of them races another. Its folder is made when it is missing. Waiting for another holder is said
 /// on stderr.
 pub(crate) fn lock(ctx: &mut Ctx<'_>, stack: &Stack) -> Result<StackLock, Diagnostic> {
+    loop {
+        if let Some(held) = lock_within(ctx, stack, None)? {
+            return Ok(held);
+        }
+    }
+}
+
+/// The same for one who does not wait longer than `most`: `None`, somebody has it still.
+pub(crate) fn lock_within(
+    ctx: &mut Ctx<'_>,
+    stack: &Stack,
+    most: Option<Duration>,
+) -> Result<Option<StackLock>, Diagnostic> {
     let run = stack.run_dir();
     let failed = |e: std::io::Error| {
         Diagnostic::new(
@@ -169,14 +182,10 @@ pub(crate) fn lock(ctx: &mut Ctx<'_>, stack: &Stack) -> Result<StackLock, Diagno
         )
         .fix("check that the doze home is writable")
     };
-    if let Some(held) = StackLock::try_take(&run).map_err(failed)? {
-        return Ok(held);
-    }
-    let _ = writeln!(
-        ctx.err,
-        "waiting for another doze up, run or down on this stack…"
-    );
-    StackLock::take(&run).map_err(failed)
+    let mut say = |waited: &Waited| {
+        let _ = writeln!(ctx.err, "{waited}…");
+    };
+    StackLock::take_saying(&run, most, &mut say).map_err(failed)
 }
 
 /// How long a daemon that hangs up is given to be gone.

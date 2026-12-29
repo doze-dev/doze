@@ -18,6 +18,8 @@ use std::path::Path;
 use std::time::Duration;
 
 const ASK: Duration = Duration::from_secs(30);
+/// How long another doze that starts or stops a stack is waited for.
+const LOCK_WAIT: Duration = Duration::from_secs(30);
 
 /// Why `exe` is not handed the stacks, or `None` when it runs and is this doze: `doze --json version` answers with
 /// the envelope and a version. An older doze cannot (the Go one exits with "unknown flag: --json").
@@ -113,8 +115,10 @@ fn recorded(key: &StackKey) -> Result<String, Stop> {
 fn one(key: &StackKey, exe: &Path, home: &Path) -> Result<Woke, Stop> {
     let config = recorded(key)?;
     let run = RunDir::of(key.dir());
-    let lock =
-        StackLock::take(&run).map_err(|e| Stop::Before(format!("could not take its lock: {e}")))?;
+    let mut who = String::new();
+    let lock = StackLock::take_saying(&run, Some(LOCK_WAIT), &mut |w| who = w.to_string())
+        .map_err(|e| Stop::Before(format!("could not take its lock: {e}")))?
+        .ok_or_else(|| Stop::Before(format!("another doze is at work on it: {who}")))?;
     let client = Client::socket(key.socket())
         .named("cli")
         .with_timeout(Some(ASK));

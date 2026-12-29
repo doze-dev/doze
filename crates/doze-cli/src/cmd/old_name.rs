@@ -6,7 +6,7 @@ use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::project::Project;
 use crate::stack::{Stack, is_default, source_of};
-use doze_daemon::ctl::{RunDir, StackLock};
+use doze_daemon::ctl::{RunDir, StackLock, Waited};
 use doze_projects::StackKey;
 use doze_projects::legacy::{self, Legacy, Opts, Why};
 use doze_projects::moves::Held;
@@ -49,7 +49,12 @@ pub(crate) fn adopt(ctx: &mut Ctx<'_>, project: &Project, key: &StackKey) -> Opt
     }
     let was_there = key.dir().exists();
     let run = RunDir::of(key.dir());
-    let held = match StackLock::take(&run) {
+    let mut say = |waited: &Waited| {
+        let _ = writeln!(ctx.err, "{waited}…");
+    };
+    let held = match StackLock::take_saying(&run, None, &mut say)
+        .and_then(|held| held.ok_or_else(|| std::io::ErrorKind::WouldBlock.into()))
+    {
         Ok(held) => held,
         // It matters only where there is something to move.
         Err(e) => {

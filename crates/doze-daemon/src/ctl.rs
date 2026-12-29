@@ -498,6 +498,90 @@ pub fn tail_log(run: &RunDir, n: usize) -> String {
         .join("\n")
 }
 
+/// How often a wait for the stack lock looks, and how often it says that it waits.
+const LOCK_LOOK: Duration = Duration::from_millis(50);
+const SAY_EVERY: Duration = Duration::from_secs(5);
+
+/// Who has the stack lock.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Holder {
+    pub pid: u32,
+    /// `doze up`.
+    pub command: String,
+}
+
+/// A wait for the stack lock.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Waited {
+    /// `None`: an older doze has it, which does not say.
+    pub holder: Option<Holder>,
+    pub so_far: Duration,
+}
+
+/// Who is waited for, for how long already, and, of one that was suspended in its terminal, that it does not go on by
+/// itself.
+impl std::fmt::Display for Waited {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Some(Holder { pid, command }) = &self.holder else {
+            f.write_str("waiting for another doze up, run or down on this stack")?;
+            return self.how_long(f);
+        };
+        write!(f, "waiting for {command} (pid {pid}) on this stack")?;
+        self.how_long(f)?;
+        if doze_os::identity::stopped(*pid) {
+            write!(
+                f,
+                "; it is suspended (Ctrl-Z): fg in its terminal continues it, kill -9 {pid} ends it"
+            )?;
+        }
+        Ok(())
+    }
+}
+
+impl Waited {
+    fn how_long(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.so_far.as_secs() {
+            0 => Ok(()),
+            s => write!(f, ", {s}s so far"),
+        }
+    }
+}
+
+/// A wait for the lock that is under way.
+struct Wait {
+    from: Instant,
+    said: Option<Instant>,
+}
+
+impl Wait {
+    fn begins() -> Wait {
+        Wait {
+            from: Instant::now(),
+            said: None,
+        }
+    }
+
+    /// Until the next look; who has the lock is said at the first, and every few seconds.
+    fn goes_on(&mut self, run: &RunDir, say: &mut dyn FnMut(&Waited)) {
+        if self.said.is_none_or(|at| at.elapsed() >= SAY_EVERY) {
+            self.said = Some(Instant::now());
+            say(&Waited {
+                holder: StackLock::holder(run),
+                so_far: self.from.elapsed(),
+            });
+        }
+        std::thread::sleep(LOCK_LOOK);
+    }
+}
+
+/// What this program was asked for, by the command alone: nothing else that was typed is written down.
+fn this_command() -> String {
+    const TAKE_IT: [&str; 7] = ["up", "down", "run", "sync", "restart", "upgrade", "remove"];
+    let mut typed = std::env::args().skip(1);
+    let known = typed.find(|a| TAKE_IT.contains(&a.as_str()));
+    known.map_or_else(|| "doze".to_owned(), |a| format!("doze {a}"))
+}
+
 /// The stack lock `up` and `down` hold while they start or stop its daemon. Dropped, it is released; a holder that
 /// dies releases it too.
 #[derive(Debug)]
@@ -530,20 +614,80 @@ impl StackLock {
 
     /// As [`StackLock::take`], of a stack whose state folder is there; `None`: it is not, or went away while this waited,
     /// and it is not made anew.
-    pub fn take_there(run: &RunDir) -> io::Result<Option<StackLock>> {
+    pub fn take_there(run: &RunDir, say: &mut dyn FnMut(&Waited)) -> io::Result<Option<StackLock>> {
+        let mut wait = Wait::begins();
         loop {
             match std::fs::create_dir(run.path()) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
                 Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
                 _ => {}
             }
-            match StackLock::wait(run) {
-                Ok(None) => {}
+            let file = match StackLock::open(run) {
                 // Gone since: the next look says whether all of it is.
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                lock => return lock,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                file => file?,
+            };
+            match file.try_lock() {
+                Ok(()) if doze_os::fs::still_at(&file, &run.lock_file()) => {
+                    return Ok(Some(StackLock::of(file, run)));
+                }
+                Ok(()) => {}
+                Err(std::fs::TryLockError::WouldBlock) => wait.goes_on(run, say),
+                Err(std::fs::TryLockError::Error(e)) => return Err(e),
             }
         }
+    }
+
+    /// As [`StackLock::take`], waiting no longer than `most` when there is one (`Ok(None)`: somebody has it still), and
+    /// telling `say` who has it: at once, and then every few seconds.
+    ///
+    /// # Errors
+    /// The lock file cannot be made or locked.
+    pub fn take_saying(
+        run: &RunDir,
+        most: Option<Duration>,
+        say: &mut dyn FnMut(&Waited),
+    ) -> io::Result<Option<StackLock>> {
+        let mut wait = Wait::begins();
+        loop {
+            if let Some(lock) = StackLock::try_take(run)? {
+                return Ok(Some(lock));
+            }
+            if most.is_some_and(|most| wait.from.elapsed() >= most) {
+                return Ok(None);
+            }
+            wait.goes_on(run, say);
+        }
+    }
+
+    /// Who has the lock, when they said so and are there still.
+    #[must_use]
+    pub fn holder(run: &RunDir) -> Option<Holder> {
+        let file = doze_os::fs::open_lock_to_look(&run.lock_file()).ok()?;
+        let said = io::read_to_string(file).ok()?;
+        let mut words = said.splitn(3, ' ');
+        let pid = words.next()?.parse().ok()?;
+        let mark = words.next()?;
+        // Of an older doze, which says nothing, the file may name whoever had it before.
+        if doze_os::identity::mark(pid).as_deref() != Some(mark) {
+            return None;
+        }
+        Some(Holder {
+            pid,
+            command: words.next()?.trim_end().to_owned(),
+        })
+    }
+
+    /// Writes who has it, for who waits. It is for people only, so a full disk is no reason not to go on.
+    fn say(&self) {
+        use std::io::{Seek as _, SeekFrom};
+        let pid = std::process::id();
+        let mark = doze_os::identity::mark(pid).unwrap_or_default();
+        let mut f = &self.file;
+        let _ = f
+            .set_len(0)
+            .and_then(|()| f.seek(SeekFrom::Start(0)))
+            .and_then(|_| writeln!(f, "{pid} {mark} {}", this_command()));
     }
 
     /// The lock in the folder `run`, once nobody holds it. `None`: the folder was deleted or renamed while this waited, so
@@ -575,7 +719,9 @@ impl StackLock {
 
     fn of(file: std::fs::File, run: &RunDir) -> StackLock {
         let _open = Opened::at(&run.lock_file());
-        StackLock { file, _open }
+        let lock = StackLock { file, _open };
+        lock.say();
+        lock
     }
 
     fn open(run: &RunDir) -> io::Result<std::fs::File> {
