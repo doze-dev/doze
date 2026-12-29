@@ -189,3 +189,29 @@ fn a_line_of_the_environment_that_is_no_setting_is_hidden_whole() {
         json!({"env": [MASK, MASK, MASK, "discovery.type=single-node"], "command": ["--maxmemory="]})
     );
 }
+
+/// MySQL's clients take the password against the flag. A port that is written so with another program is none.
+#[test]
+fn a_password_against_mysqls_flag_is_hidden_and_a_port_is_not() {
+    for (text, shown) in [
+        (
+            "mysqladmin ping -uroot -ps3cret -h db",
+            "mysqladmin ping -uroot -p•• -h db",
+        ),
+        (
+            "/usr/bin/mariadb '-ps3cret' -e 'select 1'",
+            "/usr/bin/mariadb '-p•• -e 'select 1'",
+        ),
+        ("sh -c 'mysql -p -e x'", "sh -c 'mysql -p -e x'"),
+        ("psql -p5432 -U app", "psql -p5432 -U app"),
+    ] {
+        assert_eq!(masked_text(text), shown.replace("••", MASK), "{text}");
+    }
+    let test = json!(["CMD", "mysqladmin", "ping", "-ps3cret", "-P3306"]);
+    assert_eq!(
+        hidden(test),
+        json!(["CMD", "mysqladmin", "ping", format!("-p{MASK}"), "-P3306"])
+    );
+    let port = json!(["psql", "-p5432"]);
+    assert_eq!(hidden(port.clone()), port);
+}

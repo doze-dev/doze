@@ -7,6 +7,7 @@ use crate::container::{self, GroupKind, Row};
 use crate::format::{clock, count, held, span, tilde, took};
 use crate::home::COMPOSE_DIR;
 use crate::invocation::Invocation;
+use crate::secrets::masked_text;
 use crate::text::Line;
 use crate::{wake, who};
 use doze_containers_proto::control::{ContainerPhase, EngineView, Sleep, VmPhase};
@@ -36,10 +37,11 @@ pub fn reason(c: &Container, engine: Option<&EngineView>, now_ms: u64) -> Option
         ),
         ContainerPhase::Dozing => Some("frozen · wakes at once".to_owned()),
         ContainerPhase::Running if crate::container::is_starting(c) => {
-            c.ready.as_ref().map(|r| format!("waiting for {}", r.probe))
+            let probe = c.ready.as_ref().map(|r| masked_text(&r.probe));
+            probe.map(|probe| format!("waiting for {probe}"))
         }
         ContainerPhase::Running if crate::container::late(c).is_some() => {
-            crate::container::late(c).map(str::to_owned)
+            crate::container::late(c).map(masked_text)
         }
         ContainerPhase::Running => just_woke(c, now_ms).or_else(|| awake_reason(c, now_ms)),
         ContainerPhase::Exited => {

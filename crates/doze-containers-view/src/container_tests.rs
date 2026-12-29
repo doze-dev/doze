@@ -123,6 +123,34 @@ fn readiness_is_said_in_the_word_the_mark_and_the_reason() {
     }
 }
 
+/// Its `ready` command is said, and why it did not pass, without the passwords in them.
+#[test]
+fn a_ready_command_is_said_without_its_password() {
+    use doze_containers_proto::control::{ReadyState, ReadyView};
+    let command = "/bin/sh -c PGPASSWORD=s3cret pg_isready && mysqladmin ping -ps3cret";
+    let mask = crate::secrets::MASK;
+    let hidden = format!("/bin/sh -c PGPASSWORD={mask} pg_isready && mysqladmin ping -p{mask}");
+    for (state, why) in [
+        (ReadyState::Starting, None),
+        (
+            ReadyState::NotReady,
+            Some(format!("not ready within 60 s: {command} exited with 1")),
+        ),
+    ] {
+        let mut c = container("db", ContainerPhase::Running);
+        c.ready = Some(ReadyView {
+            state,
+            probe: format!("exec {command}"),
+            within_ms: 60_000,
+            took_ms: None,
+            why,
+            setting_up: false,
+        });
+        let said = crate::list::reason(&c, None, c.created_ms).unwrap();
+        assert!(said.contains(&hidden) && !said.contains("s3cret"), "{said}");
+    }
+}
+
 fn pg_asleep() -> Container {
     let mut pg = container("pg", ContainerPhase::Asleep);
     pg.image = "postgres:17".into();

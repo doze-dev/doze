@@ -111,7 +111,7 @@ pub(crate) fn masked(name: &str, value: &str) -> String {
 }
 
 /// `text` with every secret in it masked.
-fn masked_text(text: &str) -> String {
+pub(crate) fn masked_text(text: &str) -> String {
     words(&named(&addresses(text)))
 }
 
@@ -232,14 +232,34 @@ fn bare_address(word: &str) -> Option<String> {
     (!word.contains("://") && !tail.starts_with("@sha256:")).then(|| format!("{head}{MASK}{tail}"))
 }
 
+/// Whether `word` is a client of MySQL or MariaDB: they alone take a password written against its flag (`-ps3cret`), which is a
+/// port with others (`psql -p5432`).
+fn is_mysql(word: &str) -> bool {
+    let word = word.trim_start_matches(['"', '\'', '(']);
+    let program = word.rsplit('/').next().unwrap_or_default();
+    ["mysql", "mariadb"].iter().any(|p| program.starts_with(p))
+}
+
+/// The flag in `word` that such a client's password is written against.
+fn flag_with_password(word: &str) -> Option<&str> {
+    let bare = word.trim_start_matches(['"', '\'']);
+    let value = bare.strip_prefix("-p")?;
+    word.get(..word.len() - value.len())
+        .filter(|_| !value.is_empty())
+}
+
 /// `text` with each word masked that is a secret by itself, by the word before it, or in part.
 fn words(text: &str) -> String {
     let mut out = String::new();
     let mut before = "";
+    let mut mysql = false;
     for piece in text.split_inclusive(char::is_whitespace) {
         let word = piece.trim_end();
         let space = piece.get(word.len()..).unwrap_or_default();
         if announces(before) && !word.is_empty() && !word.starts_with('-') {
+            out.push_str(MASK);
+        } else if let Some(flag) = flag_with_password(word).filter(|_| mysql) {
+            out.push_str(flag);
             out.push_str(MASK);
         } else if let Some(address) = bare_address(word) {
             out.push_str(&address);
@@ -253,6 +273,7 @@ fn words(text: &str) -> String {
             }
         }
         out.push_str(space);
+        mysql |= is_mysql(word);
         if !word.is_empty() {
             before = word;
         }
@@ -300,17 +321,21 @@ pub fn hidden(document: Value) -> Value {
             Value::Object(fields.into_iter().map(hide).collect())
         }
         Value::Array(items) => {
-            let mut told = false;
+            let (mut told, mut mysql) = (false, false);
             let hide = |v: Value| {
                 let Value::String(s) = v else {
                     return hidden(v);
                 };
                 // `--requirepass`, and then the password as an argument of its own.
                 let secret = std::mem::replace(&mut told, announces(&s));
-                Value::String(match secret && !s.starts_with('-') {
-                    true => MASK.to_owned(),
-                    false => item(&s),
-                })
+                let flag = flag_with_password(&s).filter(|_| mysql);
+                let shown = match flag {
+                    Some(flag) => format!("{flag}{MASK}"),
+                    None if secret && !s.starts_with('-') => MASK.to_owned(),
+                    None => item(&s),
+                };
+                mysql |= is_mysql(&s);
+                Value::String(shown)
             };
             Value::Array(items.into_iter().map(hide).collect())
         }
