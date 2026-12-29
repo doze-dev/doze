@@ -114,7 +114,7 @@ const rules: Rules = {
 describe("the upload is refused before the build", () => {
   const k = key();
   const mine = { publicKey: k.publicKey, path: k.path };
-  const why = async (hub: FakeHub, r = rules, who: { publicKey?: string; path: string } = mine, signers = k.signers) => (await uploadRefusals(hub, r, "engine/v1.2.3", "1.2.3", who, signers)).join("\n");
+  const why = async (hub: FakeHub, r = rules, who: { publicKey?: string; path: string; unlocked?: boolean } = mine, signers = k.signers) => (await uploadRefusals(hub, r, "engine/v1.2.3", "1.2.3", who, signers)).join("\n");
   test("not with a key anyone here could use", async () => {
     expect(await why(new FakeHub(), rules, { ...mine, unlocked: true })).toContain("has no passphrase");
     const dir = temp();
