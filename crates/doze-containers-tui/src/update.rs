@@ -27,7 +27,7 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
         Msg::Key(key) if matches!(m.link, Link::Down(_)) => {
             on_key_while_down(&mut m, key, &mut cmds)
         }
-        Msg::Key(key) => on_key(&mut m, key, &mut cmds),
+        Msg::Key(key) => on_key_while_up(&mut m, key, &mut cmds),
         // Only ever text: pasted anywhere else it would run as keys.
         Msg::Pasted(text) if typing_text(&m) => {
             for c in text.chars().filter(|c| !c.is_control()) {
@@ -39,13 +39,7 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
         Msg::Snapshot(_) | Msg::Resumed | Msg::Lost(_) => on_link(&mut m, msg, &mut cmds),
         Msg::Status(engine) => set_engine(&mut m, engine),
         Msg::Event(event) => on_event(&mut m, event, &mut cmds),
-        Msg::Told(told) => {
-            for (id, told) in told {
-                if let Some(c) = m.containers.iter_mut().find(|c| c.id == id) {
-                    c.told = told;
-                }
-            }
-        }
+        Msg::Told(told) => take_told(&mut m, told),
         Msg::Stats(sample) => sampled(&mut m, sample, now_ms),
         Msg::Sampled { at_ms, sample } => sampled(&mut m, sample, at_ms),
         Msg::LogBegins { id } => {
@@ -80,6 +74,7 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
             }
         },
         Msg::StopAnswered { id } => m.stopping.retain(|s| *s != id),
+        Msg::NothingToStop { id } => crate::actions::nothing_to_stop(&mut m, &id),
         Msg::Cleaned(went) => m.shelf.cleaned = Some((went, m.cleaning_from.take())),
         Msg::Refused(why) => {
             // What was refused may have been a stop: no row goes on saying that it stops.
@@ -97,6 +92,15 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
     crate::stack::beside(&mut m, &mut cmds);
     crate::prefs::beside(&mut m, &mut cmds);
     (m, cmds)
+}
+
+/// What the projects' daemons say of their containers, laid over what the engine says.
+fn take_told(m: &mut Model, told: Vec<(String, doze_containers_view::Told)>) {
+    for (id, told) in told {
+        if let Some(c) = m.containers.iter_mut().find(|c| c.id == id) {
+            c.told = told;
+        }
+    }
 }
 
 /// The selected row of the table on screen stays in it as rows come and go; once a key has moved to an item, it
@@ -159,6 +163,8 @@ fn on_link(m: &mut Model, msg: Msg, cmds: &mut Vec<Cmd>) {
             m.stats.clear();
             let now = m.now_ms;
             m.known.load(*s, now);
+            let known = &mut m.known;
+            doze_containers_view::restarting::tell(&mut known.containers, &known.notices);
             if m.containers
                 .iter()
                 .any(doze_containers_view::address::is_stacks)
@@ -190,6 +196,18 @@ fn on_link(m: &mut Model, msg: Msg, cmds: &mut Vec<Cmd>) {
 /// twice as long each time, at most fifteen.
 fn retry_after_ms(tries: u32) -> u64 {
     (1000_u64 << tries.min(4)).min(15_000)
+}
+
+/// A key while the engine answers. A refusal is about the screen it was said on: it goes when that is left, and when a
+/// key is answered with something else.
+fn on_key_while_up(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
+    let on = |m: &Model| (std::mem::discriminant(&m.screen), m.logs.is_some());
+    let (before, refused, said) = (on(m), m.refused.clone(), m.said.clone());
+    on_key(m, key, cmds);
+    let answered = m.said.is_some() && m.said != said;
+    if (on(m) != before || answered) && m.refused == refused {
+        m.refused = None;
+    }
 }
 
 /// A key while nothing answers. One that changed nothing and asked for nothing is answered with why: no key is
@@ -326,6 +344,9 @@ fn on_event(m: &mut Model, event: Event, cmds: &mut Vec<Cmd>) {
         EventKind::ContainerRemoved { id } => {
             m.stopping.retain(|s| s != id);
             m.stats.retain(|s| s.id != *id);
+            if let Some((_, stays)) = m.leaves.take_if(|(of, _)| of == id) {
+                m.said = Some((stays, m.now_ms));
+            }
         }
         _ => {}
     }
@@ -493,7 +514,7 @@ pub(crate) fn typing(filter: &mut Filter, key: Key) {
     }
 }
 
-fn on_enter(m: &Model, cmds: &mut Vec<Cmd>) {
+fn on_enter(m: &mut Model, cmds: &mut Vec<Cmd>) {
     let (Some(c), Some(_)) = (m.selected(), m.vm()) else {
         return;
     };
@@ -512,7 +533,12 @@ fn on_enter(m: &Model, cmds: &mut Vec<Cmd>) {
             });
         }
         ContainerPhase::Running | ContainerPhase::Dozing => {
-            cmds.extend(crate::actions::address(c, m.here).map(Cmd::Open));
+            if let Some(a) = crate::actions::address(c, m.here) {
+                cmds.push(Cmd::Open(a));
+            } else {
+                let why = doze_containers_view::names::nothing_to_open(c, m.here, &m.inv);
+                m.said = Some((why, m.now_ms));
+            }
         }
         _ => {}
     }
@@ -615,8 +641,8 @@ fn on_table_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         Key::Enter => on_enter(m, cmds),
         // A shell is the person's choice, and the legend says when it wakes: never offered for a stopped one.
         Key::Char('s') if m.link == Link::Up => {
-            if let Some(c) = m.selected().filter(|c| top::shell_key(c, m.vm()).is_some()) {
-                cmds.push(Cmd::Shell(c.id.clone()));
+            if let Some(c) = m.selected().cloned() {
+                crate::actions::shell(m, &c, cmds);
             }
         }
         Key::Char('l') if m.link == Link::Up => {
@@ -632,6 +658,9 @@ fn on_table_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         Key::Char(d) => {
             if let Some(column) = Column::of_key(d) {
                 m.sort = m.sort.pressed(column);
+                if !crate::draw::titled(m, column) {
+                    m.said = Some((m.sort.said(), m.now_ms));
+                }
             }
         }
         _ => {}

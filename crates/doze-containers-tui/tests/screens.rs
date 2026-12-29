@@ -20,7 +20,7 @@ fn a_network_of_its_own_is_said_under_the_longest_key() {
     run.send(event(EventKind::Container(Box::new(db))));
     let facts = run.text(100, 16);
     assert!(
-        facts.contains("\n from containers db:5432 on network shop_default\n")
+        facts.contains("\n from containers db:5432 · on network shop_default\n")
             && facts.contains("\n address         db.shop.containers.doze:5432"),
         "{facts}"
     );
@@ -42,15 +42,15 @@ fn board_07_details() {
  postgres:17 · compose project shop, service db · created 1 day ago
  Fell asleep 2h5m ago, after 5m with no connection. A connection to its address wakes it.
 
- address        db.shop.containers.doze:5432 held while asleep: a connection wakes it
- published      localhost:5432 → 5432 this Mac's port → the container's
+ address        db.shop.containers.doze:5432 · held while asleep: a connection wakes it
+ published      localhost:5432 → 5432 · this Mac's port → the container's
  connect        psql -h db.shop.containers.doze -p 5432 -U postgres
- volume         shop_pgdata → /var/lib/postgresql/data 2.0 GB
+ volume         shop_pgdata → /var/lib/postgresql/data · 2.0 GB
  sleeps         after 5m idle
  woken          7 times since created
  last woken by  a connection to :5432, in 702 ms
  memory         0 now · 64 MB when it slept
- image          postgres:17 linux/arm64 · 438 MB
+ image          postgres:17 · linux/arm64 · 438 MB
  health         healthy at last check
 
  Vitals  asleep, so nothing is measured
@@ -194,7 +194,7 @@ fn board_08_removing_an_image_asks_first() {
     assert_eq!((run.model.ask.clone(), run.asked.len()), (None, 0));
     assert_eq!(
         run.text(100, 6).lines().nth(1),
-        Some(" node:22-alpine is used by shop-web-1: remove it first")
+        Some(" node:22-alpine stays: shop-web-1 is made from it")
     );
     // What the engine refuses is said in the same place, in its words.
     run.send(Msg::Refused(

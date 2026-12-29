@@ -15,7 +15,7 @@ use crate::wake;
 use doze_containers_proto::control::{
     ContainerPhase, EngineView, ImageView, Owner, Sleep, VolumeView,
 };
-use doze_runspec::{Mount, NetworkMode};
+use doze_runspec::{Mount, NetworkMode, RestartPolicy};
 
 pub use doze_containers_proto::labels::COMPOSE_SERVICE;
 
@@ -306,7 +306,7 @@ fn sentence(c: &Container, a: &About<'_>) -> String {
             Some(_) => format!(
                 "{}. {}",
                 crate::ending::sentence(c, &Invocation::DOZE).unwrap_or_default(),
-                crate::restarts::sentence(c)
+                starts_again(c)
                     .unwrap_or_else(|| "Nothing wakes a stopped container.".to_owned())
             ),
             None => "It is stopped. Nothing wakes a stopped container.".to_owned(),
@@ -326,12 +326,45 @@ fn sentence(c: &Container, a: &About<'_>) -> String {
                 .started_ms
                 .map(|t| format!("Awake for {}.", span(a.now_ms.saturating_sub(t))))
                 .unwrap_or_else(|| "Awake.".to_owned());
+            if let Some(again) = starts_again(c).filter(|_| c.failures > 0) {
+                return format!("{up} {again}");
+            }
             match list::reason_among(c, a.containers, a.engine, a.now_ms) {
                 Some(r) => format!("{up} {}.", capital(&r)),
                 None => up,
             }
         }
     }
+}
+
+/// What its restart rule does when it ends by itself: `It failed 8 times in the last minute and starts again by itself
+/// (--restart always).` `None`: it has none, or someone stopped it, and it stays down.
+fn starts_again(c: &Container) -> Option<String> {
+    let (rule, most) = match c.request.restart {
+        RestartPolicy::No => return None,
+        RestartPolicy::Always => ("always".to_owned(), 0),
+        RestartPolicy::UnlessStopped => ("unless-stopped".to_owned(), 0),
+        RestartPolicy::OnFailure { max_retries: 0 } => ("on-failure".to_owned(), 0),
+        RestartPolicy::OnFailure { max_retries: n } => (format!("on-failure:{n}"), n),
+    };
+    let failed = c.exit_code.is_some_and(|code| code != 0);
+    let asked = c.stopped_by.as_deref().is_some_and(|by| !by.is_empty());
+    let down = c.phase == ContainerPhase::Exited;
+    if down && !crate::restarting::is(c) && (asked || !failed) {
+        return None;
+    }
+    let times = |n: u32| count(n as usize, "time", "times");
+    let so_far = match c.failures {
+        0 => "It".to_owned(),
+        n => format!("It failed {} in the last minute and", times(n)),
+    };
+    let at_most = match most {
+        0 => String::new(),
+        n => format!(", at most {}", times(n)),
+    };
+    Some(format!(
+        "{so_far} starts again by itself{at_most} (--restart {rule})."
+    ))
 }
 
 fn capital(word: &str) -> String {

@@ -126,6 +126,9 @@ pub struct Model {
     pub cleaning_from: Option<u64>,
     /// The containers asked to stop and not yet said to have, by id: their rows say so, in place.
     pub stopping: Vec<String>,
+    /// The container asked to be removed that leaves an unnamed volume behind, and what is said of that once it has
+    /// gone.
+    pub(crate) leaves: Option<(String, String)>,
     /// The sheet of keys is open (`?`), this far down.
     pub sheet: Option<usize>,
     /// What a key did (something removed), and when, while it is said.
@@ -196,6 +199,7 @@ impl Model {
             pull_open: false,
             cleaning_from: None,
             stopping: Vec::new(),
+            leaves: None,
             sheet: None,
             said: None,
             refused: None,

@@ -98,6 +98,11 @@ pub enum Msg {
         /// The container.
         id: String,
     },
+    /// The engine found nothing to stop in container `id`: it had ended by itself.
+    NothingToStop {
+        /// The container.
+        id: String,
+    },
     /// A clean-up was done: what went.
     Cleaned(DiskReclaimView),
     /// The engine's settings, as it said them: read, or just changed.

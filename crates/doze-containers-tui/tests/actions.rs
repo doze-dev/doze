@@ -367,7 +367,7 @@ fn x_clears_the_exited_after_naming_them() {
         question.starts_with(" Remove 2 stopped containers: ")
             && question.contains("happy_kare")
             && question.contains("build-tmp")
-            && question.ends_with("? Their volumes are kept."),
+            && question.ends_with("? Their volumes are kept, other files go."),
         "{asked}"
     );
     assert!(asked.ends_with("\n   y remove them    n no\n"), "{asked}");

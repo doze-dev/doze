@@ -317,7 +317,12 @@ pub fn legend(
                 keys.push(key("x", actions::stop_word(c)));
                 keys.push(key("R", "restart"));
             }
-            Some(_) => keys.push(key("⌫", "remove")),
+            Some(c) => {
+                if actions::can_end(c) {
+                    keys.push(key("x", actions::stop_word(c)));
+                }
+                keys.push(key("⌫", "remove"));
+            }
             None => {}
         }
         if selected.is_some_and(|c| crate::address::of(c, here).is_some()) {

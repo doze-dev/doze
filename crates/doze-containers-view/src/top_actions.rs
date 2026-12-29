@@ -6,6 +6,7 @@ use crate::Container;
 use crate::container;
 use crate::engine::them;
 use crate::format::{bytes, count};
+use crate::invocation::Invocation;
 use crate::text::{Line, middle};
 use crate::verbs::stack_of;
 use doze_containers_proto::control::{ContainerPhase, EngineView, VmPhase, VolumeView};
@@ -18,6 +19,19 @@ pub const STOPPING: &str = "stopping…";
 #[must_use]
 pub fn can_stop(c: &Container) -> bool {
     !matches!(c.phase, ContainerPhase::Created | ContainerPhase::Exited)
+}
+
+/// Whether `x` ends `c`: it can be stopped, or is down only until it is started again.
+#[must_use]
+pub fn can_end(c: &Container) -> bool {
+    can_stop(c) || crate::restarting::is(c)
+}
+
+/// Said when the engine found nothing to stop in `c`, which it is about to start again all the same.
+#[must_use]
+pub fn ends_too_soon(c: &Container, inv: &Invocation) -> String {
+    let p = crate::verbs::ends_too_soon(&c.name, inv);
+    format!("{}: ⌫ removes it", p.message)
 }
 
 /// What `x` does to `c`: a doze stack's container is turned off (its stack does it), another is stopped.
@@ -108,7 +122,7 @@ pub fn exited(containers: &[Container]) -> Vec<String> {
 const LISTED: usize = 4;
 
 /// The question before the exited containers are removed, naming them: `Remove 3 stopped containers: build-tmp,
-/// job, old-web? Their volumes are kept.`, and under it its keys.
+/// job, old-web? Their volumes are kept, other files go.`, and under it its keys.
 #[must_use]
 pub fn clear_question(names: &[String]) -> (Line, Line) {
     let mut listed = names
@@ -121,8 +135,12 @@ pub fn clear_question(names: &[String]) -> (Line, Line) {
         listed.push_str(&format!(" and {} more", names.len() - LISTED));
     }
     let said = match names.len() {
-        1 => format!(" Remove 1 stopped container: {listed}? Its volumes are kept."),
-        n => format!(" Remove {n} stopped containers: {listed}? Their volumes are kept."),
+        1 => {
+            format!(" Remove 1 stopped container: {listed}? Its volumes are kept, other files go.")
+        }
+        n => format!(
+            " Remove {n} stopped containers: {listed}? Their volumes are kept, other files go."
+        ),
     };
     let keys = Line::of("   ")
         .bright("y")

@@ -354,6 +354,18 @@ fn rest_tint(m: &Model, r: &TopRow, shape: &Shape, y: u16, pen: &mut Pen<'_>) {
     }
 }
 
+/// Whether the window on screen has `column` with its title, which then says that the rows are in its order.
+pub(crate) fn titled(m: &Model, column: Column) -> bool {
+    let Some((width, height)) = m.size else {
+        return true;
+    };
+    !crate::draw_home::fits(Rect::new(0, 0, width, height))
+        && top::shape(&m.groups(), usize::from(width))
+            .columns
+            .iter()
+            .any(|(c, _)| *c == column)
+}
+
 /// What stands on one row of the table.
 enum Entry<'a> {
     Heading(&'a Group),

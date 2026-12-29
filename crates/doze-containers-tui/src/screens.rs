@@ -281,9 +281,17 @@ pub(crate) fn on_ask(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
             m.cleaning_from = before;
         }
         cmds.push(cmd);
+        m.said = None;
         m.ask = None;
     } else if key == Key::Esc || !typing || key == Key::Enter {
-        // Any other key takes a yes-or-no question back; a typed one goes on esc, or on ⏎ with the wrong word.
+        // Any other key takes a yes-or-no question back; a typed one goes on esc, or on ⏎ with the wrong word, which
+        // may be a slip: that nothing went is said.
+        if typing && key == Key::Enter {
+            m.said = Some((
+                doze_containers_view::disk::NOTHING_REMOVED.to_owned(),
+                m.now_ms,
+            ));
+        }
         m.ask = None;
     }
 }
@@ -301,8 +309,9 @@ fn remove_selected(m: &mut Model) {
                     name: i.name,
                 });
             } else {
-                let why = doze_containers_view::top::shelf_view::image_in_use(&i.name, &i.used_by);
-                m.refused = Some((why, m.now_ms));
+                // The engine would refuse, in Docker's words: said at once in the command's.
+                let why = doze_containers_view::stock::image_in_use(&i.name, &i.used_by, &m.inv);
+                m.refused = why.map(|p| (p.message, m.now_ms));
             }
         }
         Screen::Volumes => {
@@ -335,7 +344,6 @@ fn on_details(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         m.screen = Screen::Containers;
         return;
     };
-    let vm = m.vm();
     // The files pane has taken its keys already; the rest are not the container's there.
     if matches!(
         m.screen,
@@ -393,9 +401,7 @@ fn on_details(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
             cmds.push(crate::logs::read(m, &c.id));
             m.logs = Some(crate::logs::Logs::new(&c.id));
         }
-        Key::Char('s') if doze_containers_view::top::shell_key(&c, vm).is_some() => {
-            cmds.push(Cmd::Shell(c.id.clone()));
-        }
+        Key::Char('s') => crate::actions::shell(m, &c, cmds),
         // What is done to a container from the list is done to it from here: the keys are the same.
         Key::Char('x' | 'R' | 'z' | 'c' | 'C') | Key::Backspace => {
             m.selected = Some(c.id.clone());

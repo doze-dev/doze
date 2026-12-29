@@ -114,12 +114,12 @@ fn a_name_finds_every_kind_under_its_heading_in_a_wide_window() {
  │ ● shop-web-1         │ Volumes                                                              │                      │
  │   node:22-alpine · we│   shop_pgdata                                                 2.0 GB │                      │
  │                      │ Actions                                                              │ze:8080               │
- │ on their own         │   Connect to shop-api-1                              its address · ⏎ │this Mac's port →     │
+ │ on their own         │   Connect to shop-api-1                              its address · ⏎ │· this Mac's port →   │
  │ ✗ build-tmp          │   Logs of shop-api-1                       reading wakes nothing · l │                      │
- │   nginx              │   Shell in shop-api-1                                              s │                      │
+ │   nginx              │   Shell in shop-api-1                                              s │l                     │
  │                      │   Details of shop-api-1                                            d │s> gives it a rule    │
  │ ● happy_kare         │   Files of shop-api-1                    looking wakes nothing · d f │                      │
- │   nginx · localhost:8│   Environment of shop-api-1         secrets hidden until asked · d e │ · 192 MB             │
+ │   nginx · localhost:8│   Environment of shop-api-1         secrets hidden until asked · d e │64 · 192 MB           │
  │                      │   Inspect shop-api-1                       everything, as JSON · d i │                      │
  │                      ╰─ ↓ 27 more ──────────────────────────────────────────────────────────╯                      │
  │                                                     │ │                                                            │

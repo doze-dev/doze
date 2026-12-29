@@ -5,8 +5,8 @@
 use super::logs::Reading;
 use super::{Options, Stacks};
 use crate::msg::{Address, Cmd, Msg};
-use doze_containers_client::Client;
 use doze_containers_client::control::{Answer, Op};
+use doze_containers_client::{Client, ErrorCode};
 use doze_containers_view::Container;
 use doze_containers_view::fold::Snapshot;
 use doze_containers_view::stack::{Routed, StackVerb};
@@ -365,11 +365,20 @@ impl Reach {
             },
             _ => return,
         };
-        let done = self
-            .connect()
-            .and_then(|mut c| c.call(op).map_err(|f| f.message));
+        let mut ended = false;
+        let done = self.connect().and_then(|mut c| {
+            c.call(op).map_err(|f| {
+                ended = f.code == ErrorCode::Unchanged;
+                f.message
+            })
+        });
         if let Cmd::Stop(id) = cmd {
+            let id = id.clone();
             let _ = self.tx.send(Msg::StopAnswered { id: id.clone() });
+            if ended {
+                let _ = self.tx.send(Msg::NothingToStop { id });
+                return;
+            }
         }
         if let Err(why) = done {
             let _ = self.tx.send(Msg::Refused(why));
@@ -388,7 +397,7 @@ impl Reach {
         let read = matches!(op, Op::EngineSettings);
         let answer = self.connect().and_then(|mut c| {
             c.call(op).map_err(|f| {
-                if read && f.code == doze_containers_client::ErrorCode::Invalid {
+                if read && f.code == ErrorCode::Invalid {
                     let (what, fix) = doze_containers_view::settings::too_old(&self.inv);
                     format!("{what}: {fix}")
                 } else {

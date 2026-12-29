@@ -481,29 +481,32 @@ fn run(m: &mut Model, does: Does, sure: Option<&String>, cmds: &mut Vec<Cmd>) {
             m.said = Some((format!("warm time: {word}"), m.now_ms));
             cmds.push(Cmd::KeepWarm(secs));
         }
-        Does::On(id, key) => {
-            home(m, cmds);
-            // A filter that hides it gives way: the key acts on the selected row.
-            if !m.shown().contains(&id) {
-                m.filter = crate::model::Filter::default();
-            }
-            m.selected = Some(id.clone());
-            match sure {
-                // Its key asks a question of its own, which names it.
-                Some(_) if key == Key::Backspace => crate::update::on_key(m, key, cmds),
-                Some(title) => {
-                    let title = title.clone();
-                    m.ask = Some(Ask::Sure { id, key, title });
-                }
-                None => crate::update::on_key(m, key, cmds),
-            }
-        }
+        Does::On(id, key) => press_on(m, id, key, sure, cmds),
         // Leaving is leaving, whatever `q` would do from here.
         Does::Press(Key::Char('q')) => m.quit = true,
         Does::Press(key) => {
             home(m, cmds);
             crate::update::on_key(m, key, cmds);
         }
+    }
+}
+
+/// Presses `key` on the row of container `id`; with `sure`, once the person has said yes to those words.
+fn press_on(m: &mut Model, id: String, key: Key, sure: Option<&String>, cmds: &mut Vec<Cmd>) {
+    home(m, cmds);
+    // A filter that hides it gives way: the key acts on the selected row.
+    if !m.shown().contains(&id) {
+        m.filter = crate::model::Filter::default();
+    }
+    m.selected = Some(id.clone());
+    match sure {
+        // Its key asks a question of its own, which names it.
+        Some(_) if key == Key::Backspace => crate::update::on_key(m, key, cmds),
+        Some(title) => {
+            let title = title.clone();
+            m.ask = Some(Ask::Sure { id, key, title });
+        }
+        None => crate::update::on_key(m, key, cmds),
     }
 }
 
