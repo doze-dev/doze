@@ -19,6 +19,7 @@ mod kill;
 mod kill_tests;
 mod launchd_plan;
 pub(crate) mod leaving;
+mod left_volumes;
 mod limits;
 mod list;
 mod live;

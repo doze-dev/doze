@@ -11,11 +11,12 @@ use crate::out::{Done, Outcome};
 use crate::place::{self, Conn, Place};
 use crate::render::verbs::{Acted, Images, Inspected, Pulled, Verbed};
 use doze_containers_client::control::{
-    Answer, ContainerPhase, EventKind, ImageView, Op, Platform, PullProgress, VmPhase,
+    Answer, ContainerPhase, EventKind, ImageView, Op, Platform, PullProgress, VmPhase, VolumeView,
 };
 use doze_containers_client::{ErrorCode, Fault};
 use doze_containers_view::Container;
 use doze_containers_view::Here;
+use doze_containers_view::left_volumes;
 use doze_containers_view::problem::{self, Problem};
 use doze_containers_view::pull::Pull;
 use doze_containers_view::shared::SharedAct;
@@ -68,6 +69,8 @@ pub(crate) struct Each {
     problem: Option<Problem>,
     /// Whether the front door is held, read with the first answer.
     here: Here,
+    /// The unnamed volumes that `rm` left, with their container's id.
+    left: Vec<(String, VolumeView)>,
 }
 
 impl Each {
@@ -77,6 +80,7 @@ impl Each {
             notes: Vec::new(),
             problem: None,
             here: Here::Ports,
+            left: Vec::new(),
         }
     }
 
@@ -98,6 +102,18 @@ impl Each {
         }
     }
 
+    /// Says and writes down which of `all`, the volumes before `c` was removed, stay without it and without a name.
+    fn leaves(&mut self, x: &Run<'_, '_>, c: &Container, all: &[VolumeView]) {
+        let left = left_volumes::of(c, all);
+        let Some(line) = left_volumes::stays(&c.name, &left, x.inv) else {
+            return;
+        };
+        self.notes.push(line);
+        super::left_volumes::note(&x.io.home, c, &left, all);
+        self.left
+            .extend(left.into_iter().map(|v| (c.id.clone(), v.clone())));
+    }
+
     pub(crate) fn done(self) -> Outcome {
         if self.acted.is_empty() {
             return Err(self
@@ -110,6 +126,7 @@ impl Each {
                 notes: self.notes,
                 here: self.here,
                 refused: Vec::new(),
+                left: self.left,
             }),
             problem: self.problem,
         })
@@ -252,7 +269,13 @@ pub(crate) fn rm(x: &mut Run<'_, '_>, r: &RmArgs) -> Outcome {
     let mut conn = Conn::open(x, &place)?;
     let mut each = Each::new();
     for name in &r.names {
+        let mut volumes = Vec::new();
         let gone = find(&mut conn, name, x.inv).and_then(|view| {
+            if !r.volumes
+                && let Ok(Answer::Volumes(all)) = conn.try_call(Op::VolumeList)
+            {
+                volumes = all;
+            }
             let op = Op::ContainerRemove {
                 container: view.id.clone(),
                 force: r.force,
@@ -270,6 +293,9 @@ pub(crate) fn rm(x: &mut Run<'_, '_>, r: &RmArgs) -> Outcome {
             && let Some(lines) = doze_containers_view::stack_remove::rm_note(view)
         {
             each.notes.extend(lines);
+        }
+        if let Ok(view) = &gone {
+            each.leaves(x, view, &volumes);
         }
         let acted = gone.map(|view| {
             let a = Acted {

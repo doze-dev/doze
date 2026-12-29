@@ -51,6 +51,7 @@ pub mod help;
 pub mod home;
 pub mod install;
 mod invocation;
+pub mod left_volumes;
 pub mod list;
 pub mod listening;
 pub mod logs;

@@ -5,7 +5,7 @@ use super::container::container_doc;
 use crate::out::{Render, doc, list, object, rfc3339, short_id};
 use crate::paint::Paint;
 use crate::table::{self, Give};
-use doze_containers_client::control::ImageView;
+use doze_containers_client::control::{ImageView, VolumeView};
 use doze_containers_view::Container;
 use doze_containers_view::Here;
 use doze_containers_view::format::bytes;
@@ -29,6 +29,8 @@ pub(crate) struct Verbed {
     pub here: Here,
     /// The names it was refused for, as error documents naming the container (`sleep`): after the others in JSON.
     pub refused: Vec<Value>,
+    /// The unnamed volumes that stay of a removed container, by its id.
+    pub left: Vec<(String, VolumeView)>,
 }
 
 impl Render for Verbed {
@@ -48,7 +50,13 @@ impl Render for Verbed {
     fn doc(&self) -> Value {
         let one = |a: &Acted| {
             if a.did == Did::Removed {
-                return doc("Removed", json!({"id": a.view.id, "name": a.view.name}));
+                let its = self.left.iter().filter(|(id, _)| *id == a.view.id);
+                let left: Vec<Value> = its
+                    .map(|(_, v)| json!({"name": v.name, "bytes": v.bytes}))
+                    .collect();
+                let left = (!left.is_empty()).then_some(left);
+                let v = json!({"id": a.view.id, "name": a.view.name, "volumesLeft": left});
+                return doc("Removed", object(v));
             }
             let mut d = container_doc(&a.view, self.here);
             if let Value::Object(m) = &mut d {

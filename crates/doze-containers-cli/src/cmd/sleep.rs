@@ -145,5 +145,6 @@ fn slept(acted: Vec<Acted>, refused: Vec<Value>, here: Here, routed: &[Routed]) 
         notes,
         here,
         refused,
+        left: Vec::new(),
     }
 }

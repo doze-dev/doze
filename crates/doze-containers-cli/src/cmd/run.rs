@@ -245,6 +245,7 @@ fn detached(
         notes,
         here,
         refused: Vec::new(),
+        left: Vec::new(),
     };
     Ok(Done::ok(Ran {
         verbed,

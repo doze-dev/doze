@@ -3,6 +3,7 @@
 
 use crate::format::{ago, bytes, count};
 use crate::invocation::Invocation;
+use crate::left_volumes::{self, Origins};
 use crate::problem::{Problem, codes};
 use crate::text::{Line, Mark};
 use doze_containers_proto::control::{DiskReclaimView, DiskView, ImageGone};
@@ -152,21 +153,40 @@ fn image_rows(r: &DiskReclaimView) -> Vec<Line> {
         .collect()
 }
 
-fn volume_rows(r: &DiskReclaimView, now_ms: u64) -> Vec<Line> {
+/// A volume's name in a preview: one that the engine made up (64 digits of hex) is cut short.
+fn volume_name(name: &str) -> String {
+    match unnamed(name) {
+        true => left_volumes::short(name),
+        false => name.to_owned(),
+    }
+}
+
+/// Whether the engine made `name` up. A clean-up's answer does not say which volumes nobody named.
+fn unnamed(name: &str) -> bool {
+    name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Each volume with its size, when it was last used and, of one with no name of its own, whose it was.
+fn volume_rows(r: &DiskReclaimView, now_ms: u64, origins: &Origins) -> Vec<Line> {
     let width = r
         .volumes
         .iter()
-        .map(|v| v.name.chars().count())
+        .map(|v| volume_name(&v.name).chars().count())
         .max()
         .unwrap_or(0)
         + 3;
     r.volumes
         .iter()
         .map(|v| {
-            let l = Line::of(format!("  {:<width$}{}", v.name, bytes(v.bytes)));
-            match v.last_used_ms {
+            let name = volume_name(&v.name);
+            let l = Line::of(format!("  {name:<width$}{}", bytes(v.bytes)));
+            let l = match v.last_used_ms {
                 Some(at) => l.dim(format!("   last used {}", ago(now_ms.saturating_sub(at)))),
                 None => l,
+            };
+            match unnamed(&v.name) {
+                true => l.dim(format!("   {}", left_volumes::from(origins.get(&v.name)))),
+                false => l,
             }
         })
         .collect()
@@ -183,6 +203,8 @@ pub struct Plan<'a> {
     pub unused_volumes: Option<usize>,
     /// Now, in milliseconds since the epoch.
     pub now_ms: u64,
+    /// Whose the unnamed volumes were, as far as it is known.
+    pub origins: &'a Origins,
 }
 
 impl Plan<'_> {
@@ -209,7 +231,7 @@ impl Plan<'_> {
         }
         if self.takes_volumes() {
             out.push(Line::of(format!("would remove {}", volumes_said(r))));
-            out.extend(volume_rows(r, self.now_ms));
+            out.extend(volume_rows(r, self.now_ms, self.origins));
         } else if !self.volumes {
             let l = Line::of("would keep every volume");
             out.push(match self.unused_volumes {
@@ -238,7 +260,7 @@ impl Plan<'_> {
         }
         if self.takes_volumes() {
             out.push(Line::of(format!("will remove {}", volumes_said(r))));
-            out.extend(volume_rows(r, self.now_ms));
+            out.extend(volume_rows(r, self.now_ms, self.origins));
             out.push(Line::of("A volume is data. This cannot be undone."));
         }
         out
@@ -257,22 +279,24 @@ impl Plan<'_> {
     pub fn needs_a_yes(&self, inv: &Invocation) -> Problem {
         if self.takes_volumes() {
             let n = count(self.r.volumes.len(), "volume", "volumes");
-            let names: Vec<&str> = self.r.volumes.iter().map(|v| v.name.as_str()).collect();
-            Problem::new(
+            let p = Problem::new(
                 codes::NEEDS_YES,
                 format!("removing {n} needs the word {VOLUMES_WORD} typed at a terminal"),
-            )
-            .note(format!(
-                "{n} ({}): a volume is data, and this cannot be undone",
-                names.join(", ")
-            ))
-            .fix(inv.cmd("clean --volumes -y --force"))
+            );
+            let rows = volume_rows(self.r, self.now_ms, self.origins);
+            rows.iter()
+                .fold(p, |p, row| p.note(row.plain().trim_start()))
+                .note("a volume is data, and this cannot be undone")
+                .fix(inv.cmd("clean --volumes -y --force"))
         } else {
-            Problem::new(
+            let p = Problem::new(
                 codes::NEEDS_YES,
                 format!("removing {} needs a yes", images_said(self.r)),
-            )
-            .fix(inv.cmd("clean -y"))
+            );
+            let rows = image_rows(self.r);
+            rows.iter()
+                .fold(p, |p, row| p.note(row.plain().trim_start()))
+                .fix(inv.cmd("clean -y"))
         }
     }
 }
