@@ -72,15 +72,8 @@ impl Stand {
     pub(super) fn answer(&self) -> Option<bool> {
         self.asked.set(self.asked.get() + 1);
         if self.lock.exists() {
-            // A program that another test starts has a copy of every open file for a moment.
-            let free = || matches!(doze_os::fs::try_lock(&self.lock), Ok(Some(_)));
-            let free = (0..100).any(|_| {
-                free() || {
-                    std::thread::sleep(std::time::Duration::from_millis(20));
-                    false
-                }
-            });
-            assert!(free, "held while a person is asked");
+            let free = doze_os::fs::try_lock(&self.lock);
+            assert!(matches!(free, Ok(Some(_))), "held while a person is asked");
         }
         match self.answer.get() {
             Answer::Nobody => panic!("nobody is there, and was asked"),

@@ -252,16 +252,16 @@ fn hand_started(x: &Run<'_, '_>, m: &Mac, job: &Job) -> Result<(), Problem> {
     Ok(())
 }
 
+/// How long another install of this home is waited for: it copies the engine's files and starts it.
+const INSTALLS_WITHIN: std::time::Duration = std::time::Duration::from_secs(120);
+
 /// Holds the installs of this home off each other (the app at its start and a command typed at the same moment).
-pub(super) fn lock(engines: &Path) -> Result<std::fs::File, Problem> {
+pub(super) fn lock(engines: &Path) -> Result<doze_os::fs::Lock, Problem> {
     doze_os::fs::create_private(engines).map_err(|e| {
         doze_containers_view::context::unwritable(&engines.display().to_string(), &e.to_string())
     })?;
-    let file = std::fs::File::create(engines.join(".install.lock"))
-        .map_err(|e| machine(&format!("{}: {e}", engines.display())))?;
-    file.lock()
-        .map_err(|e| machine(&format!("{}: {e}", engines.display())))?;
-    Ok(file)
+    doze_os::fs::lock_within(&engines.join(".install.lock"), INSTALLS_WITHIN)
+        .map_err(|e| machine(&format!("{}: {e}", engines.display())))
 }
 
 /// The set this program carries (or `--from DIR`).
