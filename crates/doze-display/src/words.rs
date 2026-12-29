@@ -64,7 +64,11 @@ pub fn what(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
 }
 
 /// How long until a dozing instance sleeps, when it has not passed.
+/// Never of one in its first start, which no idle rule cuts.
 fn sleeps_in(v: &Instance, snap: &Snapshot, now: SystemTime) -> Option<i64> {
+    if crate::in_first_start(v) {
+        return None;
+    }
     let after = gotime::nanos(if v.idle_after.is_zero() {
         snap.idle_timeout
     } else {
@@ -226,6 +230,46 @@ mod tests {
     use std::time::{Duration, UNIX_EPOCH};
 
     use super::*;
+
+    /// One in its first start is not put to sleep for being idle, so nobody is told when it will.
+    #[test]
+    fn one_in_its_first_start_is_not_counted_down() {
+        let now = UNIX_EPOCH + Duration::from_secs(1_791_727_480);
+        let snap = Snapshot {
+            idle_timeout: Duration::from_secs(300),
+            instances: Vec::new(),
+        };
+        let mut v = Instance {
+            name: "db".into(),
+            kind: Kind::Container,
+            state: State::Idle,
+            idle_since: Some(now),
+            ..Instance::default()
+        };
+        let says = |v: &Instance| {
+            let note = crate::note(v, snap.idle_timeout, now).text;
+            [
+                note,
+                because(v, &snap, now),
+                hint(v, &snap, now).unwrap_or_default(),
+            ]
+        };
+        assert!(
+            says(&v).iter().all(|s| s.contains("sleeps in")),
+            "{:?}",
+            says(&v)
+        );
+        v.checks.push(crate::Check {
+            id: crate::FIRST_START.into(),
+            title: "nothing listens on its port 5432 yet".into(),
+            ..crate::Check::default()
+        });
+        assert!(
+            !says(&v).iter().any(|s| s.contains("sleeps in")),
+            "{:?}",
+            says(&v)
+        );
+    }
 
     /// Who holds it is said while that one is there; once it is gone, what doze does.
     #[test]

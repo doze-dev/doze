@@ -40,6 +40,8 @@ struct Wait {
     decides: Decides,
     /// On a first start: the port that has to be open beside what its check says (`first_port.rs`).
     first: Option<u16>,
+    /// Told when its check has passed on a first start.
+    began: Arc<super::first_run::Began>,
     /// When it began, in milliseconds since the Unix epoch: what ended before it is not this start's.
     since_ms: u64,
     until: Instant,
@@ -69,6 +71,7 @@ impl Readiness for ContainerPlanner {
             judged: self.want.judged(),
             decides: self.decides(),
             first: self.waits_for_port(),
+            began: self.began.clone(),
             since_ms: now_ms(),
             until: Instant::now() + patience,
             patience,
@@ -112,8 +115,19 @@ impl Readiness for ContainerPlanner {
                 ended = &mut ends => ended,
                 ((), ()) = slow => ends.await,
             };
+            if matches!(ended, Ok(Ok(_))) && self.waits_for_port().is_some() {
+                doze_os::task::spawn(self.clone().port_opens_late(nth));
+            }
             ended.unwrap_or_else(|e| Err(NotReady::Broken(e)))
         })
+    }
+
+    fn at_work(&self) -> Option<String> {
+        self.is_at_work()
+    }
+
+    fn no_more_at_work(&self) -> BoxFuture<'_, ()> {
+        Box::pin(self.is_no_more_at_work())
     }
 
     /// The engine looks at a late container now and then, and its events say when a look passes, and whether the
@@ -219,6 +233,7 @@ impl Wait {
         let Some(port) = self.first else {
             return Ok((said, true));
         };
+        self.began.passed.store(true, Ordering::Relaxed);
         self.until = Instant::now() + self.patience;
         let open = loop {
             match self.opened(port) {

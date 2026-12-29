@@ -50,6 +50,15 @@ pub struct Check {
     pub doc: String,
 }
 
+/// The condition of one that is in its first start ([`Check::id`]): it is not put to sleep for being idle, and a stop cuts that.
+pub const FIRST_START: &str = "first_start";
+
+/// Whether `v` runs and is in its first start, as far as anybody can tell.
+#[must_use]
+pub fn in_first_start(v: &Instance) -> bool {
+    v.checks.iter().any(|c| c.id == FIRST_START)
+}
+
 /// Its worst condition's level, while it runs; `None` when nothing is known to be wrong (or it is not running, which
 /// a daemon never reports conditions for).
 #[must_use]

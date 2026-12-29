@@ -321,6 +321,8 @@ struct Owned {
     gate: watch::Sender<bool>,
     /// How often that was begun.
     begun: AtomicU32,
+    /// What it is at once it is ready.
+    at_work: watch::Sender<Option<String>>,
 }
 
 impl Owned {
@@ -329,6 +331,7 @@ impl Owned {
             said: watch::Sender::new(said),
             gate: watch::Sender::new(true),
             begun: AtomicU32::new(0),
+            at_work: watch::Sender::new(None),
         })
     }
 
@@ -398,6 +401,60 @@ impl Readiness for Owned {
             now.ok().and_then(|s| s.clone())
         })
     }
+
+    fn at_work(&self) -> Option<String> {
+        self.at_work.borrow().clone()
+    }
+
+    fn no_more_at_work(&self) -> BoxFuture<'_, ()> {
+        let mut at = self.at_work.subscribe();
+        Box::pin(async move {
+            let _ = at.wait_for(Option::is_none).await;
+        })
+    }
+}
+
+/// A database that is awake in the middle of its first start: what needs it is started after that, and says meanwhile what it
+/// waits for. A connection to it goes through, and what needs it only to have started does not wait.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_needs_one_at_work_on_its_first_start_waits_for_that() {
+    use doze_engine::stack::{Need, When};
+    let d = Dir::new("at-work");
+    let pg = Owned::new(None);
+    pg.at_work.send_replace(Some("pg may be at work".into()));
+    let need = |when| Need {
+        name: "pg".into(),
+        when,
+    };
+    let of = |name: &str, when| Service {
+        needs: vec![need(when)],
+        ..Service::planned(name, Owned::new(None))
+    };
+    let e = Engine::builder("t", d.path())
+        .service(Service::planned("pg", pg.clone()))
+        .service(of("web", When::Healthy))
+        .service(of("early", When::Started))
+        .build()
+        .unwrap();
+    let web = {
+        let e = e.clone();
+        tokio::spawn(async move { e.wake("web", Cause::Command).await })
+    };
+    let said = || e.doing("web").map(|d| d.said) == Some("pg may be at work".into());
+    assert!(eventually(Duration::from_secs(5), said).await);
+    assert!(e.wake("pg", Cause::Connection).await.is_ok());
+    assert!(e.wake("early", Cause::Command).await.is_ok());
+    assert!(!web.is_finished());
+    assert_eq!(e.get("web").unwrap().state, State::Booting);
+    // It ended meanwhile: it is up again before what needs it is.
+    let first = pid_of(&e, "pg");
+    doze_os::process::terminate(first).unwrap();
+    assert!(all_gone(&[first]).await);
+    pg.at_work.send_replace(None);
+    assert!(web.await.unwrap().is_ok());
+    assert!(e.doing("web").is_none());
+    assert!(e.get("pg").unwrap().state.running());
+    e.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

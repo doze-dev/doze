@@ -38,7 +38,7 @@ for that reason, though on a Mac they are one folder.
 |---|---|
 | `project.json` | where the project is (its `doze.hcl`, also when `-c` named the folder), its name, and its folder's number on the disk, by which a moved folder is known. Also when it was last up and down, and who ended it ([restart.md](restart.md)) |
 | `clusters/<name>/` | a block's own data, its `$DATA`. A container's volumes are in the engine instead |
-| `clusters/<name>/first-start.json` | for a container: what each volume was first filled with, as hashes, whether it was ever ready, and how far its first start came ([lifecycle.md](lifecycle.md)) |
+| `clusters/<name>/first-start.json` | for a container: what each volume was first filled with, as hashes, whether it was ever ready, how far its first start came and on which ports it listened then ([lifecycle.md](lifecycle.md)) |
 | `logs/<name>/` | what it printed |
 | `run/doze.daemon.lock` | held by the daemon for its whole life, with its pid in it |
 | `run/doze.ctl.lock` | held by `up`, `down` and other commands that start or stop the daemon |

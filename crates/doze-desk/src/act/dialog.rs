@@ -129,6 +129,15 @@ pub(crate) fn ends(v: impl Into<String>) -> Kv {
     kv("What happens", v).marked(Mark::Ends)
 }
 
+/// The row of `names`, whose first start a stop cuts.
+pub(crate) fn first_start_cut(names: &[&str]) -> Kv {
+    let what = format!(
+        "{} may still be setting itself up. Stopped now, doze asks what becomes of its data before it starts again.",
+        and_words(names)
+    );
+    kv("First start", what).marked(Mark::Ends)
+}
+
 /// The row that says the data stays.
 pub(crate) fn data_kept() -> Kv {
     kv("Data", "Kept. Nothing is deleted.").marked(Mark::Kept)
@@ -199,15 +208,32 @@ pub fn dialog_of(st: &StackView, name: &str, verb: &str, home: Option<&str>) -> 
         };
     };
     match verb {
-        "off" => off_dialog(v),
-        "sleep" => sleep_dialog(v, &snap),
-        "restart" => restart_dialog(v),
+        "off" => with_first_start(off_dialog(v), v),
+        "sleep" => with_first_start(sleep_dialog(v, &snap), v),
+        "restart" => with_first_start(restart_dialog(v), v),
         "reset" => reset_dialog(v, home),
         _ => Dialog {
             kind: verb.to_owned(),
             ..Dialog::default()
         },
     }
+}
+
+/// `d`, asked also of one that nothing uses while it is in its first start.
+fn with_first_start(mut d: Dialog, v: &Instance) -> Dialog {
+    if !words::in_first_start(v) {
+        return d;
+    }
+    if !d.needed {
+        d.needed = true;
+        d.rows.push(data_kept());
+        d.buttons = vec![
+            Button::run(d.title.trim_end_matches('?'), &d.kind, &[v.name.as_str()]).primary(true),
+            Button::cancel(),
+        ];
+    }
+    d.rows.insert(0, first_start_cut(&[v.name.as_str()]));
+    d
 }
 
 fn spans(sentence: Vec<words::Span>) -> Vec<Span> {

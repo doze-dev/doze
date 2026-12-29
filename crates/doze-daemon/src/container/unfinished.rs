@@ -145,6 +145,23 @@ pub(super) struct Mark {
     pub(super) run: String,
     /// Why doze may have missed that its first start was finished; empty: it did not.
     pub(super) missed: String,
+    /// The ports beside its `port` that it was seen to listen on for others in that run, once nothing but its `port` was
+    /// missing (`port_meant.rs`).
+    pub(super) opened: Vec<u16>,
+}
+
+impl Mark {
+    /// Whether its first start was finished if its port is `port`, which a corrected block says now; `is_check`: that port
+    /// is all its check looks at.
+    pub(super) fn was_open(&self, port: u16, is_check: bool) -> bool {
+        let sets_up = !self.settled && self.keeps == Keeps::SetsUp && !self.run.is_empty();
+        let whole = match &self.came {
+            Came::Begun => true,
+            Came::Half(cut) => cut.whole,
+            _ => false,
+        };
+        sets_up && whole && self.opened.contains(&port) && (is_check || self.missed == SHUT)
+    }
 }
 
 /// What a start does.
@@ -300,6 +317,11 @@ impl Unfinished {
         format!("{FIRST}{}{how}{}", self.block, self.cut.how)
     }
 
+    /// Its check passed and nobody could reach it: it was finished, or cut in the middle of its scripts.
+    fn is_shut(&self) -> bool {
+        self.cut.whole && self.cut.how == SHUT
+    }
+
     /// What is there now, and why nothing starts on it.
     #[must_use]
     pub fn there(&self) -> String {
@@ -308,7 +330,7 @@ impl Unfinished {
             _ => "its volumes",
         };
         let is = match self.cut.whole {
-            true if self.cut.how == SHUT => {
+            true if self.is_shut() => {
                 "may be whole, with data in it, or only partly set up".to_owned()
             }
             true => "may be whole, with data in it".to_owned(),
@@ -344,6 +366,15 @@ impl Unfinished {
         };
         let as_is = format!("`doze up --as-is {its}` uses it as it is");
         let copy = format!("`doze backup {its}` keeps a copy");
+        if self.is_shut() {
+            let logs = match self.shared {
+                false => format!("`doze logs {block}` shows"),
+                true => "`doze logs <name>` in a project that uses it shows".to_owned(),
+            };
+            return format!(
+                "{there}{copy}; {logs} whether its set-up was over, and then {as_is}; if it was not, or nothing in it is wanted, `{reset}` deletes it and begins again"
+            );
+        }
         if self.cut.whole {
             return format!(
                 "{there}{as_is}, and {copy}; only if nothing in it is wanted, `{reset}` deletes it and begins again"

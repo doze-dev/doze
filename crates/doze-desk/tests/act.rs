@@ -67,6 +67,41 @@ fn the_restart_question_has_one_button_that_restarts_and_one_that_cancels() {
     assert!(cancel.get("verb").is_none_or(|v| v == ""), "{cancel}");
 }
 
+/// A database in its first start: what stops it asks, though nobody uses it, and says what that costs.
+#[test]
+fn what_cuts_a_first_start_asks_first() {
+    let mut st = shop();
+    let views = Arc::make_mut(&mut st.instances);
+    views.retain(|v| v.name == "web");
+    views[0].kind = "container".into();
+    let quiet = st.clone();
+    Arc::make_mut(&mut st.instances)[0]
+        .checks
+        .push(doze_control::CheckView {
+            id: "first_start".into(),
+            name: "nothing listens on its port 5432 yet".into(),
+            ..Default::default()
+        });
+    for verb in ["sleep", "off", "restart"] {
+        let d = act::dialog_of(&st, "web", verb, None);
+        assert!(d.needed, "{verb}");
+        assert_eq!(d.rows[0].k, "First start", "{verb}");
+        assert!(d.buttons.iter().any(|b| b.verb == verb), "{verb}");
+        assert!(d.buttons.iter().any(|b| b.cancel), "{verb}");
+        let d = act::dialog_of(&quiet, "web", verb, None);
+        assert!(!d.rows.iter().any(|r| r.k == "First start"), "{verb}");
+    }
+    for (d, verb) in [
+        (act::stop_dialog(&st), "down"),
+        (act::restart_stack_dialog(&st), "restart"),
+    ] {
+        assert!(d.needed && d.stack, "{verb}");
+        assert_eq!(d.rows[0].k, "First start", "{verb}");
+        assert_eq!(d.buttons[0].verb, verb);
+    }
+    assert!(!act::restart_stack_dialog(&quiet).needed);
+}
+
 #[test]
 fn a_module_action_asks_for_its_input_as_go_does() {
     let produce = Action {

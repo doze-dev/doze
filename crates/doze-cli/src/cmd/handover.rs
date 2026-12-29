@@ -8,8 +8,9 @@
 //! which it does not do yet. The new daemon has this command's environment, so `--var`s the stack
 //! was started with are not carried over; the result says to `doze up` again for those.
 
+use crate::cmd::first_start_waits::{self, Cut};
 use crate::cmd::{accepts, down};
-use doze_control::{Client, Verb};
+use doze_control::{Client, Connection, Snapshot, Verb};
 use doze_daemon::ctl::{self, RunDir, StackLock};
 use doze_projects::StackKey;
 use doze_projects::moves::Held;
@@ -122,10 +123,10 @@ fn one(key: &StackKey, exe: &Path, home: &Path) -> Result<Woke, Stop> {
     let client = Client::socket(key.socket())
         .named("cli")
         .with_timeout(Some(ASK));
-    let snap = client
-        .dial()
-        .and_then(|c| c.snapshot())
-        .map_err(|e| Stop::Before(format!("its daemon did not answer: {e}")))?;
+    let silent = |e| Stop::Before(format!("its daemon did not answer: {e}"));
+    let conn = client.dial().map_err(silent)?;
+    let snap = conn.snapshot().map_err(silent)?;
+    not_cut(&conn, &snap)?;
     let awake: Vec<String> = snap
         .instances
         .iter()
@@ -138,6 +139,8 @@ fn one(key: &StackKey, exe: &Path, home: &Path) -> Result<Woke, Stop> {
     })?;
     accepts::ask(exe, home, Path::new(&config), accepts::LIMIT)
         .map_err(|why| Stop::Before(format!("{why}; nothing was stopped")))?;
+    // The new doze took a moment to answer.
+    not_cut(&conn, &conn.snapshot().map_err(silent)?)?;
     if !down::stop(key, pid, &mut |_| {}).map_err(|d| Stop::Before(d.message))? {
         return Err(Stop::Before(
             "its daemon is another user's; it was left running".into(),
@@ -182,6 +185,19 @@ fn one(key: &StackKey, exe: &Path, home: &Path) -> Result<Woke, Stop> {
     match note {
         Some(line) => Ok(Woke::Partly(line)),
         None => Ok(Woke::All(awake)),
+    }
+}
+
+/// How that is said.
+pub(super) const NOT_CUT: &str = "left on the old doze: moving it would cut the first start of";
+
+/// Nobody asked for a stop: a first start that is at work goes on, on the old doze.
+fn not_cut(conn: &Connection, snap: &Snapshot) -> Result<(), Stop> {
+    match first_start_waits::cut_by_a_stop(conn, snap).first() {
+        Some(Cut { name, why }) => Err(Stop::Before(format!(
+            "{NOT_CUT} {name} ({why}); doze up moves it once that is over"
+        ))),
+        None => Ok(()),
     }
 }
 

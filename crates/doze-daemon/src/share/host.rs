@@ -201,6 +201,10 @@ pub(super) async fn joined(d: &Daemon, host: &Host, shares: &Shares, w: &Wanted)
     }
     let _turn = turn;
     let w = &asked;
+    if let (Verdict::Change { .. }, Some(c)) = (&verdict, d.container(&w.name)) {
+        let no = |why: String| No::Why(words::not_changed(&w.name, &why));
+        not_cut(c).await.map_err(no)?;
+    }
     let entered = shares.enter(w).await.map_err(unread)?;
     let did = entered.map_err(|no| No::of(no, &w.name))?;
     let had = match &did {
@@ -369,6 +373,16 @@ async fn added(d: &Daemon, host: &Host, shares: &Shares, name: &str) -> Result<(
         crate::container::prepare_all(&[c]);
     }
     Ok(())
+}
+
+/// Refuses while its first start is at work: it would be stopped for other settings, and cut.
+async fn not_cut(c: Arc<crate::container::ContainerPlanner>) -> Result<(), String> {
+    match doze_os::task::apart("look", move || c.sets_up()).await? {
+        true => Err(String::from(
+            "it has not finished its first start, which other settings would cut. Wait for that, or put it to sleep first: its next start then asks what becomes of its data",
+        )),
+        false => Ok(()),
+    }
 }
 
 /// Has the container `name` run with what the record says now, and not with what it `was` made with.

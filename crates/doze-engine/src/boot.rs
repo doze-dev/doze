@@ -293,17 +293,44 @@ pub(crate) async fn wake_needs(e: &Engine, svc: &Service, boot: u64) -> Result<W
         woken.data.insert(name.clone(), ready.data);
     }
     for need in waited.iter().filter(|n| outside(&n.name).is_none()) {
-        let cause = Cause::Dependency(svc.name.clone());
-        let at = Box::pin(e.wake_when(&need.name, cause, need.when))
-            .await
-            .map_err(|err| {
+        let wake = || async {
+            let cause = Cause::Dependency(svc.name.clone());
+            let woken = Box::pin(e.wake_when(&need.name, cause, need.when)).await;
+            woken.map_err(|err| {
                 let words = failed(&need.name, &err);
                 err.passed_on(words)
-            })?;
+            })
+        };
+        let mut at = wake().await?;
         e.update(|c| c.m.need_held(&svc.name, boot, &need.name));
+        if need.when == When::Healthy && is_waited_for(e, &svc.name, &need.name).await {
+            // It may have ended meanwhile.
+            at = wake().await?;
+        }
         woken.at.insert(need.name.clone(), at);
     }
     Ok(woken)
+}
+
+/// Waits until `need`, which is awake, is not at work on its first start any more ([`crate::ready::Readiness::at_work`]);
+/// `false`: it was not. `who` waits, and says for what.
+async fn is_waited_for(e: &Engine, who: &str, need: &str) -> bool {
+    let Ok(Service {
+        kind: SvcKind::Planned(p),
+        ..
+    }) = e.service(need)
+    else {
+        return false;
+    };
+    let Some(owner) = p.readiness() else {
+        return false;
+    };
+    let Some(why) = owner.at_work() else {
+        return false;
+    };
+    let _said = e.at(who, why);
+    owner.no_more_at_work().await;
+    true
 }
 
 /// Where a need is reached before it ever ran: its last endpoint, else what its declaration says (a command's own port).

@@ -142,9 +142,10 @@ pub(crate) fn snapshot(
             v.pulling = p.pulls();
             // One that is late says what is missing itself.
             let first = || p.first_start_said().filter(|_| v.checks.is_empty());
-            if let Some(name) = first().filter(|_| p.seen() == crate::container::Seen::Awake) {
+            if let Some((id, name)) = first().filter(|_| p.seen() == crate::container::Seen::Awake)
+            {
                 v.checks.push(doze_control::CheckView {
-                    id: "first_start".into(),
+                    id: id.into(),
                     name,
                     status: "warn".into(),
                     ..Default::default()

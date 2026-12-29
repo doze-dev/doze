@@ -120,6 +120,33 @@ fn a_stack_that_cannot_be_moved_is_named_and_the_update_is_partial() {
     );
 }
 
+/// A stack with a database in the middle of its first start stays where it is: moving it would cut that.
+#[test]
+fn a_first_start_is_not_cut_by_an_update() {
+    if !setup::sockets() {
+        return;
+    }
+    let lines = ["registry", "project bare", "daemon first-start-at-work"].map(str::to_owned);
+    let (sb, mut host, _d) = setup::prepare(&lines);
+    let bin = sb.root.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    doze_os::fs::write_script(&bin.join("brew"), "#!/bin/sh\n").unwrap();
+    host.env.insert("PATH".into(), bin.display().to_string());
+    host.daemon_exe = Some(sb.program());
+    let config = sb.project().join("doze.hcl");
+    let key = doze_projects::StackKey::for_config(&sb.home(), &config);
+    let config = config.display().to_string();
+    doze_projects::update(key.dir(), |p| p.config = config).unwrap();
+    let upd = fixture::run(&sb, &host, Terminals::default(), true, &["update"]);
+    assert_eq!(upd.code, 11, "{}\n{}", upd.stdout, upd.stderr);
+    for it in [
+        "would cut the first start of db (nothing listens on its port 5432 yet)",
+        "doze up in each one, when its first start is over",
+    ] {
+        assert!(upd.stderr.contains(it), "{it}: {}", upd.stderr);
+    }
+}
+
 /// A new doze that does not run stops nothing: every stack stays on the old one, named, exit 11.
 #[test]
 fn a_new_doze_that_does_not_run_stops_nothing() {

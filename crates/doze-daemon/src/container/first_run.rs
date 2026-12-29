@@ -44,6 +44,10 @@ pub(super) struct Began {
     pub(super) shut: AtomicBool,
     /// The engine judges it by its port by now, its check having passed.
     pub(super) by_port: AtomicBool,
+    /// Its check passed in this start: nothing but its port is missing.
+    pub(super) passed: AtomicBool,
+    /// The ports beside its own on which it listens then (`port_meant.rs`).
+    pub(super) others: Mutex<Vec<u16>>,
     /// It runs on what a first start left that was not seen to finish, and somebody else started it.
     pub(super) half: AtomicBool,
     /// It was stopped for a copy, and is what it was again when that is done: first the one, then the other.
@@ -70,9 +74,18 @@ impl Began {
         self.shut
             .store(sets_up || fresh && begun, Ordering::Relaxed);
         self.by_port.store(false, Ordering::Relaxed);
+        self.passed.store(false, Ordering::Relaxed);
+        crate::lock(&self.others).clear();
         self.half.store(half, Ordering::Relaxed);
         self.here.store(sets_up && new, Ordering::Relaxed);
         self.open.store(sets_up, Ordering::Relaxed);
+    }
+
+    /// A person says so of what it made, and it runs.
+    pub(super) fn is_good(&self) {
+        for asks in [&self.shut, &self.by_port, &self.half, &self.open] {
+            asks.store(false, Ordering::Relaxed);
+        }
     }
 
     pub(super) fn is_here(&self) -> bool {
@@ -154,6 +167,7 @@ impl ContainerPlanner {
     /// It is not ready in its time, and runs on.
     pub(super) fn is_late(&self) {
         self.may_be_missed(LATE);
+        self.looks_at_ports();
     }
 
     pub(super) fn may_be_missed(&self, why: &str) {

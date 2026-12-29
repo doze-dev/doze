@@ -77,6 +77,15 @@ fn wants(s: &Shared, image: &str) -> ShareAsk {
     }
 }
 
+/// The same image with other settings.
+fn another_password(s: &Shared) -> ShareAsk {
+    ShareAsk {
+        settings: json!({"port": s.port, "container": {"image": "echo:1", "port": s.port, "env": {"PASSWORD": "another"},
+            "volumes": [{"name": "data", "path": "/data", "read_only": false}]}}),
+        ..wants(s, "echo:1")
+    }
+}
+
 async fn change(s: &Shared, ask: &ShareAsk) -> Response {
     s.call(Op::ShareJoin, ask.clone()).await
 }
@@ -98,6 +107,29 @@ async fn an_image_that_cannot_be_had_changes_nothing_for_anybody() {
     // The other project's next start is not refused.
     assert!(s.call(Op::ShareJoin, s.ask("db", "shop")).await.ok);
     assert_eq!(asked(&fake, "image.pull").len(), 1);
+    s.end().await;
+}
+
+/// It is made again for other settings, which would cut that: nobody who asks for them asked for a half made database.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_at_work_on_its_first_start_is_not_changed() {
+    let (s, fake, mut client) = used("first", "").await;
+    let projects = std::fs::read_dir(s.dir.join("home/projects")).unwrap();
+    let state = projects.map(|p| p.unwrap().path().join("clusters/db"));
+    let state = state.last().unwrap();
+    let first = json!({DATA: {"id": DATA, "settled": false, "first": "begun", "keeps": "sets-up", "run": format!("{OURS}/2")}});
+    std::fs::write(state.join("first-start.json"), first.to_string()).unwrap();
+    let (record, stops) = (s.record(), asked(&fake, "container.stop").len());
+    let r = tokio::time::timeout(Duration::from_secs(10), change(&s, &another_password(&s)))
+        .await
+        .expect("it is refused at once");
+    assert!(!r.ok);
+    for said in ["runs on as it was", "it has not finished its first start"] {
+        assert!(r.error.contains(said), "{said:?} in {}", r.error);
+    }
+    assert_eq!(s.record(), record);
+    assert!(served(&mut client).await, "nobody is cut off");
+    assert_eq!(asked(&fake, "container.stop").len(), stops);
     s.end().await;
 }
 
@@ -197,11 +229,7 @@ async fn a_stop_of_the_container_as_it_was_is_over_before_the_next_runs() {
     while asked(&fake, "container.stop").len() == had {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    let ask = ShareAsk {
-        settings: json!({"port": s.port, "container": {"image": "echo:1", "port": s.port, "env": {"PASSWORD": "another"},
-            "volumes": [{"name": "data", "path": "/data", "read_only": false}]}}),
-        ..wants(&s, "echo:1")
-    };
+    let ask = another_password(&s);
     let changes = {
         let (d, ask) = (
             s.d.clone(),

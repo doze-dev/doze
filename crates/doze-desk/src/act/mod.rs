@@ -19,7 +19,7 @@ mod remove;
 mod stack;
 pub(crate) mod starting;
 
-pub use asks::{action_dialog, forget_dialog, stop_dialog, stop_now_dialog};
+pub use asks::{action_dialog, forget_dialog, restart_stack_dialog, stop_dialog, stop_now_dialog};
 pub use choose::{Choosing, Pressed};
 pub use detect::{Detected, Found, detect};
 pub use dialog::{Button, Dialog, Fact, Kv, Mark, Span, dialog_of, reset_container_dialog};

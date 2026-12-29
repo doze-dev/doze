@@ -4,7 +4,7 @@
 
 use doze_display as words;
 
-use super::dialog::{Button, Dialog, Mark, Span, data_kept, ends, kv};
+use super::dialog::{Button, Dialog, Mark, Span, data_kept, ends, first_start_cut, kv};
 use crate::page::console::Action;
 use crate::view::StackView;
 
@@ -16,7 +16,7 @@ fn stack_name(st: &StackView, none: &str) -> String {
     }
 }
 
-/// The question before a whole stack goes down: asked only when something in it is in use.
+/// The question before a whole stack goes down: asked only when something in it is in use, or in its first start.
 pub fn stop_dialog(st: &StackView) -> Dialog {
     let name = stack_name(st, "the stack");
     let mut d = Dialog {
@@ -27,32 +27,76 @@ pub fn stop_dialog(st: &StackView) -> Dialog {
     };
     let snap = st.words();
     let t = words::tally(&snap.instances);
-    if t.conns == 0 {
+    let first = in_first_start(&snap);
+    if t.conns == 0 && first.is_empty() {
         return d;
     }
     let up = t.awake + t.dozing + t.waking;
     d.needed = true;
-    d.sentence = vec![
-        Span::strong(format!(
-            "{} client connection{}",
-            t.conns,
-            words::plural(t.conns)
-        )),
-        Span::plain(" are open to it, and "),
+    if t.conns > 0 {
+        d.sentence = vec![
+            Span::strong(format!(
+                "{} client connection{}",
+                t.conns,
+                words::plural(t.conns)
+            )),
+            Span::plain(" are open to it, and "),
+        ];
+    }
+    d.sentence.extend([
         Span::strong(format!("{up} service{}", words::plural(up as u64))),
         Span::plain(" are up."),
-    ];
+    ]);
     d.rows = vec![
         ends(
             "Every service stops and every connection drops. Nothing wakes until the stack is up again; Up as last time brings back this set.",
         ),
         data_kept(),
     ];
+    if !first.is_empty() {
+        d.rows.insert(0, first_start_cut(&names_of(&first)));
+    }
     d.buttons = vec![
         Button::run(format!("Stop {name}"), "down", &[]).primary(true),
         Button::cancel(),
     ];
     d.foot = vec!["From a script: doze down".into()];
+    d
+}
+
+fn in_first_start(snap: &words::Snapshot) -> Vec<String> {
+    let all = snap.instances.iter().filter(|v| words::in_first_start(v));
+    all.map(|v| v.name.clone()).collect()
+}
+
+fn names_of(all: &[String]) -> Vec<&str> {
+    all.iter().map(String::as_str).collect()
+}
+
+/// The question before a whole stack is restarted: asked only when that cuts a first start.
+pub fn restart_stack_dialog(st: &StackView) -> Dialog {
+    let name = stack_name(st, "the stack");
+    let first = in_first_start(&st.words());
+    let mut d = Dialog {
+        kind: "restart".into(),
+        title: format!("Restart {name}?"),
+        stack: true,
+        ..Dialog::default()
+    };
+    if first.is_empty() {
+        return d;
+    }
+    d.needed = true;
+    d.rows = vec![
+        first_start_cut(&names_of(&first)),
+        kv("Instead", "Wait until it is ready, then restart."),
+        data_kept(),
+    ];
+    d.buttons = vec![
+        Button::run(format!("Restart {name}"), "restart", &[]),
+        Button::cancel().primary(true),
+    ];
+    d.default = 1;
     d
 }
 

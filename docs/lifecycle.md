@@ -102,7 +102,8 @@ made once, after a first start that failed.
 
 The refusal says what happened. When the program ended by itself, `doze logs db` says why: its lines are not repeated, for a
 password can be in them. The ways out are `doze backup db` for a copy, `doze up --as-is db`, which uses what is there and is
-remembered until the volume is reset, and last `doze reset db`, which deletes what is there and runs every script again. Only
+remembered until the volume is reset (said of one that is awake, it is finished with that and may sleep; one that is still
+starting has to be awake or late first), and last `doze reset db`, which deletes what is there and runs every script again. Only
 when the program ended by itself with an error is the reset named first. Correcting the `ready` line does not lift a refusal.
 
 **The port decides, beside the check.** While such an image sets itself up it runs a server for its scripts, which listens on a
@@ -111,14 +112,22 @@ container on a new volume the main port has to listen for others too, which the 
 (`container/first_port.rs`). doze says that it waits for the port. When the check still passes at the end of the block's
 `ready_timeout`, counted from when it first passed, the block is awake and a line says that nothing listens on its port. That is
 for an image that listens on another port, on its loopback or on a socket on purpose. It is not noted as finished, and not put to
-sleep, until the port opens. One that serves nobody outside needs no `port`. The check decides alone where nobody can tell: a
+sleep, until the port opens; doze looks for that every half minute or sooner. What needs it is not started before then either, and
+`doze up` and `doze status` say what that waits for. One that serves nobody outside needs no `port`. The check decides alone where nobody can tell: a
 port for UDP, no port, or an engine that does not say what listens. A check `tcp()`, or none, asks for the port anyway.
 
-doze can miss that a first start was finished. Then the refusal says that the volume may be whole, and names the reset last:
+**A wrong `port` is mended by correcting it.** Once the check has passed, or where the port is the check, doze notes which other
+ports the program listens on for others (`container/port_meant.rs`), and names them: "nothing listens on its port 5433 yet; it
+listens on 5432". What needs it does not wait then. When the block names one of those ports later, its first start counts as
+finished, also when it was stopped or refused meanwhile.
+
+doze can miss that a first start was finished. Then the refusal says that the volume may be whole, and names the reset last.
+Where its check passed and nothing was seen to listen, it may as well be half made: the copy is named first then, and `doze logs db`,
+which shows whether the set-up was over.
 
 - its `ready` check did not pass in its time, or not before it was stopped though its port was open, and no client came to
   doze's address meanwhile;
-- its check passed, but its port was not seen open;
+- its check passed, but its port was not seen open, nor another one that the block names by now;
 - it was stopped in its first second and finished in the time that the stop left it. The engine calls it asleep, or exited,
   from the beginning of the stop. Where the port is the check, a port that was open when it fell asleep finishes it;
 - it was started without doze, with `docker start` for example. Only the run of the container that began the first start
@@ -130,7 +139,17 @@ At a terminal `doze up` asks, also with `-y`, and Enter changes nothing. Everywh
 client's connection and for `wake` and `restart`, it is a failure with those words. `doze status`, `doze why` and `doze doctor --look` say it too, also when doze is
 stopped. One that somebody else started on a half made volume is awake, and `doze status` says beside it what it runs on.
 
-`down`, `sleep`, `off` and `restart` say it before they cut a first start short.
+**Nothing that doze does by itself cuts a first start.** `down`, `sleep`, `off` and `restart` say it before they do, and the app
+asks. Where a stop is only a step of something else, that waits or is left out (`cmd/first_start_waits.rs`):
+
+| What | While a first start is at work |
+|---|---|
+| `doze up` after an edit of `doze.hcl`, which starts the daemon again | waits for it, and says for what. Ctrl-C leaves everything as it is; `doze sleep db` or `doze down --now` in another terminal cuts it; `doze up --as-is db` ends the wait |
+| the same, and its own block changed so that it counts as finished, or its time is over | goes on, with a line when that cuts it |
+| `doze update`, which moves each stack to the new doze | leaves that stack on the old doze, and says so |
+| `doze up --take-data` in another folder | is refused |
+| other settings for a shared container | are refused; it runs on as it was |
+| saving `doze.hcl` or an `env_file`, `doze sync` | stop nothing |
 
 Only that block is held back. What does not need it starts, and what does is named with what it waits for.
 
