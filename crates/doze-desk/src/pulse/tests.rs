@@ -365,7 +365,6 @@ fn this_macs_checklist_is_only_what_is_real() {
         step("Find Doze's command line", State::Done),
         step("Find the containers engine", State::Done),
         step("See where docker points", State::Failed),
-        step("Install and update the engine", State::NotBuilt),
     ];
     let checks = vec![Check {
         name: "https".into(),

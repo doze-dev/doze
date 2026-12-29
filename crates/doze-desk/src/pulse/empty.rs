@@ -249,9 +249,7 @@ fn engine(s: &Step) -> MacStep {
     let title = "Container engine";
     match s.state {
         State::Done => mac_step(title, Mark::Done, s.detail.clone(), Vec::new()),
-        State::Working | State::NotBuilt => {
-            mac_step(title, Mark::Working, s.detail.clone(), Vec::new())
-        }
+        State::Working => mac_step(title, Mark::Working, s.detail.clone(), Vec::new()),
         State::Failed if s.detail == NO_ENGINE => {
             mac_step(title, Mark::Note, NO_ENGINE, vec![MacOffer::ShowHow])
         }
@@ -270,9 +268,7 @@ fn docker(s: &Step) -> MacStep {
     let title = "docker";
     match s.state {
         State::Done => mac_step(title, Mark::Done, s.detail.clone(), Vec::new()),
-        State::Working | State::NotBuilt => {
-            mac_step(title, Mark::Working, s.detail.clone(), Vec::new())
-        }
+        State::Working => mac_step(title, Mark::Working, s.detail.clone(), Vec::new()),
         State::Failed => mac_step(
             title,
             Mark::Ahead,
@@ -286,11 +282,7 @@ fn docker(s: &Step) -> MacStep {
 /// one click away (Details).
 #[must_use]
 pub fn mac(first: &[Step], checks: &[Check]) -> Mac {
-    let by = |t: &str| {
-        first
-            .iter()
-            .find(|s| s.title == t && s.state != State::NotBuilt)
-    };
+    let by = |t: &str| first.iter().find(|s| s.title == t);
     let mut steps: Vec<MacStep> = by("Find Doze's command line")
         .map(cli)
         .into_iter()
