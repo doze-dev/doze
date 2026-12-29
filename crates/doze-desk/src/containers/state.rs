@@ -164,6 +164,10 @@ impl EngineState {
     }
 
     /// It answers: whether that is news.
+    #[cfg_attr(
+        not(unix),
+        allow(dead_code, reason = "the hub follows no engine there yet")
+    )]
     pub(crate) fn answers(&mut self) -> bool {
         let hung = self.hangs_since.take().is_some();
         if hung && self.reach == Reach::Lost {
@@ -173,6 +177,10 @@ impl EngineState {
     }
 
     /// It was asked and does not answer, with its connection open: whether that is news.
+    #[cfg_attr(
+        not(unix),
+        allow(dead_code, reason = "the hub follows no engine there yet")
+    )]
     pub(crate) fn hangs(&mut self) -> bool {
         if self.reach != Reach::Connected {
             return false;

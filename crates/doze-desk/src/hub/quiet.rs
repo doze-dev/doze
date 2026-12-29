@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 use doze_control::Request;
 use doze_projects::StackKey;
 
-use super::{Hub, Shared};
+use super::Hub;
+#[cfg(unix)]
+use super::Shared;
 use crate::apart::{self, lock};
 use crate::changed::{Changed, Parts};
 use crate::conn::Conn;
