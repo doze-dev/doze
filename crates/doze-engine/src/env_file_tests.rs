@@ -35,8 +35,8 @@ impl Run {
     }
 
     fn start(&mut self, takes: Duration) {
-        self.given.starts();
-        self.given.given(vars("then"));
+        self.given.starts(None);
+        self.given.given(vars("then"), None);
         self.now += takes;
         self.given.is_over(self.now);
         self.starts += 1;
@@ -217,7 +217,7 @@ fn whose_save_it_is_when_nothing_runs() {
     assert!(given.is_a_persons(Some(end + SEC)));
     assert!(!given.is_a_persons(Some(end - SEC)));
     assert!(!given.is_a_persons(None));
-    given.starts();
+    given.starts(None);
     assert!(!given.is_a_persons(Some(end + SEC)));
 }
 
@@ -227,7 +227,7 @@ fn no_secret_is_in_what_is_said() {
     let mut given = Given::default();
     let text = "KEY=hunter1\npostgres://admin:hunter2@db/app?sslmode=require\nhUnter3Zz==\nhunter_4=\nHUNTER5==\";\n";
     let then = doze_os::dotenv::parse(text);
-    given.given(then.clone());
+    given.given(then.clone(), None);
     let empty = BTreeMap::new();
     let gone = doze_os::dotenv::said(given.differing(&empty), "");
     let new = Given::default();

@@ -18,7 +18,7 @@
 
 use crate::engine::Engine;
 use crate::stack::{Kind, Service};
-use crate::watch::Set;
+use crate::watch::{Before, Set};
 use doze_module_proto::msg::health::{Condition, Level};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -48,6 +48,8 @@ const KEPT: usize = 16;
 pub(crate) struct Given {
     /// `None`: the start did not come so far.
     vars: Option<BTreeMap<String, String>>,
+    /// The file before that start read it, or, until then, before the start began.
+    before: Option<Before>,
     /// When that start was over; `None`: it goes on.
     over: Option<Instant>,
     /// When the program of the latest start ended, or that start failed.
@@ -95,8 +97,9 @@ impl std::fmt::Debug for Given {
 }
 
 impl Given {
-    /// A start begins.
-    pub(crate) fn starts(&mut self) {
+    /// A start begins, with the file as it was `before`.
+    pub(crate) fn starts(&mut self, before: Option<Before>) {
+        self.before = before;
         (self.vars, self.over, self.ended) = (None, None, None);
         (self.seen, self.left_out) = (None, false);
         if self.after.last().is_some_and(|last| !last.is_empty()) {
@@ -107,9 +110,19 @@ impl Given {
         self.leave();
     }
 
-    /// The program is started with these.
-    pub(crate) fn given(&mut self, vars: BTreeMap<String, String>) {
+    /// The program is started with these, read from the file as it was `before`.
+    pub(crate) fn given(&mut self, vars: BTreeMap<String, String>, before: Option<Before>) {
         self.vars = Some(vars);
+        self.before = before.map(Before::to_compare);
+    }
+
+    /// The program was given its variables.
+    pub(crate) fn has_read(&self) -> bool {
+        self.vars.is_some()
+    }
+
+    pub(crate) fn before(&self) -> Option<Before> {
+        self.before.clone()
     }
 
     /// The start is over, however it went.
@@ -208,6 +221,14 @@ impl Given {
             None => Next::Wait(ALONE, self.turn),
         }
     }
+}
+
+/// The `env_file` of `svc` as it is now, for whoever is about to read it.
+pub(crate) fn before(svc: &Service) -> Option<Before> {
+    let Kind::Process(spec) = &svc.kind else {
+        return None;
+    };
+    spec.env_file.as_deref().map(Before::of)
 }
 
 /// Whether two changes came as long after their starts: the files are looked at every few seconds, and no program takes

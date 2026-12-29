@@ -417,6 +417,8 @@ async fn process_plan(
         }
     }
     // Read once, after `setup`, which may write it: what the program gets is what a save is compared with.
+    // How the file is comes before: a save in between is then one too many, and never one too few.
+    let before = crate::env_file::before(svc);
     let from_file = spec.env_file_vars().unwrap_or_default();
     let planned = spec
         .planned_with(ctx, private, from_file.clone())
@@ -425,7 +427,7 @@ async fn process_plan(
     e.update(|c| {
         let live = c.live.entry(svc.name.clone()).or_default();
         live.steps = Some(steps);
-        live.env_file.given(from_file);
+        live.env_file.given(from_file, before);
     });
     Ok(planned)
 }
@@ -515,7 +517,7 @@ fn register(
         live.log = Some(log);
         live.supervised = p.supervised;
         live.health = p.plan.processes.first().and_then(|q| q.ready.clone());
-        crate::saved::runs(e, &mut live.saves, svc);
+        crate::saved::runs(e, live, svc);
         r
     });
     if ok {
@@ -567,6 +569,8 @@ async fn on_ready(
         c.m.on_ready_failed(name, boot, &msg, started.elapsed(), Now::current())
     });
     e.run(fx);
+    // The program itself runs.
+    crate::saved::started(e, name);
     Err(Error::Failed(format!("on_ready for \"{name}\": {msg}")))
 }
 

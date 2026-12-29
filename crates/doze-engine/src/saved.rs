@@ -12,13 +12,13 @@
 //! An `env_file` is looked at whether or not the block has `watch`, for a program reads its variables only when it is
 //! started. A save of it counts when a variable has another value than the program got ([`crate::env_file`]).
 
-use crate::engine::{Core, Engine};
+use crate::engine::{Core, Engine, Live};
 use crate::env_file::Next;
 use crate::error::Error;
 use crate::events::Cause;
 use crate::stack::{Service, When};
 use crate::state::State;
-use crate::watch::{React, Set, Watching};
+use crate::watch::{Before, React, Set, Watching};
 use doze_module_proto::msg::health::{Condition, Level};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -58,7 +58,7 @@ impl Saves {
     }
 }
 
-/// The start of `name` is over, and it runs: what was saved in its `env_file` after the program was given it is acted on.
+/// The start of `name` is over, and it runs, whether or not its `on_ready` steps went well: what was saved in its `env_file` after the program was given it is acted on.
 pub(crate) fn started(e: &Engine, name: &str) {
     start_is_over(e, name);
     let Ok(svc) = e.service(name) else {
@@ -88,27 +88,39 @@ pub(crate) fn asked_for(e: &Engine, name: &str) {
 
 /// A start of `svc` begins: what is saved from now on counts, should it fail.
 pub(crate) fn starts(e: &Engine, svc: &Service) {
+    let before = crate::env_file::before(svc);
     e.update(|c| {
         let live = c.live.entry(svc.name.clone()).or_default();
-        live.env_file.starts();
+        live.env_file.starts(before);
         live.saves.end();
-        live.saves.watching = look_at(e, svc);
+        live.saves.watching = look_at(e, svc, live.env_file.before());
     });
 }
 
-/// It runs: the files are looked at afresh, so that what it wrote while it started is no save.
-pub(crate) fn runs(e: &Engine, saves: &mut Saves, svc: &Service) {
-    saves.end();
-    saves.watching = look_at(e, svc);
+/// It runs: the files are looked at afresh, so that what it wrote while it started is no save. Its `env_file` is looked at from
+/// where it was read: what it has of that decides there.
+pub(crate) fn runs(e: &Engine, live: &mut Live, svc: &Service) {
+    live.saves.end();
+    live.saves.watching = look_at(e, svc, live.env_file.before());
 }
 
-/// Its start failed: what was saved meanwhile is acted on now.
+/// Its start failed: what was saved meanwhile is acted on now. What it was given is compared with its `env_file` in any case,
+/// for a program may write that and end before the first look at the files.
 pub(crate) fn start_failed(e: &Engine, name: &str) {
     start_is_over(e, name);
     of_its_env_file(e, name, |given| given.ends(std::time::SystemTime::now()));
+    let svc = e.service(name).ok();
+    let file = svc.and_then(|svc| crate::env_file::beside_watch(&watched(e, &svc), &svc));
     let path = e.update(|c| {
-        let saves = &mut c.live.get_mut(name)?.saves;
-        if saves.busy { None } else { saves.again.take() }
+        let live = c.live.get_mut(name)?;
+        let file = file.filter(|_| live.env_file.has_read());
+        let path = live.saves.again.take().or(file);
+        if live.saves.busy {
+            // Whoever is at it takes this up next.
+            live.saves.again = path;
+            return None;
+        }
+        path
     });
     if let Some(path) = path {
         doze_os::task::spawn(saved(e.clone(), name.to_owned(), path));
@@ -120,7 +132,7 @@ fn watched(e: &Engine, svc: &Service) -> Vec<Set> {
     crate::tasks::watch_sets(&e.stack(), svc)
 }
 
-fn look_at(e: &Engine, svc: &Service) -> Option<Watching> {
+fn look_at(e: &Engine, svc: &Service, before: Option<Before>) -> Option<Watching> {
     let mut sets = watched(e, svc);
     let env_file = crate::env_file::beside_watch(&sets, svc);
     sets.extend(env_file.as_deref().and_then(crate::env_file::set));
@@ -132,7 +144,8 @@ fn look_at(e: &Engine, svc: &Service) -> Option<Watching> {
     let react: React = Box::new(move |path| {
         doze_os::task::spawn(saved(eng.clone(), name.clone(), path));
     });
-    Some(e.watch_hub().watch(sets, react))
+    let before = before.filter(|_| env_file.is_some());
+    Some(e.watch_hub().watch(sets, react, before))
 }
 
 /// `path` was saved: acted on now, or, while something is under way already, after it.
@@ -334,3 +347,7 @@ fn waited_for(c: &mut Core, on: &str) -> Vec<String> {
     }
     out
 }
+
+#[cfg(all(test, unix))]
+#[path = "saved_tests.rs"]
+mod tests;
