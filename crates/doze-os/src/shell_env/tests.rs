@@ -320,15 +320,20 @@ fn a_login_gets_all_of_the_shells_environment_whatever_it_was_started_with() {
         ("SHLVL", "2"),
         ("_", "/usr/bin/env"),
         ("DOZE_HOME", "/elsewhere"),
+        ("DOZE_UNDER_TEST", "0"),
+        ("DOZE_REAL_MACHINE", "1"),
+        ("DOZE_ZONE", "on"),
+        ("DOZE_VAR_key", "theirs"),
         (RESOLVING_ENV, "1"),
     ];
     let env: BTreeMap<String, String> = env
         .iter()
         .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
         .collect();
-    let whole = whole_of(&own, Path::new("/bin/bash"), || Ok(env));
+    let has = |name: &str| name == "DOZE_ZONE";
+    let whole = whole_of((&own, &has), Path::new("/bin/bash"), || Ok(env));
     let keys: Vec<&str> = whole.vars.keys().map(String::as_str).collect();
-    assert_eq!(keys, ["MYKEY", "PATH"]);
+    assert_eq!(keys, ["DOZE_VAR_key", "MYKEY", "PATH"]);
     assert_eq!(
         whole.vars["PATH"],
         "/home/me/.nvm/bin:/usr/bin:/bin:/usr/games:/snap/bin"
@@ -336,7 +341,7 @@ fn a_login_gets_all_of_the_shells_environment_whatever_it_was_started_with() {
     assert_eq!(whole.why, None);
 
     let slow = || Err(Why::Slow(Duration::from_secs(10)));
-    let whole = whole_of(&own, Path::new("/bin/bash"), slow);
+    let whole = whole_of((&own, &has), Path::new("/bin/bash"), slow);
     assert_eq!(whole.vars.keys().collect::<Vec<_>>(), ["PATH"]);
     let why = whole.why.unwrap();
     assert!(

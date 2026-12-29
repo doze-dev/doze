@@ -291,7 +291,7 @@ pub fn once() -> &'static Found {
 static ONCE: OnceLock<Found> = OnceLock::new();
 
 /// What belongs to the shell that was asked, or to this doze, and not to the person's environment.
-const NOT_THEIRS: [&str; 7] = [
+const NOT_THEIRS: [&str; 9] = [
     "PWD",
     "OLDPWD",
     "SHLVL",
@@ -300,6 +300,9 @@ const NOT_THEIRS: [&str; 7] = [
     NOTE_ENV,
     // The one this process was started for counts.
     "DOZE_HOME",
+    // What keeps a test from the machine is never a shell's to say.
+    crate::guard::UNDER_TEST,
+    crate::guard::REAL_MACHINE,
 ];
 
 /// The whole environment of the person's login shell, for what is started as if they had done it in a terminal, and why it
@@ -323,11 +326,14 @@ impl std::fmt::Debug for Whole {
 /// Asks the login shell for all it has, whatever this process was started with, and waits for `limit` at most.
 pub fn whole(limit: Duration) -> Whole {
     let shell = login_shell();
-    whole_of(&Own::now(), &shell, || ask(&shell, limit))
+    let has = |name: &str| std::env::var_os(name).is_some();
+    whole_of((&Own::now(), &has), &shell, || ask(&shell, limit))
 }
 
+/// `has`: whether this process has a variable of that name. One of doze's own that it was started with counts before the
+/// shell's: it says where and how this very run works.
 fn whole_of(
-    own: &Own,
+    (own, has): (&Own, &dyn Fn(&str) -> bool),
     shell: &Path,
     ask: impl FnOnce() -> Result<BTreeMap<String, String>, Why>,
 ) -> Whole {
@@ -337,7 +343,10 @@ fn whole_of(
         all.clone_from(&env);
         Ok(env)
     });
-    all.retain(|k, _| !NOT_THEIRS.contains(&k.as_str()));
+    all.retain(|k, _| {
+        let doze_has = k.starts_with("DOZE_") && has(k);
+        !NOT_THEIRS.contains(&k.as_str()) && !doze_has
+    });
     let why = match &found {
         Found::Fallback { shell, why, .. } => {
             all.clear();
