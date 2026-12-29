@@ -25,10 +25,6 @@ doze-containers-client = { path = "../doze-containers-client" }
 ratatui-core = { version = "0.1.2", default-features = false, features = ["std"] }
 ratatui-crossterm = { version = "0.1.2", default-features = false, features = ["crossterm_0_29"] }
 
-# A container as the engine keeps it, whole, on the details screen (`i`). Already in the tree: the client speaks
-# JSON with it.
-serde_json = "1"
-
 [target.'cfg(unix)'.dependencies]
 # A shell handed the terminal waits on the keyboard and the engine's stream at once (`poll`). Already in the tree
 # of every program that links this: doze-containers-client waits the same way.
@@ -36,6 +32,9 @@ rustix = { version = "1.1.6", default-features = false, features = ["std", "even
 # The key reader sleeps until a key, its stop or a change of window size: `SIGWINCH` written to its wake socket.
 # Already in the tree through crossterm (its own resize events), so no package is added.
 signal-hook = { version = "0.3.17", default-features = false }
+
+[dev-dependencies]
+serde_json = "1"
 
 [target.'cfg(unix)'.dev-dependencies]
 # The view on a terminal of its own, ended by a signal and by a panic. Features only, no package.

@@ -72,8 +72,8 @@ fn board_07_details() {
     run.keys("i");
     let json = run.text(100, 12);
     assert!(
-        json.contains(" {\n   \"id\": \"shop0db01")
-            && json.contains("\"phase\": \"asleep\"")
+        json.contains(" {\n   \"address\": \"db.shop.containers.doze:5432\"")
+            && json.contains("\"dockerState\": \"running\"")
             && json.ends_with(" i facts  x stop  v show secrets  [ ] other containers  esc back\n"),
         "{json}"
     );
@@ -81,7 +81,7 @@ fn board_07_details() {
     run.keys("jj");
     assert!(
         run.text(100, 9)
-            .contains("\n   \"name\": \"shop-db-1\",\n   \"image\"")
+            .contains("\n   \"addresses\": [\n     \"db.shop.containers.doze:5432\"")
     );
     run.keys("\x1b");
     assert!(run.text(100, 9).contains(" address "));
@@ -472,4 +472,21 @@ fn a_crash_loop_is_said_as_one_and_its_last_line_is_kept_up_to_date() {
     assert!(run.text(80, 24).contains("cannot reach db:5432"));
     run.send(wrote("cannot reach db:5433"));
     assert!(run.text(80, 24).contains("cannot reach db:5433"));
+}
+
+/// Inspect here and `inspect` typed are one document: the same fields, spelled and ordered the same.
+#[test]
+fn inspect_shows_the_document_the_command_prints() {
+    let mut run = opened(awake());
+    run.keys("di");
+    let c = run.model.detailed().unwrap();
+    let printed = doze_containers_view::document::inspected(c, run.model.here);
+    let printed = doze_containers_view::document::text(printed);
+    let screen = run.text(200, 200);
+    for line in printed.lines() {
+        assert!(screen.contains(line), "{line}: {screen}");
+    }
+    for (w, h) in [(60, 20), (80, 24), (120, 40)] {
+        assert!(run.text(w, h).contains("\"dockerState\": \"running\""));
+    }
 }

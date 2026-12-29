@@ -21,6 +21,6 @@ doze-runspec = { path = "../doze-runspec" }
 doze-names = { path = "../doze-names", default-features = false, features = ["claim"] }
 # The marks, state words and tones every doze surface uses, so a container reads like a module. No dependencies.
 doze-display = { path = "../doze-display" }
-
-[dev-dependencies]
+# A container as one JSON document: `inspect`'s and the live view's. Already in the tree of whatever speaks to an
+# engine: the client speaks JSON with it.
 serde_json = "1"

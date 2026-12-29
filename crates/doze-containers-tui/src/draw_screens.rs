@@ -8,6 +8,7 @@ use crate::model::Model;
 use crate::paint::Ink;
 use crate::screens::{Ask, Screen};
 use doze_containers_view::Container;
+use doze_containers_view::document;
 use doze_containers_view::logs::crumbs;
 use doze_containers_view::machine;
 use doze_containers_view::page::About;
@@ -430,7 +431,7 @@ fn pane_lines(m: &Model, c: &Container, pane: Pane, width: usize) -> Vec<Line> {
             if !c.request.env.is_empty() {
                 c.request.env = shown_env(m, &c);
             }
-            let json = serde_json::to_string_pretty(&c.view).unwrap_or_default();
+            let json = document::text(document::inspected(&c, m.here));
             json.lines().map(str::to_owned).collect()
         }
     };
