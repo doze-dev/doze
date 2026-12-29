@@ -88,7 +88,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         // asked about or remembered.
         reread::judge(ctx, &stack)?;
     }
-    warn((ctx, mode), notices, (&cfg, &old_data), &asked);
+    let made_again = warn((ctx, mode), notices, (&cfg, &old_data), &asked);
     let (given, leaves) = given(a)?;
     let run = (&stack, &cfg);
     let dir = remember::record_dir(&cfg, stack.key.dir());
@@ -99,6 +99,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     };
     let closure = starts(&cfg, &targets);
     if a.dry.dry_run {
+        goes(notices, &made_again);
         let snap = snap.unwrap_or_else(|| not_running(&cfg));
         let (what, starts) = ((&targets[..], &asked[..]), conn.is_none());
         let plan = dry::wake_as(&moved_folder::command(a), &snap, &closure, what, starts);
@@ -136,6 +137,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let closure = with(cfg, targets, again).unwrap_or(closure);
     let run = (&stack, cfg);
     let done = boot(ctx, mode, run, conn, (&closure, a.follow), lock)?;
+    went(notices, cfg, &made_again);
     no_volume::once(&stack.run_dir(), cfg, notices);
     Ok(done)
 }
@@ -204,13 +206,13 @@ fn data(
 }
 
 /// A container that starts without what it needs is said before anything starts (doze lint says it too), and one that
-/// starts without the data it has now.
+/// starts without the data it has now. Those that are made again and lose all they wrote come back: that is said once it is so.
 fn warn(
     (ctx, mode): (&Ctx<'_>, &Mode),
     notices: &mut Notices,
     (cfg, old): (&Config, &Decided),
     asked: &[String],
-) {
+) -> Vec<String> {
     for name in asked.iter().filter(|n| by_hand(cfg, n)) {
         notices.add(format!("{name} runs by hand: doze task {name}"));
     }
@@ -234,15 +236,44 @@ fn warn(
             "whether a container is made again without its data is not known: {why}"
         ));
     }
+    let mut made_again = Vec::new();
     for (title, lost) in all {
         if !lost.unseen.is_empty() {
             notices.add_data(doze_config::unseen::without(&title, &lost.unseen));
         }
         if lost.all {
-            notices.add_data(format!(
-                "{title} is made again, for its block changed: what it wrote is deleted, for it has no volume"
-            ));
+            made_again.push(title);
         }
+    }
+    made_again
+}
+
+/// Of each container that its next start makes again.
+fn goes(notices: &mut Notices, all: &[String]) {
+    for title in all {
+        notices.add_data(format!(
+            "{title} is made again when it next starts, for its block changed: what it wrote is deleted then, for it has no volume"
+        ));
+    }
+}
+
+/// What became of those that were to be made again: one that did not start still has what it wrote.
+fn went(notices: &mut Notices, cfg: &Config, all: &[String]) {
+    if all.is_empty() {
+        return;
+    }
+    let (still, silent) = doze_daemon::container::unseen_by(cfg);
+    // Then nobody knows, and the start has said that the engine does not answer.
+    if silent.is_some() {
+        return;
+    }
+    let is_there = |title: &String| still.iter().any(|(t, lost)| t == title && lost.all);
+    let (not_yet, made): (Vec<String>, Vec<String>) = all.iter().cloned().partition(is_there);
+    goes(notices, &not_yet);
+    for title in made {
+        notices.add_data(format!(
+            "{title} was made again, for its block changed: what it had written is deleted, for it has no volume"
+        ));
     }
 }
 

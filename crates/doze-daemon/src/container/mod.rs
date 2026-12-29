@@ -461,13 +461,15 @@ impl ContainerPlanner {
     }
 
     /// What of the container that is there now one of this block would not have; `None` when there is no
-    /// container (blocking, for a moment).
+    /// container (blocking, for a moment), and while its env_file cannot be read: it is not made again then, and what it
+    /// would be is not known.
     ///
     /// # Errors
     /// The engine does not say.
     pub(crate) fn unseen(&self) -> Result<Option<GoesAway>, String> {
         match self.uninstalled() {
             Some(why) => Err(why),
+            None if self.want.env_unread.is_some() => Ok(None),
             None => engine::unseen(&self.socket, &self.want, SAYS_UNSEEN_WITHIN),
         }
     }
