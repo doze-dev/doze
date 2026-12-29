@@ -162,6 +162,8 @@ mod tests {
             "--version",
             "-V",
             "__refresh",
+            "__after-restart",
+            "settings",
             "dns-setup",
             "--doze-fixd",
         ] {

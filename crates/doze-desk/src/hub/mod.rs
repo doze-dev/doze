@@ -30,11 +30,11 @@ use crate::stack::{Ctx, Stack, lock};
 use crate::view::StackView;
 use async_channel::{Receiver, Sender};
 use doze_control::{Backoff, Client, LogFrame, Topic};
-use doze_projects::{Project, StackKey};
+use doze_projects::{Project, StackKey, after_restart::Ended};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -358,5 +358,13 @@ fn stopped_view(key: &StackKey, p: &Project, acting: bool) -> StackView {
     v.last_up = p.last_up.map(std::time::SystemTime::from);
     v.last_down = p.last_down.map(std::time::SystemTime::from);
     v.last_set.clone_from(&p.last_set);
+    p.not_back().unwrap_or_default().clone_into(&mut v.not_back);
+    v.ended_by_restart = p.is_due_back(boot(), Ended::Killed);
     v
+}
+
+/// Which start of the computer this is: one for the app's life.
+fn boot() -> Option<&'static str> {
+    static BOOT: OnceLock<Option<String>> = OnceLock::new();
+    BOOT.get_or_init(doze_os::identity::boot_id).as_deref()
 }

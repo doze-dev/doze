@@ -56,6 +56,11 @@ pub(crate) const DOCTOR: &str = "Examples:
   doze doctor --fix --dry-run    the script it would run, running nothing
   doze --json doctor         the checks for a script or the app";
 
+pub(crate) const SETTINGS: &str = "Examples:
+  doze settings                       each setting, and what it does now
+  doze settings after-restart off     after a restart, nothing runs until doze up
+  doze settings after-restart on      projects that ran come back, all asleep";
+
 pub(crate) const DNS_SETUP: &str = "Examples:
   doze dns-setup --check     what is set up, without sudo
   doze dns-setup --dry-run   the script, to read or run yourself

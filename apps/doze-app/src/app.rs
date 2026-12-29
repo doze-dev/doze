@@ -368,6 +368,7 @@ fn started(
     // The containers engine's job, for this home (not for a fixture or a scripted run, whose home is a throwaway).
     if a.from.fixture.is_none() && a.from.synth.is_none() && !crate::handsoff::on() {
         crate::own::install_engine_at_start();
+        crate::settings::after_restart::renew_at_start(hub.home().to_path_buf());
     }
     hub.set_visible(false);
     pump(cx, hub);

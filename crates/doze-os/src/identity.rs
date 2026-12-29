@@ -69,6 +69,12 @@ pub fn boot_secs() -> Option<u64> {
     imp::boot_secs()
 }
 
+/// Which start of the computer this is: another word after each restart, the same one until then, whatever the clock
+/// does. `None` where the system would not say (Windows).
+pub fn boot_id() -> Option<String> {
+    imp::boot_id()
+}
+
 /// The live processes of group `pgid`, whoever owns them (a process that has exited and not been reaped is not
 /// one).
 ///
@@ -167,7 +173,8 @@ mod imp {
     use rustix::process::{Pid, Signal};
 
     pub(super) use super::look::{
-        arguments, boot_secs, carries, command, environment, group_members, mark, own, stopped,
+        arguments, boot_id, boot_secs, carries, command, environment, group_members, mark, own,
+        stopped,
     };
 
     #[cfg(target_os = "macos")]
@@ -285,6 +292,10 @@ mod imp {
         None
     }
 
+    pub(super) fn boot_id() -> Option<String> {
+        None
+    }
+
     pub(super) fn group_members(_pgid: u32) -> std::io::Result<Vec<u32>> {
         Ok(Vec::new())
     }
@@ -353,6 +364,10 @@ mod look {
     }
 
     pub(crate) fn boot_secs() -> Option<u64> {
+        None
+    }
+
+    pub(crate) fn boot_id() -> Option<String> {
         None
     }
 
@@ -429,6 +444,14 @@ mod tests {
         child.kill().unwrap();
         child.wait().unwrap();
         assert!(!stopped(pid) && !stopped(0));
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn this_start_of_the_computer_has_one_name() {
+        let id = boot_id().unwrap();
+        assert!(id.len() >= 32 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-'));
+        assert_eq!(boot_id(), Some(id));
     }
 
     /// A child that has exited and was not reaped is gone: nothing runs there.

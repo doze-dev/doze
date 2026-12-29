@@ -172,6 +172,31 @@ pub fn real_home_write(path: &Path, what: &str) {
     }
 }
 
+/// Stops a test that is about to write a login item of the person's own: what it would start at their next login is a
+/// program that is gone by then, or one of a test.
+///
+/// # Panics
+/// Under a test, when `path` is in the folders of this uid's home (from the user database, whatever `HOME` says) that the
+/// system reads at a login, unless `DOZE_REAL_MACHINE=1`.
+#[allow(clippy::panic)] // WHY: only a test gets here, and it must stop loudly before it writes the person's login items
+pub fn real_login_item(path: &Path) {
+    if !kept_from_the_machine() {
+        return;
+    }
+    let home = crate::privilege::ids().and_then(|(uid, _)| crate::privilege::home_of(uid));
+    let theirs = home.is_some_and(|home| {
+        ["Library/LaunchAgents", ".config"]
+            .iter()
+            .any(|d| canonical(path).starts_with(canonical(&home.join(d))))
+    });
+    if theirs {
+        panic!(
+            "a test tried to write a login item of the person's own ({}); give it a folder of its own",
+            path.display()
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -16,6 +16,7 @@
 
 use crate::cli::args::Down;
 use crate::cmd::backup::listed;
+use crate::cmd::remember::By;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::notice::Notices;
@@ -118,9 +119,15 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Down, notices: &mut Notice
             notices,
         )?)));
     }
+    let by = match a.for_shutdown {
+        true => By::Shutdown,
+        false => By::Person,
+    };
     let cfg = match found {
         Found::Unknown | Found::Held(_) => None,
-        Found::Gone(_) | Found::Daemon(_) => remember(ctx, notices, &stack),
+        // Whoever ended it before the shutdown came has said so.
+        Found::Gone(_) if by == By::Shutdown => stack.loader.shape(&stack.project).ok(),
+        Found::Gone(_) | Found::Daemon(_) => remember(ctx, notices, &stack, by),
     };
     let mut left = false;
     let stopped = match found {
@@ -279,8 +286,8 @@ fn unknown() -> Diagnostic {
 
 /// What was awake, remembered first so the next `up` can offer it (Go `rememberDown`). A config that does not load
 /// does not keep the stack from stopping (Go exited 5 and left running the stack the user asked to stop): a warning
-/// names the config's error, and nothing is remembered. What doze.hcl says, when it loads.
-fn remember(ctx: &Ctx<'_>, notices: &mut Notices, stack: &Stack) -> Option<Config> {
+/// names the config's error, and only that it went down is remembered. What doze.hcl says, when it loads.
+fn remember(ctx: &Ctx<'_>, notices: &mut Notices, stack: &Stack, by: By) -> Option<Config> {
     let cfg = match stack.loader.shape(&stack.project) {
         Ok(cfg) => cfg,
         Err(d) => {
@@ -288,12 +295,13 @@ fn remember(ctx: &Ctx<'_>, notices: &mut Notices, stack: &Stack) -> Option<Confi
                 "doze.hcl does not load ({}); down goes on, and what was awake is not remembered for the next up",
                 d.message
             ));
+            crate::cmd::remember::remember_down_alone(ctx, notices, stack.key.dir(), by);
             return None;
         }
     };
     let snap = stack.read().ok().flatten().and_then(|c| c.snapshot().ok());
     let dir = crate::cmd::remember::record_dir(&cfg, stack.key.dir());
-    crate::cmd::remember::remember_down(ctx, notices, (&cfg, &dir), snap.as_ref());
+    crate::cmd::remember::remember_down(ctx, notices, (&cfg, &dir), snap.as_ref(), by);
     Some(cfg)
 }
 

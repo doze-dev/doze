@@ -136,6 +136,13 @@ pub(crate) fn steps(f: &Found, home: &Path, delete_data: bool) -> Steps {
     if let Some(l) = &f.login {
         s.add(Step::Login, "the start at login", shown(l));
     }
+    for item in &f.after_restart {
+        s.add(
+            Step::Login,
+            "what brings projects back after a restart",
+            shown(item.file()),
+        );
+    }
     files(f, home, delete_data, &mut s);
     data(f, home, delete_data, &mut s);
     kept(f, home, &mut s);

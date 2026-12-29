@@ -447,6 +447,11 @@ fn was(are: &str) -> &'static str {
 
 /// The modules, as doze.lock names them, that the blocks of `cfg` that `of` picks run. A pin that no block has stays in
 /// doze.lock, and nothing runs it.
+/// The sources of the modules `cfg` uses.
+pub(crate) fn module_sources(cfg: &doze_config::Config) -> Vec<String> {
+    pinned_by(cfg, |_| true)
+}
+
 fn pinned_by(
     cfg: &doze_config::Config,
     of: impl Fn(&doze_config::Instance) -> bool,

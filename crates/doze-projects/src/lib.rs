@@ -7,6 +7,7 @@
 //! are the Go code's (`internal/projects`, `internal/config/paths.go`, `internal/daemon`, `internal/desk/hub`);
 //! tests/fixtures holds records the Go code wrote.
 
+pub mod after_restart;
 pub mod app;
 pub mod away;
 pub mod deleted;
@@ -20,6 +21,7 @@ pub mod names_told;
 mod paths;
 mod rawscan;
 mod record;
+pub mod settings;
 pub mod shared;
 pub mod start;
 mod write;

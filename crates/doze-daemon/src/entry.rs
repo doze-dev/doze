@@ -28,6 +28,7 @@ pub const LINT_ARG: &str = "--lint";
 /// Runs the daemon for `args` (what follows `__daemon`) as `build`, the doze it says it runs; its exit code.
 pub fn main(args: &[String], build: &doze_control::Build) -> ExitCode {
     let version = build.version.as_str();
+    crate::asleep::told(args);
     let config = args
         .iter()
         .position(|a| a == "--config")

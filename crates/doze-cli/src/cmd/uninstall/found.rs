@@ -13,6 +13,7 @@ use doze_doctor::leaving::{self, Link};
 use doze_doctor::{Machine, https, others};
 use doze_names::ca_roots::Roots;
 use doze_order::Order;
+use doze_os::after_restart::Item;
 use doze_projects::StackKey;
 use std::path::{Path, PathBuf};
 
@@ -85,6 +86,8 @@ pub(crate) struct Found {
     /// Where the link on the `PATH` leads, when that is a doze this one did not put there.
     pub(crate) other_link: Option<Link>,
     pub(crate) login: Option<PathBuf>,
+    /// The login item that brings projects back after a restart, in each form it is there.
+    pub(crate) after_restart: Vec<Item>,
     pub(crate) programs: Vec<Program>,
     pub(crate) files: Files,
     /// Why nothing is deleted from the home: it cannot be looked into, or is not the person's own nor shown to be doze's.
@@ -148,13 +151,16 @@ pub(crate) fn look(ctx: &Ctx<'_>, delete_data: bool) -> Found {
         Default::default()
     };
     let (stacks, unplaced) = running(ctx, (own, doubt.is_none(), mixed), &homes);
+    let app_open = app::open(&ctx.home);
+    let (login, after_restart) = own.then(|| logins(ctx)).unwrap_or_default();
     Found {
-        app_open: app::open(&ctx.home),
+        app_open,
         stacks,
         unplaced,
         other_link: other_link(&m, &programs).filter(|_| own && link.is_none()),
         link,
-        login: own.then(|| login(ctx)).flatten(),
+        login,
+        after_restart,
         all_users: all_users(ctx),
         engine_data: engine.data.clone().filter(|d| !in_home(d)),
         homes: if own { homes } else { Vec::new() },
@@ -349,9 +355,17 @@ fn all_users(ctx: &Ctx<'_>) -> Option<PathBuf> {
     all.find(|d| !person.as_ref().is_some_and(|p| d.starts_with(p)))
 }
 
-fn login(ctx: &Ctx<'_>) -> Option<PathBuf> {
+/// What starts at the person's login: the app, and what brings projects back after a restart.
+fn logins(ctx: &Ctx<'_>) -> (Option<PathBuf>, Vec<Item>) {
     let config = ctx.var("XDG_CONFIG_HOME").map(PathBuf::from);
-    doze_os::autostart::path_in(&ctx.person()?, config.as_deref()).filter(|p| p.is_file())
+    let Some(person) = ctx.person() else {
+        return (None, Vec::new());
+    };
+    let app = doze_os::autostart::path_in(&person, config.as_deref());
+    (
+        app.filter(|p| p.is_file()),
+        doze_os::after_restart::there(&person, config.as_deref()),
+    )
 }
 
 /// The other doze homes, or why they cannot be told.

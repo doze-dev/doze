@@ -3,7 +3,7 @@
 //!
 //! - General: the mode, the rows' density, Open at login (a
 //!   LaunchAgent through `doze_os::autostart`, in a folder the source names: a fixture's is a temporary one), Reopen
-//!   the page I had, and where the prefs live.
+//!   the page I had, whether projects come back after a restart ([`after_restart`]), and where the prefs live.
 //! - Machine: the setup part by part with each fix (`doze --json doctor`, plus whether a terminal finds doze), Repair
 //!   through the system's administrator prompt, and what stacks left behind with a way to clear each. Looking only
 //!   reads; acting needs a click, and a fixture acts on nothing.
@@ -13,6 +13,7 @@
 //! Every word and rule is `doze_desk::settings`'; this draws them and runs the slow parts off the UI thread.
 
 mod about;
+pub(crate) mod after_restart;
 mod favourites;
 mod general;
 mod left;
@@ -100,6 +101,8 @@ pub(crate) struct SettingsView {
     /// Where the login item lives (a fixture's is under a temporary folder).
     pub(crate) login_item: Option<PathBuf>,
     pub(crate) login: bool,
+    /// Projects that ran come back after a restart (doze's own setting, not this app's).
+    pub(crate) after_restart: bool,
     /// The rows' density now (the Library's and the List's).
     pub(crate) density: Density,
     pub(crate) reopen: bool,
@@ -135,6 +138,7 @@ impl SettingsView {
             .detach();
         let login_item = work::login_item(fixture);
         let mut v = SettingsView {
+            after_restart: doze_projects::settings::after_restart(hub.home()),
             hub,
             facts,
             fixture,
@@ -173,6 +177,12 @@ impl SettingsView {
         let next = doctor.map(|d| parts(&d)).unwrap_or_default();
         if next != self.parts {
             self.parts = next;
+            cx.notify();
+        }
+        // The command may have changed it meanwhile.
+        let after = doze_projects::settings::after_restart(self.hub.home());
+        if !self.fixture && after != self.after_restart {
+            self.after_restart = after;
             cx.notify();
         }
         // Every part reads the look (the side says what was left behind), not Machine alone.

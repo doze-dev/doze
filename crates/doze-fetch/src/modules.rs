@@ -122,6 +122,15 @@ impl Modules {
         Ok((old, r))
     }
 
+    /// Whether [`Modules::resolve`] of `src` takes the build that `lock` pins from this machine, with nothing downloaded.
+    pub fn is_here(&self, src: &Source, lock: &Lock) -> bool {
+        let pin = lock.modules.get(&src.to_string());
+        pin.is_some_and(|pin| {
+            pin.protocol >= self.protocol
+                && crate::archive::has_files(&self.content_dir(src, &pin.version).join("bin"))
+        })
+    }
+
     fn pinned(&self, src: &Source, majors: &[String], pin: &Pin) -> Result<Resolved, String> {
         let key = src.to_string();
         let doze = self.doze.trim_start_matches('v');

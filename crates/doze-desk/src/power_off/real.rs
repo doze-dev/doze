@@ -9,7 +9,7 @@ use doze_daemon::state_folder::{self, Runs};
 use doze_daemon::stopping;
 
 use super::{Machine, Part, Stack};
-use crate::act::{Cli, StackAction};
+use crate::act::{Cli, down_for_shutdown};
 use crate::{Hub, StackKey};
 
 /// The stacks, the shared containers and the engine of the hub's doze home.
@@ -123,13 +123,11 @@ fn apart(f: impl FnOnce() + Send + 'static) {
         .spawn(f);
 }
 
-/// `doze down` in its folder, which writes down what was awake before it stops anything. When that cannot be done (the
+/// `doze down` in its folder, which writes down what was awake, and that the computer ended it, before it stops anything. When that cannot be done (the
 /// folder is gone, a `doze up` is at work on it) its daemon is asked itself.
 fn down(s: &Stack, cli: Option<&Cli>) {
     if let (Some(cli), Some(folder)) = (cli, &s.folder)
-        && cli
-            .stack(&StackAction::Down, (&s.name, folder), &mut Vec::new())
-            .is_ok()
+        && cli.run(folder, &down_for_shutdown()).ok
     {
         return;
     }

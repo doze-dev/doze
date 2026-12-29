@@ -155,6 +155,7 @@ fn one(key: &StackKey, exe: &Path, home: &Path) -> Result<Woke, Stop> {
         exe,
         config: Path::new(&config),
         vars: &[],
+        asleep: false,
     };
     // As `doze up` does it: the first that a doze from before this has of it. The start is what matters here.
     let _ = doze_projects::update(key.dir(), |p| {

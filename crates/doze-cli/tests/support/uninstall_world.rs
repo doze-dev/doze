@@ -233,6 +233,14 @@ impl World {
             Part::Login => {
                 let at = doze_os::autostart::path_in(&self.at("me"), None).unwrap();
                 write(&at, "");
+                let session = doze_os::after_restart::Session {
+                    systemd: true,
+                    desktop: false,
+                };
+                let after = doze_os::after_restart::place(&self.at("me"), None, session);
+                if let Some(after) = after {
+                    after.put(self.host.exe.as_ref().unwrap()).unwrap();
+                }
             }
             Part::Files => write(&home.join(MODULE).join("bin/doze-kafka"), "x"),
             Part::Data => {
@@ -360,7 +368,10 @@ impl World {
             Part::Link => is_there(&paths.path_link),
             Part::Context => std::fs::read_dir(self.at("me/.docker/contexts/meta"))
                 .is_ok_and(|mut d| d.next().is_some()),
-            Part::Login => is_there(&doze_os::autostart::path_in(&self.at("me"), None).unwrap()),
+            Part::Login => {
+                is_there(&doze_os::autostart::path_in(&self.at("me"), None).unwrap())
+                    || !doze_os::after_restart::there(&self.at("me"), None).is_empty()
+            }
             Part::Files => is_there(&home.join("modules")),
             Part::Data => is_there(&home.join("projects/shop-1/clusters/db/base")),
             Part::App => is_there(&self.at("Applications/Doze.app")),

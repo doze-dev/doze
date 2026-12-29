@@ -37,5 +37,5 @@ pub use preflight::{
 };
 pub use remove::remove;
 pub use stack::{Busy, Cli, Ran, StackAction, read_ran};
-pub(crate) use stack::{CHANGE_AS, LEAVE_AS};
+pub(crate) use stack::{CHANGE_AS, LEAVE_AS, down_for_shutdown};
 pub use starting::{Pick, StartSheet, StartWord, Starting, starting_set};

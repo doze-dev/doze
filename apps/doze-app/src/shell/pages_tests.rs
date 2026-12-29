@@ -70,6 +70,12 @@ fn a_fixtures_settings_touch_nothing_on_this_machine(cx: &mut TestAppContext) {
         vcx.update(|_, cx| s.update(cx, |s, cx| s.set_login(cx)));
         assert!(!p.exists());
     }
+    // Nor does it change what comes back after a restart.
+    let home = vcx.update(|_, cx| s.read(cx).hub.home().to_path_buf());
+    vcx.update(|_, cx| s.update(cx, |s, cx| s.set_after_restart(cx)));
+    vcx.run_until_parked();
+    assert!(!vcx.update(|_, cx| s.read(cx).after_restart));
+    assert!(!home.join(doze_projects::settings::FILE).exists());
     // Repair and clean-up say a fixture does nothing, and do nothing.
     vcx.update(|_, cx| {
         s.update(cx, |s, cx| {

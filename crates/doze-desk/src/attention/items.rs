@@ -94,7 +94,10 @@ pub fn stack_items(st: &StackView, f: &StackFacts<'_>, now: SystemTime) -> Vec<I
         f.without,
         &name,
     ));
-    out.extend(ended_item(base_item("ended", "ended"), st, &name, now));
+    out.extend(
+        not_back_item(base_item("not-back", "ended"), st, &name)
+            .or_else(|| ended_item(base_item("ended", "ended"), st, &name, now)),
+    );
     out.extend(daemon_item(base_item("daemon", "daemon"), st, &name, now));
     if st.running && st.link.conn == Conn::Live {
         let snap = st.words();
@@ -131,11 +134,28 @@ fn without_item(base: Item, without: &[String], name: &str) -> Option<Item> {
     })
 }
 
+/// It ran until the computer restarted, was to come back asleep, and could not.
+fn not_back_item(base: Item, st: &StackView, name: &str) -> Option<Item> {
+    (!st.running && !st.not_back.is_empty()).then(|| Item {
+        print: st.not_back.clone(),
+        title: format!("{name} did not come back after the restart"),
+        detail: st.not_back.clone(),
+        fixes: vec![
+            Fix::new("Up as last time", FixKind::Stack)
+                .verb("up-last")
+                .primary(),
+        ],
+        ..base
+    })
+}
+
 /// Up was the last thing asked of a stack, and nothing runs: its daemon ended without doze down. The 30 s are a
-/// start's own moment before the daemon is seen.
+/// start's own moment before the daemon is seen. One that a restart of the computer ended is no such thing: it comes back
+/// by itself, or the person has turned that off.
 fn ended_item(base: Item, st: &StackView, name: &str, now: SystemTime) -> Option<Item> {
     let up = st.last_up?;
     if st.running
+        || st.ended_by_restart
         || st.last_down.is_some_and(|d| up <= d)
         || now.duration_since(up).unwrap_or_default() <= Duration::from_secs(30)
     {
@@ -147,7 +167,7 @@ fn ended_item(base: Item, st: &StackView, name: &str, now: SystemTime) -> Option
             red: true,
             title: format!("{name} stopped without being asked"),
             detail: format!(
-                "it was up {} ago and nothing ran doze down; its daemon ended (a crash, a kill, or a restart of this Mac)",
+                "it was up {} ago and nothing ran doze down; its daemon ended (a crash or a kill)",
                 ago(now, Some(up))
             ),
             since: Some(up),

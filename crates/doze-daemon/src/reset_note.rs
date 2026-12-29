@@ -179,6 +179,24 @@ impl Place {
         }
     }
 
+    /// The same of the daemon of the shared containers of the doze home `home`.
+    pub(crate) fn shared(home: &Path) -> Place {
+        let project = doze_projects::shared::config(home);
+        Place {
+            home: home.to_path_buf(),
+            project: whole(project.parent().unwrap_or(home)),
+            clusters: doze_projects::shared::key(home).dir().join("clusters"),
+        }
+    }
+
+    /// Whether anything that was asked for here is not finished, of whatever block.
+    pub(crate) fn owes(&self) -> bool {
+        let ours = |r: &Written| self.seen(r).whose == Whose::Ours;
+        let marked = |e: std::fs::DirEntry| e.path().extension().is_some_and(|x| x == "resetting");
+        self.all_records(None).iter().any(ours)
+            || std::fs::read_dir(&self.clusters).is_ok_and(|all| all.flatten().any(marked))
+    }
+
     /// The folder doze keeps for the project.
     pub(crate) fn data_dir(&self) -> &Path {
         self.clusters.parent().unwrap_or(&self.clusters)

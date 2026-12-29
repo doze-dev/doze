@@ -49,6 +49,7 @@ stdout:
 |   doctor                    Check this machine and project for what would stop doze, and say how to fix it
 |   dns-setup                 One-time machine setup for .doze names (the same as doze doctor --fix)
 |   trust                     Set this machine up for the stack's own domains: routes and https (one sudo)
+|   settings                  What you set for doze on this computer, for every project: whether they come back after a restart
 | 
 | Containers:
 |   containers (cs)           Containers and the engine that runs them: the list, its state, the Docker socket (alias cs)

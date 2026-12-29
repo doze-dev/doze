@@ -299,6 +299,11 @@ impl StackAction {
 pub(crate) const CHANGE_AS: &str = "--change-shared-as";
 pub(crate) const LEAVE_AS: &str = "--data-agreed-as";
 
+/// What the app runs of each stack when the computer goes off: a `down` that says so, for the stack comes back after it.
+pub(crate) fn down_for_shutdown() -> Vec<String> {
+    line(&["down", "--for-shutdown"])
+}
+
 /// The command line `a`, for a program to read: one envelope, no questions.
 fn line(a: &[&str]) -> Vec<String> {
     ["--json", "-y"]

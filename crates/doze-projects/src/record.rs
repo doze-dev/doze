@@ -30,6 +30,10 @@ pub struct Project {
     pub last_down: Option<OffsetDateTime>,
     /// What was started last time, as the names asked for (their dependencies follow). Empty means everything.
     pub last_set: Vec<String>,
+    /// Whether it comes back after a restart; `crate::after_restart` says what each means and alone writes them.
+    pub(crate) up_in: String,
+    pub(crate) down_by: String,
+    pub(crate) not_back: String,
     /// Fields a newer doze wrote, as written (their bytes, as Go's `json.RawMessage` keeps them); a save keeps them.
     pub extra: BTreeMap<String, Raw>,
     dir: PathBuf,
@@ -93,14 +97,17 @@ pub fn load(dir: &Path) -> Result<Option<Project>, Error> {
     Ok(Some(p))
 }
 
-/// The keys Go's record knows, matched exactly as Go matches them when it sets the rest aside.
-const KNOWN: [&str; 6] = [
+/// The keys Go's record knows and doze's own for a restart, matched exactly as Go matches them when it sets the rest aside.
+const KNOWN: [&str; 9] = [
     "schema",
     "config",
     "name",
     "last_up",
     "last_down",
     "last_set",
+    "up_in",
+    "down_by",
+    "not_back",
 ];
 
 /// A field a newer doze wrote: its value's bytes as they are in the file (invalid UTF-8 and lone surrogate escapes
@@ -156,6 +163,12 @@ fn field(key: &str, raw: &serde_json::value::RawValue, p: &mut Project) -> serde
         set(&mut p.last_down, gojson::time(raw)?.map(Some));
     } else if is(key, "last_set") {
         p.last_set = gojson::strings(raw)?;
+    } else if is(key, "up_in") {
+        set(&mut p.up_in, gojson::value(raw)?);
+    } else if is(key, "down_by") {
+        set(&mut p.down_by, gojson::value(raw)?);
+    } else if is(key, "not_back") {
+        set(&mut p.not_back, gojson::value(raw)?);
     }
     Ok(())
 }

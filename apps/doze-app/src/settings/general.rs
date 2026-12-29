@@ -138,6 +138,14 @@ pub(super) fn page(
                 ))
                 .child(toggle(
                     t,
+                    "after-restart",
+                    v.after_restart,
+                    "Bring projects back after a restart, all asleep",
+                    cx,
+                    |v, cx| v.set_after_restart(cx),
+                ))
+                .child(toggle(
+                    t,
                     "reopen",
                     v.reopen,
                     "Reopen the page I had, when the window opens",

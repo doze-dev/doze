@@ -141,7 +141,11 @@ impl Report {
                 "doze is not running, but left something running · doze down ends it · doze up starts doze again",
             ),
         };
-        format!("{said}\n\n")
+        let why = self.not_back.as_ref().map(|why| {
+            let line = format!("it did not come back after the restart: {why}");
+            format!("{}\n", p.warn(&line))
+        });
+        format!("{said}\n{}\n", why.unwrap_or_default())
     }
 
     /// What was left of blocks that doze.hcl does not have any more.

@@ -343,6 +343,9 @@ fn stopped_row(row: &mut LibStack, st: &StackView, shape: Option<&Shape>, now: S
     } else {
         "never started here".to_owned()
     };
+    if !st.not_back.is_empty() && row.broken.is_empty() {
+        row.broken = format!("did not come back after the restart · {}", st.not_back);
+    }
     row.when = match st.last_up {
         Some(t) => format!(
             "up {} ago",

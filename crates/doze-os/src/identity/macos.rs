@@ -82,6 +82,25 @@ pub(crate) fn boot_secs() -> Option<u64> {
         .filter(|secs| *secs != 0)
 }
 
+/// `kern.bootsessionuuid`.
+pub(crate) fn boot_id() -> Option<String> {
+    let mut id = [0u8; 64];
+    let mut len = id.len();
+    // SAFETY: the name ends in a NUL, and `id` has the `len` writable bytes that are said; nothing is set.
+    let r = unsafe {
+        libc::sysctlbyname(
+            c"kern.bootsessionuuid".as_ptr(),
+            id.as_mut_ptr().cast(),
+            &raw mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    let id = std::ffi::CStr::from_bytes_until_nul(&id).ok()?;
+    let id = id.to_str().ok().filter(|id| r == 0 && !id.is_empty())?;
+    Some(id.to_owned())
+}
+
 /// The live members of group `pgid` (`proc_listpgrppids`, less the zombies it lists).
 pub(crate) fn group_members(pgid: u32) -> std::io::Result<Vec<u32>> {
     let group = libc::pid_t::try_from(pgid).map_err(std::io::Error::other)?;

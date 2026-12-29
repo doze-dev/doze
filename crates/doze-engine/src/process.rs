@@ -332,6 +332,16 @@ pub fn idle_policy(supervised: bool, proxied: bool, sleep: Sleep) -> (bool, Opti
     }
 }
 
+/// [`idle_policy`] of `svc` before it ever ran: what waits for a person to wake it is said of a stack that just started.
+pub(crate) fn declared_policy(svc: &crate::Service) -> (bool, Option<Duration>) {
+    use crate::stack::Kind;
+    match &svc.kind {
+        Kind::Process(spec) => idle_policy(true, spec.proxied(), svc.sleep),
+        Kind::Planned(planner) => idle_policy(planner.supervised(), false, svc.sleep),
+        Kind::Task(_) | Kind::Outside(_) => (false, None),
+    }
+}
+
 /// Why an instance is never put to sleep for being idle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stays {

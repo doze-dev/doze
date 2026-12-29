@@ -156,6 +156,15 @@ pub trait Host {
     fn person_home(&self) -> Option<PathBuf> {
         doze_names::known_homes::person_home()
     }
+    /// Which start of the computer this is ([`doze_os::identity::boot_id`]). A test's host says so, or nothing.
+    fn boot_id(&self) -> Option<String> {
+        None
+    }
+    /// Where the system looks for what starts at the person's login. `None`, as for a test's host that was given no folder
+    /// of its own: nothing is put there, and nothing is looked for.
+    fn login_items(&self) -> Option<LoginItems> {
+        None
+    }
     /// This user's doze programs that run now, on Windows none. A test's host has only the ones it was given: the person's
     /// own daemons and app run on the same machine.
     ///
@@ -179,6 +188,16 @@ pub trait Host {
         let _ = verb;
         doze_names::fixd_client::Asked::NotInstalled
     }
+}
+
+/// The folders the system reads at a person's login, and what does.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LoginItems {
+    /// The person's own folder.
+    pub home: PathBuf,
+    /// `$XDG_CONFIG_HOME`.
+    pub config: Option<PathBuf>,
+    pub session: doze_os::after_restart::Session,
 }
 
 /// A program that runs: its arguments, itself first, and the environment it was started with (empty where the system does

@@ -131,12 +131,14 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
             None => return Ok(shares::declined(ctx, mode)),
         },
     };
+    remember::remember_started(ctx, &dir);
     let now = as_it_runs(notices, run);
     let cfg = now.as_ref().unwrap_or(&cfg);
     let closure = with(cfg, targets, again).unwrap_or(closure);
     let run = (&stack, cfg);
     let done = boot(ctx, mode, run, conn, (&closure, a.follow), lock)?;
     no_volume::once(&stack.run_dir(), cfg, notices);
+    crate::after_restart::item::at_up(ctx, notices);
     Ok(done)
 }
 
@@ -361,11 +363,25 @@ pub(crate) fn start(
     mode: &Mode,
     stack: &Stack,
 ) -> Result<Connection, Diagnostic> {
-    spawn(ctx, mode, stack).map(|(c, _)| c)
+    spawn(ctx, mode, stack, false).map(|(c, _)| c)
 }
 
-/// [`start`], and whether this call spawned the daemon (false: another doze had started it).
-fn spawn(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack) -> Result<(Connection, bool), Diagnostic> {
+/// Starts the stack's daemon with nobody there (`crate::after_restart`), the caller holding the stack lock.
+pub(crate) fn start_asleep(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    stack: &Stack,
+) -> Result<(), Diagnostic> {
+    spawn(ctx, mode, stack, true).map(drop)
+}
+
+/// [`start`], or with `asleep` [`start_asleep`], and whether this call spawned the daemon (false: another doze had started it).
+fn spawn(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    stack: &Stack,
+    asleep: bool,
+) -> Result<(Connection, bool), Diagnostic> {
     let run = stack.run_dir();
     // No local control socket on this system yet (Windows: the named pipe): said, nothing started.
     if let Err(e) = doze_os::local::LocalStream::connect(&run.socket())
@@ -388,7 +404,10 @@ fn spawn(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack) -> Result<(Connection, b
     moved_folder::refuse(ctx, mode, &cfg)?;
     twin::refuse(&ctx.home, stack, &cfg)?;
     // What the daemon would refuse to start with is said at its line here, not from its log.
-    whole::starts(ctx, &stack.loader, &stack.project)?;
+    // Nobody reads that of one that starts asleep, and it costs a load of every module.
+    if !asleep {
+        whole::starts(ctx, &stack.loader, &stack.project)?;
+    }
     taken_data::remember_folder(ctx, &cfg);
     let exe = ctx.host.daemon_exe().ok_or_else(|| {
         refused("could not find this doze program to start the daemon with".into())
@@ -405,6 +424,7 @@ fn spawn(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack) -> Result<(Connection, b
         exe: &exe,
         config: &config,
         vars: &vars,
+        asleep,
     };
     // A first start on a fresh doze home fetches the stack's modules before the daemon serves: what it says of that
     // is relayed as `up` relays a waking service's downloads, so the wait has a reason on screen.
@@ -471,7 +491,10 @@ pub(crate) fn start_for_spawned(
         return Err(stays.refusal());
     }
     let _lock = stack::lock(ctx, stack)?;
-    let (c, spawned) = spawn(ctx, mode, stack)?;
+    let (c, spawned) = spawn(ctx, mode, stack, false)?;
+    if spawned {
+        remember::remember_started(ctx, stack.key.dir());
+    }
     if spawned && !mode.quiet {
         let line = format!("started the doze daemon for {what}");
         let _ = writeln!(ctx.err, "{}", mode.err().dim(&line));

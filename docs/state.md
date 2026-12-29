@@ -25,6 +25,7 @@ says who writes what, and which rules keep it from being lost.
 | `containers/` | the container engine's own: on a Mac its data too, on Linux that is `/var/lib/doze-containers` |
 | `names.json`, `names.ports.json`, `routes.json`, `ca/` | names, their ports, the domains sent to doze, and the certificate authority |
 | `modules/`, `downloads/`, `cache/`, `registry/`, `registry-seen` | what was fetched, and the newest index seen |
+| `settings.json` | what `doze settings` set for every project |
 | `desk/`, `reports/` | the app's settings; what `doze bug` wrote |
 
 ## One project's state
@@ -34,7 +35,7 @@ for that reason, though on a Mac they are one folder.
 
 | | |
 |---|---|
-| `project.json` | where the project is, its name, and its folder's number on the disk, by which a moved folder is known |
+| `project.json` | where the project is, its name, and its folder's number on the disk, by which a moved folder is known. Also when it was last up and down, and who ended it ([restart.md](restart.md)) |
 | `clusters/<name>/` | a block's own data, its `$DATA`. A container's volumes are in the engine instead |
 | `logs/<name>/` | what it printed |
 | `run/doze.daemon.lock` | held by the daemon for its whole life, with its pid in it |

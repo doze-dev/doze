@@ -31,31 +31,7 @@ pub(super) fn login_item(fixture: bool) -> Option<PathBuf> {
 /// The doze the app's own login item starts: this program, in the menu bar only.
 fn this_app() -> PathBuf {
     let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("doze-app"));
-    stable(&exe, std::env::var_os("PATH").as_deref())
-}
-
-/// The path to write into the login item (Go `autostart.Stable`): the program itself inside an app bundle, else the
-/// same program found on the `PATH` when it is the same file, so an upgrade into a new folder (Homebrew's Cellar) does
-/// not leave the item pointing at a version that is gone.
-fn stable(exe: &std::path::Path, path: Option<&std::ffi::OsStr>) -> PathBuf {
-    if exe.to_string_lossy().contains(".app/Contents/MacOS/") {
-        return exe.to_path_buf();
-    }
-    let Some(name) = exe.file_name() else {
-        return exe.to_path_buf();
-    };
-    let on_path = path
-        .map(|p| std::env::split_paths(p).collect::<Vec<_>>())
-        .unwrap_or_default()
-        .into_iter()
-        .map(|d| d.join(name))
-        .find(|p| p.is_file());
-    match on_path {
-        Some(p) if std::fs::canonicalize(&p).ok() == std::fs::canonicalize(exe).ok() => {
-            std::path::absolute(&p).unwrap_or(p)
-        }
-        _ => exe.to_path_buf(),
-    }
+    doze_os::autostart::stable(&exe, std::env::var_os("PATH").as_deref())
 }
 
 impl SettingsView {
@@ -277,28 +253,6 @@ fn found(s: &doze_cli::update::State) -> Found {
 /// Seconds since the epoch, as the update check's state counts them.
 fn unix(t: SystemTime) -> u64 {
     t.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
-}
-
-#[cfg(all(test, unix))]
-mod tests {
-    #[test]
-    fn the_login_item_names_the_path_that_survives_an_upgrade() {
-        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        let cellar = dir.path().join("Cellar/1.0/bin");
-        let bin = dir.path().join("bin");
-        std::fs::create_dir_all(&cellar).unwrap_or_else(|e| panic!("{e}"));
-        std::fs::create_dir_all(&bin).unwrap_or_else(|e| panic!("{e}"));
-        let exe = cellar.join("doze-app");
-        std::fs::write(&exe, "").unwrap_or_else(|e| panic!("{e}"));
-        std::os::unix::fs::symlink(&exe, bin.join("doze-app")).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(
-            super::stable(&exe, Some(bin.as_os_str())),
-            bin.join("doze-app")
-        );
-        assert_eq!(super::stable(&exe, None), exe);
-        let bundled = std::path::Path::new("/Applications/Doze.app/Contents/MacOS/doze-app");
-        assert_eq!(super::stable(bundled, Some(bin.as_os_str())), bundled);
-    }
 }
 
 /// Hands that never ask for the administrator's password: a clear done at once, outside the run sheet, must not raise

@@ -57,6 +57,10 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, _notices: &mut Not
             r.strangers(ctx.host, &cfg.stack());
             r.module_ports = declared::module_ports(&cfg);
             r.written = declared::written(&cfg);
+            r.not_back = doze_projects::load(stack.key.dir())
+                .ok()
+                .flatten()
+                .and_then(|p| p.not_back().map(str::to_owned));
             r
         }
     };
@@ -104,6 +108,8 @@ pub struct Report {
     /// What a daemon that died left running, by block.
     pub(crate) left: std::collections::BTreeMap<String, String>,
     pub(crate) gone: stopped::Gone,
+    /// Why it did not come back after the computer restarted, though it ran before.
+    pub(crate) not_back: Option<String>,
 }
 
 impl Report {
@@ -120,6 +126,7 @@ impl Report {
             crashed: Vec::new(),
             left: std::collections::BTreeMap::new(),
             gone: stopped::Gone::default(),
+            not_back: None,
         }
     }
 
@@ -137,6 +144,7 @@ impl Report {
             crashed: Vec::new(),
             left: std::collections::BTreeMap::new(),
             gone: stopped::Gone::default(),
+            not_back: None,
         }
     }
 
@@ -295,6 +303,7 @@ impl Report {
             daemon: Daemon {
                 running: self.running,
                 skew: self.skew(),
+                not_back: self.not_back.as_deref(),
             },
             services: self
                 .views
@@ -425,13 +434,16 @@ pub(crate) fn human_bytes(b: i64) -> String {
 /// Go's `statusJSON`: field names are a published contract.
 #[derive(Debug, Serialize)]
 pub(crate) struct Json<'a> {
-    daemon: Daemon,
+    daemon: Daemon<'a>,
     services: Vec<Service<'a>>,
 }
 
 #[derive(Debug, Serialize)]
-struct Daemon {
+struct Daemon<'a> {
     running: bool,
+    /// Why it did not come back after a restart of the computer; absent when it was not to, or did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    not_back: Option<&'a str>,
     /// Set when it runs an older doze than this one (its hello said which), with the fix.
     #[serde(skip_serializing_if = "Option::is_none")]
     skew: Option<doze_control::skew::Skew>,

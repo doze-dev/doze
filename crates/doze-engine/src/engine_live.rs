@@ -26,11 +26,13 @@ impl Engine {
             let mut next = Stack::clone(&slot);
             let (name, task) = (svc.name.clone(), matches!(svc.kind, Kind::Task(_)));
             let ours = svc.as_outside().is_none();
+            let policy = crate::process::declared_policy(&svc);
             next.services.push(svc);
             next.nodes.insert(name.clone(), node);
             crate::graph::check(&next)?;
             if ours {
                 core.m.declare(&name, task);
+                core.m.rests(&name, policy);
             }
             *slot = Arc::new(next);
             Ok(())
