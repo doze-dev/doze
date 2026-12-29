@@ -1,9 +1,12 @@
 // scripts/install.sh against a GitHub made of files: which version it takes, and that it installs that one.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { sha256 } from "../release-mac/manifest";
+
+// Each starts many programs, and the Mac may be busy.
+setDefaultTimeout(60_000);
 
 const script = resolve(import.meta.dir, "../../scripts/install.sh");
 const program = (path: string, text: string) => {

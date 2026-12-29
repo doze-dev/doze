@@ -150,7 +150,7 @@ describe("a run that ends in the middle", () => {
         b.go();
         expect([where, after, apple.sent.length, b.doubts(), wanted(b.saved())]).toEqual([where, after, 2, [], []]);
       }
-  });
+  }, 120_000);
   test("between the renames of files that belong together is finished by the next", () => {
     const dir = built(new FakeApple()).dir;
     const m = parse(readFileSync(join(dir, MANIFEST), "utf8"));

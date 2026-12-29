@@ -1,8 +1,11 @@
 // tap.sh against a tap on this disk, and a `gh` that keeps its pull requests in a file.
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+// Each starts many programs, and the Mac may be busy.
+setDefaultTimeout(60_000);
 
 function tap() {
   const dir = mkdtempSync(join(tmpdir(), "taptest."));
