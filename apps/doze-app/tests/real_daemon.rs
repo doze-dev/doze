@@ -298,6 +298,43 @@ fn crash(s: &Stack, hub: &Hub, pid: u32) {
     eprintln!("crash flagged after {:?}", t.elapsed());
 }
 
+/// A suspended daemon: its socket takes connections and nobody answers. Within a quarter of a minute it is said, with the
+/// time of its last word; once it goes on, it is live again without anybody's doing.
+#[test]
+fn a_daemon_that_is_suspended_is_said_not_to_answer_until_it_goes_on() {
+    if !cfg!(unix) || !have("nc") || !have("sh") {
+        eprintln!("skipped: needs a unix shell and nc");
+        return;
+    }
+    let s = Stack::new("z");
+    let hub = Hub::start(Options::new(&s.home));
+    s.act(&hub, &StackAction::Up(vec!["web".into()]), true);
+    until("live", 20, || {
+        s.view(&hub).is_some_and(|v| v.link.is_live())
+    });
+    let pid = s.pid().expect("the daemon's pid").to_string();
+    let signal = |s: &str| {
+        let ran = std::process::Command::new("kill").args([s, &pid]).status();
+        assert!(ran.unwrap().success());
+    };
+    signal("-STOP");
+    let began = Instant::now();
+    let lost = |hub: &Hub| s.view(hub).is_some_and(|v| v.daemon_lost(hub.now()));
+    let mut said = false;
+    while !said && began.elapsed() < Duration::from_secs(40) {
+        std::thread::sleep(Duration::from_millis(25));
+        said = lost(&hub);
+    }
+    let (took, link) = (began.elapsed(), s.view(&hub).unwrap().link);
+    // Before anything is asserted: a daemon that stays suspended cannot be taken down.
+    signal("-CONT");
+    assert!(said && link.down_since == link.last_frame, "{link:?}");
+    eprintln!("said to not answer after {took:?}");
+    until("live again", 30, || {
+        s.view(&hub).is_some_and(|v| v.link.is_live())
+    });
+}
+
 /// The app's own turns, on a real stack: a service that needs a moment to save has it, and Up as last time has the stack
 /// back as it was.
 #[test]

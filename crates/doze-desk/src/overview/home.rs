@@ -225,7 +225,7 @@ pub fn banner(st: &StackView, now: SystemTime) -> Banner {
     if !st.running {
         return Banner {
             ok: true,
-            text: String::new(),
+            ..Banner::default()
         };
     }
     let l = &st.link;
@@ -243,9 +243,13 @@ pub fn banner(st: &StackView, now: SystemTime) -> Banner {
     match words::banner(shown == Conn::Connecting, shown == Conn::Down, retry, since) {
         None => Banner {
             ok: true,
-            text: String::new(),
+            ..Banner::default()
         },
-        Some(text) => Banner { ok: false, text },
+        Some(text) => Banner {
+            ok: false,
+            text,
+            since: l.down_since.filter(|_| shown == Conn::Down),
+        },
     }
 }
 

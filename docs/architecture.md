@@ -40,6 +40,12 @@ with `aside`, on a thread of its own. Two things find a mistake: clippy refuses 
 written reason says which thread it is (`clippy.toml` in each), and in a debug build the functions of `doze-desk` that
 read, dial or run a program panic when the thread that draws calls them (`drawing.rs`).
 
+A daemon speaks when something happens, so silence does not tell one that hangs from one with nothing to say. While the
+window shows, a daemon or an engine that has been silent for ten seconds is asked, once for that silence and once when
+the window shows again (`hub/quiet.rs`). One that does not answer within five seconds is said not to, with the time of
+its last word, and is asked again after 10, 20, 40 and then every 60 seconds. One that is well is never asked at
+regular times, and nobody is asked while no window shows.
+
 **A daemon** belongs to one project, runs as the user, and is started detached: closing the terminal does not end it.
 It has one main thread and a pool for work that blocks. It keeps running when everything in the project sleeps,
 because it has the addresses. Its parts:

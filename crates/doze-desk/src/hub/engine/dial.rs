@@ -28,6 +28,11 @@ pub(super) fn look(socket: &Path) -> Result<Client, String> {
     Client::connect_within(socket, "app", VERSION, LOOK).map_err(said)
 }
 
+/// For the question whether it answers at all, all of it.
+pub(super) fn ask(socket: &Path) -> Result<Client, String> {
+    Client::connect_within(socket, "app", VERSION, HELLO).map_err(said)
+}
+
 /// For an act: it may take as long as it needs while the engine answers others.
 pub(super) fn act(socket: &Path) -> Result<Client, String> {
     let mut c = follow(socket)?;

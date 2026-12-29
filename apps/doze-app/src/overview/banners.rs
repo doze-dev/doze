@@ -91,18 +91,63 @@ pub(super) fn stale(t: &Tokens, v: &OverviewView) -> Option<AnyElement> {
         .stack
         .as_ref()
         .is_some_and(|s| s.running && s.conn_shown(v.hub.now()) == doze_desk::Conn::Connecting);
-    (!b.ok && !b.text.is_empty() && !connecting).then(|| stale_banner(t, &b.text))
+    (!b.ok && !b.text.is_empty() && !connecting).then(|| {
+        let key = v.key.clone().filter(|_| b.since.is_some());
+        stale_banner(t, &stale_words(b), key)
+    })
 }
 
-/// The warn banner of a daemon not answering, with its words (the stack page's and an instance page's).
-pub(crate) fn stale_banner(t: &Tokens, text: &str) -> AnyElement {
-    banner(
+/// The banner's words: with the time since when, once the daemon does not answer.
+pub(crate) fn stale_words(b: &doze_desk::overview::Banner) -> String {
+    match b.since {
+        Some(t) => format!(
+            "daemon not answering, since {}",
+            crate::instance::zone().hm(t)
+        ),
+        None => b.text.clone(),
+    }
+}
+
+/// The warn banner of a daemon not answering, with its words (the stack page's and an instance page's), and for the stack
+/// `hangs` the way to end it.
+pub(crate) fn stale_banner(
+    t: &Tokens,
+    text: &str,
+    hangs: Option<doze_desk::StackKey>,
+) -> AnyElement {
+    let sub = if hangs.is_some() {
+        "This page shows its last word, and doze asks it again by itself. Stopping it now ends it; Up starts the stack again."
+    } else {
+        ""
+    };
+    let stop = hangs.map(|key| {
+        let press = move |_: &gpui::ClickEvent, _: &mut gpui::Window, cx: &mut gpui::App| {
+            if let Some(acts) = crate::act::acts(cx) {
+                acts.update(cx, |a, cx| {
+                    a.stack(&key, doze_desk::act::StackAction::DownNow, cx);
+                });
+            }
+        };
+        btn(
+            t,
+            "stop-now",
+            "Stop it now…",
+            "",
+            Btn::Plain,
+            Some(Box::new(press)),
+        )
+        .probe("stop-now", "Stop it now…")
+        .into_any_element()
+    });
+    let said = banner(
         t,
         "banner-stale",
         (t.warn, Mark::Ring),
-        (text, ""),
-        Vec::new(),
-    )
+        (text, sub),
+        stop.into_iter().collect(),
+    );
+    // Clear of the tabs: it is the first thing on the page.
+    div().flex_none().pt(px(14.)).child(said).into_any_element()
 }
 
 /// An instance page's word that its stack's doze.hcl does not load (Go `instance.tsx`, `inst.broken`): a warn banner

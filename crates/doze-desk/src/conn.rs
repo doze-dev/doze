@@ -81,6 +81,16 @@ impl Link {
         self.down_since = None;
     }
 
+    /// Its connection is open and it answers nothing: down since its last word, and asked again after `wait`.
+    pub(crate) fn hangs(&mut self, now: SystemTime, wait: Duration) {
+        if self.conn != Conn::Down {
+            self.down_since = self.last_frame.or(Some(now));
+        }
+        self.conn = Conn::Down;
+        self.retry_at = now.checked_add(wait);
+        "it does not answer".clone_into(&mut self.error);
+    }
+
     /// Whether a verb can be sent now.
     pub fn is_live(&self) -> bool {
         self.conn == Conn::Live

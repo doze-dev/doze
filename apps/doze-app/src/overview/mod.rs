@@ -35,7 +35,7 @@ use gpui::{
 };
 use gpui_component::input::{InputEvent, InputState};
 
-pub(crate) use banners::{broken_banner, stale_banner};
+pub(crate) use banners::{broken_banner, stale_banner, stale_words};
 pub(crate) use tiles::lock;
 pub(crate) use views::View;
 

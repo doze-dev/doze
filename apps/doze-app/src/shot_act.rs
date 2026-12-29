@@ -50,7 +50,7 @@ fn star_five(root: &Root, cx: &mut Context<Root>) {
 /// stack's Sleep all and Wake all in flight; how long to wait for it.
 fn others(root: &Root, act: &str, window: &mut Window, cx: &mut Context<Root>) -> u64 {
     match act {
-        "toast-not-done" => say_not_done(root, cx),
+        "toast-not-done" | "toast-goes-on" => say_not_done(root, act == "toast-not-done", cx),
         "stops-long" | "stop-now" => stop_long(root, act == "stop-now", cx),
         "clean" => {
             root.containers.update(cx, |c, cx| c.clean(cx));
@@ -169,8 +169,9 @@ fn stop_long(root: &Root, ask: bool, cx: &mut Context<Root>) -> u64 {
 }
 
 /// A stack's sleep the engine did not follow, from a daemon from before doze followed the engine: the toast the app
-/// says, whole. `DOZE_SHOT_SAY` says other words in its place (a before shot).
-fn say_not_done(root: &Root, cx: &mut Context<Root>) -> u64 {
+/// says, whole. `DOZE_SHOT_SAY` says other words in its place, not as a failure for
+/// `toast-goes-on`.
+fn say_not_done(root: &Root, bad: bool, cx: &mut Context<Root>) -> u64 {
     let said = std::env::var("DOZE_SHOT_SAY").ok().or_else(|| {
         let c = doze_desk::containers::fixtures::stack::post_mail(false)?;
         let r =
@@ -178,7 +179,7 @@ fn say_not_done(root: &Root, cx: &mut Context<Root>) -> u64 {
         r.not_done_said(&c, true)
     });
     if let Some(said) = said {
-        root.acts.update(cx, |a, cx| a.say(said, true, cx));
+        root.acts.update(cx, |a, cx| a.say(said, bad, cx));
     }
     300
 }

@@ -8,6 +8,7 @@ mod folders;
 mod keeper;
 mod leaving;
 mod machine;
+mod quiet;
 mod refresh;
 mod shared_acts;
 mod shares;
@@ -66,6 +67,8 @@ pub struct Options {
     pub folders: Reader,
     /// How far a `.doze` name gets on this machine, for a doze home: a test answers for its own.
     pub names_here: fn(&std::path::Path) -> doze_names::Here,
+    /// How long a daemon may be silent while the window shows before it is asked whether it answers.
+    pub ask_after: Duration,
 }
 
 impl fmt::Debug for Options {
@@ -95,6 +98,7 @@ impl Options {
             keeper: None,
             folders: Reader::at_once(),
             names_here: doze_names::Here::at,
+            ask_after: Duration::from_secs(10),
         }
     }
 }
@@ -125,6 +129,9 @@ struct Shared {
     looks: Receiver<()>,
     /// The projects' folders as last read.
     folders: Arc<folders::Folders>,
+    /// The engine's silence (`hub::quiet`).
+    #[cfg(unix)]
+    engine_quiet: Mutex<quiet::Quiet>,
 }
 
 /// What to do with the engine's word of how each open shell ended, by its stream ticket.
@@ -163,6 +170,8 @@ struct Inner {
     recorded: Option<Result<Recorded, String>>,
     /// The shared containers this app is deleting, as they were (`hub::leaving`).
     leaving: HashMap<String, leaving::Leaving>,
+    /// How long each daemon has been silent (`hub::quiet`).
+    quiet: HashMap<StackKey, quiet::Quiet>,
 }
 
 impl Hub {
@@ -189,6 +198,8 @@ impl Hub {
                 alive,
                 look,
                 looks,
+                #[cfg(unix)]
+                engine_quiet: Mutex::default(),
             }),
         };
         engine::start(&hub.shared);
@@ -246,8 +257,13 @@ impl Hub {
         for (key, s) in &inner.stacks {
             s.command(crate::stack::Cmd::Topics(refresh::wanted(&inner, key)));
         }
+        if visible {
+            inner.quiet.values_mut().for_each(quiet::Quiet::shown);
+        }
         drop(inner);
         if visible {
+            #[cfg(unix)]
+            lock(&self.shared.engine_quiet).shown();
             self.look_folders();
         }
     }

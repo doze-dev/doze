@@ -21,6 +21,8 @@ use doze_projects::StackKey;
 mod browse;
 #[cfg(unix)]
 mod dial;
+#[cfg(unix)]
+pub(super) use socket::{answers, tell};
 mod power_off;
 mod settings;
 mod shell;

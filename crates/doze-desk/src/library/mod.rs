@@ -366,10 +366,10 @@ fn need(st: &StackView, snap: &words::Snapshot, now: SystemTime) -> String {
         return s;
     }
     if st.daemon_lost(now) {
-        return "daemon not answering · retrying".to_owned();
+        return "daemon not answering".to_owned();
     }
     if st.folder.silent {
-        return "its folder does not answer".to_owned();
+        return "folder not answering".to_owned();
     }
     String::new()
 }

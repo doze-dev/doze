@@ -38,7 +38,9 @@ fn follow(weak: &Weak<Shared>, socket: &Path) -> bool {
         let mut state = lock(&shared.engine);
         let next = state.next;
         // Resuming, it answers now; a read says so once it has been read.
+        state.heard_ms = now_ms(&shared);
         if next.is_some() && state.reach != Reach::Connected {
+            state.hangs_since = None;
             state.reach = Reach::Connected;
             drop(state);
             tell(&shared);
@@ -54,6 +56,7 @@ fn follow(weak: &Weak<Shared>, socket: &Path) -> bool {
         let at = now_ms(&shared);
         let mut state = lock(&shared.engine);
         state.load(s, at);
+        (state.heard_ms, state.hangs_since) = (at, None);
         state.reach = Reach::Connected;
         drop(state);
         tell(&shared);
@@ -73,7 +76,9 @@ fn follow(weak: &Weak<Shared>, socket: &Path) -> bool {
             }
         }
         let mut state = lock(&shared.engine);
-        let changed = state.apply(&event);
+        state.heard_ms = now_ms(&shared);
+        let back = state.answers();
+        let changed = state.apply(&event) || back;
         drop(state);
         if changed {
             tell(&shared);
@@ -160,8 +165,13 @@ fn meter(weak: &Weak<Shared>, socket: &Path) {
                 };
                 let at = now_ms(&shared);
                 let mut state = lock(&shared.engine);
+                state.heard_ms = at;
+                let back = state.answers();
                 let changed = state.measured(&sample, at);
                 drop(state);
+                if back {
+                    tell(&shared);
+                }
                 if changed {
                     tell_meters(&shared);
                 }
@@ -175,7 +185,7 @@ fn meter(weak: &Weak<Shared>, socket: &Path) {
 }
 
 /// Tells the hub's loop that the engine's state changed.
-pub(super) fn tell(shared: &Shared) {
+pub(in crate::hub) fn tell(shared: &Shared) {
     let _ = shared.input.try_send(Input::Changed(Changed {
         key: None,
         parts: Parts::ENGINE,
@@ -209,6 +219,14 @@ pub(super) fn ask(socket: &Path, op: Op) -> Result<Answer, String> {
     crate::drawing::not_here("the engine is asked");
     let mut c = dial::act(socket)?;
     c.call(op).map_err(|f| f.message)
+}
+
+/// Whether it answers what it only has to look up.
+pub(in crate::hub) fn answers(socket: &Path) -> bool {
+    let Ok(mut c) = dial::ask(socket) else {
+        return false;
+    };
+    c.call(Op::EngineStatus).is_ok() || !c.is_lost()
 }
 
 /// The container `name` as the engine has it now, on a connection of its own; `None` when no daemon runs (one is

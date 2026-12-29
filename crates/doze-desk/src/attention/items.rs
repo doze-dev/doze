@@ -170,12 +170,13 @@ fn daemon_item(base: Item, st: &StackView, name: &str, now: SystemTime) -> Optio
         red: true,
         title: format!("{name}'s daemon is not answering"),
         detail: format!(
-            "what it shows is from {} ago; doze keeps trying",
+            "last heard {} ago; stop it now, then bring it up",
             ago(now, st.link.last_frame)
         ),
+        since: st.link.down_since,
         fixes: vec![
-            Fix::new(format!("Restart {name}"), FixKind::Stack)
-                .verb("restart")
+            Fix::new("Stop it now…", FixKind::Stack)
+                .verb("down-now")
                 .primary(),
         ],
         ..base

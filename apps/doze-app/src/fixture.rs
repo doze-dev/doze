@@ -52,6 +52,8 @@ pub(crate) struct Fixture {
     keeper: Option<Arc<dyn doze_desk::Keeper>>,
     /// The hub's time (a test moves it on with [`Fixture::skew`], and holds it with [`Fixture::hold`]).
     time: time::Time,
+    /// Its daemon answers nobody but who follows it already (`NAME-hangs`).
+    hangs: bool,
     /// The meters frame the daemon goes on sending (none from a `-stale` daemon), for a test to send one now.
     #[cfg_attr(not(all(test, feature = "capture")), allow(dead_code))]
     beat: Option<doze_control::Frame>,
@@ -103,6 +105,7 @@ impl Fixture {
                 daemon: None,
                 beside: Vec::new(),
                 time: time::Time::default(),
+                hangs: false,
                 beat: None,
                 pulse: None,
                 #[cfg(all(test, feature = "capture"))]
@@ -133,7 +136,8 @@ impl Fixture {
         let meters = live::last_meters(&script);
         let pulse = live::last_instances(&script);
         let daemon = FixtureDaemon::start(&sock, script).context("fixture daemon")?;
-        let beat = if name.ends_with("-stale") {
+        let hangs = name.ends_with("-hangs");
+        let beat = if hangs || name.ends_with("-stale") {
             None
         } else {
             live::tick(daemon.pusher(), meters.clone());
@@ -148,6 +152,7 @@ impl Fixture {
             daemon: Some(daemon),
             beside,
             time: time::Time::default(),
+            hangs,
             beat,
             pulse,
             #[cfg(all(test, feature = "capture"))]
@@ -207,7 +212,7 @@ impl Fixture {
         o.clock = self.time.clock();
         // As the app does; a test looks and has the answer.
         if !cfg!(test) {
-            o.folders = doze_desk::Reader::threads();
+            o.folders = folders();
         }
         o.keeper.clone_from(&self.keeper);
         let beside: std::collections::HashMap<StackKey, PathBuf> = self
@@ -215,7 +220,16 @@ impl Fixture {
             .iter()
             .map(|(k, d)| (k.clone(), d.path().to_path_buf()))
             .collect();
-        o.dial = Arc::new(move |key, _| {
+        let hangs = self.hangs;
+        if hangs {
+            o.ask_after = std::time::Duration::from_millis(500);
+        }
+        let asked = std::sync::atomic::AtomicBool::new(false);
+        o.dial = Arc::new(move |key, marker| {
+            // Who follows it has its connection; whoever asks after that is not answered.
+            if hangs && asked.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                return Client::socket(marker).named("app");
+            }
             let at = beside.get(key).unwrap_or(&sock);
             Client::socket(at.clone()).named("app")
         });
@@ -315,10 +329,26 @@ impl Drop for Fixture {
 
 /// acme: its folder in `work` with its doze.hcl (and what `doze --json status` says of it), and in `home` the project
 /// record that says it was up three days ago with api, web and db (Go devserve's `seedStopped`).
-/// The script a name plays: `NAME-stale` (a daemon gone quiet, Go's `stale`), `NAME-asleep` (app-04) and `NAME-older` (a
-/// daemon an older doze left running) play NAME's.
+/// How a shot reads the projects' folders: as the app does, with the folder `DOZE_SHOT_DEAD` names on a disk that never
+/// answers.
+fn folders() -> doze_desk::Reader {
+    let Some(dead) = std::env::var_os("DOZE_SHOT_DEAD") else {
+        return doze_desk::Reader::threads();
+    };
+    let read = move |dir: &std::path::Path, was: Option<&doze_desk::OnDisk>| {
+        while dir.ends_with(&dead) {
+            std::thread::park();
+        }
+        doze_desk::OnDisk::read(dir, was)
+    };
+    doze_desk::Reader::with(read).silent_after(std::time::Duration::from_millis(300))
+}
+
+/// The script a name plays: `NAME-stale` (a daemon gone quiet, Go's `stale`), `NAME-hangs` (one that answers nobody
+/// new), `NAME-asleep` (app-04) and `NAME-older` (a daemon an older doze left running) play NAME's.
 fn script_name(name: &str) -> &str {
     name.strip_suffix("-stale")
+        .or_else(|| name.strip_suffix("-hangs"))
         .or_else(|| name.strip_suffix("-asleep"))
         .or_else(|| name.strip_suffix("-older"))
         .unwrap_or(name)

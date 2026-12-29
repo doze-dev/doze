@@ -70,8 +70,8 @@ pub(crate) struct InstanceView {
     /// Which copy link says "Copied", and since when.
     pub(crate) copied: Option<(String, Instant)>,
     ticking: bool,
-    /// The stack's daemon is not answering, or has gone quiet: the banner's words.
-    stale: Option<String>,
+    /// The stack's daemon is not answering, or has gone quiet: the banner's words, and whether it hangs.
+    stale: Option<(String, bool)>,
     /// Its stack's doze.hcl does not load: `doze.hcl does not load (line 9)` (set by the window, from the facts).
     pub(crate) broken: Option<String>,
     /// Its meters are watched, so a frame is due every second: the page reads the hub again each second.
@@ -153,7 +153,8 @@ impl InstanceView {
         let now = self.hub.now();
         // The daemon not answering, or gone quiet: said over the page, the head faded (Go `app.tsx`, `.head.faded`).
         let b = doze_desk::overview::banner(&st, now);
-        let stale = (!b.ok && !b.text.is_empty()).then_some(b.text);
+        let stale = (!b.ok && !b.text.is_empty())
+            .then(|| (crate::overview::stale_words(&b), b.since.is_some()));
         if stale != self.stale {
             self.stale = stale;
             cx.notify();
@@ -369,11 +370,10 @@ impl Render for InstanceView {
             .on_action(cx.listener(|v, _: &ShowLogs, w, cx| v.set_tab(words::TAB_LOGS, w, cx)))
             .on_action(cx.listener(|v, _: &NextTab, w, cx| v.step_tab(1, w, cx)))
             .on_action(cx.listener(|v, _: &PrevTab, w, cx| v.step_tab(-1, w, cx)))
-            .children(
-                self.stale
-                    .as_deref()
-                    .map(|s| crate::overview::stale_banner(&t, s)),
-            )
+            .children(self.stale.as_ref().map(|(words, hangs)| {
+                let key = hangs.then(|| self.key.clone());
+                crate::overview::stale_banner(&t, words, key)
+            }))
             .child(
                 div()
                     .when(self.stale.is_some(), |d| d.opacity(0.55))

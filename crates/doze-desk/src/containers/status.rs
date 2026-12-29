@@ -88,12 +88,12 @@ fn own(o: Own) -> String {
 fn engine(e: &EngineState, now_ms: u64) -> Option<(&'static str, String)> {
     if let Some(v) = &e.engine {
         let said = machine::pill(v, now_ms);
-        let lost = if e.reach == Reach::Lost {
-            " · not answering"
-        } else {
-            ""
-        };
-        return Some((dot(said.mark.tone), format!("engine {}{lost}", said.text)));
+        let words = format!("engine {}", said.text);
+        return Some(match (e.reach, e.silence(now_ms)) {
+            (_, Some(silent)) => ("y", format!("engine {silent}")),
+            (Reach::Lost, None) => (dot(said.mark.tone), format!("{words} · not answering")),
+            _ => (dot(said.mark.tone), words),
+        });
     }
     match e.reach {
         Reach::NoEngine | Reach::Stopped | Reach::Lost => {
