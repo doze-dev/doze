@@ -45,6 +45,17 @@ impl Given {
         matches!(self, Given::Beside(edits) if !edits.setting(name))
     }
 
+    /// The variables that a saved `.env` or `*.auto.doze.vars` gives another value, where doze.hcl was edited too.
+    pub(super) fn saved(&self, edited: &Edited) -> Vec<String> {
+        let mut all = edited.auto.clone();
+        if let Given::Beside(edits) = self {
+            let dotenv = edited.values.iter().filter(|name| edits.dotenv(name));
+            all.extend(dotenv.cloned());
+        }
+        all.retain(|_| edited.files);
+        all
+    }
+
     /// The variables to name for it: where doze.hcl was edited too (not `same_text`), those that no edit gave another value.
     pub(super) fn variables(&self, edited: Edited) -> Vec<String> {
         match self {
@@ -59,6 +70,26 @@ impl Given {
 }
 
 impl Drift {
+    /// What was edited, where that is doze.hcl and a file of variables: which of the two a block differs by is not known.
+    pub(super) fn both(&self) -> Option<String> {
+        match self.saved.as_slice() {
+            [] => None,
+            [one] => Some(format!("doze.hcl and the variable {one}")),
+            all => Some(format!("doze.hcl and the variables {}", all.join(", "))),
+        }
+    }
+
+    /// The blocks and settings that differ by an edit of those.
+    pub(super) fn both_reason(&self) -> Option<String> {
+        let both = self.both()?;
+        let settings = self.settings.iter().filter(|s| !self.given.alone_sets(s));
+        let blocks = self.changes.iter().filter(|(.., what)| *what == "changed");
+        let blocks = blocks.map(|(name, ..)| name);
+        let blocks = blocks.filter(|name| !self.given.alone(name));
+        let what: Vec<&str> = settings.chain(blocks).map(String::as_str).collect();
+        (!what.is_empty()).then(|| format!("{both} changed ({})", what.join(", ")))
+    }
+
     /// [`Self::not_applied`], for `doze status`: without what differs because a variable has another value here than where the
     /// stack was started. What a saved `*.auto.doze.vars` or `.env` gives is an edit.
     pub(crate) fn edits_not_applied(mut self) -> Option<String> {

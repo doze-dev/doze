@@ -38,6 +38,8 @@ pub(crate) struct Drift {
     variables: Vec<String>,
     /// What of all this differs by the variables alone.
     given: given::Given,
+    /// Those that a saved file of variables gives another value, beside an edit of doze.hcl.
+    saved: Vec<String>,
     /// doze.hcl has the text that the daemon read: what differs is by the variables.
     same_text: bool,
     /// The daemon is another doze's, and its record cannot say what was edited: who started it, in words.
@@ -113,6 +115,7 @@ impl Drift {
             Some(e) => {
                 self.same_text = !e.files;
                 self.dotenv &= self.same_text;
+                self.saved = self.given.saved(&e);
                 self.variables = self.given.variables(e);
                 if said == Some(own) {
                     return self;
@@ -203,8 +206,11 @@ impl Drift {
             }
             said => {
                 all.extend(self.blocks_reason());
-                let edited = self.settings.iter().filter(|s| !self.given.alone_sets(s));
+                let both = self.both_reason();
+                let edited = self.settings.iter();
+                let edited = edited.filter(|s| both.is_none() && !self.given.alone_sets(s));
                 all.extend(edited.map(|s| setting_reason(s)));
+                all.extend(both);
                 all.extend(said.map(|(them, are)| self.by_value(&them, are)));
             }
         }
@@ -292,7 +298,10 @@ impl Drift {
     fn edited(&self) -> (String, &'static str) {
         match self.variables() {
             Some(them) if self.same_text && !self.dotenv => them,
-            _ => (self.file().to_owned(), "is"),
+            _ => match self.both() {
+                Some(both) => (both, "are"),
+                None => (self.file().to_owned(), "is"),
+            },
         }
     }
 
@@ -306,10 +315,9 @@ impl Drift {
 
     /// [`Self::urls`], and what changed them.
     pub(crate) fn urls_reason(&self) -> Option<String> {
-        let by = if self.same_text && !self.dotenv {
-            "with"
-        } else {
-            "in"
+        let by = match self.same_text && !self.dotenv || !self.saved.is_empty() {
+            true => "with",
+            false => "in",
         };
         Some(format!("{} changed {by} {}", self.urls()?, self.edited().0))
     }
@@ -335,7 +343,10 @@ impl Drift {
             _ => "changed in doze.hcl",
         };
         let edited = self.changes.iter();
-        let edited: Vec<_> = edited.filter(|(n, ..)| !self.given.alone(n)).collect();
+        // What a file of variables may have changed is said beside it ([`Self::both_reason`]).
+        let its = |what: &str| self.saved.is_empty() || what != "changed";
+        let edited = edited.filter(|(n, _, what)| its(what) && !self.given.alone(n));
+        let edited: Vec<_> = edited.collect();
         match edited.as_slice() {
             [] => None,
             [(name, _, what)] => Some(format!("{name} {}", word(what))),
