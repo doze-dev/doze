@@ -1,16 +1,22 @@
 //! The terminal in the view's mode, and giving it back as it was however the view ends: left with a key, told to go
 //! by a signal (`SIGTERM`, `SIGHUP`, a `SIGINT` from outside), or by a panic of any of its threads. A program that is
 //! killed outright (`SIGKILL`) cannot give anything back.
+//!
+//! A terminal that goes away ends the program too, signal or not: a window that is closed, a connection that is cut,
+//! a program under `nohup`. Nothing else may be relied on to notice, for crossterm reads a terminal that is gone for
+//! ever, on a whole processor. And whatever holds a thread or a lock then, the program is over within [`LAST`].
 
+use super::keys::{Source as _, Tty};
 use ratatui_crossterm::crossterm::event::{DisableBracketedPaste, EnableBracketedPaste};
 use ratatui_crossterm::crossterm::terminal::{
     Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
 use ratatui_crossterm::crossterm::{cursor, execute};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+use rustix::termios::{QueueSelector, tcdrain, tcflush};
+use signal_hook::consts::{SIGHUP, SIGINT, SIGKILL, SIGTERM};
 use signal_hook::low_level;
-use std::io::{self, Read as _, Write};
+use std::io::{self, Write};
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Once, TryLockError};
@@ -29,6 +35,9 @@ static STANDS: AtomicU8 = AtomicU8::new(FREE);
 static WRITING: Mutex<()> = Mutex::new(());
 /// How long a signal or a panic waits for a write to end. A terminal that takes nothing in must not hold it for ever.
 const PATIENCE: Duration = Duration::from_millis(500);
+
+/// How long an end from outside may take. After it the program is ended with nothing waited for.
+const LAST: Duration = Duration::from_millis(1200);
 
 /// The view's hold on the terminal; dropping it gives the terminal back.
 pub(super) struct Screen(());
@@ -160,16 +169,60 @@ fn watch() -> io::Result<()> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     if !*watched {
-        end_on_signals()?;
+        end_from_outside()?;
         *watched = true;
     }
     Ok(())
 }
 
-/// A thread that sleeps until the first of the signals that end the program, gives the terminal back and lets the
-/// signal end the program, so that whoever started it sees how it ended.
-fn end_on_signals() -> io::Result<()> {
-    let (tell, mut told) = UnixStream::pair()?;
+/// What a sleep until the end of the program was ended by.
+#[derive(Clone, Copy)]
+enum End {
+    /// One of the signals that end a program.
+    Signal,
+    /// The terminal is gone.
+    Gone,
+}
+
+/// Sleeps until a signal wrote to `told` or `terminal` is gone.
+fn until_the_end(told: &UnixStream, terminal: &Tty) -> End {
+    let mut watched = true;
+    loop {
+        let fd = terminal.fd();
+        let mut fds = vec![PollFd::new(told, PollFlags::IN)];
+        if watched {
+            // Asked for by name: macOS says a hang-up only to one who does.
+            fds.push(PollFd::new(&fd, PollFlags::HUP));
+        }
+        match poll(&mut fds, None) {
+            Ok(_) => {}
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(_) => return End::Signal,
+        }
+        let of = |at: usize| fds.get(at).map_or(PollFlags::empty(), PollFd::revents);
+        if !of(0).is_empty() {
+            return End::Signal;
+        }
+        if of(1).intersects(PollFlags::HUP | PollFlags::ERR) {
+            return End::Gone;
+        }
+        // Not a descriptor that can be watched: the signals still are.
+        watched &= of(1).is_empty();
+    }
+}
+
+/// Ends the program as `signal` does, so that whoever started it sees how it ended.
+fn end(signal: i32) -> ! {
+    let _ = low_level::emulate_default_handler(signal);
+    // The signal ends the program; should it not, the program still does.
+    let _ = low_level::raise(SIGKILL);
+    std::process::abort()
+}
+
+/// A thread that sleeps until the program is ended from outside: it gives the terminal back and ends the program.
+fn end_from_outside() -> io::Result<()> {
+    let terminal = Tty::open()?;
+    let (tell, told) = UnixStream::pair()?;
     tell.set_nonblocking(true)?;
     let which = Arc::new(AtomicUsize::new(0));
     for signal in [SIGTERM, SIGHUP, SIGINT] {
@@ -179,14 +232,23 @@ fn end_on_signals() -> io::Result<()> {
         low_level::pipe::register(signal, tell.try_clone()?)?;
     }
     std::thread::spawn(move || {
-        if told.read(&mut [0u8]).is_err() {
-            return;
-        }
-        let signal = i32::try_from(which.load(Ordering::SeqCst)).unwrap_or(SIGTERM);
-        let _held = give_back();
-        let _ = low_level::emulate_default_handler(signal);
-        // The signal ends the program; should it not, the program still does.
-        std::process::exit(128 + signal);
+        let by = until_the_end(&told, &terminal);
+        let signal = match (by, i32::try_from(which.load(Ordering::SeqCst))) {
+            (End::Signal, Ok(signal @ 1..)) => signal,
+            // As the signal that comes with it, when one does.
+            _ => SIGHUP,
+        };
+        let _ = std::thread::Builder::new().spawn(move || {
+            std::thread::sleep(LAST);
+            let _ = tcflush(io::stdout(), QueueSelector::OFlush);
+            end(signal);
+        });
+        // There is nothing to give a terminal back to that is gone.
+        let _held = matches!(by, End::Signal).then(give_back);
+        // What was written is taken in first. macOS does not let a program go before that, however it ends, so that
+        // a terminal which takes nothing in would keep it for good: the thread above drops what is left.
+        let _ = tcdrain(io::stdout());
+        end(signal);
     });
     Ok(())
 }

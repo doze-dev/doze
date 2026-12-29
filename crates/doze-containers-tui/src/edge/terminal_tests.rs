@@ -4,6 +4,7 @@ use super::*;
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{LocalModes, tcgetattr};
 use std::fs::File;
+use std::io::Read as _;
 use std::os::unix::process::ExitStatusExt as _;
 use std::process::{Command, ExitStatus, Stdio};
 
@@ -72,7 +73,7 @@ fn ended(how: &str, signal: Option<rustix::process::Signal>) -> (ExitStatus, Str
         .spawn()
         .unwrap();
     let (mut from, mut wrote) = (File::from(ours), Vec::new());
-    let mut read_until = |mark: &str| {
+    let mut read_until = move |mark: &str| {
         let mut buf = [0u8; 4096];
         while !String::from_utf8_lossy(&wrote).contains(mark) {
             let n = from.read(&mut buf).unwrap();
@@ -85,6 +86,8 @@ fn ended(how: &str, signal: Option<rustix::process::Signal>) -> (ExitStatus, Str
         let pid = rustix::process::Pid::from_child(&child);
         rustix::process::kill_process(pid, signal).unwrap();
     }
+    // Read while it ends, as a terminal does.
+    let reader = std::thread::spawn(move || read_until("DONE"));
     let until = Instant::now() + Duration::from_secs(10);
     let status = loop {
         if let Some(status) = child.try_wait().unwrap() {
@@ -97,7 +100,7 @@ fn ended(how: &str, signal: Option<rustix::process::Signal>) -> (ExitStatus, Str
         std::thread::sleep(Duration::from_millis(10));
     };
     (&tty).write_all(b"DONE").unwrap();
-    let all = read_until("DONE");
+    let all = reader.join().unwrap();
     let again = tcgetattr(&tty).unwrap().local_modes.contains(cooked);
     (status, all, again)
 }

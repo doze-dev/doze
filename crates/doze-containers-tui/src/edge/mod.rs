@@ -14,6 +14,9 @@ mod shelf;
 mod shell;
 mod terminal;
 
+#[cfg(test)]
+mod gone_tests;
+
 use crate::model::Model;
 use crate::msg::{Cmd, Msg};
 use crate::{update, view};

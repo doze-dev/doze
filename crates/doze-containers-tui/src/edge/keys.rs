@@ -130,9 +130,9 @@ fn read(mut source: impl Source, woken: &UnixStream, stop: &AtomicBool, tx: &Sen
             let mut sink = [0u8; 64];
             while matches!((&*woken).read(&mut sink), Ok(n) if n > 0) {}
         }
-        // A terminal that has gone says so for ever: what it held is taken, then the reader ends.
+        // A terminal that has gone is not read once more: crossterm would read its end for ever. `terminal` ends the
+        // program then, also when it goes while crossterm reads.
         if gone {
-            let _ = source.take(tx);
             return;
         }
     }
