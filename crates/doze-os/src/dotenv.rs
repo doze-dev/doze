@@ -237,6 +237,34 @@ mod tests {
         }
     }
 
+    /// What stands after a pasted secret.
+    const TAILS: [&str; 24] = [
+        "",
+        "\"",
+        "'",
+        "`",
+        "\";",
+        "\",",
+        "'),",
+        ",",
+        ";",
+        "\\",
+        "\\n\"",
+        "\\n\" +",
+        "  # the key",
+        "\"}",
+        "\", \"b\": 1}",
+        ":a1",
+        " // prod key",
+        " (totp)",
+        " prod",
+        "-----END PRIVATE KEY-----",
+        "</key>",
+        "*b*",
+        "&b=1",
+        "|two",
+    ];
+
     /// A pasted secret, wherever its lines end and whatever stands around it: no piece of it is said.
     #[test]
     fn no_piece_of_a_pasted_secret_is_said() {
@@ -251,32 +279,6 @@ mod tests {
             "export KEY='\n",
             "  ",
             "\u{feff}",
-        ];
-        const TAILS: [&str; 24] = [
-            "",
-            "\"",
-            "'",
-            "`",
-            "\";",
-            "\",",
-            "'),",
-            ",",
-            ";",
-            "\\",
-            "\\n\"",
-            "\\n\" +",
-            "  # the key",
-            "\"}",
-            "\", \"b\": 1}",
-            ":a1",
-            " // prod key",
-            " (totp)",
-            " prod",
-            "-----END PRIVATE KEY-----",
-            "</key>",
-            "*b*",
-            "&b=1",
-            "|two",
         ];
         const ENDS: [&str; 3] = ["\n", "\r\n", "\\\n"];
         // The same ones each time (xorshift).
