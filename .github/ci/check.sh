@@ -53,8 +53,10 @@ fi
 if [ "$platform_only" != true ]; then
   # The desktop app's look (Graphite, dark and light) is what its own tokens.css gives (apps/doze-app/themes).
   if on CI_THEMES; then step cargo xtask themes --check; fi
-  # No source file grows past the hard size limit (xtask lint-size), and every parser has a fuzz target.
+  # No source file grows past the hard size limit (xtask lint-size), every program is started without doze's open files
+  # (lint-start), and every parser has a fuzz target.
   step cargo xtask lint-size
+  step cargo xtask lint-start
   step cargo xtask fuzz-check
   if on CI_TOOLS; then
     # The machine test's and the route diagnostic's pure parts; the tools themselves run by hand on a real machine.
