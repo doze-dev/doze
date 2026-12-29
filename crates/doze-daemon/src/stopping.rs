@@ -127,9 +127,42 @@ fn put(file: &Path, text: &str) -> io::Result<()> {
 /// The daemon's side: says what it waits for until this is dropped.
 pub(crate) struct Stopping {
     run: PathBuf,
+    says: Arc<Mutex<Says>>,
+    writes: tokio::task::JoinHandle<()>,
+}
+
+#[derive(Default)]
+struct Says {
     /// What it waits for once nothing of the engine is left.
-    last: Arc<Mutex<Option<&'static str>>>,
-    says: tokio::task::JoinHandle<()>,
+    last: Option<&'static str>,
+    /// Nothing is written any more: a task that is told to end may be in the middle of a write.
+    over: bool,
+}
+
+/// `doze.stopping`, written anew when what is in it changes.
+struct Page {
+    engine: Engine,
+    file: PathBuf,
+    who: Option<String>,
+    says: Arc<Mutex<Says>>,
+    before: Option<Vec<String>>,
+}
+
+impl Page {
+    fn write(&mut self) {
+        let mut left = self.engine.left();
+        // Held until it is written, so that whoever says that it is over finds the file and takes it away.
+        let says = crate::lock(&self.says);
+        left.extend(says.last.map(str::to_owned));
+        if let Some(who) = &self.who
+            && !says.over
+            && self.before.as_ref() != Some(&left)
+        {
+            // Only for who waits: a full disk does not keep anything from stopping.
+            let _ = put(&self.file, &format!("{who}\n{}", left.join("\n")));
+            self.before = Some(left);
+        }
+    }
 }
 
 impl Stopping {
@@ -137,35 +170,28 @@ impl Stopping {
     /// that it stops, and what it waits for.
     pub(crate) fn begin(engine: &Engine, run: &RunDir, say: &mut dyn FnMut()) -> Stopping {
         let run = run.path().to_owned();
-        let (e, file) = (engine.clone(), run.join(SAID));
-        let last = Arc::new(Mutex::new(None));
-        let others = last.clone();
-        let (who, mut before) = (who(std::process::id()), None);
-        let mut write = move || {
-            let mut left = e.left();
-            left.extend(crate::lock(&others).map(str::to_owned));
-            if let Some(who) = &who
-                && before.as_ref() != Some(&left)
-            {
-                // Only for who waits: a full disk does not keep anything from stopping.
-                let _ = put(&file, &format!("{who}\n{}", left.join("\n")));
-                before = Some(left);
-            }
+        let says = Arc::new(Mutex::new(Says::default()));
+        let mut page = Page {
+            engine: engine.clone(),
+            file: run.join(SAID),
+            who: who(std::process::id()),
+            says: says.clone(),
+            before: None,
         };
-        write();
+        page.write();
         say();
-        let says = doze_os::task::spawn(async move {
+        let writes = doze_os::task::spawn(async move {
             loop {
                 tokio::time::sleep(LOOK).await;
-                write();
+                page.write();
             }
         });
-        Stopping { run, last, says }
+        Stopping { run, says, writes }
     }
 
     /// From now on it waits for `what`, too.
     pub(crate) fn waits_for(&self, what: &'static str) {
-        *crate::lock(&self.last) = Some(what);
+        crate::lock(&self.says).last = Some(what);
     }
 
     /// Comes back once somebody has said `doze down --now` of this daemon.
@@ -183,7 +209,8 @@ impl Stopping {
 
 impl Drop for Stopping {
     fn drop(&mut self) {
-        self.says.abort();
+        self.writes.abort();
+        crate::lock(&self.says).over = true;
         for file in [SAID, NOW, ASKED] {
             let _ = std::fs::remove_file(self.run.join(file));
         }
@@ -208,7 +235,16 @@ mod tests {
         let mut found = None;
         let stopping = Stopping::begin(&engine, &run, &mut || found = waits_for(&dir, me));
         assert_eq!(found, Some(Vec::new()));
+        // The task writes once more as it is told to end.
+        let mut late = Page {
+            engine: engine.clone(),
+            file: run.path().join(SAID),
+            who: who(me),
+            says: stopping.says.clone(),
+            before: None,
+        };
         drop(stopping);
+        late.write();
         assert!(!is_asked(&dir, me));
         std::fs::remove_dir_all(&dir).unwrap();
     }
