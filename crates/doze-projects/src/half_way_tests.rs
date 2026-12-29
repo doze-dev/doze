@@ -294,6 +294,49 @@ fn nothing_moves_while_a_folder_is_in_use() {
     }
 }
 
+/// Another command waits for the lock, and makes the folder anew each time that it is gone: before the data gets there.
+struct Beside {
+    times: Cell<usize>,
+    here: PathBuf,
+}
+
+impl Disk for Beside {
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        if to == self.here && self.times.get() > 0 {
+            self.times.set(self.times.get() - 1);
+            std::fs::create_dir_all(to.join("run")).unwrap();
+            std::fs::write(to.join("run/doze.ctl.lock"), "").unwrap();
+        }
+        REAL.rename(from, to)
+    }
+    fn write(&self, file: &Path, text: &[u8]) -> io::Result<()> {
+        REAL.write(file, text)
+    }
+    fn remove(&self, file: &Path) -> io::Result<()> {
+        REAL.remove(file)
+    }
+    fn record(&self, dir: &Path, change: &dyn Fn(&mut Project)) -> Result<(), crate::Error> {
+        REAL.record(dir, change)
+    }
+    fn line(&self, file: &Path, wrote: &Wrote, line: Line) -> Result<(), String> {
+        REAL.line(file, wrote, line)
+    }
+}
+
+#[test]
+fn a_folder_that_a_waiting_command_makes_meanwhile_makes_room() {
+    for own in [false, true] {
+        let w = World::new(own);
+        let beside = Beside {
+            times: Cell::new(2),
+            here: w.dir("new-2"),
+        };
+        w.run(Kind::Take, &beside).unwrap();
+        assert_eq!(beside.times.get(), 0);
+        w.is_done(Kind::Take, own);
+    }
+}
+
 /// The app looks who runs a stack: for that instant it has the lock too, and is not taken for a daemon.
 #[test]
 fn a_look_at_the_lock_is_waited_for() {
