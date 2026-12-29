@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doze-display = { path = "../doze-display" }
 doze-order = { path = "../doze-order" }
 # Every word, mark and figure drawn comes from here; this crate adds none.
 doze-containers-view = { path = "../doze-containers-view" }

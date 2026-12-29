@@ -82,6 +82,15 @@ pub enum Ask {
         /// Its id.
         id: String,
     },
+    /// Do to a container what a row of the search said, when the row alone did not make sure of it?
+    Sure {
+        /// The container's id.
+        id: String,
+        /// The key that does it.
+        key: Key,
+        /// The row's words: `Stop shop-web-1`.
+        title: String,
+    },
     /// Remove these exited containers (their ids, as they were when asked)? A yes is enough.
     ClearExited {
         /// Their ids.
@@ -226,6 +235,7 @@ pub(crate) fn on_ask(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         m.ask,
         Some(
             Ask::Container { .. }
+                | Ask::Sure { .. }
                 | Ask::ClearExited { .. }
                 | Ask::SleepEngine
                 | Ask::StopAll { .. }
@@ -242,6 +252,7 @@ pub(crate) fn on_ask(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         Ask::Image { .. }
         | Ask::Clean
         | Ask::Container { .. }
+        | Ask::Sure { .. }
         | Ask::ClearExited { .. }
         | Ask::SleepEngine
         | Ask::StopAll { .. } => None,

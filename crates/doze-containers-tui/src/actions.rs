@@ -172,6 +172,11 @@ pub(crate) fn on_ask(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
                 cmds.push(Cmd::Remove { id, volumes: true });
             }
         }
+        // It is done to the container the question named, wherever the selection has gone since.
+        (Ask::Sure { id, key, .. }, Key::Char('y' | 'Y')) => {
+            m.selected = Some(id);
+            on_key(m, key, cmds);
+        }
         (Ask::ClearExited { ids }, Key::Char('y' | 'Y')) => {
             cmds.extend(ids.into_iter().map(|id| Cmd::Remove { id, volumes: false }));
         }
@@ -191,6 +196,7 @@ pub(crate) fn question(
             let c = m.containers.iter().find(|c| c.id == *id)?;
             Some(actions::remove_question(c, &m.volumes))
         }
+        Ask::Sure { title, .. } => Some(doze_containers_view::top::search::sure(title)),
         Ask::ClearExited { ids } => {
             let names: Vec<String> = ids
                 .iter()

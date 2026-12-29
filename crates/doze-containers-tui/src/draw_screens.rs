@@ -58,6 +58,7 @@ pub(crate) fn foot(m: &Model, keys: &[Key], pen: &mut Pen<'_>) {
     let asked = match &m.ask {
         Some(
             Ask::Container { .. }
+            | Ask::Sure { .. }
             | Ask::ClearExited { .. }
             | Ask::SleepEngine
             | Ask::StopAll { .. },
@@ -88,7 +89,8 @@ pub(crate) fn foot(m: &Model, keys: &[Key], pen: &mut Pen<'_>) {
     };
     // A question is read whole and what is typed into it stays in sight: it wraps, upwards from the last row.
     let width = usize::from(pen.area.width);
-    let rows: Vec<Line> = asked.iter().flat_map(|l| l.wrap(width)).collect();
+    // A name longer than a row goes on under itself: it says what is about to be done to whom.
+    let rows: Vec<Line> = asked.iter().flat_map(|l| whole(l, width)).collect();
     let above = u16::try_from(rows.len()).unwrap_or(u16::MAX);
     let first = pen.area.height.saturating_sub(above);
     for (y, row) in (first..).zip(&rows) {

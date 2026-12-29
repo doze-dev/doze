@@ -5,17 +5,18 @@
 
 use crate::model::Model;
 use crate::msg::{Cmd, Key};
-use crate::screens::{self};
+use crate::screens::{self, Ask};
 use crate::update::PAGE;
 use doze_containers_client::control::{ContainerPhase, VmPhase};
 use doze_containers_view::Container;
 use doze_containers_view::machine;
 use doze_containers_view::stack::{StackVerb, route};
 use doze_containers_view::top::details::Pane;
-use doze_containers_view::top::search::{Kind, rank};
+use doze_containers_view::top::search::{Kind, is_named, rank};
 use doze_containers_view::top::shelf_view::View;
 use doze_containers_view::top::{self, actions};
 use doze_containers_view::{container, shelf};
+use doze_display::natural_cmp;
 use doze_order::Order;
 
 /// What has been typed, and the row the keys act on.
@@ -25,6 +26,8 @@ pub struct Palette {
     pub row: usize,
     /// The highlighted row, by its kind and its words: it stays highlighted when the list changes under it.
     pub(crate) picked: Option<(Kind, String)>,
+    /// The person moved to the highlighted row: it is not just the first one found.
+    pub(crate) moved: bool,
 }
 
 impl Palette {
@@ -76,6 +79,14 @@ pub(crate) struct Item {
 }
 
 impl Item {
+    /// Whether it stops, removes or restarts a container: the one it is done to.
+    fn ends(&self) -> Option<&str> {
+        match &self.does {
+            Does::On(id, Key::Char('x' | 'R') | Key::Backspace) => Some(id),
+            _ => None,
+        }
+    }
+
     /// What tells it from every other row: two kinds may hold the same name.
     fn key(&self) -> (Kind, String) {
         (self.kind, self.title.clone())
@@ -222,19 +233,23 @@ fn screens_of(out: &mut Vec<Item>) {
     }
 }
 
-/// Every container, image and volume the engine keeps, each by its name with how it stands or what it holds.
-/// The containers with the live ones first: awake, then asleep, then the rest, each in the engine's order. Among
+/// The containers with the live ones first: awake, then asleep, then the rest, each by name as people count. Among
 /// equal matches the one a person can use now is the likelier meaning.
 fn live_first(m: &Model) -> Vec<&Container> {
-    let mut all: Vec<&Container> = m.containers.iter().collect();
-    all.order_by_key(|c| match c.phase {
+    let rests = |c: &Container| match c.phase {
         ContainerPhase::Running | ContainerPhase::Waking | ContainerPhase::Dozing => 0,
         ContainerPhase::Asleep => 1,
         _ => 2,
+    };
+    let mut all: Vec<&Container> = m.containers.iter().collect();
+    all.order_by(|a, b| {
+        let first = rests(a).cmp(&rests(b));
+        first.then_with(|| natural_cmp(&a.name, &b.name))
     });
     all
 }
 
+/// Every container, image and volume the engine keeps, each by its name with how it stands or what it holds.
 fn things(m: &Model, out: &mut Vec<Item>) {
     for c in live_first(m) {
         let state = container::state(c);
@@ -294,16 +309,18 @@ fn everywhere(m: &Model, out: &mut Vec<Item>) {
 
 /// What the box offers. Before anything is typed: what can be done to the selected container, then to the engine,
 /// then the screens. Once something is: every container, image, volume and screen whose name holds every typed
-/// word, the best match first in its group, then the actions called so, in the order they are offered in.
+/// word, the best match first in its group and the group of a name typed whole before the others; then the actions
+/// called so, in the order they are offered in, those on a container named whole before the rest.
 pub(crate) fn items(m: &Model, typed: &str) -> Vec<Item> {
     let asked = !typed.trim().is_empty();
-    let mut actions = Vec::new();
+    let (mut actions, mut on_named) = (Vec::new(), Vec::new());
     if m.link == crate::model::Link::Up {
         let others = live_first(m)
             .into_iter()
             .filter(|c| asked && Some(&c.id) != m.selected.as_ref());
         for c in m.selected().into_iter().chain(others) {
-            of_container(m, c, &mut actions);
+            let named = is_named(&c.name, typed);
+            of_container(m, c, if named { &mut on_named } else { &mut actions });
         }
     }
     everywhere(m, &mut actions);
@@ -316,19 +333,38 @@ pub(crate) fn items(m: &Model, typed: &str) -> Vec<Item> {
     let mut found = Vec::new();
     things(m, &mut found);
     found.extend(screens);
-    let mut ranked: Vec<(Kind, u8, Item)> = found
+    let mut ranked: Vec<(u8, Item)> = found
         .into_iter()
-        .filter_map(|i| rank(&i.title, typed).map(|r| (i.kind, r, i)))
+        .filter_map(|i| rank(&i.title, typed).map(|r| (r, i)))
         .collect();
-    // Stable: equal matches of a kind keep the order the engine lists them in.
-    ranked.order_by_key(|(kind, rank, _)| (*kind, *rank));
-    let mut all: Vec<Item> = ranked.into_iter().map(|(_, _, i)| i).collect();
-    all.extend(
-        actions
-            .into_iter()
-            .filter(|i| rank(&i.title, typed).is_some()),
-    );
+    let exact: Vec<Kind> = ranked
+        .iter()
+        .filter(|(_, i)| is_named(&i.title, typed))
+        .map(|(_, i)| i.kind)
+        .collect();
+    // Stable: equal matches of a kind keep the order they were put in.
+    ranked.order_by_key(|(rank, i)| {
+        let named = is_named(&i.title, typed);
+        (!exact.contains(&i.kind), i.kind, !named, *rank)
+    });
+    let mut all: Vec<Item> = ranked.into_iter().map(|(_, i)| i).collect();
+    let acts = on_named.into_iter().chain(actions);
+    all.extend(acts.filter(|i| rank(&i.title, typed).is_some()));
     all
+}
+
+/// Whether Enter on `chosen` asks first: it ends something, and the person may not know what. Its row did not show
+/// all of its words, or it is only the first of several containers that what was typed fits.
+fn asks(m: &Model, open: &Palette, found: &[Item], chosen: &Item) -> bool {
+    let Some(id) = chosen.ends() else {
+        return false;
+    };
+    if !crate::draw_palette::shows_whole(m.size, found, &chosen.title) {
+        return true;
+    }
+    let name = m.containers.iter().find(|c| c.id == id).map(|c| &c.name);
+    let named = open.moved || name.is_some_and(|name| is_named(name, &open.typed));
+    !named && found.iter().any(|i| i.ends().is_some_and(|on| on != id))
 }
 
 /// A key while the box is open.
@@ -350,8 +386,9 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
             if gone {
                 open.picked = None;
                 m.palette = Some(open);
-            } else if let Some(chosen) = found.into_iter().nth(at) {
-                run(m, chosen.does, cmds);
+            } else if let Some(chosen) = found.get(at) {
+                let asks = asks(m, &open, &found, chosen);
+                run(m, chosen.does.clone(), asks.then_some(&chosen.title), cmds);
             } else {
                 // Nothing is found: the box stays for what is typed next.
                 m.palette = Some(open);
@@ -372,13 +409,19 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         }
         _ => at,
     };
+    open.moved = match key {
+        Key::Down | Key::Up | Key::PageDown | Key::PageUp => true,
+        Key::Char(_) | Key::Backspace => false,
+        _ => open.moved,
+    };
     let found = items(m, &open.typed);
     open.row = row.min(found.len().saturating_sub(1));
     open.picked = found.into_iter().nth(open.row).map(|i| i.key());
     m.palette = Some(open);
 }
 
-fn run(m: &mut Model, does: Does, cmds: &mut Vec<Cmd>) {
+/// Does what a row says; with `sure`, the row's words, an act on a container is asked about first.
+fn run(m: &mut Model, does: Does, sure: Option<&String>, cmds: &mut Vec<Cmd>) {
     let find = |id: &str| m.containers.iter().find(|c| c.id == id);
     match does {
         Does::Start(id) => {
@@ -444,8 +487,16 @@ fn run(m: &mut Model, does: Does, cmds: &mut Vec<Cmd>) {
             if !m.shown().contains(&id) {
                 m.filter = crate::model::Filter::default();
             }
-            m.selected = Some(id);
-            crate::update::on_key(m, key, cmds);
+            m.selected = Some(id.clone());
+            match sure {
+                // Its key asks a question of its own, which names it.
+                Some(_) if key == Key::Backspace => crate::update::on_key(m, key, cmds),
+                Some(title) => {
+                    let title = title.clone();
+                    m.ask = Some(Ask::Sure { id, key, title });
+                }
+                None => crate::update::on_key(m, key, cmds),
+            }
         }
         // Leaving is leaving, whatever `q` would do from here.
         Does::Press(Key::Char('q')) => m.quit = true,

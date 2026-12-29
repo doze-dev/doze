@@ -403,8 +403,8 @@ fn the_search_box_finds_a_group_by_its_name() {
  │ ● shop-api-1         │ Stacks                                                               │                      │
  │   acme/api:1 · api.sh│   shop                                        compose · 2 of 3 awake │                      │
  │                      │ Containers                                                           │                      │
- │ · shop-db-1          │   shop-web-1                                                   awake │                      │
- │   postgres:17 · db.sh│   shop-api-1                                                   awake │                      │
+ │ · shop-db-1          │   shop-api-1                                                   awake │                      │
+ │   postgres:17 · db.sh│   shop-web-1                                                   awake │                      │
  │                      │   shop-db-1                                                   asleep │ze                    │
  │ ● shop-web-1         │ Actions                                                              │this Mac's port →     │
  │   node:22-alpine · we│   Connect to shop-web-1                              its address · ⏎ │                      │
