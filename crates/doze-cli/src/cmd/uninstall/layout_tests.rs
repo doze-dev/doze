@@ -57,7 +57,7 @@ const INDEX: &str = "schema: 1\nmodule: kafka\nnamespace: doze\n";
 const SHA: &str = "sha256:9780ab30701678e69780ab30701678e69780ab30701678e69780ab30701678e6\n";
 
 /// What doze writes, as it writes it.
-const DOZE: [(&str, &str); 51] = [
+const DOZE: [(&str, &str); 52] = [
     ("locks/backup.lock", ""),
     (
         "names.json",
@@ -96,6 +96,7 @@ const DOZE: [(&str, &str); 51] = [
         r#"{"checked_at": 1, "attempted_at": 1, "latest": null, "shown_at": 0}"#,
     ),
     ("update.json.tmp4711", "{"),
+    ("settings.json", r#"{"after_restart": false}"#),
     ("bin/doze", "\u{7f}ELF program"),
     ("bin/dzc", ""),
     ("reports/doze-bug-1795311937.md", "# doze bug report\n"),
