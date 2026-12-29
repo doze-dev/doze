@@ -14,6 +14,7 @@
 
 pub mod address;
 mod admin;
+pub mod after_stop;
 mod blocks;
 mod ca_env;
 pub mod catalog;
@@ -41,6 +42,7 @@ pub mod moved_ports;
 pub mod names;
 pub mod not_loaded;
 pub mod not_ours;
+mod not_stopped;
 pub mod notices;
 mod outbox;
 mod own_url;

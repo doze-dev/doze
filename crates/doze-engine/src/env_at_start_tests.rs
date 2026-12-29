@@ -83,7 +83,7 @@ async fn what_is_neither_a_file_nor_a_pipe_is_refused_and_no_line_is_said() {
     std::thread::spawn(move || std::fs::write(to, b"SECRET=\xff\xfe\n"));
     let why = read(&s.e, "web", &at).await.unwrap_err();
     assert!(
-        why.contains("is not text") && !why.contains("SECRET"),
+        why.contains("is not UTF-8 text") && !why.contains("SECRET"),
         "{why}"
     );
 }

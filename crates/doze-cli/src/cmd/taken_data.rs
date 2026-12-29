@@ -529,8 +529,13 @@ fn later_notes(cfg: &Config, stack: &str, of: &Path) -> Result<(), String> {
     }
 }
 
-/// Where doze.hcl is.
+/// Where doze.hcl is, also when the folder was named.
 pub(crate) fn config_of(ctx: &Ctx<'_>, cfg: &Config) -> PathBuf {
+    doze_projects::file_of(&told(ctx, cfg))
+}
+
+/// The doze.hcl or the folder that the command was told.
+fn told(ctx: &Ctx<'_>, cfg: &Config) -> PathBuf {
     doze_config::paths::clean(&ctx.cwd.join(&cfg.path))
 }
 
@@ -540,11 +545,10 @@ pub(crate) fn note(
     cfg: &Config,
     change: impl FnOnce(&mut Project),
 ) -> Result<(), Diagnostic> {
-    let config = config_of(ctx, cfg);
+    let told = told(ctx, cfg);
     doze_projects::update(here(cfg), |p| {
-        p.config = config.to_string_lossy().into_owned();
+        p.is_at(&told);
         p.name = cfg.stack();
-        moved::note_folder(p, &config);
         change(p);
     })
     .map_err(unwritten)

@@ -28,9 +28,19 @@ impl Engine {
 
     /// `name`'s start is at `said` now, which may hold what its block keeps secret.
     pub(crate) fn at<'a>(&'a self, name: &'a str, said: String) -> AtIt<'a> {
+        self.at_since(name, said, SystemTime::now())
+    }
+
+    /// [`Self::at`], for something that began at `since` and is said only now.
+    pub(crate) fn at_since<'a>(
+        &'a self,
+        name: &'a str,
+        said: String,
+        since: SystemTime,
+    ) -> AtIt<'a> {
         let doing = Doing {
             said: self.shown(name).text(said),
-            since: SystemTime::now(),
+            since,
         };
         self.is_at(name, Some(doing));
         AtIt { e: self, name }

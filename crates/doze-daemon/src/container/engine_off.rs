@@ -35,6 +35,11 @@ pub fn connect_within(_socket: &Path, _limit: std::time::Duration) -> Result<Cli
     Err(NOT_HERE.into())
 }
 
+/// Nothing was asked.
+pub(crate) fn not_in_time(_socket: &Path, _within: std::time::Duration) -> String {
+    NOT_HERE.into()
+}
+
 /// Nothing runs that could be silent.
 pub(super) fn silent(_socket: &Path, _limit: std::time::Duration) -> Option<String> {
     None
@@ -93,14 +98,9 @@ pub(super) fn needs_image(_socket: &Path, _want: &Want, _any: &AnyDoes) -> Resul
     Err(NOT_HERE.into())
 }
 
-/// Nobody waits for one.
-pub(super) fn just_said_nothing(_socket: &Path) -> Option<String> {
-    None
-}
-
 /// Not known: no engine answers here.
-pub(super) fn is_gone(_socket: &Path, _id: &str) -> bool {
-    false
+pub(super) fn is_gone(_socket: &Path, _id: &str) -> Result<bool, String> {
+    Ok(false)
 }
 
 /// No container, so no data.
@@ -148,6 +148,20 @@ pub fn volume_id(_socket: &Path, _name: &str) -> Option<String> {
 /// Not known: no engine answers here.
 pub fn usage(_socket: &Path) -> Option<BTreeMap<String, Sampled>> {
     None
+}
+
+/// The same.
+pub(crate) fn is_up(_v: &doze_containers_proto::control::ContainerView) -> bool {
+    false
+}
+
+/// The same.
+pub(super) fn stop_if(
+    _socket: &Path,
+    _name: &str,
+    _is_its: impl Fn(&doze_containers_proto::control::ContainerView) -> bool,
+) -> Result<(), String> {
+    Ok(())
 }
 
 /// Nothing to stop: no container runs here.

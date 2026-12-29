@@ -87,7 +87,9 @@ fn in_container(
     mounts: &[Mount],
 ) {
     let at = |p: &str| host.abs(Path::new(p));
-    if !env_file.is_empty() && !at(env_file).is_file() {
+    let there = std::fs::metadata(at(env_file));
+    let is_file = there.is_ok_and(|m| m.is_file() || doze_os::dotenv::is_null(&m));
+    if !env_file.is_empty() && !is_file {
         let hint = match at(env_file).exists() {
             true => NO_FILE,
             false => MADE_BY_SETUP,

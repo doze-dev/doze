@@ -110,7 +110,10 @@ fn a_container_whose_env_file_is_a_pipe_is_refused_and_the_pipe_left_alone() {
     let why = crate::container::reset_tests::planner(&s.0, src)
         .blocked()
         .unwrap();
-    assert!(why.contains("env.pipe is not a regular file"), "{why}");
+    assert!(
+        why.contains("env.pipe cannot be read: it is not a regular file"),
+        "{why}"
+    );
     std::fs::remove_file(&at).unwrap();
     std::fs::write(&at, "A=1\n").unwrap();
     let p = crate::container::reset_tests::planner(&s.0, src);

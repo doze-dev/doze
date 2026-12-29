@@ -15,7 +15,9 @@ pub enum Error {
     #[error("the connection to the daemon failed: {0}")]
     Io(#[from] io::Error),
     /// The daemon did not answer the hello.
-    #[error("doze runs but does not answer ({0}); `doze down --now` ends it")]
+    #[error(
+        "doze runs but does not answer ({0}): try again in a moment; if it stays so, `doze down --now` ends it and what it runs: each has 2 s to save, and unsaved data may be lost"
+    )]
     NoHello(String),
     /// The daemon refused the connection and said why (a protocol mismatch, in its words).
     #[error("{0}")]

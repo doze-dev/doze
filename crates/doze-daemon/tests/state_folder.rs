@@ -437,3 +437,39 @@ fn who_waits_for_the_lock_makes_no_folder_in_place_of_one_that_is_moved() {
     assert!(waits.join().unwrap().unwrap().is_some());
     assert!(dir.join("run").exists());
 }
+
+/// The words of another project's lock in this one's file do not get that project's daemon killed; its own do, wherever the
+/// data folder is.
+#[test]
+fn only_the_daemon_of_this_project_is_killed() {
+    let mut w = World::new();
+    let project = |w: &World, name: &str| {
+        let at = w.tmp.path().join(name);
+        std::fs::create_dir_all(&at).unwrap();
+        std::fs::canonicalize(at).unwrap()
+    };
+    let (ours, other) = (project(&w, "ours"), project(&w, "other"));
+    let (dir, own_place) = (w.folder_of(&ours), w.folder("elsewhere"));
+    for (dir, serves, dies) in [
+        (&dir, &other, false),
+        (&dir, &ours, true),
+        (&own_place, &ours, true),
+    ] {
+        let pid = w.leader();
+        let words = format!("{pid} {}\nserves {}\n", mark(pid), serves.display());
+        let lock = held(dir, &words);
+        let killed = doze_daemon::state_folder::kill(dir, pid);
+        let mut child = w.children.pop().unwrap();
+        if dies {
+            assert_eq!(killed, Ok(()));
+            assert!(!child.wait().unwrap().success());
+        } else {
+            let why = killed.unwrap_err();
+            assert!(why.contains("another project"), "{why}");
+            assert!(child.try_wait().unwrap().is_none(), "it was killed");
+            child.kill().unwrap();
+            child.wait().unwrap();
+        }
+        drop(lock);
+    }
+}

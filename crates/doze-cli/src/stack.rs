@@ -127,15 +127,16 @@ impl Stack {
             None => (String::new(), false),
         };
         let what = format!("doze runs{who} but does not answer: {why}");
-        let d = Diagnostic::new(ids::DAEMON_UNREADABLE, what)
-            .fix("doze down --now ends it, and stops what it runs");
-        match pid.filter(|_| stopped) {
-            Some(p) => d.note(format!(
-                "it is suspended; kill -CONT {} lets it go on",
+        let first = match pid.filter(|_| stopped) {
+            Some(p) => format!(
+                "it is suspended: kill -CONT {} lets it go on. Or else",
                 p.pid
-            )),
-            None => d,
-        }
+            ),
+            None => "try again in a moment; if it stays so,".to_owned(),
+        };
+        Diagnostic::new(ids::DAEMON_UNREADABLE, what).fix(format!(
+            "{first} doze down --now ends it and what it runs: each has 2 s to save, and unsaved data may be lost"
+        ))
     }
 
     /// A connection for reading (status, logs).

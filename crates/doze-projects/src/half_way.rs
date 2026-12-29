@@ -529,9 +529,8 @@ impl Plan {
         let unwritten =
             |e: crate::Error| format!("could not write down which data the stack starts with: {e}");
         let here = |name: &str, p: &mut Project| {
-            p.config = self.config.to_string_lossy().into_owned();
+            p.is_at(&self.config);
             name.clone_into(&mut p.name);
-            moved::note_folder(p, &self.config);
         };
         let (dir, taken) = (&self.here, &self.taken);
         match self.kind {

@@ -57,7 +57,9 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, notices: &mut Noti
             let cfg = crate::config::shape_of(ctx, mode, &stack.project)?;
             let mut r = Report::declared(declared::views(&cfg), ctx.now);
             shared::fold(&ctx.home, &mut r.views, false);
-            r.nobody_runs(&stopped::left(&stack, &cfg));
+            let left = stopped::left(&stack, &cfg);
+            r.nobody_runs(&left);
+            left.unknown.into_iter().for_each(|why| notices.add(why));
             r.strangers(ctx.host, &cfg.stack());
             r.module_ports = declared::module_ports(&cfg);
             r.written = declared::written(&cfg);
