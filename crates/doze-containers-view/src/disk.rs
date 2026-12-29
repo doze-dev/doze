@@ -10,6 +10,8 @@ use doze_order::Order;
 
 /// The word typed before volumes are removed.
 pub const VOLUMES_WORD: &str = "volumes";
+/// The answer when the word typed was not it, and the last line of a dry run.
+pub const NOTHING_REMOVED: &str = "nothing removed";
 /// The question before images go (a yes is enough).
 pub const YES_QUESTION: &str = "Remove them?";
 /// How many items a preview names before it says how many more there are.
@@ -220,7 +222,7 @@ impl Plan<'_> {
         out.push(Line::of(if self.nothing() {
             "nothing to remove"
         } else {
-            "nothing removed"
+            NOTHING_REMOVED
         }));
         out
     }

@@ -62,7 +62,7 @@ pub fn container(c: &Container, here: Here) -> Value {
     }))
 }
 
-/// `c` as `inspect` prints it: its [`container`] document with `request`, what was asked for when it was made, without
+/// `c` as `inspect` prints it: its [`container()`] document with `request`, what was asked for when it was made, without
 /// what was not set.
 #[must_use]
 pub fn inspected(c: &Container, here: Here) -> Value {

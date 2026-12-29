@@ -191,7 +191,7 @@ pub fn groups(
     let mut out: Vec<Group> = container::groups(&shown)
         .into_iter()
         .map(|(kind, mut members)| {
-            members.order_by(|a, b| a.name.cmp(&b.name));
+            members.order_by(|a, b| doze_display::natural_cmp(&a.name, &b.name));
             let title = group_title(&kind);
             let sub = match &kind {
                 GroupKind::OnTheirOwn => String::new(),

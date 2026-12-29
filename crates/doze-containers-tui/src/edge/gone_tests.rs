@@ -9,7 +9,7 @@ use rustix::process::{Signal, kill_process, setsid};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use std::fs::File;
 use std::io::{Read as _, Write as _};
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::Instant;
 
 /// What tells the child below what to be at; without it, it does nothing.
@@ -92,12 +92,8 @@ fn read_some(mut ours: &File) {
     }
 }
 
-fn ended(at: &str, own: bool, how: How) -> ExitStatus {
-    // One at a time: a child of another test would hold this one's terminal open.
-    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _one = ONE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+/// The view, `at` something, on a new terminal; and our end of that terminal, which is the only one.
+fn started(at: &str, own: bool, log: &std::path::Path) -> (Child, File) {
     let ours = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
     rustix::io::fcntl_setfd(&ours, rustix::io::FdFlags::CLOEXEC).unwrap();
     grantpt(&ours).unwrap();
@@ -110,11 +106,6 @@ fn ended(at: &str, own: bool, how: How) -> ExitStatus {
             .open(name.to_str().unwrap());
         Stdio::from(tty.unwrap())
     };
-    let log = std::env::temp_dir().join(format!(
-        "doze-gone-{}-{at}-{own}-{how:?}",
-        std::process::id()
-    ));
-    std::fs::write(&log, "").unwrap();
     let mut command = Command::new(std::env::current_exe().unwrap());
     command
         .args([
@@ -123,17 +114,53 @@ fn ended(at: &str, own: bool, how: How) -> ExitStatus {
             "--nocapture",
         ])
         .env(AT, at)
-        .env(LOG, &log)
+        .env(LOG, log)
         .stdin(open())
         .stdout(open())
         .stderr(Stdio::null());
     if own {
         command.env(OWN, "1");
     }
-    let mut child = command.spawn().unwrap();
     // Our copies of its end go with the command: the terminal is gone when `ours` is.
-    drop(command);
-    let mut ours = File::from(ours);
+    (command.spawn().unwrap(), File::from(ours))
+}
+
+/// How `child` ended, which it has [`OVER`] for; `read` is what it writes to, where that is read.
+fn over(child: &mut Child, read: Option<&File>, what: &str) -> ExitStatus {
+    let from = Instant::now();
+    loop {
+        if let Some(ours) = read {
+            read_some(ours);
+        }
+        if let Some(status) = child.try_wait().unwrap() {
+            return status;
+        }
+        if from.elapsed() > OVER {
+            let id = child.id().to_string();
+            let ps = Command::new("ps")
+                .args(["-o", "stat,time,wchan", "-p", &id])
+                .output();
+            let ps = String::from_utf8_lossy(&ps.unwrap().stdout).into_owned();
+            let _ = child.kill();
+            panic!("{what}: still there after {OVER:?}: {ps}");
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn ended(at: &str, own: bool, how: How) -> ExitStatus {
+    // One at a time: a child of another test would hold this one's terminal open.
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let what = format!("{at}, own {own}, {how:?}");
+    let log = std::env::temp_dir().join(format!(
+        "doze-gone-{}-{at}-{own}-{how:?}",
+        std::process::id()
+    ));
+    std::fs::write(&log, "").unwrap();
+    let (mut child, mut ours) = started(at, own, &log);
     let ready = match at {
         "shell" | "stuck" => "READY",
         _ => "\x1b[?1049h",
@@ -158,9 +185,8 @@ fn ended(at: &str, own: bool, how: How) -> ExitStatus {
     }
     assert!(
         child.try_wait().unwrap().is_none(),
-        "{at} {how:?}: it ended by itself"
+        "{what}: it ended by itself"
     );
-    let from = Instant::now();
     let pid = rustix::process::Pid::from_child(&child);
     let kept = match how {
         How::Closed | How::ClosedFull => {
@@ -172,24 +198,7 @@ fn ended(at: &str, own: bool, how: How) -> ExitStatus {
             Some(ours)
         }
     };
-    let status = loop {
-        if let Some(ours) = kept.as_ref().filter(|_| !full) {
-            read_some(ours);
-        }
-        if let Some(status) = child.try_wait().unwrap() {
-            break status;
-        }
-        if from.elapsed() > OVER {
-            let id = child.id().to_string();
-            let ps = Command::new("ps")
-                .args(["-o", "stat,time,wchan", "-p", &id])
-                .output();
-            let ps = String::from_utf8_lossy(&ps.unwrap().stdout).into_owned();
-            let _ = child.kill();
-            panic!("{at}, own {own}, {how:?}: still there after {OVER:?}: {ps}");
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    };
+    let status = over(&mut child, kept.as_ref().filter(|_| !full), &what);
     drop(kept);
     let _ = std::fs::remove_file(log);
     status

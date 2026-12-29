@@ -17,7 +17,7 @@ pub(crate) const ENGINE: &str = "";
 pub struct Logs {
     /// The container's id.
     pub id: String,
-    /// The lines kept, oldest first (at most [`words::KEPT`], and [`HELD`] more while it is paused).
+    /// The lines kept, oldest first (at most [`words::KEPT`], and `HELD` more while it is paused).
     pub lines: VecDeque<String>,
     /// New lines are followed: the end stays in sight.
     pub following: bool,
@@ -483,6 +483,11 @@ impl Feed {
                 out.push(words::clean(&String::from_utf8_lossy(&self.line)));
                 self.line.clear();
             } else if self.line.len() < LINE_MAX {
+                // A progress line is written over itself for as long as it takes: only its last is kept.
+                if b == b'\r' && self.line.len() > LINE_MAX / 2 {
+                    let now = words::clean(&String::from_utf8_lossy(&self.line));
+                    self.line = now.into_bytes();
+                }
                 self.line.push(b);
             }
         }

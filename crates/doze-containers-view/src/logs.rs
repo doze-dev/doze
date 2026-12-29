@@ -198,9 +198,12 @@ pub fn stamped(raw: &str, offset_secs: Option<i32>) -> (Option<String>, &str) {
 
 /// A line of a container's output as it can be drawn: escape sequences (colours, cursor moves) and control
 /// characters are taken out, a tab is four spaces. What a program wrote for its own terminal must not move this
-/// one's cursor.
+/// one's cursor. A line that was written over itself (`10%`, a carriage return, `20%`) is what it was in the end.
 #[must_use]
 pub fn clean(raw: &str) -> String {
+    // The engine's time before the line is not the program's to write over.
+    let stamp = raw.len() - stamped(raw, None).1.len();
+    let mut again = false;
     let mut out = String::with_capacity(raw.len());
     let mut chars = raw.chars().peekable();
     while let Some(c) = chars.next() {
@@ -227,9 +230,16 @@ pub fn clean(raw: &str) -> String {
                     chars.next();
                 }
             },
+            // What follows is written over the line, when anything does: before a line feed it only ends it.
+            '\r' => again = true,
             '\t' => out.push_str("    "),
             c if c.is_control() => {}
-            c => out.push(c),
+            c => {
+                if std::mem::take(&mut again) {
+                    out.truncate(stamp);
+                }
+                out.push(c);
+            }
         }
     }
     out
@@ -292,6 +302,16 @@ mod tests {
         );
         assert_eq!(clean("cut \x1b[2"), "cut ");
         assert_eq!(clean("\x1bMup ünï"), "up ünï");
+    }
+
+    #[test]
+    fn a_line_written_over_itself_is_what_it_was_in_the_end() {
+        assert_eq!(clean("progress 10%\rprogress 20%\r"), "progress 20%");
+        assert_eq!(clean("\rdone\r\r"), "done");
+        assert_eq!(
+            clean("2026-12-07T11:50:01.535296000Z 10%\r\x1b[2K20%"),
+            "2026-12-07T11:50:01.535296000Z 20%"
+        );
     }
 
     #[test]
