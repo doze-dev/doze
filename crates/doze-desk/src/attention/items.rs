@@ -242,9 +242,11 @@ fn failed_item(base: Item, fail: &StackFailure, st: &StackView) -> Item {
         it.detail.insert_str(0, "nothing was stopped · ");
     }
     it.print = format!("{}|{}", it.title, it.detail);
-    if st.still_runs {
+    if st.still_runs.is_some() {
         it.fixes
             .push(Fix::new(STOP_AGAIN, FixKind::Stack).verb("down").primary());
+        // It stays for as long as it is so.
+        return it;
     } else if !st.running {
         let mut up = Fix::new("Try again", FixKind::Stack).verb("up-last");
         up.primary = fail.config.is_none();

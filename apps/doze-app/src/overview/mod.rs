@@ -438,7 +438,8 @@ impl Render for OverviewView {
             .child(head::head(&t, self, cx))
             .children(act::banners(&t, self, cx))
             .children(banners::banners(&t, self, cx))
-            .when(self.view != View::Setup, |d| {
+            // The banner of a stop that left something running says how the stack is.
+            .when(self.view != View::Setup && !self.still_runs(), |d| {
                 d.child(strip::strip(&said, self, width, cx))
             })
             .child(body)

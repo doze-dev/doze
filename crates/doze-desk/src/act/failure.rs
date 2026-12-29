@@ -47,6 +47,15 @@ pub struct Advice {
 }
 
 impl Failure {
+    /// It is a stop that left something of the stack `name` running, its daemon gone.
+    #[must_use]
+    pub fn not_all_stopped(self, name: &str) -> Failure {
+        Failure {
+            what: format!("Not all of {name} stopped"),
+            ..self
+        }
+    }
+
     /// The line said and kept among the recent ones: "Couldn't start shop: doze.hcl line 3, Unsupported block type".
     pub fn said(&self) -> String {
         let said = match &self.config {

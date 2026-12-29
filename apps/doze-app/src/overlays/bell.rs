@@ -180,12 +180,12 @@ impl Bell {
                 .text_color(t.dim)
                 .overflow_hidden()
                 .text_ellipsis()
-                .whitespace_nowrap()
                 .child(SharedString::from(it.detail.clone()));
             text = text.child(if it.mono {
-                d.mono_face().text_size(px(ty::XS_UP))
+                d.mono_face().text_size(px(ty::XS_UP)).whitespace_nowrap()
             } else {
-                d
+                // Two lines: what to do about it comes last.
+                d.line_clamp(2)
             });
         }
         text

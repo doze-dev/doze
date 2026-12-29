@@ -121,12 +121,13 @@ fn alert(t: &Tokens, it: &Item, cx: &mut Context<Root>) -> gpui::Div {
                         .text_color(t.dim)
                         .overflow_hidden()
                         .text_ellipsis()
-                        .whitespace_nowrap()
                         .child(SharedString::from(it.detail.clone()));
                     d.child(if it.mono {
-                        line.mono_face().text_size(px(ty::XS_UP))
+                        line.mono_face()
+                            .text_size(px(ty::XS_UP))
+                            .whitespace_nowrap()
                     } else {
-                        line
+                        line.line_clamp(2)
                     })
                 })
                 .child(fx),

@@ -79,12 +79,12 @@ pub fn build(stacks: &[StackView], now: SystemTime) -> Model {
             key: st.key.clone(),
             name,
             running: st.running,
-            sub: if st.still_runs {
+            sub: if st.still_runs.is_some() {
                 crate::library::NOT_ALL_STOPPED.to_owned()
             } else {
                 STOPPED.to_owned()
             },
-            trouble: st.still_runs,
+            trouble: st.still_runs.is_some(),
             awake: false,
             used: None,
         };

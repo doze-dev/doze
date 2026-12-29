@@ -56,6 +56,7 @@ pub mod setup;
 pub mod shared;
 pub use doze_control::skew;
 mod stack;
+pub mod still_runs;
 pub mod titles;
 pub mod tray;
 mod view;

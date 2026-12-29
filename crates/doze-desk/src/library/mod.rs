@@ -314,7 +314,7 @@ fn row(st: &StackView, shape: Option<&Shape>, now: SystemTime) -> LibStack {
 }
 
 fn stopped_row(row: &mut LibStack, st: &StackView, shape: Option<&Shape>, now: SystemTime) {
-    if st.still_runs {
+    if st.still_runs.is_some() {
         row.need = NOT_ALL_STOPPED.to_owned();
     }
     row.fig = vec![Bit {

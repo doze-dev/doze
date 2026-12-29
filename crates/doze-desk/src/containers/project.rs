@@ -37,6 +37,9 @@ pub struct Project {
     pub stop: Vec<String>,
     /// Every member, in start order: what Remove project removes.
     pub members: Vec<String>,
+    /// The engine does not answer, so nothing is asked of it: why its buttons do nothing.
+    #[serde(skip)]
+    pub silent: bool,
     /// A button of the project pressed and not yet shown done (`super::pending`).
     #[serde(skip)]
     pub busy: Option<Busy>,
@@ -78,6 +81,7 @@ pub fn of(e: &EngineState, name: &str) -> Option<Project> {
     }
     let names = |cs: Vec<&Container>| cs.into_iter().map(|c| c.name.clone()).collect();
     Some(Project {
+        silent: false,
         name: name.to_owned(),
         awake: compose::awake_of(&m),
         start: names(compose::to_start(&m)),

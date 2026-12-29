@@ -9,6 +9,7 @@
 
 mod check;
 mod cut;
+mod left;
 mod run;
 mod shared;
 
@@ -270,8 +271,12 @@ impl Acts {
         }
     }
 
-    /// Puts a failed stack action away.
+    /// Puts a failed stack action away. A stop that left something running stays for as long as it is so.
     pub(crate) fn dismiss_failure(&mut self, key: &StackKey, cx: &mut Context<Self>) {
+        let stack = self.hub.stack(key);
+        if stack.is_some_and(|s| !s.running && s.still_runs.is_some()) {
+            return;
+        }
         if self.failed.remove(key).is_some() {
             cx.notify();
         }

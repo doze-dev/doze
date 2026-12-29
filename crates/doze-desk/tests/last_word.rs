@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use doze_control::{InstanceView, Timestamp};
 use doze_desk::attention::{Attention, StackFacts, stack_items};
 use doze_desk::containers::{self, fixtures, last_word};
+use doze_desk::still_runs::StillRuns;
 use doze_desk::{Conn, StackKey, StackView, overview, pulse};
 use serde_json::json;
 
@@ -172,18 +173,48 @@ fn ending_a_stack_is_offered_only_after_a_while() {
     assert!(offered(10));
 }
 
-/// A stop that left something running does not say which: no row of it claims to be stopped.
+/// After a stop that left something running each row says what doze knows of its block, and "unknown" only of one that it
+/// could not say.
 #[test]
-fn a_row_of_a_stack_not_all_stopped_does_not_say_stopped() {
-    let json = r#"{"data":{"services":[{"name":"db","group":"container","enabled":true}]}}"#;
-    let shape = overview::Shape::read(Some(json));
-    let word = |still_runs| {
-        let mut st = shop();
-        (st.running, st.still_runs) = (false, still_runs);
-        overview::stopped_home(&st, &shape, now()).groups[0].rows[0]
-            .look
-            .word
+fn the_rows_of_a_stack_not_all_stopped_say_what_is_known_of_each() {
+    let of = |db: &str, api: &str| {
+        let all = json!({"data": {"services": [
+            {"name": "db", "group": "container", "state": db, "left": "its container x-db is left running"},
+            {"name": "api", "group": "app", "state": api},
+        ]}});
+        all.to_string()
     };
-    assert_eq!(word(false), "stopped");
-    assert_eq!(word(true), "unknown");
+    let shape = overview::Shape::read(Some(&of("stopped", "stopped")));
+    let words = |known: Option<&str>| -> Vec<(String, &str, String)> {
+        let mut st = shop();
+        st.running = false;
+        st.still_runs = Some(Arc::new(StillRuns::read(known)));
+        let h = overview::stopped_home(&st, &shape, now());
+        let rows = h.groups.into_iter().flat_map(|g| g.rows);
+        let mut all: Vec<_> = rows.map(|r| (r.name, r.look.word, r.because)).collect();
+        all.sort();
+        all
+    };
+    let known = words(Some(&of("running", "stopped")));
+    assert_eq!((known[0].1, known[1].1), ("stopped", "still runs"));
+    assert_eq!(known[1].2, "its container x-db is left running");
+    assert_eq!(words(Some(&of("unknown", "stopped")))[1].1, "unknown");
+    // doze did not answer, or a daemon answered.
+    for nobody in [None, Some(of("active", "idle"))] {
+        let all = words(nobody.as_deref());
+        assert!(all.iter().all(|r| r.1 == "unknown"), "{all:?}");
+    }
+}
+
+/// The list's filters too say how many were awake, and a button that would ask nobody says why.
+#[test]
+fn the_filters_and_buttons_of_an_engine_that_hangs_say_so() {
+    let e = fixtures::named("hangs").unwrap();
+    let chips = containers::order::chips(&e, None);
+    let labels: Vec<&str> = chips.iter().map(|c| c.label.as_str()).collect();
+    assert_eq!(labels, ["All 5", "4 were awake", "1 was asleep"]);
+    let mut p = containers::containers(&e, true, fixtures::NOW);
+    last_word::list(&mut p, &e);
+    let mut projects = p.groups.iter().filter_map(|g| g.project.as_ref());
+    assert!(projects.all(|p| p.silent));
 }

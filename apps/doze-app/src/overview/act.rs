@@ -268,7 +268,7 @@ impl OverviewView {
 
     /// Its last stop did not end well.
     pub(super) fn still_runs(&self) -> bool {
-        self.stack.as_ref().is_some_and(|s| s.still_runs)
+        self.stack.as_ref().is_some_and(|s| s.still_runs.is_some())
     }
 
     /// Asks again what the start was refused for: a shared container changed for the others too, or data left behind.
@@ -526,15 +526,19 @@ fn failure_acts(
         );
     }));
     let dismiss = Box::new(cx.listener(|this, _, _, cx| this.dismiss_failure(cx)));
-    acts.child(btn(t, "fail-copy", "Copy", "", Btn::Quiet, Some(copy)))
-        .child(btn(
-            t,
-            "fail-dismiss",
-            "Dismiss",
-            "",
-            Btn::Quiet,
-            Some(dismiss),
-        ))
+    acts = acts.child(btn(t, "fail-copy", "Copy", "", Btn::Quiet, Some(copy)));
+    if v.still_runs() {
+        // It stays for as long as it is so.
+        return acts;
+    }
+    acts.child(btn(
+        t,
+        "fail-dismiss",
+        "Dismiss",
+        "",
+        Btn::Quiet,
+        Some(dismiss),
+    ))
 }
 
 /// A stack action that did not work, kept on the page until dismissed or tried again (Go `FailedBanner`).

@@ -218,6 +218,7 @@ impl Acts {
         let under_way = self.say_going(action.said(&st.name), cx);
         let (k, name, dir) = (key.clone(), st.name.clone(), PathBuf::from(&st.dir));
         let hub = self.hub.clone();
+        let (named_so, asks) = (name.clone(), cli.clone().map(|c| (c, dir.clone())));
         cx.spawn(async move |this, cx| {
             let job = cx.background_executor().aside({
                 let k = k.clone();
@@ -234,13 +235,22 @@ impl Acts {
                     (ended, without)
                 }
             });
-            let (done, without) = job.await;
+            let (mut done, without) = job.await;
+            let badly = stops && done.as_ref().is_err_and(|f| !f.kept);
+            let left = match (badly, asks) {
+                (true, Some(asks)) => super::left::known(asks, cx).await,
+                _ => doze_desk::still_runs::StillRuns::default(),
+            };
             let _ = this.update(cx, |a, cx| {
                 a.told_without(&k, up && done.is_ok(), without);
-                let badly = stops && done.as_ref().is_err_and(|f| !f.kept);
+                // Whose daemon still runs is up, and says itself how each block is.
+                let down = badly && a.hub.stack(&k).is_some_and(|s| !s.running);
+                if down {
+                    done = done.map_err(|f| f.not_all_stopped(&named_so));
+                }
                 a.ended(&k, done, under_way, cx);
-                if badly && !a.busy.contains_key(&k) {
-                    a.hub.set_still_runs(&k);
+                if down && !a.busy.contains_key(&k) {
+                    a.hub.set_still_runs(&k, left);
                 }
             });
         })

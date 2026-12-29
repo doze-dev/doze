@@ -4,6 +4,7 @@
 //! What each asks, in what order, is doze-desk's (`containers::project`); a doze stack's group has none of it.
 
 use doze_containers_view::container::GroupKind;
+use doze_desk::containers::last_word::NOT_ANSWERED;
 use doze_desk::containers::project::{
     self as words, Project, ProjectAct, REMOVE_PROJECT, RESTART_ALL, START_ALL, STOP_ALL,
 };
@@ -16,6 +17,7 @@ use crate::aside::Aside as _;
 use crate::kit::{Btn, btn, btn_led, s};
 use crate::library::menu::{Entry, entry, more, pop};
 use crate::theme::{Tokens, ty};
+use crate::widgets::tip;
 
 impl ContainersView {
     /// Start all, Stop all or Restart all on the Compose project `name`: each member pressed, then the engine asked
@@ -192,6 +194,7 @@ fn buttons(
             )
             .into_any_element();
     }
+    let silent = p.silent;
     let act = |label: &'static str, id: &'static str, act: ProjectAct, on: bool| {
         let (e, name) = (cx.entity(), p.name.clone());
         let click: crate::kit::Click = Box::new(move |_, _, cx| {
@@ -210,6 +213,7 @@ fn buttons(
             click,
         )
         .when(!on, |b| b.cursor_default())
+        .when(silent, |b| b.opacity(0.5).tooltip(tip(NOT_ANSWERED)))
     };
     let start = act(
         START_ALL,

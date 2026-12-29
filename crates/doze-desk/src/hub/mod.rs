@@ -163,7 +163,7 @@ struct Inner {
     /// The stacks this app has an action in flight on ([`Hub::set_acting`]).
     acting: BTreeSet<StackKey>,
     /// Those of which something may still run: the last stop of them did not end well ([`Hub::set_still_runs`]).
-    still_runs: BTreeSet<StackKey>,
+    still_runs: BTreeMap<StackKey, Arc<crate::still_runs::StillRuns>>,
     /// When the projects' folders were last read again.
     folders_at: Option<Instant>,
     /// The key of doze's own daemon for the shared containers (`hub::shares`).
@@ -395,7 +395,7 @@ impl Hub {
     fn stopped_view(&self, key: &StackKey, p: &Project, inner: &Inner) -> StackView {
         let mut v = StackView::new(key.clone());
         v.acting = inner.acting.contains(key);
-        v.still_runs = inner.still_runs.contains(key);
+        v.still_runs = inner.still_runs.get(key).cloned();
         v.name.clone_from(&p.name);
         v.dir = refresh::dir_of(p);
         v.folder = self.folder(&v.dir);

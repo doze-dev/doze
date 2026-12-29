@@ -16,6 +16,7 @@ use super::failure::{Advice, Failure, failure_of};
 use super::halt::{Ended, Halt};
 use super::old_folder::OldFolder;
 use crate::StackKey;
+use crate::still_runs::StillRuns;
 
 /// What to do to a stack.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -395,18 +396,10 @@ impl Cli {
     /// is to begin in a folder whose disk hangs never begins.
     fn run_until(&self, dir: &Path, args: &[String], halt: &Halt) -> Ran {
         crate::drawing::not_here("a command is run");
-        let mut cmd = Command::new(&self.program);
-        doze_os::shell_env::give(&mut cmd).args(args);
-        match args.iter().any(|a| a == "down") {
-            true => cmd
-                .arg("-c")
-                .arg(dir.join("doze.hcl"))
-                .current_dir(&self.home),
-            false => cmd.current_dir(dir),
+        let cmd = match args.iter().any(|a| a == "down") {
+            true => self.command_for(args, dir),
+            false => self.command(args, dir),
         };
-        cmd.env("NO_COLOR", "1")
-            .env("DOZE_HOME", &self.home)
-            .env_remove("DOZE_APP_CHILD");
         match halt.run(cmd) {
             Ok(Ended::Itself { status, out, err }) => read_ran(
                 status.success(),
@@ -435,6 +428,34 @@ impl Cli {
         without: &mut Vec<String>,
     ) -> Result<(), Failure> {
         self.stack_until(action, stack, without, &Halt::default())
+    }
+
+    fn command<A: AsRef<std::ffi::OsStr>>(&self, args: &[A], at: &Path) -> Command {
+        crate::drawing::not_here("a command is made to be run");
+        let mut cmd = Command::new(&self.program);
+        doze_os::shell_env::give(&mut cmd)
+            .args(args)
+            .current_dir(at)
+            .env("NO_COLOR", "1")
+            .env("DOZE_HOME", &self.home)
+            .env_remove("DOZE_APP_CHILD");
+        cmd
+    }
+
+    /// The command about the stack of the folder `dir`, run from doze's home: that folder may be on a disk that is away.
+    fn command_for<A: AsRef<std::ffi::OsStr>>(&self, args: &[A], dir: &Path) -> Command {
+        let mut cmd = self.command(args, &self.home);
+        cmd.arg("-c").arg(dir.join("doze.hcl"));
+        cmd
+    }
+
+    /// What is known of each block of the stack of the folder `dir` after a stop that did not end well.
+    pub fn still_runs(&self, dir: &Path, halt: &Halt) -> StillRuns {
+        let said = halt.output(self.command_for(&["--json", "status"], dir));
+        StillRuns::read(
+            said.map(|s| String::from_utf8_lossy(&s).into_owned())
+                .as_deref(),
+        )
     }
 
     /// The same, for as long as `halt` lets it: what was ended has not failed, and what was to come after it is not begun.

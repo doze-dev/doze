@@ -169,16 +169,19 @@ fn stop_long(root: &Root, ask: bool, cx: &mut Context<Root>) -> u64 {
     300
 }
 
-/// A stop that left something running; `DOZE_SHOT_SAY` is what doze said of it.
+/// A stop that left something running: `DOZE_SHOT_SAY` is what doze said of it, `DOZE_SHOT_STATUS` its status after it.
 fn still_runs(root: &Root, cx: &mut Context<Root>) -> u64 {
     if let Some(k) = key(root, "acme") {
         let f = doze_desk::act::Failure {
             what: StackAction::Down.failed("acme"),
             problem: std::env::var("DOZE_SHOT_SAY").unwrap_or_default(),
             ..doze_desk::act::Failure::default()
-        };
+        }
+        .not_all_stopped("acme");
+        let status = std::env::var("DOZE_SHOT_STATUS").ok();
+        let known = doze_desk::still_runs::StillRuns::read(status.as_deref());
         root.acts.update(cx, |a, cx| {
-            a.hub.set_still_runs(&k);
+            a.hub.set_still_runs(&k, known);
             a.failed.insert(k, f);
             cx.notify();
         });

@@ -8,6 +8,9 @@ use super::state::EngineState;
 use super::tab::ContainerPage;
 use crate::overview::{Look, Row};
 
+/// Why what would be sent to it cannot be pressed.
+pub const NOT_ANSWERED: &str = "the containers engine does not answer";
+
 /// What is said to who asks something of it all the same.
 pub const NOT_SENT: &str = "the containers engine does not answer, so nothing was sent";
 
@@ -30,6 +33,7 @@ pub fn list(p: &mut ListPage, e: &EngineState) {
         if let Some(p) = &mut g.project {
             p.awake = counted(&p.awake);
             (p.start, p.stop, p.busy) = (Vec::new(), Vec::new(), None);
+            p.silent = true;
         }
         g.rows
             .iter_mut()
@@ -75,6 +79,16 @@ fn was(word: &str) -> Option<&'static str> {
     let look = words::Look::ALL.into_iter().find(|l| l.word() == word)?;
     let was = look.was().word();
     (was != look.word()).then_some(was)
+}
+
+/// A filter's count of those in the state `word`: `4 were awake`; one that lasts without the engine as always.
+pub(super) fn chip(word: &str, n: usize) -> String {
+    let lower = word.to_lowercase();
+    match (was(&lower), n) {
+        (None, _) => format!("{word} {n}"),
+        (Some(_), 1) => format!("1 was {lower}"),
+        (Some(_), _) => format!("{n} were {lower}"),
+    }
 }
 
 /// `4 awake · 1 asleep` as what it was.

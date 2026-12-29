@@ -58,7 +58,8 @@ pub struct StackView {
     /// its daemon starting or exiting under it is the action's own doing, not a daemon that stopped answering.
     pub acting: bool,
     /// It is not up, and its last stop did not end well: something of it may still run ([`crate::Hub::set_still_runs`]).
-    pub still_runs: bool,
+    /// What is known of each block then.
+    pub still_runs: Option<std::sync::Arc<crate::still_runs::StillRuns>>,
     /// The doze its daemon runs, as the daemon said in its hello on the last connect (an empty version: a daemon that
     /// predates saying it). `None` until a connect has said, and for a stopped stack.
     pub daemon: Option<doze_control::Build>,
@@ -95,7 +96,7 @@ impl StackView {
             last_set: Vec::new(),
             since: None,
             acting: false,
-            still_runs: false,
+            still_runs: None,
             daemon: None,
         }
     }

@@ -134,6 +134,11 @@ fn a_start_and_a_stop_that_hang_are_ended_by_the_person(cx: &mut TestAppContext)
 #[gpui::test]
 fn a_stop_that_leaves_something_running_is_not_shown_as_stopped(cx: &mut TestAppContext) {
     const LEAVES: &str = r#"#!/bin/sh
+case "$*" in
+  *status*) echo '{"schema":"doze/v1","ok":true,"data":{"services":[
+    {"name":"db","group":"container","state":"running","left":"left running (pid 71)"},
+    {"name":"api","group":"app","state":"stopped"}]}}'; exit 0;;
+esac
 echo '{"schema":"doze/v1","ok":false,"error":{"code":"still_running","message":"db (pid 71) still runs","exit":1}}'
 exit 1
 "#;
@@ -156,7 +161,19 @@ exit 1
     assert_eq!(need(vcx), "stopped");
     vcx.update(|_, cx| acts.update(cx, |a, cx| a.run_stack(&key, StackAction::Down, cx)));
     vcx.run_until_parked();
-    assert!(acme().unwrap().still_runs);
+    // Each block as doze knows it, and one it said nothing of as unknown.
+    let known = doze_desk::still_runs::StillRuns::read(Some(
+        r#"{"data":{"services":[
+        {"name":"db","group":"container","state":"running","left":"left running (pid 71)"},
+        {"name":"api","group":"app","state":"stopped"}]}}"#,
+    ));
+    assert_eq!(acme().unwrap().still_runs.as_deref(), Some(&known));
+    // It cannot be put away while it is so, and says it once.
+    let said = vcx.update(|_, cx| {
+        acts.update(cx, |a, cx| a.dismiss_failure(&key, cx));
+        acts.read(cx).failed.get(&key).map(|f| f.what.clone())
+    });
+    assert_eq!(said.as_deref(), Some("Not all of acme stopped"));
     assert_eq!(need(vcx), doze_desk::library::NOT_ALL_STOPPED);
     // What to do is to stop it again, not to start it.
     let again = vcx.update(|_, cx| {
@@ -168,5 +185,5 @@ exit 1
     assert_eq!(again, Some((label, "down")));
     // The next action on it asks anew.
     src.hub.set_acting(&key, true);
-    assert!(!acme().unwrap().still_runs);
+    assert_eq!(acme().unwrap().still_runs, None);
 }
