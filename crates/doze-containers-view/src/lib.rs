@@ -66,6 +66,7 @@ pub mod page;
 pub mod platform;
 pub mod problem;
 pub mod pull;
+pub mod registry_said;
 pub mod restarting;
 pub mod root;
 pub mod settings;

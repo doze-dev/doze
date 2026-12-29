@@ -113,15 +113,14 @@ fn say_made(x: &mut Run<'_, '_>, folders: &[String]) {
     let _ = write!(x.io.err, "{}", x.mode.err().block(&lines));
 }
 
-/// A refusal before the program ran exits as Docker's `run` does (125), so a script can tell it from the program's own code;
-/// what is the machine's trouble keeps its own.
+/// What ends a run before its program began exits as Docker's does (125), so a script can tell it from the program's own
+/// code.
 fn before_it_ran(p: Problem) -> Problem {
-    match p.code.exit {
-        1 | 4 => Problem {
-            code: Code::of(p.code.id, 125, p.code.kind),
-            ..p
-        },
-        _ => p,
+    let interrupted = p.code.exit == codes::INTERRUPTED.exit;
+    let exit = if interrupted { p.code.exit } else { 125 };
+    Problem {
+        code: Code::of(p.code.id, exit, p.code.kind),
+        ..p
     }
 }
 
@@ -158,7 +157,7 @@ fn create(
                 let line = verbs::pulling_first(a.image());
                 let _ = write!(x.io.err, "{}", x.mode.err().block(&[line]));
             }
-            pull_image(x, conn, a.image(), None)?;
+            pull_image(x, conn, a.image(), None).map_err(before_it_ran)?;
             pulled = true;
             wait::said(x, quick, || conn.try_call(make()))?.0
         }

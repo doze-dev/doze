@@ -19,6 +19,7 @@ use doze_containers_view::Here;
 use doze_containers_view::left_volumes;
 use doze_containers_view::problem::{self, Problem};
 use doze_containers_view::pull::Pull;
+use doze_containers_view::registry_said;
 use doze_containers_view::restarting;
 use doze_containers_view::shared::SharedAct;
 use doze_containers_view::verbs::{self, Did};
@@ -360,7 +361,9 @@ pub(crate) fn pull_image(
                     let pull = format!("pull --platform {p} {image}");
                     problem::fault(&f).fix(x.inv.cmd(&pull))
                 }
-                None => problem::fault(&f),
+                None => {
+                    registry_said::refused(image, &f.message).unwrap_or_else(|| problem::fault(&f))
+                }
             },
         )?;
     if tty {

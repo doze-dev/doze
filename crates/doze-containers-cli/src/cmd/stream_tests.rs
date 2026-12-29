@@ -174,6 +174,8 @@ fn an_engine_that_does_not_say_how_a_command_ended_is_said() {
     let out = json!({"on": "stream", "when": {"stream": "T1"}, "frames": [[1, "hi\n"]]});
     let (code, err, _) = exec_said("mute", out);
     assert_eq!(code, 126);
+    let waits = "waiting for the containers engine to say how the command ended… (5s)\n";
+    assert!(err.contains(waits), "{err}");
     assert!(
         err.contains("the engine did not say how the command in web ended")
             && err.contains("fix: dzc doctor"),

@@ -1,0 +1,153 @@
+{
+  "command": [
+    "serve"
+  ],
+  "entrypoint": [
+    "/bin/web"
+  ],
+  "env": [
+    "A=1",
+    "EMPTY="
+  ],
+  "user": "1000",
+  "groups": [
+    "staff"
+  ],
+  "workingDir": "/app",
+  "hostname": "web",
+  "domainName": "local",
+  "tty": true,
+  "stdin": true,
+  "labels": {
+    "team": "shop",
+    "flag": ""
+  },
+  "stopSignal": "SIGQUIT",
+  "stopTimeoutMs": 30000,
+  "init": true,
+  "privileged": true,
+  "readOnly": true,
+  "capAdd": [
+    "NET_ADMIN"
+  ],
+  "capDrop": [
+    "ALL"
+  ],
+  "securityOptions": [
+    "no-new-privileges"
+  ],
+  "sysctls": {
+    "net.core.somaxconn": "1024"
+  },
+  "ulimits": [
+    {
+      "name": "nofile",
+      "soft": 1024,
+      "hard": 2048
+    }
+  ],
+  "memoryBytes": 268435456,
+  "memorySwapBytes": -1,
+  "memoryReservationBytes": 1024,
+  "milliCpus": 1500,
+  "cpuShares": 512,
+  "cpuset": "0-1",
+  "pidsLimit": 100,
+  "shmBytes": 1024,
+  "oomScoreAdj": -5,
+  "oomKillDisable": true,
+  "mounts": [
+    {
+      "type": "bind",
+      "source": "/Users/me/app",
+      "target": "/app",
+      "readOnly": true,
+      "propagation": "rshared"
+    },
+    {
+      "type": "volume",
+      "source": "data",
+      "target": "/data",
+      "noCopy": true,
+      "subpath": "pg"
+    },
+    {
+      "type": "volume",
+      "target": "/cache"
+    },
+    {
+      "type": "tmpfs",
+      "target": "/run",
+      "sizeBytes": 1024,
+      "mode": "700"
+    }
+  ],
+  "tmpfs": {
+    "/tmp": ""
+  },
+  "devices": [
+    {
+      "host": "/dev/fuse",
+      "container": "/dev/fuse",
+      "permissions": "rwm"
+    }
+  ],
+  "extraHosts": [
+    "db:10.0.0.1"
+  ],
+  "dns": [
+    "1.1.1.1"
+  ],
+  "dnsSearch": [
+    "local"
+  ],
+  "dnsOptions": [
+    "ndots:1"
+  ],
+  "network": "container:db",
+  "ports": [
+    {
+      "hostIp": "127.0.0.1",
+      "host": 8080,
+      "container": 80,
+      "proto": "tcp"
+    },
+    {
+      "container": 53,
+      "proto": "udp"
+    },
+    {
+      "host": 9000,
+      "hostTo": 9005,
+      "container": 90,
+      "proto": "tcp"
+    }
+  ],
+  "expose": [
+    "81"
+  ],
+  "restart": "on-failure:3",
+  "healthCheck": {
+    "test": [
+      "CMD",
+      "ok"
+    ],
+    "intervalMs": 5000,
+    "timeoutMs": 1000,
+    "startIntervalMs": 500,
+    "retries": 4
+  },
+  "platform": "linux/arm64",
+  "moreNetworks": [
+    "back"
+  ],
+  "networkAliases": [
+    "www"
+  ],
+  "ipv4": "10.1.0.2",
+  "ipv6": "fd00::2",
+  "macAddress": "02:42:ac:11:00:02",
+  "links": [
+    "db:database"
+  ]
+}

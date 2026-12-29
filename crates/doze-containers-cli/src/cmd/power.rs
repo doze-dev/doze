@@ -12,6 +12,7 @@ use doze_containers_client::ErrorCode;
 use doze_containers_client::control::{Answer, EngineView, Op, VmPhase};
 use doze_containers_view::container;
 use doze_containers_view::engine::{self, Did, StopVerb};
+use doze_containers_view::format::count;
 use doze_containers_view::problem::{self, Problem};
 use std::time::Instant;
 
@@ -73,7 +74,18 @@ pub(crate) fn stop(x: &mut Run<'_, '_>, force: bool, verb: StopVerb) -> Outcome 
     let exit = verb == StopVerb::Stop;
     let started = Instant::now();
     let mut unchanged = false;
-    let view = match conn.try_call(Op::EngineStop { force, exit }) {
+    let to = match awake.len() {
+        0 => "to stop".to_owned(),
+        n => format!("to stop {}", count(n, "container", "containers")),
+    };
+    let quick = super::wait::Wait {
+        to: &to,
+        wakes: false,
+        usually: None,
+    };
+    // Each container has its time to end, and they are stopped one after another.
+    let stop = || conn.try_call(Op::EngineStop { force, exit });
+    let view = match super::wait::said(x, quick, stop)?.0 {
         Ok(a) => engine_of(a, "engine.stop")?,
         Err(f) if f.code == ErrorCode::Unchanged => {
             unchanged = true;

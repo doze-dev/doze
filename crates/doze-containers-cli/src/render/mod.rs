@@ -2,6 +2,7 @@
 //! The kinds: `Engine`, `Container` (in a `List`), `Disk`, `Reclaim`, `Checks`, `DockerEnv`, `DefaultSocket`,
 //! `DockerContext`, `EngineInstall`, `LogLine`, and `Error`.
 
+mod asked;
 pub(crate) mod checks;
 pub(crate) mod container;
 pub(crate) mod disk;
