@@ -29,6 +29,8 @@ impl ContainerPlanner {
 
     pub(super) fn looks_at_ports(&self) {}
 
+    pub(crate) fn looks_now(&self) {}
+
     pub(crate) fn is_copied(&self) {}
 
     pub(crate) fn resumes(&self, _now: bool) {}

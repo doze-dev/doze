@@ -29,6 +29,8 @@ mod first_port;
 #[cfg_attr(not(unix), allow(dead_code))]
 mod first_run;
 #[cfg(unix)]
+mod fresh_look;
+#[cfg(unix)]
 mod port_meant;
 pub(crate) use first_run::LEFT_WAITS;
 pub mod first_start;

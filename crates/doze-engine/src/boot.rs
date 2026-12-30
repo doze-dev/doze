@@ -313,7 +313,7 @@ pub(crate) async fn wake_needs(e: &Engine, svc: &Service, boot: u64) -> Result<W
 }
 
 /// How often one that this stack does not run is asked whether its first start is over.
-const OUTSIDE_LOOKS: Duration = Duration::from_secs(1);
+const OUTSIDE_LOOKS: Duration = Duration::from_millis(500);
 
 /// `need`, which this stack does not run, ready and not at work on its first start any more. It has no state here that could
 /// say when that is over, so it is asked again, for as long as it takes; `who` waits, and says for what.
