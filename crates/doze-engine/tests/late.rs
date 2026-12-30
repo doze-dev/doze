@@ -457,6 +457,57 @@ async fn what_needs_one_at_work_on_its_first_start_waits_for_that() {
     e.shutdown().await;
 }
 
+/// A save of what waits for a first start: the first start is not cut and not begun again, and what is started after it runs
+/// the code last saved.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_save_while_a_first_start_is_waited_for_cuts_nothing() {
+    use doze_engine::stack::{Need, When};
+    let d = Dir::new("save-at-work");
+    let src = d.file("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("a.ts"), "0").unwrap();
+    let pg = Owned::new(None);
+    pg.at_work.send_replace(Some("pg may be at work".into()));
+    let spec = listener(&d, 0)
+        .env("LOADS", &src.join("a.ts").to_string_lossy())
+        .env("LOADED", &d.file("loaded").to_string_lossy());
+    let need = Need {
+        name: "pg".into(),
+        when: When::Healthy,
+    };
+    let web = Service {
+        needs: vec![need],
+        ..svc("web", spec).watch(&src, &["*.ts"])
+    };
+    let e = Engine::builder("t", d.path())
+        .service(Service::planned("pg", pg.clone()))
+        .service(web)
+        .build()
+        .unwrap();
+    let up = {
+        let e = e.clone();
+        tokio::spawn(async move { e.wake("web", Cause::Command).await })
+    };
+    let waits = || e.doing("web").is_some();
+    assert!(eventually(Duration::from_secs(5), waits).await);
+    let first = pid_of(&e, "pg");
+    for text in ["1", "2"] {
+        std::fs::write(src.join("a.ts"), text).unwrap();
+        // Long enough to be noticed, and for a restart to do its harm.
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert_eq!(pid_of(&e, "pg"), first, "the first start was cut");
+        assert!(waits() && !up.is_finished(), "{:?}", e.get("web"));
+        assert_eq!(lines(&d.file("starts")), 0, "started before it was over");
+    }
+    pg.at_work.send_replace(None);
+    assert!(up.await.unwrap().is_ok());
+    let runs = || std::fs::read_to_string(d.file("loaded")).is_ok_and(|s| s == "2");
+    assert!(eventually(Duration::from_secs(10), runs).await);
+    assert_eq!(pid_of(&e, "pg"), first);
+    assert_eq!(pg.begun(), 1);
+    e.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_late_process_runs_on_and_is_ready_when_its_owner_says_so() {
     let d = Dir::new("late");
