@@ -291,6 +291,10 @@ pub fn holders(v: &words::Instance, idle: Duration) -> (Vec<Pill>, String) {
     if let Some(up) = doze_display::stays_up(v) {
         return (pills, format!("It {up}."));
     }
+    if words::in_first_start(v) {
+        let said = "Its first start may still be at work, so it stays awake until that is done.";
+        return (pills, said.to_owned());
+    }
     sentence(v, idle, pills)
 }
 
@@ -347,6 +351,9 @@ fn sentence(v: &words::Instance, idle: Duration, pills: Vec<Pill>) -> (Vec<Pill>
         );
     }
     if pills.is_empty() && v.state == State::Booting {
+        if let Some(at) = v.pulling.as_ref().or(v.doing.as_ref()) {
+            return (pills, format!("It is starting: {}.", at.said));
+        }
         return (
             pills,
             format!(
@@ -377,7 +384,8 @@ fn sentence(v: &words::Instance, idle: Duration, pills: Vec<Pill>) -> (Vec<Pill>
 /// The countdown while it dozes. None for one that works: when that is done, and it sleeps, nobody knows.
 pub fn countdown(v: &words::Instance, idle: Duration, now: SystemTime) -> Option<Countdown> {
     let works = v.holders.iter().any(|h| matches!(h, Holder::Work(_)));
-    if v.last_word || v.state != State::Idle || works || idle.is_zero() {
+    let stays = works || words::in_first_start(v);
+    if v.last_word || v.state != State::Idle || stays || idle.is_zero() {
         return None;
     }
     let gone = now.duration_since(v.idle_since?).unwrap_or_default();

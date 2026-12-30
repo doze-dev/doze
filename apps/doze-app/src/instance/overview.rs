@@ -299,10 +299,10 @@ fn state(t: &Tokens, p: &InstancePage, cx: &mut Context<InstanceView>) -> AnyEle
     c.into_any_element()
 }
 
-/// What its processes say is wrong, worst first: each a banner in its tone (a warning is not a problem), with the fixes
+/// What its processes or doze say of it, worst first: each a banner in its tone (a warning is not a problem), with the fixes
 /// the module offers beside it. First in the column, as a crash is: it is still awake, and this is why it may not be well.
 fn unwell(t: &Tokens, p: &InstancePage, cx: &mut Context<InstanceView>) -> AnyElement {
-    let mut c = card(t).child(heading(t, "What it says is wrong", None));
+    let mut c = card(t).child(heading(t, "Worth a look", None));
     for (i, u) in p.unwell.iter().enumerate() {
         let tone = if u.bad { ui::Tone::Bad } else { ui::Tone::Warn };
         let fixes = u.fixes.iter().enumerate().map(|(j, f)| {

@@ -21,6 +21,10 @@ pub(crate) fn chip(label: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The least width for the name and what is beside it: with less, the buttons go into a row of their own and not out of
+/// the window.
+const NAME_W: f32 = 400.;
+
 pub(crate) fn head(
     t: &Tokens,
     v: &InstanceView,
@@ -34,15 +38,12 @@ pub(crate) fn head(
     } else {
         state_mark(t, p.look, trouble, 10.)
     };
-    div()
+    let who = div()
         .flex()
-        .flex_none()
+        .flex_1()
+        .min_w(px(NAME_W))
         .items_center()
         .gap(px(12.))
-        .px(px(28.))
-        .pt(px(22.))
-        .pb(px(18.))
-        .min_h(px(58.))
         .child(mark)
         .child(
             div()
@@ -73,9 +74,25 @@ pub(crate) fn head(
                 .whitespace_nowrap()
                 .text_color(t.dim)
                 .child(text(&p.path)),
-        )
-        .child(div().flex_1())
-        .children(verbs(t, v, cx))
+        );
+    let verbs = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(12.))
+        .children(verbs(t, v, cx));
+    div()
+        .flex()
+        .flex_none()
+        .flex_wrap()
+        .items_center()
+        .gap(px(12.))
+        .px(px(28.))
+        .pt(px(22.))
+        .pb(px(18.))
+        .min_h(px(58.))
+        .child(who)
+        .child(verbs)
 }
 
 /// The star of a service that has a page to open, or that was starred while it had one.
@@ -112,6 +129,7 @@ fn titled(
     cx: &mut Context<InstanceView>,
 ) -> AnyElement {
     button(t, id, label, key, primary)
+        .debug_selector(move || id.to_owned())
         .when(!title.is_empty(), |b| b.tooltip(tip(title)))
         .on_click(cx.listener(move |v, _, w, cx| f(v, w, cx)))
         .into_any_element()

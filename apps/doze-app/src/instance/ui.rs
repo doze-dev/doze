@@ -55,7 +55,15 @@ pub(crate) fn heading(t: &Tokens, title: &str, sub: Option<&str>) -> Div {
         .whitespace_nowrap()
         .child(small_heading(title, ty::SM, ty::SEMIBOLD, t.dim));
     if let Some(s) = sub.filter(|s| !s.is_empty()) {
-        h = h.child(div().text_size(px(ty::SM)).text_color(t.dim).child(text(s)));
+        h = h.child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .text_size(px(ty::SM))
+                .text_color(t.dim)
+                .child(text(s)),
+        );
     }
     h
 }

@@ -6,6 +6,8 @@
 mod asleep;
 mod clash;
 pub(crate) mod head;
+#[cfg(all(test, feature = "capture"))]
+mod head_tests;
 mod overview;
 pub(crate) mod side;
 mod snippets;

@@ -159,7 +159,8 @@ impl Bell {
             .child(
                 div()
                     .flex()
-                    .gap(px(4.))
+                    // The stack is under the title: beside a long one it took half the width.
+                    .flex_col()
                     .font_weight(ty::SEMIBOLD)
                     .text_color(if it.fixed { t.dim } else { t.bright })
                     // A long one takes more lines: what to do is at its end.
@@ -170,7 +171,7 @@ impl Bell {
                                 .flex_none()
                                 .font_weight(ty::REGULAR)
                                 .text_color(t.dim)
-                                .child(SharedString::from(format!("· {}", it.stack))),
+                                .child(SharedString::from(it.stack.clone())),
                         )
                     }),
             );

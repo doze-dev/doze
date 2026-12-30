@@ -189,7 +189,7 @@ pub fn instance_page(
     out.needs = needs(v, &snap);
     out.vitals = vitals(st, name, v);
     out.unwell = unwell(v);
-    out.recent = parts::recent(st.events.said(), name, zone);
+    out.recent = parts::recent(st.events.said(), name, &st.dir, zone);
     out.stuck = crate::attention::stuck_waking(st, v, now)
         .filter(|_| !v.last_word)
         .map(|it| it.detail)
