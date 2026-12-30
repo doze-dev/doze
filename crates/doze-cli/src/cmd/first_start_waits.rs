@@ -4,18 +4,21 @@
 //! `update` leaves the stack on the old doze. Who stops something themselves is warned, and not held up
 //! (`unfinished::says_what_is_cut`).
 //!
-//! | In its first start, as its daemon says                      | its block is as it was | its block changed      |
-//! |-------------------------------------------------------------|------------------------|------------------------|
-//! | at work, or nobody can tell                                 | waited for             | waited for             |
-//! | at work for want of its port, which the block corrects      |                        | goes on: it is finished |
-//! | its time is over, and it may be whole                       | waited for             | goes on, with the warning |
+//! | In its first start, as its daemon says                 | its block is as it was | its `ready` or `port` changed      | more of it changed        |
+//! |--------------------------------------------------------|------------------------|------------------------------------|---------------------------|
+//! | at work, or nobody can tell                            | waited for             | asked that, and waited for         | waited for                |
+//! | its time is over, and it may be whole                  | waited for             | asked that, and waited for         | goes on, with the warning |
+//! | what the block says now passes, or was seen to         |                        | goes on: it is finished            | goes on: it is finished   |
+//!
+//! A corrected `ready` is asked of the container that runs (`doze_daemon`'s `judge`), so that whoever mended a mistake there
+//! does not lose the first start that was made with it.
 
 use crate::cmd::drift::Drift;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::Mode;
 use doze_config::Config;
-use doze_control::{Connection, DataView, InstanceView, Op, Request, Snapshot};
+use doze_control::{Connection, DataView, Error, InstanceView, Op, Request, Snapshot};
 use doze_os::interrupt::Interrupt;
 use std::time::{Duration, Instant};
 
@@ -33,9 +36,10 @@ pub(crate) struct Cut {
     pub(crate) why: String,
 }
 
-/// Those that a restart of the daemon for `drift` would cut, and that are to be waited for.
+/// Those that a restart of the daemon for `drift` would cut, and that are to be waited for. `asks`: each whose block changed is
+/// asked first whether it is finished by that; a dry run asks nothing.
 pub(crate) fn cut_by_a_restart(
-    conn: &Connection,
+    (conn, asks): (&Connection, bool),
     cfg: &Config,
     snap: Option<&Snapshot>,
     drift: &Drift,
@@ -47,18 +51,34 @@ pub(crate) fn cut_by_a_restart(
     if all.is_empty() {
         return Vec::new();
     }
+    let changed = |f: &First| asks && drift.is_changed(&f.name) && cfg.instance(&f.name).is_some();
+    for f in all.iter_mut().filter(|f| changed(f)) {
+        f.not_yet = judged(conn, &f.name);
+    }
     let open = doze_daemon::container::setting_up(cfg);
     all.retain(|f| {
         let is_finished = cfg.instance(&f.name).is_some() && !open.contains(&f.name);
-        is_waited_for(f.at_work, drift.is_changed(&f.name), is_finished)
+        let goes_on = f.at_work || f.not_yet.is_some();
+        is_waited_for(goes_on, drift.is_changed(&f.name), is_finished)
     });
     words(all, snap)
 }
 
-/// `changed`: its own block; `is_finished`: with that block it counts as finished. Waiting for one whose block is mended would
-/// be for nothing.
-fn is_waited_for(at_work: bool, changed: bool, is_finished: bool) -> bool {
-    !changed || at_work && !is_finished
+/// `goes_on`: it is at work, or only how it is judged changed; `changed`: its own block; `is_finished`: with that block it
+/// counts as finished. Waiting for one whose block is mended would be for nothing.
+fn is_waited_for(goes_on: bool, changed: bool, is_finished: bool) -> bool {
+    !changed || goes_on && !is_finished
+}
+
+/// Has the daemon ask `name` what its block asks by now: why that does not pass yet. `None`: it does, or the block makes
+/// another container, or the daemon is of an older doze.
+fn judged(conn: &Connection, name: &str) -> Option<String> {
+    match conn.call(Request::on(Op::Judge, name)) {
+        Ok(said) if said.result == doze_control::judged::NOT_YET => Some(said.lines.join("; ")),
+        Ok(_) => None,
+        Err(Error::Daemon { message, .. }) if !message.starts_with("unknown op") => Some(message),
+        Err(_) => None,
+    }
 }
 
 /// Those that a stop of the daemon would cut.
@@ -66,22 +86,36 @@ pub(crate) fn cut_by_a_stop(conn: &Connection, snap: &Snapshot) -> Vec<Cut> {
     words(in_first_start(conn, snap), snap)
 }
 
+/// Whether a stop of `name` alone would cut its first start.
+pub(crate) fn is_cut_by_a_stop(conn: &Connection, snap: &Snapshot, name: &str) -> bool {
+    let of = snap.instances.iter().find(|v| v.name == name);
+    of.is_some_and(|v| runs(v) && !asked(conn, vec![v.name.clone()]).is_empty())
+}
+
 /// One in its first start.
 struct First {
     name: String,
     /// `false`: its time is over, and what it made may be whole.
     at_work: bool,
+    /// What it wants yet of what its block asks by now, when only that changed.
+    not_yet: Option<String>,
 }
 
 fn in_first_start(conn: &Connection, snap: &Snapshot) -> Vec<First> {
-    let runs = |v: &&InstanceView| {
-        let up = crate::cmd::status::awake(&v.state) || v.state == "booting";
-        up && v.shared.is_empty() && v.kind == "container"
-    };
-    let names: Vec<String> = snap.instances.iter().filter(runs).map(name_of).collect();
+    let runs = snap.instances.iter().filter(|v| runs(v));
+    let names: Vec<String> = runs.map(name_of).collect();
     if names.is_empty() {
         return Vec::new();
     }
+    asked(conn, names)
+}
+
+fn runs(v: &InstanceView) -> bool {
+    let up = crate::cmd::status::awake(&v.state) || v.state == "booting";
+    up && v.shared.is_empty() && v.kind == "container"
+}
+
+fn asked(conn: &Connection, names: Vec<String>) -> Vec<First> {
     let ask = Request {
         names,
         ..Request::op(Op::Data)
@@ -92,6 +126,7 @@ fn in_first_start(conn: &Connection, snap: &Snapshot) -> Vec<First> {
         let is = d.sets_up || !d.unfinished.is_empty();
         is.then_some(First {
             at_work: d.sets_up,
+            not_yet: None,
             name: d.name,
         })
     };
@@ -108,7 +143,10 @@ fn words(all: Vec<First>, snap: &Snapshot) -> Vec<Cut> {
         let said = v.and_then(|v| v.checks.first().map(|c| c.name.clone()));
         let late = v.and_then(|v| v.last_error.lines().next().map(str::to_owned));
         let late = late.filter(|l| !l.is_empty());
-        said.or(late)
+        let new = f.not_yet.as_ref();
+        let new = new.map(|why| format!("by its changed block it is not ready yet: {why}"));
+        new.or(said)
+            .or(late)
             .unwrap_or_else(|| "it is not ready yet".into())
     };
     all.into_iter()

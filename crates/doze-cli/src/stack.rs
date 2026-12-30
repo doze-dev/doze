@@ -344,9 +344,15 @@ fn refusal(e: &Error, subject: Option<&str>, first: &str) -> Diagnostic {
     };
     match e.code() {
         Some(fault::NOT_FOUND) => Diagnostic::new(ids::NO_SUCH_SERVICE, words).fix("doze status"),
+        // Its own time was over, which no `--timeout` of a command makes longer.
         Some(fault::TIMEOUT) => Diagnostic::new(ids::TOO_SLOW, words).fix(match subject {
-            Some(name) => format!("doze logs {name} says why · --timeout gives it longer"),
-            None => "doze status says what it waits for · --timeout gives it longer".to_owned(),
+            Some(name) => {
+                format!("doze logs {name} says why · `ready_timeout` in doze.hcl gives it longer")
+            }
+            None => {
+                "doze status says what it waits for · `ready_timeout` in doze.hcl gives it longer"
+                    .to_owned()
+            }
         }),
         Some(fault::DAEMON_DOWN) => down(&what),
         Some(fault::NEEDS_CONFIRMATION) => Diagnostic::new(ids::NEEDS_YES, words).fix("-y"),
@@ -446,6 +452,23 @@ pub(crate) fn check_offline(stack: &Stack, names: &[String]) -> Result<Vec<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A block's own time is over; a command's `--timeout` is another one.
+    #[test]
+    fn what_took_too_long_names_the_time_that_was_over() {
+        let late = Error::Daemon {
+            message: "db not ready within 8 s: port 5432 does not listen".into(),
+            code: fault::TIMEOUT.into(),
+        };
+        for subject in [Some("db"), None] {
+            let fix = daemon_error(&late, subject).fix.unwrap();
+            assert!(fix.contains("`ready_timeout` in doze.hcl"), "{fix}");
+            assert!(!fix.contains("--timeout"), "{fix}");
+        }
+        let command = Error::Timeout(Duration::from_secs(1));
+        let fix = daemon_error(&command, None).fix.unwrap();
+        assert!(fix.contains("--timeout"), "{fix}");
+    }
 
     #[test]
     fn each_line_after_the_daemons_first_is_a_note() {

@@ -11,9 +11,10 @@
 //! | it is another run that is ready, or answers               | nothing                                             |
 //! | doze's daemon was killed meanwhile, and that run is ready | finished                                            |
 //! | the same, and it is at work still                         | it is waited for, [`LEFT_WAITS`] at most            |
-//! | the same, and it has ended, or takes longer               | that doze may have missed it                        |
+//! | the same, and it takes longer                             | nothing: the stop that follows cuts it              |
+//! | the same, and it has ended, or nobody can say             | that doze may have missed it                        |
 
-use super::unfinished::{self, ALONE, Came, LATE, Mark};
+use super::unfinished::{self, ALONE, Came, LATE, Mark, SHUT};
 use super::{ContainerPlanner, engine};
 use doze_containers_proto::control::{ContainerPhase, ContainerView, ReadyState};
 use doze_engine::leftovers::SAY_EVERY;
@@ -23,6 +24,8 @@ use std::time::{Duration, Instant};
 
 /// How long a first start that a killed daemon left at work is waited for before it is stopped.
 pub(crate) const LEFT_WAITS: Duration = Duration::from_secs(120);
+/// What is said of it meanwhile, after its name.
+pub const LEFT_AT_WORK: &str = " is in its first start, which a stopped daemon left at work";
 /// How often it is looked at meanwhile.
 const LOOKS: Duration = Duration::from_millis(250);
 /// The waits between two looks at one that has not begun to run: the first, doubled up to the other.
@@ -149,7 +152,7 @@ impl ContainerPlanner {
     }
 
     /// Whether `run` is up in `v`.
-    fn is_up_in(&self, v: &ContainerView, run: &str) -> bool {
+    pub(super) fn is_up_in(&self, v: &ContainerView, run: &str) -> bool {
         engine::is_up(v) && v.phase != ContainerPhase::Asleep && run_of(v) == run
     }
 
@@ -245,11 +248,12 @@ impl ContainerPlanner {
                     return self.is_ready_now();
                 }
                 Some(_) if since.elapsed() < within && !over() => {}
-                _ => return self.may_be_missed(ALONE),
+                Some(v) => return self.is_left_unfinished(&v),
+                None => return self.may_be_missed(ALONE),
             }
             if said.is_none_or(|at: Instant| at.elapsed() >= SAY_EVERY) {
                 say(format!(
-                    "{} is in its first start, which a stopped daemon left at work: waiting for it to finish ({}s so far, {}s at most)",
+                    "{}{LEFT_AT_WORK}: waiting for it to finish ({}s so far, {}s at most)",
                     self.want.block,
                     since.elapsed().as_secs(),
                     within.as_secs()
@@ -258,6 +262,28 @@ impl ContainerPlanner {
             }
             std::thread::sleep(LOOKS);
         }
+    }
+
+    /// It is up in `v`, nobody waits for it any more, and it is not finished as the engine sees it now. While its check still has time it is
+    /// at work, and doze missed nothing: a stop cuts it, and the next look into it says so.
+    fn is_left_unfinished(&self, v: &ContainerView) {
+        match v.ready.as_ref().map(|r| r.state) {
+            Some(ReadyState::Starting) => {}
+            Some(ReadyState::NotReady) => self.may_be_missed(LATE),
+            Some(ReadyState::Ready) => {
+                self.may_be_missed(SHUT);
+                if let Err(e) = self.opened_since(v) {
+                    self.says(&e);
+                }
+            }
+            None => self.may_be_missed(ALONE),
+        }
+    }
+
+    /// Its first start is not finished, as it is noted now.
+    pub(crate) fn is_unfinished(&self) -> bool {
+        let marks = self.first.marks(&self.all_its());
+        unfinished::sets_up(&marks) && self.was_open(&marks).is_none()
     }
 }
 

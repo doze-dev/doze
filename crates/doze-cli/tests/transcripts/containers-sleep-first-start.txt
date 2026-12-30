@@ -1,0 +1,16 @@
+# `sleep` of a stack's container in its first start says that it cuts that, as `doze sleep <block>` does, and not that a
+# connection wakes it: its next start is refused until a person says what becomes of its data.
+@ unix
+@ engine sleep-stack
+@ daemon post-first-start
+@ now 2026-12-04T09:00:00Z
+@ no-json
+
+$ doze containers sleep post-mail
+exit 0
+stdout:
+|   · post-mail went to sleep
+stderr:
+| mail has not finished its first start: cut off now, it is not started again before you say what becomes of its data
+|   its stack post put post-mail to sleep, as `doze sleep mail` does in its folder
+|   no connection wakes post-mail: its first start was cut off, and `doze up` says what can be done

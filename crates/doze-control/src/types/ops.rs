@@ -84,6 +84,10 @@ names! {
         /// Rust daemon, additive: a person says that what the unfinished first start of a container left in its volumes is
         /// good. It is remembered for them until they are deleted. Starts nothing; of any other container it changes nothing.
         AsItIs = "asitis",
+        /// Rust daemon, additive: the first start of a container that runs is asked what its block in doze.hcl asks by now, where only
+        /// `ready`, `ready_timeout` or `port` differ from what the daemon runs with (`Response::result`, one of
+        /// `crate::judged`). Stops and starts nothing.
+        Judge = "judge",
         /// Rust daemon, additive: the stack's doze.hcl loaded through its module catalog, each module checking its own
         /// block (lint's second pass): its warnings as `lines`, unchecked module types as `unchecked`.
         Lint = "lint",

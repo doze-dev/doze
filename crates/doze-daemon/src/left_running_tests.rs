@@ -535,3 +535,40 @@ fn left_behind(run: &std::path::Path, name: &str) -> doze_os::tree::Tree {
         .unwrap();
     tree
 }
+
+/// A first start that a killed daemon left at work: whoever stops it is told what that cuts, and of one that is finished nothing.
+#[test]
+fn a_stop_says_which_first_start_it_cuts() {
+    const NAME: &str = "shop-db-data";
+    for (n, (state, says)) in [("starting", true), ("not-ready", true), ("ready", false)]
+        .into_iter()
+        .enumerate()
+    {
+        let mut its = made(OURS, "shop-db", &ours());
+        let c = its["ok"]["container"].as_object_mut().unwrap();
+        c.insert("phase".into(), "running".into());
+        c.insert("id".into(), "c1".into());
+        c.insert("started_ms".into(), 5.into());
+        let ready = json!({"state": state, "probe": "port 5432", "within_ms": 1000});
+        c.insert("ready".into(), ready);
+        let lines = [
+            always("container.inspect", &its),
+            always("volume.list", &volumes(&[])),
+            always("container.stop", &done()),
+        ];
+        let hcl = "stack = \"shop\"\ncontainer \"db\" {\n  image = \"postgres:17\"\n  port = 5432\n  volume \"data\" { path = \"/data\" }\n}\n";
+        let mut c = with(&format!("lrf{n}"), hcl, &lines);
+        let data = c.dir.0.join("data");
+        c.cfg.data_dir = data.to_string_lossy().into_owned();
+        let folder = std::path::PathBuf::from(c.cfg.cluster_dir("db"));
+        std::fs::create_dir_all(&folder).unwrap();
+        let noted = json!({NAME: {
+            "id": "v1", "settled": false, "first": "begun", "keeps": "sets-up", "run": "c1/5",
+        }});
+        std::fs::write(folder.join("first-start.json"), noted.to_string()).unwrap();
+        let mut said = Vec::new();
+        stop(&data, Some(&c.cfg), Pace::InOrder, &mut |l| said.push(l)).unwrap();
+        let cut = said.iter().any(|l| crate::container::is_cut_said(l));
+        assert_eq!(cut, says, "{state}: {said:?}");
+    }
+}

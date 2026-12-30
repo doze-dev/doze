@@ -331,12 +331,27 @@ fn one_whose_port_was_open_may_be_whole() {
     assert!(why.contains("`ready` line does not change this"), "{why}");
     let at = |what: &str| why.find(what).unwrap_or_else(|| panic!("{what}: {why}"));
     assert!(at("--as-is") < at("doze reset"), "{why}");
+    assert!(at("doze backup") < at("--as-is"), "{why}");
     let s = Scratch::new("fp-seen");
     let p = began(&s, CHECK, true);
     p.may_be_missed(OPEN);
     p.may_be_missed(super::super::unfinished::LATE);
     let it = next(&s, &p, None).unwrap();
     assert!(it.happened().ends_with(OPEN), "{it:?}");
+}
+
+/// A killed daemon left it, its check passes and its port is shut: the server that runs its scripts may be the one that answers.
+#[test]
+fn one_left_with_its_port_shut_is_not_called_finished() {
+    let s = Scratch::new("fp-left");
+    let p = began(&s, CHECK, true);
+    {
+        let _fake = engine_with(&s, &its("running", 5, "ready", Some(&[])));
+        p.left_alone(Duration::ZERO, &|| false, &mut |_| ());
+    }
+    assert_eq!(mark(&p).missed, SHUT);
+    let why = next(&s, &p, Some(&[])).unwrap().refusal();
+    assert!(why.contains("or only partly set up"), "{why}");
 }
 
 /// What a backup makes of one that runs and is not known to be finished.

@@ -31,8 +31,15 @@ mod first_run;
 #[cfg(unix)]
 mod fresh_look;
 #[cfg(unix)]
+mod judged_again;
+#[cfg(unix)]
 mod port_meant;
+pub use first_run::LEFT_AT_WORK;
 pub(crate) use first_run::LEFT_WAITS;
+#[cfg(unix)]
+pub(crate) use judged_again::JudgedAgain;
+#[cfg(not(unix))]
+pub(crate) use look_into::JudgedAgain;
 pub mod first_start;
 #[cfg(unix)]
 mod follow;
@@ -788,6 +795,24 @@ pub(crate) fn at_work_said(block: &str, why: &str) -> String {
     )
 }
 
+const CUTS: &str = " has not finished its first start: cut off now, it is not started again before you say what becomes of its data";
+
+/// What is said before a stop cuts the first start of `block`.
+#[must_use]
+pub fn cut_said(block: &str) -> String {
+    format!("{block}{CUTS}")
+}
+
+/// Whether `line` is that ([`cut_said`]).
+#[must_use]
+pub fn is_cut_said(line: &str) -> bool {
+    line.ends_with(CUTS)
+}
+
+/// What is said of a block that runs no more and whose first start doze did not see finish: whether anything was written is
+/// looked at by the next start.
+pub const CUT_OFF: &str = "its first start was cut off: the next one looks at what it left, and asks before it goes on with a part of a set-up";
+
 /// The blocks of `cfg` that a first start has begun on and is not known to be finished: one that is stopped now is asked about
 /// by the next start. Only doze's own notes are read. The shared ones are another daemon's.
 #[must_use]
@@ -796,10 +821,7 @@ pub fn setting_up(cfg: &Config) -> Vec<String> {
     let all = cfg.instances.iter().filter(own);
     let sets_up = |i: &&Instance| {
         let p = ContainerPlanner::new(cfg, i, PathBuf::new());
-        p.is_some_and(|p| {
-            let marks = p.first.marks(&p.all_its());
-            unfinished::sets_up(&marks) && p.was_open(&marks).is_none()
-        })
+        p.is_some_and(|p| p.is_unfinished())
     };
     all.filter(sets_up).map(|i| i.name.clone()).collect()
 }

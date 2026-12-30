@@ -252,7 +252,15 @@ fn end_left(
     (cfg, pace): (Option<&Config>, Pace),
     ended: bool,
 ) -> Result<bool, Diagnostic> {
-    match left_running::stop(stack.key.dir(), cfg, pace, &mut on(ctx)) {
+    let mut say = on(ctx);
+    let mut say = |line: String| {
+        // Before that daemon was stopped it was said of all that it ran.
+        if !ended || !doze_daemon::container::is_cut_said(&line) {
+            say(line);
+        }
+    };
+    let done = left_running::stop(stack.key.dir(), cfg, pace, &mut say);
+    match done {
         Ok(done) => {
             done.said.into_iter().for_each(|said| notices.add(said));
             Ok(done.ended)

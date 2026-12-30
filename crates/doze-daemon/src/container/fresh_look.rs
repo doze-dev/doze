@@ -15,7 +15,7 @@
 use super::first_run::run_of;
 use super::main_port::listens;
 use super::{ContainerPlanner, engine};
-use doze_containers_proto::control::{Answer, ContainerPhase, Exec, Op};
+use doze_containers_proto::control::{Answer, ContainerPhase, ContainerView, Exec, Op};
 use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::Path;
@@ -67,6 +67,14 @@ impl ContainerPlanner {
         if looked.is_due() {
             looked.blind = !self.reads_ports();
             looked.at = Some(Instant::now());
+        }
+    }
+
+    /// Whether others reach `port` of its container, which is up in `v`, looked at now; `None`: nobody can tell.
+    pub(super) fn is_heard_on(&self, v: &ContainerView, port: u16) -> Option<bool> {
+        match listening(&self.socket, &v.id) {
+            Some(open) => Some(open.contains(&port)),
+            None => v.listening.as_ref().map(|_| listens(v, port)),
         }
     }
 

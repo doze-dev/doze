@@ -170,13 +170,15 @@ fn a_late_one_nobody_used_may_be_whole() {
 #[test]
 fn one_that_a_killed_daemon_left_is_finished_when_that_is_sure() {
     let zero = Duration::ZERO;
-    for (tag, phase, at, ready, finished) in [
-        ("ready", "running", FIRST, Some("ready"), true),
-        ("at work", "running", FIRST, Some("starting"), false),
-        ("late", "running", FIRST, Some("not-ready"), false),
-        ("another run", "running", LATER, Some("ready"), false),
-        ("ended", "exited", FIRST, None, false),
-        ("asleep", "asleep", FIRST, None, false),
+    for (tag, phase, at, ready, finished, whole) in [
+        ("ready", "running", FIRST, Some("ready"), true, true),
+        // The engine said so just before it was stopped: that is no guess.
+        ("at work", "running", FIRST, Some("starting"), false, false),
+        ("late", "running", FIRST, Some("not-ready"), false, true),
+        ("an old engine", "running", FIRST, None, false, true),
+        ("another run", "running", LATER, Some("ready"), false, true),
+        ("ended", "exited", FIRST, None, false, true),
+        ("asleep", "asleep", FIRST, None, false, true),
     ] {
         let s = Scratch::new("fr-left");
         let p = began(&s);
@@ -187,8 +189,21 @@ fn one_that_a_killed_daemon_left_is_finished_when_that_is_sure() {
         assert_eq!(mark(&p).settled, finished, "{tag}");
         let it = next(&s, &p, at);
         assert_eq!(it.is_none(), finished, "{tag}");
-        let whole = it.is_none_or(|it| it.there().contains("may be whole"));
-        assert!(whole, "{tag}: nobody saw how it went");
+        assert_eq!(p.is_unfinished(), false, "{tag}");
+        let Some(it) = it else {
+            continue;
+        };
+        let why = it.refusal();
+        assert_eq!(why.contains("may be whole"), whole, "{tag}: {why}");
+        let at = |what: &str| why.find(what).unwrap_or_else(|| panic!("{what}: {why}"));
+        assert!(
+            at("doze backup db") < at("doze up --as-is db"),
+            "{tag}: {why}"
+        );
+        assert!(
+            at("doze up --as-is db") < at("doze reset db"),
+            "{tag}: {why}"
+        );
     }
 }
 
@@ -220,7 +235,8 @@ fn a_stop_ends_the_wait() {
     let asked = || begun.elapsed() > LOOKS * 2;
     p.watched_again(LEFT_WAITS, &asked, &mut |_| ());
     assert!(begun.elapsed() < LEFT_WAITS / 4);
-    assert_eq!(mark(&p).missed, ALONE);
+    assert_eq!(mark(&p).missed, "", "it is at work, and that is known");
+    assert!(p.is_unfinished());
 }
 
 /// Who started this daemon takes ten seconds without a word for its end.

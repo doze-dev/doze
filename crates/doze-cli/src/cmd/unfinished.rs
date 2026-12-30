@@ -224,17 +224,30 @@ pub(crate) fn says_what_is_cut(
     names: &[String],
 ) {
     for name in cut_by(cfg, snap, names) {
-        let _ = writeln!(
-            ctx.err,
-            "{name} has not finished its first start: cut off now, it is not started again before you say what becomes of its data"
-        );
+        let _ = writeln!(ctx.err, "{}", doze_daemon::container::cut_said(&name));
     }
+}
+
+/// Whether nothing of `v` runs, as its daemon says it, or as it is with none.
+fn has_ended(v: &InstanceView) -> bool {
+    use doze_display::State;
+    match State::parse(&v.state) {
+        State::Reaped | State::Failed | State::Error => true,
+        State::Other(word) => word == doze_display::Look::Stopped.word(),
+        _ => false,
+    }
+}
+
+/// Of `views`, those that run no more and whose first start was not seen to finish.
+pub(crate) fn cut_off(cfg: &Config, views: &[InstanceView]) -> Vec<String> {
+    let mut all = doze_daemon::container::setting_up(cfg);
+    all.retain(|name| views.iter().any(|v| v.name == *name && has_ended(v)));
+    all
 }
 
 fn cut_by(cfg: Option<&Config>, snap: Option<&Snapshot>, names: &[String]) -> Vec<String> {
     let of = |name: &str| snap?.instances.iter().find(|v| v.name == name);
-    let ended = ["asleep", "failed", "off"];
-    let ended = |name: &str| of(name).is_some_and(|v| ended.contains(&v.state.as_str()));
+    let ended = |name: &str| of(name).is_some_and(has_ended);
     let all = cfg.into_iter().flat_map(doze_daemon::container::setting_up);
     all.filter(|n| !ended(n) && (names.is_empty() || names.contains(n)))
         .collect()

@@ -67,6 +67,7 @@ async fn act(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
         Op::Holding => return crate::hold::holding(d, &req.input),
         Op::Release => return crate::hold::release(d, &req.input).await,
         Op::AsItIs => return crate::admin::as_it_is(d, &req.db).await,
+        Op::Judge => return crate::judge::judge(d, &req.db).await,
         Op::Restored => return crate::restores::restored(d).await,
         Op::Resources => return crate::admin::resources(d, &req.db).await,
         Op::Admin => return crate::admin::admin(d, req).await,

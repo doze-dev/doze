@@ -148,6 +148,10 @@ impl doze_containers_cli::Host for Machine<'_> {
             None => Err(doze_containers_cli::unreached(name, act)),
         }
     }
+    fn cuts_first_start(&self, stack: &str, block: &str) -> Option<String> {
+        let home = self.home.as_deref()?;
+        cuts_first_start(home, stack, block).then(|| doze_daemon::container::cut_said(block))
+    }
     fn teller(&self) -> Teller {
         let home = self.home.clone();
         std::sync::Arc::new(move |all| {
@@ -239,6 +243,25 @@ fn problem_of(d: Diagnostic) -> Problem {
         fix: d.fix,
         plain: false,
     }
+}
+
+/// Whether a stop of `block` of the running stack `stack` cuts its first start, as its daemon says; one that does not
+/// answer says nothing.
+fn cuts_first_start(home: &Path, stack: &str, block: &str) -> bool {
+    use crate::cmd::first_start_waits::is_cut_by_a_stop;
+    if stack == doze_projects::shared::NAME {
+        let conn = shared::open(home, STACK_VERB).ok().flatten();
+        return conn.is_some_and(|c| c.snapshot().is_ok_and(|s| is_cut_by_a_stop(&c, &s, block)));
+    }
+    doze_projects::running(home).into_iter().any(|r| {
+        let client = doze_control::Client::socket(r.socket)
+            .named("cli")
+            .with_timeout(Some(STACK_VERB));
+        client.dial().is_ok_and(|c| {
+            let said = c.snapshot().ok().filter(|s| s.stack == stack);
+            said.is_some_and(|s| is_cut_by_a_stop(&c, &s, block))
+        })
+    })
 }
 
 /// Asks the running stack named `stack` (the name its daemon gives) to sleep, wake, turn off or turn on its block
