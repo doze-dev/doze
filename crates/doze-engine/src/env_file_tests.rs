@@ -15,6 +15,7 @@ fn variables(at: Instant, value: usize) -> Change {
         again: false,
         not_before: Some(at),
         place: None,
+        gone: false,
         what: What::Variables("KEY".into(), Some(Sum(print))),
     }
 }

@@ -12,6 +12,8 @@ pub(super) enum When {
     In(Duration),
     /// Once the file was left alone for so long.
     Quiet(Duration),
+    /// After this long: it was restarted so many times in a row, whatever for.
+    InRow(u32, Duration),
     Never,
 }
 
@@ -60,6 +62,10 @@ impl Held {
                 "{file} changed after each of its last starts, and it is restarted once that is left alone for {} (doze restart {name} does it now)",
                 duration(quiet)
             ),
+            When::InRow(times, wait) => format!(
+                "restarted {times} times in a row by changes right after its starts, the last of {file}: the next start waits {} (doze restart {name} does it now; a pattern in watch that begins with \"!\" leaves such files out)",
+                duration(wait)
+            ),
             When::Never => format!("{file} changes after each of its starts (doze restart {name})"),
         };
         Condition {
@@ -97,6 +103,10 @@ impl Held {
             When::Quiet(quiet) => format!(
                 "changed during its last starts; the next try is once that is left alone for {}",
                 duration(quiet)
+            ),
+            When::InRow(times, wait) => format!(
+                "changed during its last starts, {times} in a row; the next try is after {}",
+                duration(wait)
             ),
             When::Never => {
                 "changes during each of its starts, and it is not started for that again".into()

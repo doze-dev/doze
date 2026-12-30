@@ -76,10 +76,9 @@ fn print(path: &Path) -> Print {
 /// `None`: not known.
 fn written(path: &Path) -> Option<SystemTime> {
     let itself = match std::fs::symlink_metadata(path) {
-        Ok(m) => m,
-        Err(_) => std::fs::metadata(path.parent()?).ok()?,
+        Ok(m) => changed_at(&m)?,
+        Err(_) => gone_since(path)?,
     };
-    let itself = changed_at(&itself)?;
     let behind = std::fs::metadata(path).ok().and_then(|m| changed_at(&m));
     let latest = behind.map_or(itself, |b| b.max(itself));
     let late = if whole(latest) {
@@ -88,6 +87,13 @@ fn written(path: &Path) -> Option<SystemTime> {
         TICK
     };
     Some(latest + late)
+}
+
+/// When the nearest folder above `path` that is there last changed: one that is gone went no later than that.
+fn gone_since(path: &Path) -> Option<SystemTime> {
+    let mut above = path.ancestors().skip(1);
+    let folder = above.find_map(|f| std::fs::metadata(f).ok())?;
+    changed_at(&folder)
 }
 
 /// It is of a disk that keeps whole seconds, or every other one.
@@ -100,7 +106,12 @@ fn whole(t: SystemTime) -> bool {
 /// the disk does not say it to the point.
 pub(crate) fn change(path: &Path, moves: Moves, what: What) -> Change {
     let at = moves.first.unwrap_or_else(Instant::now);
-    let time = std::fs::metadata(path).ok().and_then(|m| changed_at(&m));
+    let gone = std::fs::symlink_metadata(path).is_err();
+    let time = if gone {
+        gone_since(path)
+    } else {
+        std::fs::metadata(path).ok().and_then(|m| changed_at(&m))
+    };
     let ago = time.and_then(|t| SystemTime::now().duration_since(t).ok());
     let not_before = ago.and_then(|ago| Instant::now().checked_sub(ago));
     let exact = not_before.filter(|_| !time.is_some_and(whole));
@@ -109,6 +120,7 @@ pub(crate) fn change(path: &Path, moves: Moves, what: What) -> Change {
         again: moves.times > 1,
         not_before,
         place: moves.place,
+        gone,
         what,
     }
 }

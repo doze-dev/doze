@@ -402,9 +402,16 @@ The evidence, for each file by itself (`crates/doze-engine/src/own_files.rs`):
   six starts in a row is the app's and is not followed. One at any other moment is, at once.
 
 An app may make a file with another name at each start: `out-1798580376.json`, `build-19f3a.js`. Files that come or go are
-therefore counted together, for each folder and ending, until the next start: the first after a start, and the others. From
-then on such a file is there and counts by itself. A file that somebody adds or deletes at another moment than the app does
+therefore counted together, for each folder and ending, until the next start: the first after a start, the others, and those
+that go. An ending with a digit in it (`core.4711`) is left out of that. From then on such a file is there and counts by itself. A file that somebody adds or deletes at another moment than the app does
 is followed at once.
+
+**No app is restarted for ever without a pause**, whatever it does with its files. After ten restarts in a row, each for a
+change within two seconds of a start, the next one waits five seconds. What changes meanwhile goes into that start, which then
+comes as soon as nothing was saved for five seconds; what changes at the same moment as in the wait before is not taken for a
+save. After sixteen such waits each one is twice as long, up to a minute.
+`doze status` says how many restarts there were, names the last file and says how long the next one waits. A start that is
+left alone for more than two seconds before the next change ends the row (`crates/doze-engine/src/own_files/storm.rs`).
 
 A wait is never longer because the file is saved again meanwhile, and a save of another file ends it. A file that went on
 changing during the waits, every two seconds or faster, may be one that somebody saves without a pause. So it is followed once
@@ -418,7 +425,10 @@ say why it failed add it.
 What this gets wrong:
 
 - A file that is deleted between the start of an app and the first look at its folder, a moment later, restarts nothing.
-- An app that writes and closes a file at ever other moments after its start is restarted for it each time.
+- An app that writes and closes a file at ever other moments, always later than two seconds after its start, is restarted for
+  it each time. The pause after ten restarts in a row is only for changes that come sooner than that.
+- Beside an app that writes files with random names all the time, a save can wait up to a minute: doze cannot tell it from
+  what the app writes. `doze restart` does it at once.
 - A save of a file that the app has open for writing is not followed. `doze why` says so, and `doze restart` does it.
 - A script that saves one file about once a second for a minute may be taken for the app. How often depends on how long the
   app takes to start and on whether it writes a log all the time: mostly less than once in a hundred times, and at worst, with
