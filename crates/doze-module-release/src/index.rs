@@ -1,8 +1,9 @@
 //! The module's release index (schema 1), the file doze-registry's `publish.mjs` signs. The same rules as the Go
-//! `modtool`: a published (version, target) artifact never changes; the stable channel is the highest version; a
-//! mutation drops any signature. Protocol-1 releases a Go build published stay untouched, so the Go doze keeps
+//! `modtool`: a published (version, target) artifact never changes; the stable channel is the highest version that is
+//! no beta, or the highest beta while there is nothing else; a mutation drops any signature. Protocol-1 releases a Go build published stay untouched, so the Go doze keeps
 //! selecting them (it only takes releases whose protocol is its own).
 
+use doze_module_proto::version;
 use std::collections::BTreeMap;
 use yaml_rust2::yaml::{Hash, Yaml};
 use yaml_rust2::{YamlEmitter, YamlLoader};
@@ -179,7 +180,11 @@ pub(crate) fn add(idx: &mut Index, a: &Addition) -> Result<(), String> {
     let stable = idx
         .releases
         .keys()
-        .max_by(|p, q| doze_module_proto::version::compare(p, q))
+        // A beta is only while there is no final release.
+        .max_by(|p, q| {
+            let by_kind = version::beta(q).cmp(&version::beta(p));
+            by_kind.then_with(|| version::compare(p, q))
+        })
         .cloned()
         .unwrap_or_else(|| a.version.clone());
     idx.channels.insert("stable".into(), stable);
@@ -225,6 +230,22 @@ mod tests {
             idx,
             "what is written must read back the same"
         );
+    }
+
+    #[test]
+    fn a_beta_is_stable_only_while_there_is_no_final_release() {
+        let mut idx = parse(GO_INDEX).unwrap();
+        idx.releases.clear();
+        for (version, stable) in [
+            ("0.3.0-beta.2", "0.3.0-beta.2"),
+            ("0.3.0-beta.10", "0.3.0-beta.10"),
+            ("0.2.9", "0.2.9"),
+            ("0.3.0", "0.3.0"),
+            ("0.4.0-beta.1", "0.3.0"),
+        ] {
+            add(&mut idx, &addition(version, "bbbb")).unwrap();
+            assert_eq!(idx.channels["stable"], stable, "after {version}");
+        }
     }
 
     #[test]
