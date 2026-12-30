@@ -215,7 +215,11 @@ async fn start(
     let ended = running.handle.on_end();
     let generation = register(e, &svc, boot, &planned, running)?;
     if let Some(by) = answered_by {
-        let said = by.condition(name);
+        let front = match &svc.kind {
+            SvcKind::Process(p) if p.proxied() => p.port,
+            _ => None,
+        };
+        let said = by.condition(name, front);
         tracing::warn!("\"{name}\": {}", said.title);
         let from = crate::stranger::FROM;
         let fx = e.update(|c| c.m.report(name, generation, from, vec![said]));

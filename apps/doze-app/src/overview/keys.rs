@@ -18,7 +18,8 @@ pub(super) fn keys(
     let (keys, note): (Vec<(String, &str)>, &str) = if v.view == View::Setup {
         super::setup::keys()
     } else if starting || v.home.stopped.is_some() {
-        not_up_keys(starting, v.still_runs())
+        let gone = v.home.stopped.as_ref().is_some_and(|s| !s.gone.is_empty());
+        not_up_keys(starting || gone, v.still_runs())
     } else {
         match v.view {
             View::Map if small => small_map_keys(lit),
@@ -78,7 +79,7 @@ fn not_up_keys(starting: bool, still_runs: bool) -> (Vec<(String, &'static str)>
     }
 }
 
-/// Of a stack on its way up, or not all stopped: no start is offered. What it starts with is chosen, or what still runs is
+/// Of a stack on its way up, not all stopped, or whose files are gone: no start is offered. What it starts with is chosen, or what still runs is
 /// to be stopped first; the page has the button.
 fn moving_keys() -> (Vec<(String, &'static str)>, &'static str) {
     let arrows = chip_of("Service above") + &chip_of("Service below");

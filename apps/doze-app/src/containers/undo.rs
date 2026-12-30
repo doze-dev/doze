@@ -83,7 +83,10 @@ impl ContainersView {
     /// person's own goes behind the Undo bar at once, as it always has.
     pub(crate) fn ask_remove(&mut self, name: &str, cx: &mut Context<Self>) {
         match doze_desk::containers::remove::stack_remove(&self.hub.engine(), name) {
-            Some(d) => cx.emit(super::ContainersEvent::Ask(Box::new(d))),
+            Some(d) => {
+                let d = self.hub.tells_first_start(name, d);
+                cx.emit(super::ContainersEvent::Ask(Box::new(d)));
+            }
             None => self.remove_later(vec![name.to_owned()], cx),
         }
     }

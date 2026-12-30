@@ -131,7 +131,7 @@ fn how(l: &mut Line, st: &StackView, now: SystemTime) -> usize {
     l.sub = if let Some(v) = snap.instances.iter().find(|v| words::troubled(v)) {
         // The first thing wrong is the line: what, and the try.
         l.trouble = true;
-        let mut b = words::because(v, &snap, now);
+        let mut b = words::brief(v, &snap, now);
         // Not the countdown ("next in 3s"): it would rebuild the menu every second. Needs you's detail says it.
         if let Some(i) = b.find(" · next in ") {
             b.truncate(i);

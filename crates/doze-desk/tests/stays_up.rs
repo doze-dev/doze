@@ -40,6 +40,7 @@ fn a_page_says_what_a_first_start_means_for_it() {
         name: "db".into(),
         state: "idle".into(),
         checks: vec![check],
+        first_start: "unfinished".into(),
         ..Default::default()
     });
     db.idle_since = Some(std::time::SystemTime::now());

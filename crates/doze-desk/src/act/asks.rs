@@ -4,7 +4,9 @@
 
 use doze_display as words;
 
-use super::dialog::{Button, Dialog, Mark, Span, data_kept, ends, first_start_cut, kv};
+use super::dialog::{Button, Dialog, Mark, Span, data_kept, ends, kv};
+use super::first_start::{Doing, cuts, tell};
+use super::stack::StackAction;
 use crate::page::console::Action;
 use crate::view::StackView;
 
@@ -27,8 +29,7 @@ pub fn stop_dialog(st: &StackView) -> Dialog {
     };
     let snap = st.words();
     let t = words::tally(&snap.instances);
-    let first = in_first_start(&snap);
-    if t.conns == 0 && first.is_empty() {
+    if t.conns == 0 && cuts(st, Doing::Stack(&StackAction::Down)).is_empty() {
         return d;
     }
     let up = t.awake + t.dozing + t.waking;
@@ -53,57 +54,42 @@ pub fn stop_dialog(st: &StackView) -> Dialog {
         ),
         data_kept(),
     ];
-    if !first.is_empty() {
-        d.rows.insert(0, first_start_cut(&names_of(&first)));
-    }
     d.buttons = vec![
         Button::run(format!("Stop {name}"), "down", &[]).primary(true),
         Button::cancel(),
     ];
     d.foot = vec!["From a script: doze down".into()];
-    d
-}
-
-fn in_first_start(snap: &words::Snapshot) -> Vec<String> {
-    let all = snap.instances.iter().filter(|v| words::in_first_start(v));
-    all.map(|v| v.name.clone()).collect()
-}
-
-fn names_of(all: &[String]) -> Vec<&str> {
-    all.iter().map(String::as_str).collect()
+    tell(st, d)
 }
 
 /// The question before a whole stack is restarted: asked only when that cuts a first start.
 pub fn restart_stack_dialog(st: &StackView) -> Dialog {
     let name = stack_name(st, "the stack");
-    let first = in_first_start(&st.words());
     let mut d = Dialog {
         kind: "restart".into(),
         title: format!("Restart {name}?"),
         stack: true,
         ..Dialog::default()
     };
-    if first.is_empty() {
+    if cuts(st, Doing::Stack(&StackAction::Restart)).is_empty() {
         return d;
     }
     d.needed = true;
     d.rows = vec![
-        first_start_cut(&names_of(&first)),
         kv("Instead", "Wait until it is ready, then restart."),
         data_kept(),
     ];
     d.buttons = vec![
         Button::run(format!("Restart {name}"), "restart", &[]),
-        Button::cancel().primary(true),
+        Button::cancel(),
     ];
-    d.default = 1;
-    d
+    tell(st, d)
 }
 
 /// The question before a stack is ended without waiting for it, a daemon that hangs too. Always asked.
 pub fn stop_now_dialog(st: &StackView) -> Dialog {
     let name = stack_name(st, "the stack");
-    Dialog {
+    let d = Dialog {
         kind: "down".into(),
         title: format!("Stop {name} without waiting?"),
         stack: true,
@@ -129,7 +115,8 @@ pub fn stop_now_dialog(st: &StackView) -> Dialog {
         default: 1,
         foot: vec!["From a script: doze down --now".into()],
         ..Dialog::default()
-    }
+    };
+    tell(st, d)
 }
 
 /// The question before a stack is removed from doze, running or not: its services stop, its files stay. Always asked.
@@ -148,7 +135,7 @@ pub fn forget_dialog(st: &StackView) -> Dialog {
             "."
         )
     };
-    Dialog {
+    let d = Dialog {
         kind: "remove".into(),
         title: format!("Remove {name} from doze?"),
         stack: true,
@@ -171,7 +158,8 @@ pub fn forget_dialog(st: &StackView) -> Dialog {
         ],
         default: 1,
         ..Dialog::default()
-    }
+    };
+    tell(st, d)
 }
 
 /// The confirmation for a module's action on `name`: input when it takes some, a question when it deletes something;

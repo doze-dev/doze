@@ -213,6 +213,26 @@ impl ContainerPlanner {
         open().then(|| BY.to_owned())
     }
 
+    /// Whether a stop now cuts its first start, in the wire's word ([`doze_control::InstanceView::first_start`]); empty: it cuts
+    /// none. In every state it runs in, also before it is awake and when it is late. Its notes are read only while this daemon
+    /// holds it to be open.
+    pub(crate) fn first_start_word(&self) -> &'static str {
+        use super::truth::Seen::{Awake, Unknown};
+        if !self.is_open() || self.began.half.load(Ordering::Relaxed) || !self.is_up_now() {
+            return "";
+        }
+        let marks = self.first.marks(&self.all_its());
+        if !unfinished::sets_up(&marks) || self.was_open(&marks).is_some() {
+            return "";
+        }
+        let at_work = match self.seen() {
+            Awake => self.why_at_work().is_some(),
+            Unknown => false,
+            _ => self.other_ports().is_empty(),
+        };
+        if at_work { "at_work" } else { "unfinished" }
+    }
+
     /// What `doze status` says beside it while it is awake, after what that is about; `None`: nothing.
     pub(crate) fn first_start_said(&self) -> Option<(&'static str, String)> {
         if self.began.half.load(Ordering::Relaxed) {

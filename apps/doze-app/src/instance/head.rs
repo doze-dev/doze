@@ -189,22 +189,27 @@ fn verbs(t: &Tokens, v: &InstanceView, cx: &mut Context<InstanceView>) -> Vec<An
             |v, _, cx| v.edit_config(cx),
             cx,
         ));
-    } else if p.crash.is_some() {
-        out.extend(crash_verbs(t, cx));
+    } else if let Some(c) = &p.crash {
+        out.extend(crash_verbs(t, c.gave_up, cx));
     } else {
         out.extend(service_verbs(t, v, cx));
     }
     out
 }
 
-/// A crashing one, retrying or given up: Stop trying (turns it off for this run) and Try now, as Go's head keeps both.
-fn crash_verbs(t: &Tokens, cx: &mut Context<InstanceView>) -> Vec<AnyElement> {
+/// What turns a crashing one off for this run is called: once doze stopped trying (`gave_up`), there is nothing to stop.
+pub(super) fn stop_word(gave_up: bool) -> &'static str {
+    if gave_up { "Turn off" } else { "Stop trying" }
+}
+
+/// A crashing one, retrying or given up: Stop trying or Turn off (for this run), and Try now.
+fn crash_verbs(t: &Tokens, gave_up: bool, cx: &mut Context<InstanceView>) -> Vec<AnyElement> {
     vec![
         titled(
             t,
             "stop",
             (
-                "Stop trying",
+                stop_word(gave_up),
                 &chip("Sleep / stop trying"),
                 titles::STOP_TRYING,
             ),
@@ -397,9 +402,10 @@ pub(crate) fn keys(t: &Tokens, v: &InstanceView) -> impl IntoElement {
         if p.url().is_some() && p.serving() {
             keys.push((chip("Open in browser"), "open in browser"));
         }
-        if p.crash.is_some() {
+        if let Some(c) = &p.crash {
+            let off = if c.gave_up { "turn off" } else { "stop trying" };
             keys.push((chip("Restart / try now"), "try now"));
-            keys.push((chip("Sleep / stop trying"), "stop trying"));
+            keys.push((chip("Sleep / stop trying"), off));
         } else if p.serving() {
             keys.push((chip("Sleep / stop trying"), "sleep"));
             keys.push((chip("Restart / try now"), "restart"));

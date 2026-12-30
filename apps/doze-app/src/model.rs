@@ -103,7 +103,7 @@ pub(crate) fn page(v: &StackView, now: SystemTime) -> Page {
             name: i.name.clone(),
             kind: i.kind,
             look: words::look(i),
-            because: words::because(i, &snap, now),
+            because: words::brief(i, &snap, now),
             mem: words::mem(i).into_owned(),
             // With its version (`postgres 18`), as the Map's module card says it.
             engine: engine_version(i),

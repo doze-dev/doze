@@ -250,6 +250,8 @@ pub struct EnginePage {
     pub pill: EngineLine,
     /// `4 awake · woke in 431 ms for docker compose up`.
     pub detail: String,
+    /// The virtual machine is that of another version: what ends it and what to start then, whole; empty otherwise.
+    pub other_machine: String,
     /// The head's button: `Sleep now…` (it asks while containers run), `Sleep now`, or `Wake`.
     pub verb: Option<EngineVerb>,
     /// The Memory card.
@@ -283,6 +285,7 @@ pub fn engine(e: &EngineState, now_ms: u64) -> Option<EnginePage> {
             text: pill.text,
         },
         detail,
+        other_machine: super::needs::other_machine(e),
         verb: commands::of_engine(v, &Invocation::DOZE).map(|c| match (v.vm, c.asks) {
             (VmPhase::Awake, asks) => EngineVerb::Sleep { asks },
             _ => EngineVerb::Wake,

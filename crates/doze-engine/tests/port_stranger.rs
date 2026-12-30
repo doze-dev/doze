@@ -238,6 +238,9 @@ async fn one_that_may_listen_for_the_app_is_let_and_said() {
     );
     let titles: Vec<&str> = v.conditions.iter().map(|c| c.title.as_str()).collect();
     assert_eq!(titles, [said.as_str()]);
+    // The port a person knows is the other one: the detail says how the two belong together.
+    let passed = format!("doze passes 1 on to {}, and there my-tunnel (pid ", s.port);
+    assert!(v.conditions[0].detail.starts_with(&passed), "{v:?}");
     assert!(v.state.running(), "{v:?}");
     doze_os::process::kill(v.pid).unwrap();
     let crashed = || s.e.get("alpha").is_some_and(|v| v.state == State::Crashing);

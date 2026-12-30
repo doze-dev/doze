@@ -185,7 +185,7 @@ fn of_stack(st: &doze_desk::StackView, now: std::time::SystemTime) -> Value {
             let w = snap.find(&v.name)?;
             Some(
                 json!({ "name": v.name, "shared": v.shared, "word": words::look(w).word(),
-                "why": words::because(w, &snap, now) }),
+                "why": words::brief(w, &snap, now) }),
             )
         })
         .collect();

@@ -249,6 +249,8 @@ pub struct Instance {
     pub held_by: Option<HeldBy>,
     /// `checks`: what its running processes say is wrong with it.
     pub checks: Vec<crate::health::Check>,
+    /// `first_start`: whether a stop now cuts its first start.
+    pub first_start: crate::FirstStart,
     /// `shared`: the name of the shared container this is, which other stacks use too. The rest of the instance says
     /// that container's state.
     pub shared: Option<String>,

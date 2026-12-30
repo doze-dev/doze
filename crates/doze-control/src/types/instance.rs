@@ -186,6 +186,11 @@ pub struct InstanceView {
     /// `env_file` that is a named pipe nobody has written to yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doing: Option<PullingView>,
+    /// Rust daemon, additive: its first start is not known to be finished, so a stop now cuts it, and the next start asks what
+    /// becomes of its data: `at_work` (nothing yet says that it is ready for others), or `unfinished` (it is awake, and doze
+    /// has not seen it finish). Said in every state while it runs. Empty for any other, and from a daemon that does not say.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub first_start: String,
     /// Rust daemon, additive: a container block's phase in the containers engine, as the daemon follows it (`starting`,
     /// `awake`, `not-ready`, `asleep`, `stopped`, `gone`, `unknown`); `state` is said from it. Empty for anything else, and from a daemon
     /// that does not follow the engine (one from before doze did): what the app and the CLI tell that daemon by.

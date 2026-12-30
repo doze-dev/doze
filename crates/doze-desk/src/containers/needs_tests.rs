@@ -84,12 +84,15 @@ fn the_machine_of_another_version_is_amber_with_dozes_own_command() {
         panic!("{all:?}");
     };
     assert!(!one.red);
-    assert!(!one.detail.contains("dzc"), "{}", one.detail);
-    assert!(
-        one.detail.contains("doze containers start NAME"),
-        "{}",
-        one.detail
+    assert_eq!(
+        one.detail,
+        "Its repairs hold once the engine has started anew. That stops the containers that run."
     );
+    // What the button does not do is on the engine's page, whole.
+    let whole = other_machine(&e);
+    assert!(!whole.contains("dzc"), "{whole}");
+    assert!(whole.contains("sleep --force, then doze containers start NAME for each"));
+    assert_eq!(other_machine(&EngineState::default()), "");
     let [copy] = one.fixes.as_slice() else {
         panic!("{:?}", one.fixes);
     };

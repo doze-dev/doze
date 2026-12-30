@@ -5,10 +5,10 @@ use doze_desk::act::Busy;
 use doze_desk::containers::last_word::NOT_SENT;
 use doze_desk::containers::logs::LogRead;
 use doze_desk::containers::tools::Tool;
-use doze_desk::containers::{Ask, Pane};
+use doze_desk::containers::{Ask, Pane, sheets};
 use gpui::Context;
 
-use super::{ContainersView, routed};
+use super::{ContainersEvent, ContainersView, routed};
 use crate::aside::Aside as _;
 
 /// The engine's refusal `why` of the container `id`, by the name the page calls it.
@@ -103,6 +103,13 @@ impl ContainersView {
         if self.state.is_last_word() {
             self.fail(NOT_SENT, cx);
             return;
+        }
+        if ask == Ask::SleepEngine && !force {
+            let first = self.hub.first_starts();
+            if let Some(d) = sheets::sleep_engine(&self.state, first) {
+                cx.emit(ContainersEvent::Ask(Box::new(d)));
+                return;
+            }
         }
         let busy = match ask {
             Ask::Start => Some(Busy::Starting),

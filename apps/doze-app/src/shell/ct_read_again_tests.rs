@@ -76,7 +76,7 @@ fn what_was_asked_of_one_engine_never_reaches_another(cx: &mut TestAppContext) {
     open(&c, "blog-web-1", vcx);
     vcx.update(|window, cx| {
         root.update(cx, |r, cx| {
-            let d = sheets::sleep_engine(&src.hub.engine()).unwrap();
+            let d = sheets::sleep_engine(&src.hub.engine(), Vec::new()).unwrap();
             r.containers_dialog(d, window, cx);
         });
     });

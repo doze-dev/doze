@@ -11,7 +11,7 @@ use super::InstanceView;
 use crate::theme::tokens;
 
 impl InstanceView {
-    /// Runs `verb` at once: what needs no asking (try now, stop trying, pin, run).
+    /// Runs `verb` with no question of the page's own (try now, stop trying, pin, run).
     fn run_verbs(&mut self, verbs: Vec<Verb>, cx: &mut Context<Self>) {
         let (key, name) = (self.key.clone(), self.name.clone());
         if let (Some(a), Some(v)) = (crate::act::acts(cx), verbs.first().copied()) {

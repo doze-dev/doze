@@ -6,6 +6,7 @@
 use doze_display::{self as words, Instance, Kind, Snapshot};
 use serde::Serialize;
 
+use super::first_start;
 use crate::view::StackView;
 
 /// A confirmation.
@@ -38,6 +39,9 @@ pub struct Dialog {
     /// The data that a start was said to leave behind: its yes covers this and no more.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub left: Vec<String>,
+    /// The services whose first start it said it cuts: its yes covers these and no other ([`super::first_start`]).
+    #[serde(skip)]
+    pub cuts: Vec<String>,
     /// How a script does it without being asked.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub command: String,
@@ -200,6 +204,11 @@ pub fn dialog_of(st: &StackView, name: &str, verb: &str, home: Option<&str>) -> 
     if name.is_empty() && (verb == "forget" || verb == "remove") {
         return super::asks::forget_dialog(st);
     }
+    if name.is_empty()
+        && let Some(verb) = doze_control::Verb::parse(verb)
+    {
+        return first_start::services(st, verb, &[String::new()]);
+    }
     let snap = st.words();
     let Some(v) = snap.find(name) else {
         return Dialog {
@@ -208,9 +217,9 @@ pub fn dialog_of(st: &StackView, name: &str, verb: &str, home: Option<&str>) -> 
         };
     };
     match verb {
-        "off" => with_first_start(off_dialog(v), v),
-        "sleep" => with_first_start(sleep_dialog(v, &snap), v),
-        "restart" => with_first_start(restart_dialog(v), v),
+        "off" => with_first_start(st, off_dialog(v), v),
+        "sleep" => with_first_start(st, sleep_dialog(v, &snap), v),
+        "restart" => with_first_start(st, restart_dialog(v), v),
         "reset" => reset_dialog(v, home),
         _ => Dialog {
             kind: verb.to_owned(),
@@ -220,20 +229,15 @@ pub fn dialog_of(st: &StackView, name: &str, verb: &str, home: Option<&str>) -> 
 }
 
 /// `d`, asked also of one that nothing uses while it is in its first start.
-fn with_first_start(mut d: Dialog, v: &Instance) -> Dialog {
-    if !words::in_first_start(v) {
-        return d;
+fn with_first_start(st: &StackView, d: Dialog, v: &Instance) -> Dialog {
+    if d.needed {
+        return first_start::tell(st, d);
     }
-    if !d.needed {
-        d.needed = true;
-        d.rows.push(data_kept());
-        d.buttons = vec![
-            Button::run(d.title.trim_end_matches('?'), &d.kind, &[v.name.as_str()]).primary(true),
-            Button::cancel(),
-        ];
-    }
-    d.rows.insert(0, first_start_cut(&[v.name.as_str()]));
-    d
+    let target = [v.name.clone()];
+    let verb = doze_control::Verb::parse(&d.kind);
+    let doing = verb.map(|verb| first_start::Doing::Services(verb, &target));
+    let cut = doing.map(|doing| first_start::cuts(st, doing));
+    first_start::asked_for(d, cut.unwrap_or_default(), &target)
 }
 
 fn spans(sentence: Vec<words::Span>) -> Vec<Span> {

@@ -43,6 +43,8 @@ pub fn what(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
         }
     } else if let Some(image) = crate::pulling::pulling(v, now) {
         extra = image;
+    } else if let Some(text) = crate::first_start::said(v) {
+        extra = text;
     } else if v.state == State::Booting {
         if let Some(n) = first_unmet(v, snap) {
             base = format!("waiting on {n}");
@@ -68,7 +70,7 @@ pub fn what(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
 /// How long until a dozing instance sleeps, when it has not passed.
 /// Never of one in its first start, which no idle rule cuts.
 fn sleeps_in(v: &Instance, snap: &Snapshot, now: SystemTime) -> Option<i64> {
-    if crate::in_first_start(v) {
+    if crate::is_left_awake(v) {
         return None;
     }
     let after = gotime::nanos(if v.idle_after.is_zero() {
@@ -110,6 +112,8 @@ pub fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
         task_because(v, now)
     } else if troubled(v) {
         trouble_because(v, now)
+    } else if let Some(text) = crate::first_start::said(v) {
+        text
     } else if v.state == State::Booting {
         hint(v, snap, now).unwrap_or_else(|| "starting".to_owned())
     } else if awake_now(v) {

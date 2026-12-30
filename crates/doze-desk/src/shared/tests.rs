@@ -486,6 +486,25 @@ fn a_sleep_asks_only_while_it_is_in_use() {
     );
 }
 
+/// Nobody is connected to one that sets itself up, and what stops it cuts that.
+#[test]
+fn what_cuts_the_first_start_of_a_shared_one_asks() {
+    let w = World::new();
+    let all = w.all();
+    let mut valkey = find(&all, "valkey-9").unwrap().clone();
+    valkey.view.first_start = "at_work".into();
+    for act in [SharedAct::Sleep, SharedAct::Off, SharedAct::Restart] {
+        let d = sleep_dialog(&valkey, act);
+        assert!(d.needed && d.buttons[d.default].cancel, "{act:?}");
+        let said = read(&d).join("\n");
+        assert!(
+            !said.contains("in use") && !said.contains("connection"),
+            "{said}"
+        );
+        assert!(said.contains("setting itself up"), "{said}");
+    }
+}
+
 #[test]
 fn turning_shared_on_or_off_moves_no_data_and_says_so() {
     let w = World::new();

@@ -23,6 +23,9 @@ use crate::view::StackView;
 pub struct Stopped {
     /// `last up 3 days ago`, or `never up`.
     pub when: String,
+    /// Its folder or its doze.hcl is gone, with where it was: nothing can start, and only Remove… is left.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub gone: String,
     /// What Up as last time does: `Up starts api, web and db, as last time, and what they need.`
     pub last_line: String,
     /// What was started last time; empty means everything.
@@ -56,6 +59,18 @@ pub fn stopped_home(st: &StackView, shape: &Shape, now: SystemTime) -> Home {
 /// When it was up, and what Up as last time does.
 fn stopped(st: &StackView, now: SystemTime) -> Stopped {
     Stopped {
+        gone: match st.folder.missing {
+            "" => String::new(),
+            missing => {
+                let dir = words::home();
+                let dir = words::tilde(&st.dir, dir.as_deref());
+                let what = missing.replacen("the", "The", 1);
+                format!(
+                    "{what}. {dir} was moved or deleted, so nothing here can start. Put it back and the stack is as it was, \
+                     or remove the stack from doze."
+                )
+            }
+        },
         when: match st.last_up {
             Some(t) => format!(
                 "last up {} ago",

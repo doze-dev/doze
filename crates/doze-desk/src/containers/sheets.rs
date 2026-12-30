@@ -8,7 +8,7 @@ use doze_containers_view::engine::{StopVerb, stop_ask};
 use doze_containers_view::{container, default, format, volumes};
 
 use super::state::EngineState;
-use crate::act::{Button, Dialog, Fact, Kv, Mark, Span};
+use crate::act::{Button, Dialog, Fact, Kv, Mark, Span, first_start};
 
 /// "Use Doze": point the machine's default Docker socket here (`doze containers default`, behind the password).
 pub const VERB_DEFAULT: &str = "containers-default";
@@ -146,16 +146,16 @@ pub fn default_docker(pointed: Option<Pointed>) -> Dialog {
 }
 
 /// Moves 7: sleeping the engine while containers run names what it stops, because stopping is not pausing.
-/// Nothing when nothing would stop.
+/// Nothing when nothing would stop. `first`: whose first start it cuts ([`first_start::cut_by_the_engine`]).
 #[must_use]
-pub fn sleep_engine(e: &EngineState) -> Option<Dialog> {
+pub fn sleep_engine(e: &EngineState, first: Vec<String>) -> Option<Dialog> {
     let awake: Vec<String> = e
         .containers
         .iter()
         .filter(|c| container::is_awake(c))
         .map(|c| c.name.clone())
         .collect();
-    if awake.is_empty() {
+    if awake.is_empty() && first.is_empty() {
         return None;
     }
     let (lines, _) = stop_ask(StopVerb::Sleep, &awake);
@@ -163,13 +163,14 @@ pub fn sleep_engine(e: &EngineState) -> Option<Dialog> {
         .iter()
         .map(doze_containers_view::Line::plain)
         .collect();
-    Some(dialog(
+    let d = dialog(
         "containers-sleep",
         "Sleep the engine?",
         &said.join(" "),
         Vec::new(),
         Button::run("Stop them and sleep", VERB_SLEEP, &[]),
-    ))
+    );
+    Some(first_start::told(d, first))
 }
 
 /// The label doze's stack daemon puts on each container of a `doze.hcl` stack.
@@ -254,7 +255,7 @@ mod tests {
 
     #[test]
     fn sleeping_the_engine_names_what_it_stops_and_asks_nothing_when_nothing_runs() {
-        let d = sleep_engine(&day()).unwrap();
+        let d = sleep_engine(&day(), Vec::new()).unwrap();
         assert!(
             d.sentence[0].text.starts_with("4 containers are awake: "),
             "{:?}",
@@ -262,7 +263,7 @@ mod tests {
         );
         assert!(d.sentence[0].text.contains("Volumes and images stay."));
         assert_eq!(d.buttons[1].label, "Stop them and sleep");
-        assert_eq!(sleep_engine(&day_one()), None);
+        assert_eq!(sleep_engine(&day_one(), Vec::new()), None);
     }
 
     #[test]

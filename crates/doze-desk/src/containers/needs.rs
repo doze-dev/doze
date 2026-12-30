@@ -40,6 +40,20 @@ fn fix(a: &needs::Action) -> Fix {
     }
 }
 
+/// What the virtual machine of another version means, short enough for the bell.
+const OTHER_MACHINE: &str =
+    "Its repairs hold once the engine has started anew. That stops the containers that run.";
+
+/// The whole of it, for the engine's page: the commands in their order, as the app's reader types them.
+pub(super) fn other_machine(e: &EngineState) -> String {
+    let said = needs::items(&e.notices, &e.containers);
+    let it = said.iter().find(|i| i.kind == needs::Kind::OtherMachine);
+    it.and_then(|i| Some((i, i.way_on(&Invocation::DOZE)?.plain())))
+        .map_or_else(String::new, |(i, way)| {
+            format!("{}. {OTHER_MACHINE} To do it now: {way}.", i.title)
+        })
+}
+
 fn broken(i: &needs::Item, e: &EngineState) -> Item {
     let about = e.containers.iter().find(|c| c.id == i.subject);
     let name = about.map(|c| c.name.clone()).unwrap_or_default();
@@ -49,12 +63,9 @@ fn broken(i: &needs::Item, e: &EngineState) -> Item {
         needs::Kind::PullFailed => "images",
         needs::Kind::PortTaken | needs::Kind::Other => "",
     };
-    // The engine's own hint names `dzc`; the app's reader types `doze containers`.
-    let own = (i.kind == needs::Kind::OtherMachine)
-        .then(|| i.way_on(&Invocation::DOZE))
-        .flatten()
-        .map(|l| l.plain());
-    let detail = match own.as_ref().or(i.hint.as_ref()) {
+    let detail = match i.hint.as_ref() {
+        // The command is on the button, and what to start after it on the engine's page.
+        _ if i.kind == needs::Kind::OtherMachine => OTHER_MACHINE.to_owned(),
         Some(hint) if !i.detail.is_empty() => format!("{} · {hint}", i.detail),
         Some(hint) => hint.clone(),
         None => i.detail.clone(),

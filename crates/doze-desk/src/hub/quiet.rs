@@ -1,7 +1,8 @@
 //! Telling a daemon that hangs from one with nothing to say. A daemon speaks when something happens, so silence on a
-//! connection that is open proves nothing. While the window shows, one that has been silent for a while is asked, once for
-//! that silence; it is asked again and again only while it does not answer. The hub's look every two seconds finds who is
-//! due, so a daemon that is well costs no timer, no thread and no regular question.
+//! connection that is open proves nothing. While the window shows, one that has been silent for a while is asked, and its answer
+//! counts for a minute: one that stops answering later is found by the next question. One that does not answer is asked ever
+//! less often. The hub's look every two seconds finds who is due, so a silent daemon costs no timer, and one short question a
+//! minute; one that speaks, or whose window is hidden, costs nothing.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -18,6 +19,8 @@ use crate::conn::Conn;
 
 /// How long it may take to answer: it takes milliseconds, but a short pause is no fault.
 const ANSWERS_WITHIN: Duration = Duration::from_secs(10);
+/// How long an answer counts, in times the silence after which one is asked ([`crate::Options::ask_after`]): a minute.
+const ANSWER_COUNTS: u32 = 6;
 /// The wait before one that did not answer is asked again, doubled up to [`AGAIN_MAX`].
 const AGAIN: Duration = Duration::from_secs(10);
 const AGAIN_MAX: Duration = Duration::from_secs(60);
@@ -36,8 +39,8 @@ pub(super) struct Quiet {
     word: u64,
     /// Since when that is the last word.
     since: Option<Instant>,
-    /// It was asked in this silence.
-    asked: bool,
+    /// When it was asked last in this silence.
+    asked: Option<Instant>,
     asking: bool,
     /// It did not answer: when it is asked next, and the wait that led there.
     hangs: Option<(Instant, Duration)>,
@@ -48,23 +51,25 @@ impl Quiet {
     fn due(&mut self, word: u64, now: Instant, after: Duration) -> bool {
         if self.since.is_none() || word != self.word {
             (self.word, self.since) = (word, Some(now));
-            (self.asked, self.hangs) = (false, None);
+            (self.asked, self.hangs) = (None, None);
         }
-        let silent = self.since.map(|s| now.saturating_duration_since(s));
+        let gone = |t: Option<Instant>| t.map(|t| now.saturating_duration_since(t));
+        let silent = gone(self.since).is_some_and(|s| s >= after);
+        let asked = gone(self.asked).is_some_and(|s| s < after * ANSWER_COUNTS);
         !self.asking
             && match self.hangs {
                 Some((next, _)) => now >= next,
-                None => !self.asked && silent.is_some_and(|s| s >= after),
+                None => silent && !asked,
             }
     }
 
-    fn begin(&mut self) {
-        (self.asked, self.asking) = (true, true);
+    fn begin(&mut self, now: Instant) {
+        (self.asked, self.asking) = (Some(now), true);
     }
 
     /// There was no thread to ask it on: it is due still.
     fn not_asked(&mut self) {
-        (self.asked, self.asking) = (false, false);
+        (self.asked, self.asking) = (None, false);
     }
 
     /// The question is over. The wait before the next one, when it did not answer.
@@ -79,7 +84,7 @@ impl Quiet {
 
     /// The window shows again: whoever is silent is asked once more.
     pub(super) fn shown(&mut self) {
-        self.asked = false;
+        self.asked = None;
         if let Some((next, _)) = &mut self.hangs {
             *next = Instant::now();
         }
@@ -110,7 +115,7 @@ impl Hub {
             if inner.hidden || inner.acting.contains(key) || !(due && open) {
                 continue;
             }
-            q.begin();
+            q.begin(now);
             let client = (self.shared.o.dial)(key, &key.socket());
             let client = client.with_timeout(Some(ANSWERS_WITHIN));
             let (weak, key) = (Arc::downgrade(&self.shared), key.clone());
@@ -180,7 +185,7 @@ pub(super) fn ask_the_engine(shared: &Arc<Shared>) {
     if !q.due(word, Instant::now(), shared.o.ask_after) || hidden {
         return;
     }
-    q.begin();
+    q.begin(Instant::now());
     drop(q);
     let (weak, socket) = (Arc::downgrade(shared), socket.clone());
     let asks = move || {

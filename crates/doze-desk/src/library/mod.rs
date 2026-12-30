@@ -372,7 +372,7 @@ fn need(st: &StackView, snap: &words::Snapshot, now: SystemTime) -> String {
             words::Look::Failed => format!("{} {}", i.name, words::Look::Failed.word()),
             l => format!("{} is {}", i.name, l.word()),
         };
-        let b = words::because(i, snap, now);
+        let b = words::brief(i, snap, now);
         if !b.is_empty() {
             s = format!("{s} · {b}");
         }

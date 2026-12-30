@@ -75,13 +75,7 @@ fn what_cuts_a_first_start_asks_first() {
     views.retain(|v| v.name == "web");
     views[0].kind = "container".into();
     let quiet = st.clone();
-    Arc::make_mut(&mut st.instances)[0]
-        .checks
-        .push(doze_control::CheckView {
-            id: "first_start".into(),
-            name: "nothing listens on its port 5432 yet".into(),
-            ..Default::default()
-        });
+    Arc::make_mut(&mut st.instances)[0].first_start = "at_work".into();
     for verb in ["sleep", "off", "restart"] {
         let d = act::dialog_of(&st, "web", verb, None);
         assert!(d.needed, "{verb}");

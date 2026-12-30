@@ -276,7 +276,7 @@ fn row(v: &InstanceView, i: &words::Instance, snap: &words::Snapshot, now: Syste
         kind: v.kind.clone(),
         look: Look::of(words::look(i)),
         engine: engine(v),
-        because: words::because(i, snap, now),
+        because: words::brief(i, snap, now),
         because_tone: because_tone(i),
         addr: reach
             .as_ref()
