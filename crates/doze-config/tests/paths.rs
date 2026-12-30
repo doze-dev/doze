@@ -406,6 +406,31 @@ fn lint_is_quiet_about_a_folder_that_a_task_of_the_stack_makes() {
     assert_eq!(warned(&cfg).len(), 1, "{:?}", cfg.warnings);
 }
 
+/// A folder with the mark of a cache that has what `watch` asks for is named, once, unless a pattern names it.
+#[test]
+fn code_in_a_folder_that_says_it_is_a_cache_is_a_warning() {
+    let src = r#"
+app "web" {
+  run   = "x"
+  dir   = "web"
+  watch = ["**/*.ts", "kept/*.ts"]
+}
+"#;
+    let files = [
+        ("doze.hcl", src),
+        ("web/a.ts", ""),
+        ("web/kept/CACHEDIR.TAG", ""),
+        ("web/kept/b.ts", ""),
+        ("web/target/CACHEDIR.TAG", ""),
+        ("web/target/c.ts", ""),
+    ];
+    let p = Project::new("caches", &files);
+    let said = doze_config::lint_left_alone::warnings(&p.load().unwrap());
+    let kept = Path::new(&under(&p.stack(), "web")).join("kept");
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains(&format!("leaves {} alone", kept.display())));
+}
+
 /// A misspelt `watch` or `inputs` is named with the folder it was looked for in; what a task makes first, and a folder that
 /// is not there yet, are not.
 #[test]
@@ -415,7 +440,7 @@ app "web" {
   run   = "x"
   dir   = "web"
   after = [task.build]
-  watch = ["scr/**/*.ts", "src/**/*.ts", "gen/*.ts", "gen/deep/a.ts", "none.json"]
+  watch = ["scr/**/*.ts", "src/**/*.ts", "gen/*.ts", "gen/deep/a.ts", "none.json", "!later/**"]
 }
 task "build" {
   run     = "x"
@@ -470,4 +495,38 @@ app "off" {
     assert_eq!(said, want);
     // Not in the warnings of a load, which every command makes.
     assert!(!cfg.warnings.iter().any(|w| w.contains("matches no file")));
+}
+
+/// A `watch` that nothing is left of has one line, and so has a pattern that can leave nothing out.
+#[test]
+fn a_watch_that_leaves_everything_out_is_said() {
+    let said = |watch: &str| {
+        let src = format!("app \"web\" {{\n  run = \"x\"\n  watch = {watch}\n}}\n");
+        let p = Project::new("allout", &[("doze.hcl", &src), ("src/gen/a.ts", "")]);
+        doze_config::lint_globs::warnings(&p.load().unwrap())
+    };
+    for all in [
+        r#"["src/**/*", "!src"]"#,
+        r#"["!src/gen"]"#,
+        r#"["**/*.ts", "!**/*.ts"]"#,
+    ] {
+        let said = said(all);
+        let one =
+            said.len() == 1 && said[0].contains("the patterns of watch together match no file");
+        assert!(one, "{all}: {said:?}");
+    }
+    for none in ["!", "!/", "!!src/gen", "! src/gen", "!/src/gen"] {
+        let said = said(&format!("[\"src/**/*\", {none:?}]"));
+        let one =
+            said.len() == 1 && said[0].contains(&format!("watch {none:?} leaves nothing out"));
+        assert!(one, "{none}: {said:?}");
+    }
+    for good in [r#"["**/*", "!dist/**", "!**/app.log"]"#, r#"["src/**/*"]"#] {
+        assert_eq!(said(good), Vec::<String>::new(), "{good}");
+    }
+    let misspelt = said(r#"["scr/**", "!scr/gen"]"#);
+    assert!(
+        misspelt.len() == 1 && misspelt[0].contains("matches no file"),
+        "{misspelt:?}"
+    );
 }

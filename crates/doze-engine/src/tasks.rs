@@ -80,6 +80,21 @@ pub fn watch_sets(
         return Vec::new();
     }
     let mut sets = svc.watch.clone();
+    // A set already watched (a build task whose inputs are the app's own `watch`) is not looked at twice.
+    for set in task_sets(stack, svc) {
+        if !sets.contains(&set) {
+            sets.push(set);
+        }
+    }
+    sets
+}
+
+/// The inputs of every task that `svc` waits for, itself or through other tasks.
+pub(crate) fn task_sets(
+    stack: &crate::stack::Stack,
+    svc: &crate::stack::Service,
+) -> Vec<crate::watch::Set> {
+    let mut sets = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     let mut todo: Vec<&str> = svc.needs.iter().rev().map(|n| n.name.as_str()).collect();
     while let Some(name) = todo.pop() {
@@ -89,18 +104,14 @@ pub fn watch_sets(
         let Some(dep) = stack.service(name) else {
             continue;
         };
-        // A set already watched (a build task whose inputs are the app's own `watch`) is not looked at twice.
         let crate::stack::Kind::Task(t) = &dep.kind else {
             continue;
         };
         if !t.inputs.is_empty() {
-            let set = crate::watch::Set {
+            sets.push(crate::watch::Set {
                 dir: t.dir.clone(),
                 globs: t.inputs.clone(),
-            };
-            if !sets.contains(&set) {
-                sets.push(set);
-            }
+            });
         }
         todo.extend(dep.needs.iter().rev().map(|n| n.name.as_str()));
     }

@@ -1,9 +1,9 @@
 //! Every operating-system difference doze has, behind one portable API.
 //!
 //! No other crate in the workspace contains `#[cfg(unix)]` or `#[cfg(windows)]`, and this is the only crate allowed
-//! `unsafe`: Win32 calls, the async-signal-safe fork hooks and signal handling, launchd's socket calls, libproc and
-//! sysctl reads of processes ([`meters`]), and this process's own footprint (`proc_pid_rusage`, [`usage`]). Each
-//! `unsafe` block does one thing and says why it is sound, and each is wrapped in a safe function.
+//! `unsafe`: Win32 calls, the async-signal-safe fork hooks and signal handling, launchd's socket calls, FSEvents,
+//! libproc and sysctl reads of processes ([`meters`]), and this process's own footprint (`proc_pid_rusage`, [`usage`]).
+//! Each `unsafe` block does one thing and says why it is sound, and each is wrapped in a safe function.
 //!
 //! - [`after_restart`]: bring projects back at the next login (a LaunchAgent, a systemd user unit, an XDG entry), likewise.
 //! - [`answer`]: run a program for what it prints, with a limit on how long it may take.
@@ -20,6 +20,7 @@
 //! - [`home`]: where doze keeps its state.
 //! - [`net`]: dial an engine's backend, a Unix socket or loopback TCP, as one stream type.
 //! - [`start`]: make a program to start, which gets none of this process's open files.
+//! - [`notice`]: being told by the system that something under some folders changed.
 //! - [`detach`]: start the daemon so it outlives its starter (and can still stop engines gently).
 //! - [`dotenv`]: what a `.env` file sets.
 //! - [`foreground`]: run a command in the foreground as a job-control shell does (its signals, the terminal).
@@ -56,6 +57,7 @@ pub mod local_async;
 pub mod log_line;
 pub mod meters;
 pub mod net;
+pub mod notice;
 pub mod privilege;
 pub mod process;
 pub mod pty;

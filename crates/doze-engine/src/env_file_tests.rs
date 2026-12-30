@@ -1,15 +1,27 @@
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 use super::*;
+use crate::own_files::{Change, Next, Own, What};
+use std::time::{Duration, Instant};
 
 const SEC: Duration = Duration::from_secs(1);
 
-fn vars(value: &str) -> BTreeMap<String, String> {
-    BTreeMap::from([("KEY".to_owned(), value.to_owned())])
+const FILE: &str = "app.env";
+
+fn variables(at: Instant, value: usize) -> Change {
+    let mut print = [0; 32];
+    print[..8].copy_from_slice(&value.to_le_bytes());
+    Change {
+        at,
+        again: false,
+        not_before: Some(at),
+        place: None,
+        what: What::Variables("KEY".into(), Some(Sum(print))),
+    }
 }
 
 /// One instance and the time, which only the test moves.
 struct Run {
-    given: Given,
+    own: Own,
     now: Instant,
     starts: usize,
     /// When the wait is over, and which it is.
@@ -23,7 +35,7 @@ impl Run {
     /// Started once, which took `takes`.
     fn new(takes: Duration) -> Run {
         let mut run = Run {
-            given: Given::default(),
+            own: Own::default(),
             now: Instant::now(),
             starts: 0,
             wait: None,
@@ -35,10 +47,9 @@ impl Run {
     }
 
     fn start(&mut self, takes: Duration) {
-        self.given.starts(None);
-        self.given.given(vars("then"), None);
+        self.own.starts(self.now);
         self.now += takes;
-        self.given.is_over(self.now);
+        self.own.is_over(self.now, None);
         self.starts += 1;
         self.runs = self.file;
     }
@@ -50,16 +61,19 @@ impl Run {
     }
 
     fn look(&mut self, takes: Duration) -> bool {
-        let file = vars(&self.file.to_string());
-        match self.given.next(self.now, file) {
-            Next::Restart => self.start(takes),
-            Next::Wait(quiet, turn) => {
-                self.wait = Some((self.now + quiet, turn));
-                return false;
+        let changes = [(PathBuf::from(FILE), variables(self.now, self.file))].into();
+        match self.own.next(&changes, None) {
+            Next::Restart(_) => {
+                self.start(takes);
+                true
             }
-            Next::Nothing => return false,
+            Next::Held(files) => {
+                let wait = files[0].1;
+                self.wait = wait.map(|(quiet, turn)| (self.now + quiet, turn));
+                false
+            }
+            Next::Nothing => false,
         }
-        true
     }
 
     /// Time goes by, with nobody writing; whether it was started again meanwhile.
@@ -68,7 +82,7 @@ impl Run {
         if let Some((at, turn)) = self.wait.filter(|(at, _)| *at <= end) {
             self.wait = None;
             self.now = at;
-            if self.given.wait_is_over(turn) {
+            if self.own.wait_is_over(Path::new(FILE), turn) {
                 return self.look(takes);
             }
         }
@@ -197,37 +211,49 @@ fn a_wait_that_is_no_longer_the_latest_does_nothing() {
     let mut run = Run::new(SEC);
     while run.change(SEC) {}
     let (_, turn) = run.wait.unwrap();
-    run.given.leave();
-    assert!(!run.given.wait_is_over(turn));
+    let file = Path::new(FILE);
+    run.own.has_read(file);
+    assert!(run.own.behind("api").is_empty());
+    assert!(!run.own.wait_is_over(file, turn));
     assert!(!run.change(SEC));
     let (_, turn) = run.wait.unwrap();
     run.start(SEC);
-    assert!(!run.given.wait_is_over(turn));
-    run.given.forgive();
+    assert!(!run.own.wait_is_over(file, turn));
+    run.own.forgive();
     assert!(run.change(SEC), "a person started it again");
 }
 
 /// What is saved while nothing runs is a person's, and what was written before the end may be the program's.
 #[test]
 fn whose_save_it_is_when_nothing_runs() {
-    let mut given = Given::default();
-    let end = SystemTime::now();
-    assert!(!given.is_a_persons(Some(end)), "it did not end");
-    given.ends(end);
-    assert!(given.is_a_persons(Some(end + SEC)));
-    assert!(!given.is_a_persons(Some(end - SEC)));
-    assert!(!given.is_a_persons(None));
-    given.starts(None);
-    assert!(!given.is_a_persons(Some(end + SEC)));
+    let followed = |ended: bool, saved: fn(Instant) -> Option<Instant>| {
+        let mut run = Run::new(SEC);
+        while run.change(SEC) {}
+        if ended {
+            run.own.ends(run.now);
+        }
+        let change = Change {
+            not_before: saved(run.now),
+            ..variables(run.now + SEC * 2, 99)
+        };
+        let changes = [(PathBuf::from(FILE), change)].into();
+        matches!(run.own.next(&changes, None), Next::Restart(_))
+    };
+    assert!(followed(true, |end| Some(end + SEC * 2)));
+    assert!(
+        !followed(false, |end| Some(end + SEC * 2)),
+        "it did not end"
+    );
+    assert!(!followed(true, |end| Some(end - SEC)));
+    assert!(!followed(true, |_| None));
 }
 
 /// Nothing that is printed of it has a value, or what may be one.
 #[test]
 fn no_secret_is_in_what_is_said() {
-    let mut given = Given::default();
     let text = "KEY=hunter1\npostgres://admin:hunter2@db/app?sslmode=require\nhUnter3Zz==\nhunter_4=\nHUNTER5==\";\n";
     let then = doze_os::dotenv::parse(text);
-    given.given(then.clone(), None);
+    let given = Given(Some(then.clone()));
     let empty = BTreeMap::new();
     let gone = doze_os::dotenv::said(given.differing(&empty), "");
     let new = Given::default();

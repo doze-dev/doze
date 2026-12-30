@@ -257,6 +257,7 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around
         doze_control::given::said(&l.given_names, &shared)
     });
     let task = e.is_task(&i.name).then(|| e.task_record(&i.name)).flatten();
+    let (open_files, open_files_more) = open_files(e, &i.name);
     let mut v = InstanceView {
         task: task.map(|r| task_view(&r)),
         // The engine's phase alone: the intents (`disabled`, `paused`, `tainted`) travel beside it, and
@@ -275,6 +276,8 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around
             .cluster_dir(&i.name)
             .to_string_lossy()
             .into_owned(),
+        open_files,
+        open_files_more,
         last_error: i.last_error.clone(),
         used_by: shares.map(|s| s.used_by(&i.name)).unwrap_or_default(),
         once_used_by: shares.map(|s| s.once_used(&i.name)).unwrap_or_default(),
@@ -312,6 +315,15 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around
         v.nowhere(why.lines().next().unwrap_or_default());
     }
     v
+}
+
+/// The first few watched files that `name` has open for writing, which is why no change of them restarts it, and how many more.
+fn open_files(e: &Engine, name: &str) -> (Vec<String>, u64) {
+    let mut files = e.open_files(name);
+    let more = files.len().saturating_sub(3);
+    files.truncate(3);
+    let said = files.iter().map(|f| f.to_string_lossy().into_owned());
+    (said.collect(), more as u64)
 }
 
 /// The condition of a program whose names lead nowhere: `why`.
@@ -354,7 +366,7 @@ fn holder_view(h: &Holder) -> HolderView {
         Holder::Dependant(n) => (n.clone(), 0),
         Holder::Pin => (String::new(), 0),
         Holder::Connections(c) => (String::new(), i64::from(*c)),
-        Holder::Session(by) => (by.clone(), 0),
+        Holder::Session(by) | Holder::Work(by) => (by.clone(), 0),
     };
     HolderView {
         kind: h.kind().into(),

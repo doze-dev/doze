@@ -90,6 +90,7 @@ pub(crate) fn spawn(e: &Engine, name: &str, when: When, s: Start) {
             c.boots.remove(&boot);
             c.cancels.remove(&boot);
         });
+        crate::saved::start_is_over(&e, &name);
         let _ = tx.send(match res {
             Ok(ep) => Phase::Ready(ep),
             Err(err) => Phase::Failed(err),
@@ -185,7 +186,6 @@ async fn start(
             c.m.boot_failed_with(name, boot, &err, started.elapsed(), Now::current())
         });
         e.run(fx);
-        crate::saved::start_failed(e, name);
         err
     };
     let woken = wake_needs(e, &svc, boot).await.map_err(fail)?;
@@ -250,7 +250,6 @@ fn finish(
     e.run(fx);
     if ok {
         tracing::info!("\"{name}\" ready");
-        crate::saved::started(e, name);
         Ok(ep)
     } else {
         Err(Error::Failed(format!(
@@ -353,7 +352,10 @@ pub(super) async fn prepare(
     doze_os::fs::private_dir(&ctx.data_dir).map_err(|err| io("creating the data folder", err))?;
     let log = RunLog::begin(e.logs(), &svc.name).map_err(|err| io("opening the log", err))?;
     match plan_for(e, svc, ctx, &log).await {
-        Ok(planned) => Ok((planned, log)),
+        Ok(planned) => {
+            crate::saved::runs(e, &svc.name);
+            Ok((planned, log))
+        }
         Err(err) => {
             log.close().await;
             Err(err)
@@ -448,8 +450,6 @@ async fn process_plan(
         }
     }
     // Read once, after `setup`, which may write it: what the program gets is what a save is compared with.
-    // How the file is comes before: a save in between is then one too many, and never one too few.
-    let looked = crate::env_file::before(svc);
     let from_file = match (before, &spec.env_file) {
         (Some(vars), Some(file)) if !file.is_file() => vars,
         _ => read_env(e, &svc.name, spec).await?.unwrap_or_default(),
@@ -461,7 +461,7 @@ async fn process_plan(
     e.update(|c| {
         let live = c.live.entry(svc.name.clone()).or_default();
         live.steps = Some(steps);
-        live.env_file.given(from_file, looked);
+        live.saves.given(from_file);
     });
     Ok(planned)
 }
@@ -551,7 +551,6 @@ fn register(
         live.log = Some(log);
         live.supervised = p.supervised;
         live.health = p.plan.processes.first().and_then(|q| q.ready.clone());
-        crate::saved::runs(e, live, svc);
         r
     });
     if ok {
@@ -603,8 +602,6 @@ async fn on_ready(
         c.m.on_ready_failed(name, boot, &msg, started.elapsed(), Now::current())
     });
     e.run(fx);
-    // The program itself runs.
-    crate::saved::started(e, name);
     Err(Error::Failed(format!("on_ready for \"{name}\": {msg}")))
 }
 

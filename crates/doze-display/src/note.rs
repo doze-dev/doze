@@ -124,10 +124,18 @@ fn held(v: &Instance, idle: Duration, now: SystemTime) -> String {
     parts.join(" · ")
 }
 
-/// What uses it inside its container.
+/// What uses it inside its container, or what it does by itself.
 pub(crate) fn session(h: &Holder) -> Option<&str> {
     match h {
-        Holder::Session(by) => Some(by),
+        Holder::Session(by) | Holder::Work(by) => Some(by),
+        _ => None,
+    }
+}
+
+/// What it does by itself.
+pub(crate) fn work(h: &Holder) -> Option<&str> {
+    match h {
+        Holder::Work(by) => Some(by),
         _ => None,
     }
 }

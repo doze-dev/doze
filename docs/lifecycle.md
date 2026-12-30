@@ -15,7 +15,7 @@ second is what people see.
 | `reaped` | asleep | nothing of it runs; doze still listens at its address |
 | `booting` | waking | its needs are starting, or it is, or it is not ready yet |
 | `active` | awake | something holds it, or it never sleeps |
-| `idle` | dozing | it runs, nothing holds it, and its idle time is running |
+| `idle` | dozing | it runs, nothing holds it, and its idle time is running. Awake, when it works by itself |
 | `crashing` | crashing | it ended by itself and will be started again after a wait |
 | `failed` | failed | it did not start, or doze gave up on it |
 | `done` | done | a task that ran and succeeded |
@@ -64,6 +64,41 @@ doze can put to sleep only what it stands in front of. A block with a port sleep
 A block stays awake while anything holds it: a client's connection, another block that needs it, a pin (`doze pin`),
 or, for a container, somebody's terminal in it. `doze why` lists them. When the last one lets go, its idle time
 begins.
+
+### One that works with nobody connected
+
+An app can answer `202 accepted` and then work on for longer than its idle time. When that is up, doze looks at the CPU
+time that the program and all it started have used since its last connection. From 5 % of one core on it works: it is
+given another idle time and looked at again at the end of that, so it sleeps between one and two idle times after its
+work is done. `doze why`, `doze status` and the app say `working (23% CPU) with nobody connected`. `doze sleep` stops it at
+once all the same.
+
+- No timer runs for this. The CPU time is read when the last connection ends, and when the idle time is up.
+- What it needs stays awake with it, as always.
+- Work that waits more than it computes (a slow answer from another service) uses next to nothing and is not seen.
+  Such an app needs `sleep = "never"`, a longer `sleep`, or `doze pin`.
+- There is no end to it: work that takes three hours must not be cut off in the third. After an hour the block carries a
+  warning, on its row and in the app, that it has worked so long with nobody connected and may be stuck.
+- Only an `app` or a `service` with a `run` is looked at, not a container or a module. On Windows doze does not read the
+  CPU time, and there connections alone decide.
+
+The 5 % is from idle programs, on an Apple M-series Mac in December 2026, in percent of one core over the two minutes after
+their last request and over the next two:
+
+| | First two minutes | After |
+|---|---|---|
+| Node, `node --watch`, nodemon, Bun, `bun --hot`, Java 21 | 0 to 0.04 | 0 to 0.03 |
+| uvicorn, with `--reload` too | 0.07 to 0.09 | 0.06 to 0.09 |
+| Node that makes 2,000 objects each second | 0.07 | 0.07 |
+| `flask --debug` | 0.16 | 0.13 |
+| `vite` | 0.31 | 0.27 |
+| Django's `runserver` | 0.35 | 0.30 |
+| `next dev`, with the compiling of its first page | 1.01 | 0.32 |
+
+A tool that is told to look at thousands of files on a timer is above it (`nodemon --legacy-watch` over 3,000 files used
+24 %), and then stays awake and says so.
+
+### UDP
 
 A UDP client has no connection, so doze keeps a session for each address it hears from. The session holds the block
 until 60 seconds pass with no packet either way. While the block wakes, 64 packets and 256 KiB are kept for at most 30
@@ -278,19 +313,89 @@ removed just before the command starts: if the daemon dies in the middle, the ta
 With `watch`, a changed file runs the tasks the block waits for while the old program still runs, and only then
 replaces it. A task that fails leaves the old program running.
 
-A save of an app's or a service's `env_file` does the same, with or without `watch`, when a variable that the program got
-of it has another value, is new or is gone. A comment restarts nothing, and neither does a variable that the block's
-`env` sets too. What sleeps, is off or was stopped stays so, and reads the file when it next starts. A program that
-changes its own `env_file` after each start must not be restarted for ever, and doze cannot tell it from a person who saves
-once after each start. So three changes in a row are followed at once, the next one when the file was left alone for ten
-seconds, one more after a minute, and every one after that after two minutes. A person who saves often thus runs the last
-value at most two minutes after the last save, or at once with `doze restart`. One change is not followed: a late one that
-comes as long after the start as the changes after the six starts before it, for that is a program. A program that writes
-within two minutes after each start therefore stays up in the end; one that writes later than that is restarted each time.
-While a change waits, and when it is not followed, `doze status` says that the program has older variables. The count begins
-anew when the file was left alone for two minutes, and when a person did something else: a `doze restart`, a `doze up`, a save of a watched file. While the program does not run, because it failed,
-nothing but a person can have saved the file, so each save is tried at once. Only what was saved during a start that failed
-is counted, and why the program failed then says when the next try is (`crates/doze-engine/src/env_file.rs`).
+## Watched files
+
+The system tells doze when something happened under the folders that a `watch` or an `inputs` pattern can match in:
+FSEvents on macOS, inotify on Linux (`doze_os::notice`). While nobody saves, nothing of this runs, and with no app awake
+that watches there is no watcher at all.
+
+- What is told is only a reason to look. Whether a file changed is decided by comparing the size and the time of each
+  matching file with the last look, so something told twice or too late restarts nothing. When the system says that it
+  lost some of it, everything is looked at.
+- A change counts once nothing has happened to the files for 120 ms. Two writes, a new file renamed over the old one, or
+  a branch switch over hundreds of files are one change.
+- Where something is written all the time, each app's own files are asked: they have settled when two looks at least
+  120 ms apart find them the same. A save beside a file that never settles is followed all the same, but later: after 1.7 to
+  7.9 seconds when it was measured. The file itself is not a save for as long as it goes on.
+- A save made while the app is built, stopped or started counts too. When the app is ready it is restarted once more,
+  unless its program was started after that save and so has read it. The last save is always the one that runs in the end.
+- A file counts when it is written and closed. One that a program holds open and goes on writing is not noticed.
+- A file or folder behind a link is watched where it is.
+
+A pattern in `watch` that begins with `!` leaves files out: `watch = ["src/**/*", "!src/generated"]`, `"!**/app.log"`. When it
+matches a folder, everything in that is left out. The order does not matter. A task's `inputs` have no such patterns.
+
+A pattern does not go into folders that a tool filled, unless it names them. By name: `.git`, `.hg`, `.svn`, `.doze`,
+`node_modules`, `site-packages`, `__pycache__`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `.gradle`, `.terraform`. By
+what is in it: a folder with a `CACHEDIR.TAG` (Cargo's `target`, many caches). When such a folder has files that the
+pattern asks for and is not called `target` or hidden, `doze lint` says that it is left alone. `dist`, `build`, `out`,
+`vendor` and a `target` without the tag are watched, for people also give these names to folders of their own. The hash of a task's `inputs` leaves out only `.git`, `node_modules` and `.doze`: with other files it
+would be another hash, and every task that is done would run again.
+
+An app's or a service's `env_file` is watched in the same way, with or without `watch`. A save of it replaces the program
+when a variable that the program got of it has another value, is new or is gone. A comment restarts nothing, and neither
+does a variable that the block's `env` sets too. What sleeps, is off or was stopped stays so, and reads the file when it
+next starts.
+
+### Files that an app writes itself
+
+An app may write a file that it is restarted for: a log or a database under its own `watch`, something generated at each
+start, an address that it puts into its `env_file`. The system does not say who wrote a file. A save is followed unless
+there is evidence that the app wrote that file: an app that is restarted too often costs less than code that does not run.
+The evidence, for each file by itself (`crates/doze-engine/src/own_files.rs`):
+
+- **It has the file open for writing.** On macOS and Linux doze asks this of the app's programs, its whole process group,
+  when a watched file changed and never else. Such a file restarts nothing from its first change on, and neither does what a
+  database makes beside it (`x.db-wal`, `x.db-shm`, `x.db-journal`). `doze why` names it once it changed; `doze status` does
+  not, for with a log that is no news.
+- **It writes the file at the same moment after each start.** This is for files that a program opens, writes and closes. After
+  the second restart for the same file at the same moment, the next ones wait: 1.5, 2.2 and 3 seconds. What the app does moves
+  along with its starts, and what somebody saves does not, however evenly they save. A change that came at its moment after
+  six starts in a row is the app's and is not followed. One at any other moment is, at once.
+
+An app may make a file with another name at each start: `out-1798580376.json`, `build-19f3a.js`. Files that come or go are
+therefore counted together, for each folder and ending, until the next start: the first after a start, and the others. From
+then on such a file is there and counts by itself. A file that somebody adds or deletes at another moment than the app does
+is followed at once.
+
+A wait is never longer because the file is saved again meanwhile, and a save of another file ends it. A file that went on
+changing during the waits, every two seconds or faster, may be one that somebody saves without a pause. So it is followed once
+more when it was left alone for ten seconds. If it then changes at its moment again, it is the app's. No row counts what was
+saved after the program ended, or while none of the app's programs wrote anything; macOS and Linux say how much they wrote.
+
+While a restart waits, and when a change is not followed, `doze status` names the file and says that the app runs with older
+files. The cure is to leave the file out of `watch` with a pattern such as `"!**/app.log"`. When the app failed, the words that
+say why it failed add it.
+
+What this gets wrong:
+
+- A file that is deleted between the start of an app and the first look at its folder, a moment later, restarts nothing.
+- An app that writes and closes a file at ever other moments after its start is restarted for it each time.
+- A save of a file that the app has open for writing is not followed. `doze why` says so, and `doze restart` does it.
+- A script that saves one file about once a second for a minute may be taken for the app. How often depends on how long the
+  app takes to start and on whether it writes a log all the time: mostly less than once in a hundred times, and at worst, with
+  a start of a second and such a log, once in five. Its last save then runs ten seconds after it.
+
+An `env_file` is saved so seldom that each change of a variable may be the app's, whenever it comes. Three in a row are
+followed at once, the next one when the file was left alone for ten seconds, one more after a minute, and every one after
+that after two minutes. One change is not followed: a late one that comes as long after the start as the changes after the
+six starts before it. The count begins anew when the file was left alone for two minutes, and when a person saved a watched
+file. So an app that writes its `env_file` later than two minutes after each start is restarted each time.
+
+`doze restart` and `doze up` begin every count anew. A start that writes again what was there is no change, unless the file was
+seen to change more than once since the save that was followed: then the app may have read what was there between. Two saves
+within 120 ms are seen as one. Logs whose names differ in a number or a date at the end (`run-123.log`, `app.log.1`) count as one file; every other file
+counts by itself.
 
 No value from an `env_file` is ever said, only the file and the names. A line may be no `NAME=value` and have an `=` all the
 same, such as a bare address with a password in it, or the last line of a pasted key. So a name is said only when it is made
@@ -303,6 +408,11 @@ once, and nothing else opens it, so nothing notices a change in it (`crates/doze
 variables are compared each time it is looked at. It is not started either with a file that is there and cannot be read: a
 database would set itself up without its password, and keep that. A file that is not there gives it no variables, which
 `doze lint` says. `/dev/null` is an empty file.
+
+Where the system does not tell, the matching files are looked at every second, and every three after a quiet minute:
+on Windows, on a network's disk or a folder shared into a virtual machine, and on Linux when the limit
+`fs.inotify.max_user_watches` is reached (one watch for each folder a pattern goes into). `run/doze.log` says so once, with
+the reason. One such folder in a project is enough for all of that project.
 
 ## What is written down
 

@@ -2,7 +2,10 @@
 //!
 //! - `listen [delay_ms]`: after the delay, serves HTTP 200 on `$PORT` until asked to stop (or `$STOP_FILE` appears),
 //!   then exits 0 (after `$LINGER_MS`, when asked). Each start appends a line to `$STARTS` when set, and writes the
-//!   `$PORT` it was given to `$PORT_FILE` (before the delay) when set.
+//!   `$PORT` it was given to `$PORT_FILE` (before the delay) when set. While the file `$BUSY_WHILE` is there it computes.
+//!   What is in the file `$LOADS` when it starts goes to `$LOADED`; it appends a line to `$WRITES` when it starts and,
+//!   when set, every `$WRITES_EVERY` ms. With `$WRITES_OPEN` it keeps the file open for that, and makes a file beside it each
+//!   time and takes it away again, as a database does.
 //! - `listenif <file>`: `listen`, or exits 1 while the file is not there.
 //! - `exit <code> [after_ms]`: exits with the code.
 //! - `exitwhen <dir> <code>`: run `n` of this folder (its pid is line `n` of `<dir>/runs`) exits with the code once
@@ -105,6 +108,39 @@ async fn listen(delay: Duration) -> std::io::Result<()> {
     listen_with(delay, stop).await
 }
 
+/// What `$LOADS` and `$WRITES` ask for.
+fn load_and_write() -> std::io::Result<()> {
+    if let (Ok(from), Ok(to)) = (std::env::var("LOADS"), std::env::var("LOADED")) {
+        std::fs::write(to, std::fs::read(from)?)?;
+    }
+    if let Ok(f) = std::env::var("WRITES") {
+        let every = std::env::var("WRITES_EVERY")
+            .ok()
+            .and_then(|n| n.parse().ok());
+        if every.is_none() {
+            append_line(&f, "started")?;
+        }
+        let kept = std::env::var("WRITES_OPEN").is_ok();
+        let kept = kept.then(|| std::fs::File::options().create(true).append(true).open(&f));
+        let mut kept = kept.transpose()?;
+        std::thread::spawn(move || {
+            while let Some(every) = every {
+                std::thread::sleep(Duration::from_millis(every));
+                let _ = match &mut kept {
+                    None => append_line(&f, "still here"),
+                    Some(kept) => {
+                        let beside = format!("{f}-journal");
+                        let _ = std::fs::write(&beside, "x");
+                        let _ = std::fs::remove_file(&beside);
+                        writeln!(kept, "still here")
+                    }
+                };
+            }
+        });
+    }
+    Ok(())
+}
+
 /// `listen`, stopped by `stop` (a stop handler set up already: the grandchild sets it before its pid file exists).
 async fn listen_with(
     delay: Duration,
@@ -119,6 +155,18 @@ async fn listen_with(
     }
     if let Ok(f) = std::env::var("PORT_FILE") {
         std::fs::write(f, std::env::var("PORT").unwrap_or_default())?;
+    }
+    load_and_write()?;
+    if let Ok(f) = std::env::var("BUSY_WHILE") {
+        std::thread::spawn(move || {
+            loop {
+                if std::path::Path::new(&f).exists() {
+                    std::hint::black_box((0..100_000u64).fold(0, u64::wrapping_add));
+                } else {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+        });
     }
     tokio::time::sleep(delay).await;
     // `LISTEN_ON` overrides `$PORT`: an app that ignores the port doze gave it (the port trap).

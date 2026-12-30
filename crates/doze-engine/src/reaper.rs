@@ -49,9 +49,10 @@ impl Engine {
     }
 
     /// One pass of the reaper: stops what has been idle for its time (decided under the lock, so a client that just
-    /// connected is never cut off). Where somebody else sees uses that this engine does not, they are asked first
+    /// connected is never cut off). One that goes on working by itself is not idle (`crate::work`). Where somebody else sees uses that this engine does not, they are asked first
     /// ([`crate::rest`]). Returns what it stopped.
     pub async fn reap_once(&self) -> Vec<String> {
+        crate::work::go_on(self).await;
         let elsewhere = self.asked_elsewhere();
         let is_asked = |name: &str| elsewhere.iter().any(|(n, _)| n == name);
         let (fx, ask) = self.update(|c| c.m.reap_or_ask(&is_asked, Now::current()));
@@ -93,6 +94,7 @@ async fn reap_loop(e: Engine) {
     let mut floor = tokio::time::Instant::now();
     loop {
         e.background_woke();
+        crate::work::begun(&e).await;
         let due = e.update(|c| c.m.next_reap());
         match due {
             Some(at) => {

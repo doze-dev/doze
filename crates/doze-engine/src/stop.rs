@@ -35,7 +35,7 @@ impl Engine {
         let fx = self.update(|c| {
             unwatch(c, name);
             if let (Cause::Command, Some(l)) = (&cause, c.live.get_mut(name)) {
-                l.env_file.forgive();
+                l.saves.forgive();
             }
             c.m.stop(name, cause)
         })?;
@@ -225,7 +225,9 @@ pub(crate) fn spawn_stop(e: &Engine, name: String, generation: u64) -> JoinHandl
     let e = e.clone();
     doze_os::task::spawn(async move {
         let (handle, step) = e.update(|c| {
-            unwatch(c, &name);
+            if let Some(l) = c.live.get_mut(&name) {
+                l.saves.stops();
+            }
             let step = c.live.get(&name).map(|l| l.cut.clone());
             (c.handles.get(&generation).cloned(), step)
         });
@@ -325,11 +327,13 @@ pub(crate) async fn watch(e: Engine, name: String, generation: u64, handle: Hand
         let fx =
             c.m.exited(&name, generation, success, &text, Now::current());
         if let Some(l) = c.live.get_mut(&name) {
-            l.env_file.ends(std::time::SystemTime::now());
+            l.saves.ended();
         }
         // One that failed is watched on: the next save may be what mends it.
-        if c.m.table().state(&name) == Some(State::Reaped) {
-            unwatch(c, &name);
+        if c.m.table().state(&name) == Some(State::Reaped)
+            && let Some(l) = c.live.get_mut(&name)
+        {
+            l.saves.stops();
         }
         if !c.m.stopping(&name, generation) {
             c.handles.remove(&generation);

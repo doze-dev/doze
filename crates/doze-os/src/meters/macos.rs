@@ -4,12 +4,66 @@
 // libproc and sysctl calls: each unsafe block below does one thing and carries its SAFETY reason.
 #![allow(unsafe_code)]
 
-use super::Raw;
-use std::ffi::c_int;
+use super::{Raw, writes_to::FileId};
+use std::ffi::{c_int, c_void};
 use std::sync::OnceLock;
 
 /// The most children one process is asked for.
 const MOST_CHILDREN: usize = 16 * 1024;
+
+/// The most open files one process is asked for.
+const MOST_FILES: usize = 64 * 1024;
+
+/// `PROC_PIDFDVNODEINFO`: asks for an [`OpenFile`].
+const FILE: c_int = 1;
+
+/// `FWRITE`, in how a file was opened.
+const FOR_WRITING: u32 = 2;
+
+/// `struct vnode_fdinfo` of `sys/proc_info.h`: a `proc_fileinfo` and a `vnode_info`.
+#[repr(C)]
+struct OpenFile {
+    flags: u32,
+    status: u32,
+    offset: i64,
+    kind: i32,
+    guard: u32,
+    vnode: libc::vnode_info,
+}
+
+unsafe extern "C" {
+    fn proc_pidfdinfo(pid: c_int, fd: c_int, what: c_int, to: *mut c_void, size: c_int) -> c_int;
+}
+
+/// The numbers of what `pid` has open that is a file.
+fn open_files(pid: c_int) -> Vec<c_int> {
+    let one = std::mem::size_of::<libc::proc_fdinfo>();
+    let mut buf: Vec<libc::proc_fdinfo> = Vec::with_capacity(256);
+    loop {
+        let bytes = c_int::try_from(buf.capacity() * one).unwrap_or(c_int::MAX);
+        // SAFETY: `buf` has room for `bytes` bytes, and the call writes no more than that.
+        let n = unsafe {
+            libc::proc_pidinfo(
+                pid,
+                libc::PROC_PIDLISTFDS,
+                0,
+                buf.as_mut_ptr().cast(),
+                bytes,
+            )
+        };
+        let n = usize::try_from(n).unwrap_or(0) / one;
+        if n < buf.capacity() || buf.capacity() >= MOST_FILES {
+            // SAFETY: the call wrote `n` whole entries, which is no more than there is room for.
+            unsafe { buf.set_len(n) };
+            let file = |f: &&libc::proc_fdinfo| {
+                c_int::try_from(f.proc_fdtype) == Ok(libc::PROX_FDTYPE_VNODE)
+            };
+            return buf.iter().filter(file).map(|f| f.proc_fd).collect();
+        }
+        // Full: there may be more.
+        buf.reserve(buf.capacity() * 4);
+    }
+}
 
 /// Reads processes, with one buffer for their arguments.
 #[derive(Debug)]
@@ -71,6 +125,60 @@ impl Reader {
             cpu_ns: nanos(ti.pti_total_user.saturating_add(ti.pti_total_system)),
             cmd: self.command(p).unwrap_or_default(),
         })
+    }
+
+    /// The CPU time of `pid` and of those of its children that have ended, in nanoseconds.
+    #[allow(clippy::unused_self)] // WHY: the same shape as the Linux reader's
+    pub(super) fn spent(&self, pid: u32) -> Option<u64> {
+        let p = c_int::try_from(pid).ok()?;
+        // SAFETY: rusage_info_v2 is plain integers, for which all-zero bytes are a value.
+        let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+        // SAFETY: `info` is a live rusage_info_v2, the struct RUSAGE_INFO_V2 asks the kernel to fill.
+        let r = unsafe { libc::proc_pid_rusage(p, libc::RUSAGE_INFO_V2, (&raw mut info).cast()) };
+        let own = info.ri_user_time.saturating_add(info.ri_system_time);
+        let ended = info
+            .ri_child_user_time
+            .saturating_add(info.ri_child_system_time);
+        (r == 0).then(|| nanos(own.saturating_add(ended)))
+    }
+
+    /// The bytes that `pid` wrote to files. `None` too when a child of it has ended, for what that wrote is not known.
+    #[allow(clippy::unused_self)] // WHY: the same shape as the Linux reader's
+    pub(super) fn wrote(&self, pid: u32) -> Option<u64> {
+        let p = c_int::try_from(pid).ok()?;
+        // SAFETY: rusage_info_v4 is plain integers, for which all-zero bytes are a value.
+        let mut info: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
+        // SAFETY: `info` is a live rusage_info_v4, the struct RUSAGE_INFO_V4 asks the kernel to fill.
+        let r = unsafe { libc::proc_pid_rusage(p, libc::RUSAGE_INFO_V4, (&raw mut info).cast()) };
+        (r == 0 && info.ri_child_elapsed_abstime == 0).then_some(info.ri_logical_writes)
+    }
+
+    /// Hands `to` each file that `pid` has open for writing.
+    #[allow(clippy::unused_self)] // WHY: the same shape as the Linux reader's
+    pub(super) fn writes_to(&self, pid: u32, to: &mut dyn FnMut(FileId)) {
+        let Ok(p) = c_int::try_from(pid) else {
+            return;
+        };
+        for fd in open_files(p) {
+            let size = std::mem::size_of::<OpenFile>();
+            // SAFETY: OpenFile is plain integers, for which all-zero bytes are a value.
+            let mut file: OpenFile = unsafe { std::mem::zeroed() };
+            // SAFETY: `file` is a live OpenFile of `size` bytes, and the call writes no more than that.
+            let got = unsafe {
+                proc_pidfdinfo(
+                    p,
+                    fd,
+                    FILE,
+                    (&raw mut file).cast(),
+                    size.try_into().unwrap_or(0),
+                )
+            };
+            // One that was closed since is not told of.
+            if usize::try_from(got).is_ok_and(|got| got == size) && file.flags & FOR_WRITING != 0 {
+                let at = &file.vnode.vi_stat;
+                to((at.vst_dev.into(), at.vst_ino));
+            }
+        }
     }
 
     fn command(&mut self, pid: c_int) -> Option<String> {

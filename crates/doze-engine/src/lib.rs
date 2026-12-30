@@ -43,6 +43,7 @@ pub mod sync;
 pub mod tasks;
 pub mod warnings;
 pub mod watch;
+mod work;
 
 mod boot;
 mod converge;
@@ -52,7 +53,9 @@ pub mod elsewhere;
 mod engine;
 mod env_at_start;
 mod env_file;
+mod own_files;
 mod saved;
+mod saved_since;
 mod short;
 mod stop;
 pub mod stranger;

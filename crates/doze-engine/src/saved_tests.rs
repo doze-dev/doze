@@ -1,4 +1,5 @@
-//! The first look at the files comes late, as on a machine that is too busy for it: no save of an `env_file` is lost.
+//! The first look at the files comes late, as on a machine that is too busy for it: no save of an `env_file` is lost. And a save
+//! that is undone while the app is replaced for it.
 #![allow(clippy::unwrap_used)]
 
 use super::*;
@@ -105,4 +106,37 @@ async fn a_save_right_after_a_start_counts() {
     p.e.watch_hub().go_on();
     p.until(|p| p.tried() == ["one", "two"]).await;
     p.e.shutdown().await;
+}
+
+/// The code is saved, and while the app stops for that it is saved otherwise, which the new program reads. When it is put back
+/// during the start, that is no save of what the program has.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_save_that_is_undone_during_the_start_is_followed() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |f: &str| dir.path().join(f);
+    std::fs::write(at("a.ts"), "none").unwrap();
+    let script = "trap 'touch stops; sleep 0.8; exit' TERM; cat a.ts > has; sleep 0.8; echo listening; while :; do sleep 0.05; done";
+    let mut spec = ProcessSpec::new(["sh", "-c", script].map(str::to_owned).to_vec(), dir.path());
+    spec.ready = Some(Probe::Log("listening".into()));
+    let e = Engine::builder("t", dir.path())
+        .service(Service::process("api", spec).watch(dir.path(), &["a.ts"]))
+        .build()
+        .unwrap();
+    e.wake("api", Cause::Command).await.unwrap();
+    let has = || std::fs::read_to_string(at("has")).unwrap_or_default();
+    let until = async |what: &dyn Fn() -> bool| {
+        let begun = Instant::now();
+        while !what() {
+            assert!(begun.elapsed().as_secs() < 30, "{}", has());
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    std::fs::write(at("a.ts"), "good").unwrap();
+    until(&|| at("stops").exists()).await;
+    std::fs::write(at("a.ts"), "bad").unwrap();
+    until(&|| has() == "bad").await;
+    std::fs::write(at("a.ts"), "good").unwrap();
+    until(&|| has() == "good").await;
+    e.shutdown().await;
 }

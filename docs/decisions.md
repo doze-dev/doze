@@ -59,9 +59,22 @@ hand its listeners and connections to the new one. That is not built. Until it i
 
 **Blocks sleep after two minutes.** One minute was tried: things fell asleep while somebody read a page.
 
+**CPU time says whether an app works.** Connections do not show what an app does after it answered. An app could tell
+doze itself, but none does. The CPU time needs nothing from the app and is read only when a sleep is due. It misses work
+that only waits, and it takes a busy loop for work; both are said in [lifecycle.md](lifecycle.md) instead of guessed at.
+
 **Databases are containers.** doze once built Postgres, Valkey and others for each system and had a module for each.
 An image exists for every version of every database, and people already know its settings. So there are no engine
 builds and no list of databases in the daemon, only a table of examples for `doze init`.
+
+**The system says when a file changed.** doze looked at the watched files every second, on the belief that a
+notification needs an open file for each on macOS. That is so for kqueue and not for FSEvents. Looking cost 5 % of a core
+beside a folder of 30,000 files and up to two seconds for each save. Both systems are called directly; a library for it
+would bring the other systems' ways too. On Windows it still looks, which is one code path that is needed anyway.
+
+**An app that writes what it watches is known by its timing.** Counting restarts alone would also stop a person who saves
+every few seconds. Who wrote a file is told only to root. A program's writes come at the same moment after each start and a
+person's do not, and an app that wrote nothing cannot have written the file. A wrong guess costs one save ten seconds.
 
 **A shared container is shared whole.** Sharing a database server between projects shares the container and nothing
 more. Making a database or a user for each project would mean knowing each image.

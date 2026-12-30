@@ -75,8 +75,8 @@ pub(crate) struct Live {
     pub(crate) health: Option<Ready>,
     /// Its `watch` files, and what a save of them has to do.
     pub(crate) saves: crate::saved::Saves,
-    /// What its program got of its `env_file`.
-    pub(crate) env_file: crate::env_file::Given,
+    /// The CPU time it had used when its idle time began.
+    pub(crate) reading: Option<crate::work::Reading>,
     /// Why its last stop ended in a kill, when it did.
     pub(crate) killed: Option<String>,
     /// What its start is at.

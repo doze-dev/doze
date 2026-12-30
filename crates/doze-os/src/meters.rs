@@ -19,10 +19,45 @@ mod linux;
 mod macos;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod rate;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod spent;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod writes_to;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod wrote;
 #[cfg(target_os = "linux")]
 use linux as native;
 #[cfg(target_os = "macos")]
 use macos as native;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub use spent::spent;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub use writes_to::writes_to;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub use wrote::wrote;
+
+/// Not known here.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[must_use]
+pub fn spent(_: u32) -> Option<std::time::Duration> {
+    None
+}
+
+/// Not known here.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[must_use]
+pub fn wrote(_: u32) -> Option<u64> {
+    None
+}
+
+/// Not known here: none.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn writes_to<'a>(
+    _: u32,
+    _: impl IntoIterator<Item = &'a std::path::Path>,
+) -> BTreeSet<std::path::PathBuf> {
+    BTreeSet::new()
+}
 
 /// How long apart the two readings of a root seen for the first time are.
 #[cfg(any(target_os = "macos", target_os = "linux"))]

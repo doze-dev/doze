@@ -1,23 +1,37 @@
-//! Noticing that files changed, for `watch` on an app and for the inputs of the tasks it waits for (Go's
-//! `internal/watch`). It polls, as Go chose: once an interval it lists what the globs match and compares each file's
-//! size and modification time with the last look. A kernel notification holds a descriptor per watched file on macOS,
-//! which a large repository runs out of; a poll costs a stat per matched file, once a second, only while the app is
-//! awake. After a minute with nothing changed it looks a third as often, and back at once on a change: nobody is
-//! editing then, and the first save of a new session is noticed within a few seconds. A change is reported once the
-//! files have been quiet for an interval, so a save that writes twice, or a checkout that touches a hundred files, is
-//! one change. An engine looks at all its instances' files in one `Hub`: ten watched apps cost one wakeup and one
-//! look a gap, and a folder they share is listed once.
+//! Noticing that files changed, for `watch` on an app and for the inputs of the tasks it waits for. The system says when
+//! something happened under the folders that matter ([`doze_os::notice`]); while it says nothing, nothing runs. What it
+//! says is only a reason to look: a look lists what the globs match and compares each file's size and modification time
+//! with the last look, so something told twice, late, or for a file that ended up as it was, is no change.
+//!
+//! A change is reported once nothing has been told for `SETTLE`, so a save that writes twice, one that writes a new
+//! file and renames it over the old, or a checkout that touches hundreds of files, is one change. In a project where
+//! something is told all the time, each watcher is asked by itself: its files have settled when two looks at least
+//! `SETTLE` apart find them the same. Those that do are reported after `LONGEST`, though others beside them never settle.
+//!
+//! Where the system does not tell (a network's disk, Linux without a watch left to give, Windows), the files are looked
+//! at every `INTERVAL` while an app that is watched is awake, and `QUIET_STRIDE` times less often after a minute with
+//! nothing changed. A change is then reported by the first look that finds no further one.
+//!
+//! An engine looks at all its instances' files in one `Hub`: ten watched apps have one stream and one look, and a
+//! folder they share is listed once.
 
 use crate::tasks::inputs;
-use doze_order::Order;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-/// How often the files are looked at.
-pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(1);
+/// How long nothing may happen to the files before what happened to them is one change. Longer than the system gathers
+/// changes before it tells of them, and shorter than anybody waits.
+const SETTLE: Duration = Duration::from_millis(120);
 
-/// After this many intervals with nothing changed, the files are quiet: looked at [`QUIET_STRIDE`] times less often.
+/// How long a change waits for all of its files to settle, at most: a log that is written without a pause must not keep a save
+/// beside it from being noticed. That log itself is no save, for as long as it goes on.
+const LONGEST: Duration = Duration::from_secs(5);
+
+/// How often the files are looked at where the system does not tell.
+const INTERVAL: Duration = Duration::from_secs(1);
+
+/// After this many intervals with nothing changed, the files are quiet: looked at `QUIET_STRIDE` times less often.
 const QUIET_AFTER: u32 = 60;
 
 /// How many intervals apart the looks are while the files are quiet.
@@ -25,351 +39,267 @@ const QUIET_STRIDE: u32 = 3;
 
 /// The wait before the next look: the interval, or [`QUIET_STRIDE`] of them once nothing has changed for
 /// [`QUIET_AFTER`] intervals and no change waits to settle.
-fn next_gap(interval: Duration, unchanged_for: Duration, settling: bool) -> Duration {
-    if !settling && unchanged_for >= interval * QUIET_AFTER {
-        interval * QUIET_STRIDE
+fn next_gap(unchanged_for: Duration, settling: bool) -> Duration {
+    if !settling && unchanged_for >= INTERVAL * QUIET_AFTER {
+        INTERVAL * QUIET_STRIDE
     } else {
-        interval
+        INTERVAL
     }
 }
 
-/// One folder and the globs, relative to it, that matter in it.
+/// One folder and the globs, relative to it, that matter in it. One that begins with `!` leaves out what it matches, and what
+/// is in a folder that it matches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Set {
     pub dir: PathBuf,
     pub globs: Vec<String>,
 }
 
-/// A file's size and modification time.
-type Look = (u64, Option<SystemTime>);
-
-/// Every matched file, looked at.
-type Snapshot = BTreeMap<PathBuf, Look>;
-
-/// How long after a save another one may leave the same time in the file: a few milliseconds on Linux, two seconds on a FAT disk.
-const SAME_TIME: Duration = Duration::from_secs(2);
-
-/// A file's look; `None`: there is none. A pipe has another time after each read of it, which is no save, so it has none.
-fn look_of(path: &Path) -> Option<Look> {
-    let m = std::fs::metadata(path).ok().filter(|m| m.is_file())?;
-    Some((m.len(), m.modified().ok()))
-}
-
-/// How a file was before somebody read it. A watcher that is told so misses no save between that and its own first look, which
-/// may come late on a busy machine.
-#[derive(Debug, Clone)]
-pub(crate) struct Before {
-    path: PathBuf,
-    look: Option<Look>,
-}
-
-impl Before {
-    pub(crate) fn of(path: &Path) -> Before {
-        Before {
-            path: path.to_path_buf(),
-            look: look_of(path),
-        }
+impl Set {
+    /// The globs that files are looked for by.
+    fn looked_for(&self) -> impl Iterator<Item = &String> {
+        self.globs.iter().filter(|g| !g.starts_with('!'))
     }
 
-    /// For one who can compare what is in the file: when it was saved only just now, the next save may leave the same time and
-    /// size, so the first look at it is a change in any case.
-    pub(crate) fn for_comparing(mut self) -> Before {
-        let long_ago = |at: &SystemTime| at.elapsed().is_ok_and(|ago| ago >= SAME_TIME);
-        if let Some((_, at)) = &mut self.look {
-            *at = at.filter(long_ago);
-        }
-        self
+    /// Whether `path` is a file of this set.
+    #[must_use]
+    pub fn has(&self, path: &Path) -> bool {
+        let rel = self.within(path);
+        let matches = |rel: &String| {
+            let mut globs = self.looked_for().map(|g| inputs::slashed(g));
+            globs.any(|g| inputs::matches(&g, rel))
+        };
+        rel.as_ref().is_some_and(matches) && !self.leaves_out(path)
+    }
+
+    /// Whether `path` is left out, though a glob may match it.
+    fn leaves_out(&self, path: &Path) -> bool {
+        let mut globs = self.globs.iter().filter_map(|g| g.strip_prefix('!'));
+        globs.any(|g| {
+            let g = inputs::slashed(g.trim_end_matches('/'));
+            let is = |rel: String| {
+                inputs::matches(&g, &rel) || inputs::matches(&format!("{g}/**"), &rel)
+            };
+            self.within(path).is_some_and(is)
+        })
+    }
+
+    /// `path` as a glob has it.
+    fn within(&self, path: &Path) -> Option<String> {
+        let rel = path.strip_prefix(&self.dir).ok()?.to_string_lossy();
+        Some(rel.replace(std::path::MAIN_SEPARATOR, "/"))
     }
 }
 
-fn snapshot(sets: &[Set]) -> Snapshot {
-    let mut out = Snapshot::new();
-    for s in sets {
-        for rel in inputs::files(&s.dir, &s.globs) {
-            let p = s.dir.join(&rel);
-            if let Some(look) = look_of(&p) {
-                out.insert(p, look);
-            }
-        }
+/// A file as a look finds it, or a folder that was looked into.
+#[derive(Debug, Clone, Copy)]
+struct Print {
+    size: u64,
+    modified: Option<SystemTime>,
+    /// When it, or its name, last changed ([`crate::saved_since::changed_at`]). It is no part of the comparison, for that is also when
+    /// somebody only made it readable, say.
+    changed: Option<SystemTime>,
+    /// When it was made, where the disk says so.
+    born: Option<SystemTime>,
+    /// It is no file that changes, but where files come to.
+    folder: bool,
+}
+
+impl PartialEq for Print {
+    fn eq(&self, other: &Print) -> bool {
+        (self.size, self.modified) == (other.size, other.modified)
     }
-    out
 }
 
-/// The paths that differ between two looks, sorted: changed, added or gone.
-fn changed(prev: &Snapshot, cur: &Snapshot) -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = cur
-        .iter()
-        .filter(|(p, sig)| prev.get(*p) != Some(sig))
-        .map(|(p, _)| p.clone())
-        .collect();
-    out.extend(prev.keys().filter(|p| !cur.contains_key(*p)).cloned());
-    out.order();
-    out
+/// Every matched file.
+type Snapshot = BTreeMap<PathBuf, Print>;
+
+/// The paths that differ between two looks: changed, added or gone.
+fn changed(prev: &Snapshot, cur: &Snapshot) -> BTreeSet<PathBuf> {
+    let other = cur.iter().filter(|(p, sig)| prev.get(*p) != Some(sig));
+    let gone = prev.iter().filter(|(p, _)| !cur.contains_key(*p));
+    let files = other.chain(gone).filter(|(_, print)| !print.folder);
+    files.map(|(p, _)| p.clone()).collect()
 }
 
-/// One watcher's memory between looks: what it saw last, the first path of a change still settling, when the files
-/// last moved.
+/// A file of a settled change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct One {
+    pub(crate) path: PathBuf,
+    /// When it was first written since the program was started; `None`: only before.
+    pub(crate) first: Option<std::time::Instant>,
+    /// It was not there before, or is gone: the nearest folder above it that was there and still is.
+    pub(crate) place: Option<PathBuf>,
+}
+
+/// The files of a settled change, in order.
+pub(crate) type Moved = Vec<One>;
+
+/// A file of a change that still settles.
+#[derive(Debug)]
+struct Moving {
+    first: Option<std::time::Instant>,
+    /// When it was last seen to have moved.
+    last: tokio::time::Instant,
+    /// It was there before it moved.
+    was: bool,
+    place: PathBuf,
+}
+
+/// The nearest folder above `path` that `stays`, else the one it is in.
+fn place(path: &Path, stays: impl Fn(&PathBuf) -> bool) -> PathBuf {
+    let mut above = path.ancestors().skip(1).map(Path::to_path_buf);
+    let near = above.find(stays);
+    near.unwrap_or_else(|| path.parent().unwrap_or(path).to_path_buf())
+}
+
+/// The files of a first look that were written, or put there, from `begun` on. A time that is still to come says nothing. One
+/// that was removed since is not known: that its folder changed can be for a file that no glob matches.
+fn written_since(begun: SystemTime, cur: &Snapshot) -> BTreeSet<PathBuf> {
+    let now = SystemTime::now();
+    let since = |print: &Print| print.changed.is_some_and(|t| t > begun && t <= now);
+    let new = cur.iter().filter(|(_, print)| since(print));
+    new.map(|(p, _)| p.clone()).collect()
+}
+
+/// One watcher's memory between looks: what it saw last, the files of a change still settling, and since when it does, when the
+/// files last moved.
 #[derive(Debug)]
 struct Tracker {
+    /// When the watching began: the first look comes a moment later, and what was saved until then counts.
+    begun: SystemTime,
+    /// When the program was started that is restarted for the files.
+    started: SystemTime,
     prev: Option<Snapshot>,
-    /// A file of which more is known than the first look tells.
-    before: Option<Before>,
-    pending: Option<PathBuf>,
+    pending: BTreeMap<PathBuf, Moving>,
+    since: tokio::time::Instant,
     last_change: tokio::time::Instant,
+    /// The last look came upon a file that was written less than [`SETTLE`] before it: a busy system tells late.
+    fresh: bool,
 }
 
 impl Tracker {
     fn new(now: tokio::time::Instant) -> Tracker {
         Tracker {
+            begun: SystemTime::now(),
+            started: SystemTime::now(),
             prev: None,
-            before: None,
-            pending: None,
+            pending: BTreeMap::new(),
+            since: now,
             last_change: now,
+            fresh: false,
         }
     }
 
-    /// Takes in a look: the first is the baseline, but for the file that was looked at before; a difference starts (or extends) a change; a look with no
-    /// difference after one gives the change's first path, to report.
-    fn look(&mut self, cur: Snapshot, now: tokio::time::Instant) -> Option<PathBuf> {
-        if let Some(before) = self.before.take() {
-            let mut baseline = cur.clone();
-            match before.look {
-                Some(look) => baseline.insert(before.path, look),
-                None => baseline.remove(&before.path),
+    /// Takes in a look: the first is the baseline for the next; a difference starts a change, or belongs to the one that is settling.
+    /// Whether there was one.
+    fn look(&mut self, cur: Snapshot, now: tokio::time::Instant) -> bool {
+        let moved = match &self.prev {
+            Some(prev) => changed(prev, &cur),
+            None => written_since(self.begun, &cur),
+        };
+        let just = |p: &PathBuf| {
+            let written = cur.get(p).and_then(|print| print.modified);
+            let ago = written.and_then(|t| t.elapsed().ok());
+            ago.is_some_and(|ago| ago < SETTLE)
+        };
+        self.fresh = moved.iter().any(just);
+        if moved.is_empty() {
+            self.prev = Some(cur);
+            return false;
+        }
+        if self.pending.is_empty() {
+            self.since = now;
+        }
+        for p in moved {
+            let at = self.since_the_start(cur.get(&p), now);
+            let was = self.was(&p, &cur);
+            let place = place(&p, |f| cur.contains_key(f) && self.was(f, &cur));
+            let new = Moving {
+                first: None,
+                last: now,
+                was,
+                place,
             };
-            self.prev = Some(baseline);
+            let moving = self.pending.entry(p).or_insert(new);
+            (moving.first, moving.last) = (moving.first.or(at), now);
         }
-        let first = self
-            .prev
-            .as_ref()
-            .map(|prev| changed(prev, &cur).into_iter().next());
         self.prev = Some(cur);
-        match first {
-            None => None,
-            Some(Some(path)) => {
-                // Still changing: wait for quiet, keeping the first path seen.
-                self.pending.get_or_insert(path);
-                self.last_change = now;
-                None
+        self.last_change = now;
+        true
+    }
+
+    /// Whether `path` was there at the last look, or, at the first one, when the watching began.
+    fn was(&self, path: &Path, cur: &Snapshot) -> bool {
+        match &self.prev {
+            Some(prev) => prev.contains_key(path),
+            None => {
+                let born = cur.get(path).and_then(|print| print.born);
+                born.is_none_or(|born| born <= self.begun)
             }
-            Some(None) => self.pending.take(),
         }
     }
 
-    /// The wait before its next look.
-    fn gap(&self, interval: Duration, now: tokio::time::Instant) -> Duration {
+    /// When the file was written that a look found like this at `now`; `None`: before the program was started. A log goes on, so
+    /// that is not known later.
+    fn since_the_start(
+        &self,
+        print: Option<&Print>,
+        now: tokio::time::Instant,
+    ) -> Option<std::time::Instant> {
+        let now = now.into_std();
+        let Some(written) = print.and_then(|p| p.changed) else {
+            return Some(now);
+        };
+        let ago = written.elapsed().unwrap_or_default();
+        (written >= self.started).then(|| now.checked_sub(ago).unwrap_or(now))
+    }
+
+    /// The program is started now.
+    fn starts(&mut self) {
+        self.started = SystemTime::now();
+        for moving in self.pending.values_mut() {
+            moving.first = None;
+        }
+    }
+
+    /// The change that has settled, if there is one: `quiet` says that all of it has, or it has waited for [`LONGEST`], and some
+    /// of its files have.
+    fn settled(&mut self, quiet: bool, now: tokio::time::Instant) -> Option<Moved> {
+        let long = now.saturating_duration_since(self.since) >= LONGEST;
+        if self.pending.is_empty() || !quiet && !long {
+            return None;
+        }
+        let has = |_: &PathBuf, m: &mut Moving| quiet || m.last + SETTLE <= now;
+        let settled = self.pending.extract_if(.., has);
+        let settled: Vec<_> = settled.collect();
+        let is = |p: &PathBuf| self.prev.as_ref().is_some_and(|now| now.contains_key(p));
+        let one = |(path, m): (PathBuf, Moving)| One {
+            place: (!m.was || !is(&path)).then_some(m.place),
+            first: m.first,
+            path,
+        };
+        let settled: Moved = settled.into_iter().map(one).collect();
+        self.since = now;
+        (!settled.is_empty()).then_some(settled)
+    }
+
+    /// The wait before its next look, where the files have to be looked at.
+    fn gap(&self, now: tokio::time::Instant) -> Duration {
         next_gap(
-            interval,
             now.saturating_duration_since(self.last_change),
-            self.pending.is_some(),
+            !self.pending.is_empty(),
         )
     }
 }
 
-async fn look_at(sets: Vec<Set>) -> Option<(Vec<Set>, Snapshot)> {
-    doze_os::task::blocking(move || {
-        let s = snapshot(&sets);
-        (sets, s)
-    })
-    .await
-    .ok()
-}
-
-/// Calls `on_change` with the first changed path each time the files have changed and then been quiet for an interval,
-/// until the future is dropped. `on_change` is awaited before the next look, and what it wrote is not a change.
-pub async fn poll<F, Fut>(sets: Vec<Set>, interval: Duration, mut on_change: F)
-where
-    F: FnMut(PathBuf) -> Fut,
-    Fut: std::future::Future<Output = ()>,
-{
-    let interval = if interval.is_zero() {
-        DEFAULT_INTERVAL
-    } else {
-        interval
-    };
-    let mut track = Tracker::new(tokio::time::Instant::now());
-    let Some((mut sets, first)) = look_at(sets).await else {
-        return;
-    };
-    track.look(first, tokio::time::Instant::now());
-    let mut next = tokio::time::Instant::now() + interval;
-    loop {
-        tokio::time::sleep_until(next).await;
-        let Some((s, cur)) = look_at(sets).await else {
-            return;
-        };
-        sets = s;
-        if let Some(path) = track.look(cur, tokio::time::Instant::now()) {
-            on_change(path).await;
-            let Some((s, after)) = look_at(sets).await else {
-                return;
-            };
-            sets = s;
-            track.prev = Some(after);
-        }
-        // Each look a gap after the last one was due, or after now if that has passed (a slow look delays the rest).
-        let now = tokio::time::Instant::now();
-        next = (next + track.gap(interval, now)).max(now);
-    }
-}
+#[path = "watch_places.rs"]
+mod places;
 
 #[path = "watch_hub.rs"]
 mod hub;
 pub(crate) use hub::{Hub, React, Watching};
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
-    use super::*;
-    use std::sync::{Arc, Mutex};
-
-    fn write(p: &std::path::Path, body: &str) {
-        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-        std::fs::write(p, body).unwrap();
-    }
-
-    /// Go's `TestAChangeIsReportedOnceAfterItSettles`: a file outside the globs is not a change; a burst is one change;
-    /// a removal is a change.
-    #[tokio::test]
-    async fn a_change_is_reported_once_after_it_settles() {
-        let t = tempfile::tempdir().unwrap();
-        let dir = t.path().to_path_buf();
-        write(&dir.join("main.go"), "package main");
-        write(&dir.join("notes.txt"), "not watched");
-        let got = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
-        let seen = got.clone();
-        let sets = vec![Set {
-            dir: dir.clone(),
-            globs: vec!["**/*.go".into()],
-        }];
-        let task = tokio::spawn(poll(sets, Duration::from_millis(100), move |p| {
-            seen.lock().unwrap().push(p);
-            async {}
-        }));
-        let count = || got.lock().unwrap().len();
-        tokio::time::sleep(Duration::from_millis(250)).await;
-        write(&dir.join("notes.txt"), "edited, but not matched");
-        tokio::time::sleep(Duration::from_millis(400)).await;
-        assert_eq!(count(), 0, "a file outside the globs was reported");
-        for i in 0..5 {
-            write(&dir.join("main.go"), &format!("package main // {i}"));
-            write(&dir.join("sub/x.go"), "package sub");
-        }
-        tokio::time::sleep(Duration::from_millis(1500)).await;
-        assert_eq!(
-            count(),
-            1,
-            "one burst, one change: {:?}",
-            got.lock().unwrap()
-        );
-        let first = got.lock().unwrap()[0].clone();
-        assert!(
-            first.ends_with("main.go") || first.ends_with("sub/x.go"),
-            "{first:?}"
-        );
-        std::fs::remove_file(dir.join("main.go")).unwrap();
-        tokio::time::sleep(Duration::from_millis(1500)).await;
-        assert_eq!(count(), 2, "a removal is a change");
-        task.abort();
-    }
-
-    /// One watched folder with `main.go` in it, and a count of the changes `poll` reports there.
-    fn watched() -> (tempfile::TempDir, PathBuf, Arc<Mutex<usize>>, Vec<Set>) {
-        let t = tempfile::tempdir().unwrap();
-        let file = t.path().join("main.go");
-        write(&file, "package main");
-        let sets = vec![Set {
-            dir: t.path().to_path_buf(),
-            globs: vec!["*.go".into()],
-        }];
-        (t, file, Arc::new(Mutex::new(0)), sets)
-    }
-
-    /// After a minute of nothing the looks are three intervals apart; a change still waits for one quiet interval, so
-    /// it is reported within four of them, and the looks are one interval apart again after it.
-    #[test]
-    fn quiet_files_are_looked_at_less_often_until_they_change() {
-        let i = Duration::from_secs(1);
-        assert_eq!(next_gap(i, Duration::from_secs(59), false), i);
-        assert_eq!(next_gap(i, Duration::from_secs(60), false), i * 3);
-        assert_eq!(
-            next_gap(i, Duration::from_secs(600), true),
-            i,
-            "a change settling is looked at each interval"
-        );
-        assert_eq!(next_gap(i, Duration::ZERO, false), i);
-    }
-
-    /// A change after a long quiet is still noticed, a few intervals late at most.
-    #[tokio::test(start_paused = true)]
-    async fn a_change_after_a_long_quiet_is_reported() {
-        let (_t, file, got, sets) = watched();
-        let seen = got.clone();
-        let task = tokio::spawn(poll(sets, STEP, move |_| {
-            *seen.lock().unwrap() += 1;
-            async {}
-        }));
-        tokio::time::sleep(STEP * 100 + STEP / 2).await;
-        write(&file, "package main // after a long quiet");
-        tokio::time::sleep(STEP * 5).await;
-        assert_eq!(*got.lock().unwrap(), 1, "the change was reported");
-        task.abort();
-    }
-
-    /// The clock is paused, so ticks fall at 100 ms steps exactly and the edits between them (at 50, 150, ...) land in
-    /// a known interval each: the look is a blocking task, which holds the paused clock until it is done.
-    const STEP: Duration = Duration::from_millis(100);
-
-    /// Edits that go on for several intervals are one change, reported only once they stop: nothing while the files are
-    /// still changing.
-    #[tokio::test(start_paused = true)]
-    async fn nothing_is_reported_while_the_files_keep_changing() {
-        let (_t, file, got, sets) = watched();
-        let seen = got.clone();
-        let task = tokio::spawn(poll(sets, STEP, move |_| {
-            *seen.lock().unwrap() += 1;
-            async {}
-        }));
-        tokio::time::sleep(STEP / 2).await;
-        for i in 0..4 {
-            // A longer body each time, so the size alone tells every look that it changed.
-            write(&file, &format!("package main {}", "/".repeat(i + 1)));
-            tokio::time::sleep(STEP).await;
-        }
-        assert_eq!(*got.lock().unwrap(), 0, "reported while still changing");
-        tokio::time::sleep(STEP * 2).await;
-        assert_eq!(*got.lock().unwrap(), 1, "reported once quiet");
-        task.abort();
-    }
-
-    /// What the reaction writes to a watched file is not a change, so a reaction that edits what it watches does not
-    /// run again on its own edit.
-    #[tokio::test(start_paused = true)]
-    async fn what_the_reaction_writes_is_not_a_change() {
-        let (_t, file, got, sets) = watched();
-        let (seen, own) = (got.clone(), file.clone());
-        let task = tokio::spawn(poll(sets, STEP, move |_| {
-            let n = {
-                let mut n = seen.lock().unwrap();
-                *n += 1;
-                *n
-            };
-            write(
-                &own,
-                &format!("package main // formatted {}", "/".repeat(n)),
-            );
-            async {}
-        }));
-        tokio::time::sleep(STEP / 2).await;
-        write(&file, "package main // edited");
-        tokio::time::sleep(STEP * 3).await;
-        assert_eq!(*got.lock().unwrap(), 1, "the edit was reported");
-        tokio::time::sleep(STEP * 10).await;
-        assert_eq!(
-            *got.lock().unwrap(),
-            1,
-            "the reaction's own write was reported"
-        );
-        task.abort();
-    }
-}
+#[path = "watch_tests.rs"]
+mod tests;

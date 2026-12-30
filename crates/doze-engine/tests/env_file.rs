@@ -345,3 +345,89 @@ async fn a_pipe_is_read_by_the_start_alone() {
     assert_eq!(got(&d), ["one"]);
     e.shutdown().await;
 }
+
+/// One that watches `src/*.ts` too and takes `delay` seconds to start, started. Its file `saw` gets a line at each start:
+/// the variable and the code that it was started with.
+#[cfg(unix)]
+async fn with_code(d: &Dir, delay: &str) -> Engine {
+    std::fs::create_dir_all(d.file("src")).unwrap();
+    code(d, "0");
+    save(d, "KEY=0\n");
+    let script = format!("echo $KEY $(cat src/a.ts) >> \"$0\"; sleep {delay}");
+    let e = Engine::builder("t", d.path())
+        .service(svc("api", after(d, &script, "saw")).watch(d.path(), &["src/*.ts"]))
+        .build()
+        .unwrap();
+    e.wake("api", Cause::Command).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    e
+}
+
+#[cfg(unix)]
+fn code(d: &Dir, text: &str) {
+    std::fs::write(d.file("src").join("a.ts"), text).unwrap();
+}
+
+/// How often it was started, and with what the last time.
+#[cfg(unix)]
+fn saw(d: &Dir) -> (usize, String) {
+    let text = std::fs::read_to_string(d.file("saw")).unwrap_or_default();
+    let last = text.lines().last().unwrap_or_default().to_owned();
+    (text.lines().count(), last)
+}
+
+/// A branch switch that changes the code and the variables is one restart, however often it is done; and whatever the pause
+/// between the save of one and of the other, both are what runs in the end.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn code_and_variables_that_change_together_both_run() {
+    let d = Dir::new("envcode");
+    let e = with_code(&d, "0.4").await;
+    for n in 1..=5 {
+        let before = saw(&d).0;
+        save(&d, &format!("KEY={n}\n"));
+        code(&d, &n.to_string());
+        let want = format!("{n} {n}");
+        assert!(eventually(LONG, || saw(&d).1 == want && up(&e)).await);
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        assert_eq!(saw(&d), (before + 1, want), "once");
+    }
+    let mut n = 10;
+    for env_first in [true, false] {
+        for gap in [100, 300, 500, 800, 1200] {
+            n += 1;
+            for env in [env_first, !env_first] {
+                if env {
+                    save(&d, &format!("KEY={n}\n"));
+                } else {
+                    code(&d, &n.to_string());
+                }
+                tokio::time::sleep(Duration::from_millis(gap)).await;
+            }
+            let runs = || saw(&d).1 == format!("{n} {n}") && up(&e);
+            let soon = Duration::from_secs(6);
+            assert!(eventually(soon, runs).await, "{gap}: {:?}", saw(&d));
+        }
+    }
+    assert!(e.get("api").unwrap().conditions.is_empty());
+    e.shutdown().await;
+}
+
+/// The system tells of a save of the file: it is followed sooner than a look on a timer would come upon it, and settle.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_saved_variable_is_noticed_at_once() {
+    let d = Dir::new("envsoon");
+    save(&d, "KEY=0\n");
+    let e = Engine::builder("t", d.path())
+        .service(svc("api", with_file(&d, listener(&d, 0))))
+        .build()
+        .unwrap();
+    e.wake("api", Cause::Command).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let first = pid_of(&e, "api");
+    save(&d, "KEY=1\n");
+    let gone = || pid_of(&e, "api") != first;
+    assert!(eventually(Duration::from_millis(900), gone).await);
+    e.shutdown().await;
+}

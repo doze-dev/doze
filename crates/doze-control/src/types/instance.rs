@@ -2,7 +2,7 @@
 //! meters. Field order and `omitempty` follow Go's `internal/control/types.go` exactly, so a view re-encodes byte for
 //! byte.
 
-use crate::json::{is_false, is_zero_f64, is_zero_i64, is_zero_u16};
+use crate::json::{is_false, is_zero_f64, is_zero_i64, is_zero_u16, is_zero_u64};
 use crate::time::{GoDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
@@ -136,6 +136,13 @@ pub struct InstanceView {
     /// The most recent boot or crash failure.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub last_error: String,
+    /// Rust daemon, additive: watched files that changed and restart nothing, because its own programs have them open for
+    /// writing: three at most, for `doze why`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub open_files: Vec<String>,
+    /// How many more of them there are.
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub open_files_more: u64,
     /// The last convergence failed or did not finish.
     #[serde(skip_serializing_if = "is_false")]
     pub tainted: bool,

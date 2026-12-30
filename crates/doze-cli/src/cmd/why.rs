@@ -185,6 +185,9 @@ impl Why {
             if !self.used_by.is_empty() {
                 out.push_str(&format!("  used by {}\n", self.used_by.join(", ")));
             }
+            for said in self.live.iter().flat_map(open_files) {
+                out.push_str(&format!("  {said}\n"));
+            }
             let ports = self.live.iter().flat_map(|v| &v.ports);
             for said in ports.filter_map(|port| port.remark(&self.name)) {
                 out.push_str(&format!("  {said}\n"));
@@ -244,6 +247,19 @@ impl Why {
     }
 }
 
+/// The changed files that restart nothing, because the app has them open.
+fn open_files(v: &InstanceView) -> Vec<String> {
+    let one = |file: &String| {
+        format!(
+            "{file} changed; the app has it open for writing, so it is not restarted (doze restart {})",
+            v.name
+        )
+    };
+    let more = Some(v.open_files_more).filter(|more| *more > 0);
+    let more = more.map(|more| format!("and {more} more"));
+    v.open_files.iter().map(one).chain(more).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,6 +279,15 @@ mod tests {
         let known = said("there is no image \"postgrs\"\nfix: did you mean postgres?");
         let both = "  there is no image \"postgrs\"\n  fix: did you mean postgres?\n";
         assert!(known.contains(both), "{known}");
+        let v = InstanceView {
+            name: "db".into(),
+            open_files: vec!["/p/x.db".into()],
+            open_files_more: 2,
+            ..InstanceView::default()
+        };
+        let why = Why::of("db", Some((v, String::new())), Vec::new()).human(Paint::new(false));
+        let open = "  /p/x.db changed; the app has it open for writing, so it is not restarted (doze restart db)\n  and 2 more\n";
+        assert!(why.contains(open), "{why}");
         // Not what the program wrote.
         assert!(!said("exited (1)\npanic\nfix: it").contains("fix:"));
     }
