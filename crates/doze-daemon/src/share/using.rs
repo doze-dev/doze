@@ -400,9 +400,11 @@ impl Share {
                 return Err(Refused::Lasting(self.moved()));
             }
             if self.known.admits(&told.data) {
+                let why = Some(told.at_work).filter(|why| !why.is_empty());
                 return Ok(Ready {
                     endpoint: self.endpoint(),
                     data: told.data,
+                    at_work: why.map(|why| crate::container::at_work_said(&self.block, &why)),
                 });
             }
             // What ran on the other data is being stopped (`super::renewed`); or this answer is from before.

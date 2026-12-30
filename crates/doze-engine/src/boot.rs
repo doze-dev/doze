@@ -2,19 +2,21 @@
 //! processes gated on readiness, supervision, `on_ready`. Each step reports to the [`crate::machine::Machine`], which
 //! decides what it means (a start cancelled by a stop or the shutdown is stopped as soon as it registers).
 
+use crate::doing::AtIt;
 use crate::engine::{Engine, Phase};
 use crate::error::Error;
 use crate::events::{Cause, Event, Kind};
 use crate::lifecycle::Now;
 use crate::logs::RunLog;
 use crate::machine::{Cancel, Unit};
+use crate::outside::{Outside, Ready, Unready};
 use crate::patience::unless_it_comes;
 use crate::process::{ProcessSpec, idle_policy};
 use crate::stack::{Endpoint, Kind as SvcKind, PlanCtx, Planned, Service, When};
 use crate::steps::{self, Moment, StepEnv};
 use crate::supervise::Handle;
 use std::collections::BTreeMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
 /// Spawns start `boot` of `name`; `tx` hears how it ended.
@@ -290,11 +292,9 @@ pub(crate) async fn wake_needs(e: &Engine, svc: &Service, boot: u64) -> Result<W
     }
     // First, and before any task decides whether it runs: which data is there is only sure once it is ready.
     let outside = |n: &str| e.outside(n);
-    for (name, o) in waited
-        .iter()
-        .filter_map(|n| Some((&n.name, outside(&n.name)?)))
-    {
-        let ready = o.ready().await;
+    for (n, o) in waited.iter().filter_map(|n| Some((n, outside(&n.name)?))) {
+        let name = &n.name;
+        let ready = ready_outside(e, &svc.name, (&*o, n.when)).await;
         let ready = ready.map_err(|e| e.fails(name, |why| failed(name, &why)))?;
         woken.at.insert(name.clone(), ready.endpoint);
         woken.data.insert(name.clone(), ready.data);
@@ -317,6 +317,31 @@ pub(crate) async fn wake_needs(e: &Engine, svc: &Service, boot: u64) -> Result<W
         woken.at.insert(need.name.clone(), at);
     }
     Ok(woken)
+}
+
+/// How often one that this stack does not run is asked whether its first start is over.
+const OUTSIDE_LOOKS: Duration = Duration::from_secs(1);
+
+/// `need`, which this stack does not run, ready and not at work on its first start any more. It has no state here that could
+/// say when that is over, so it is asked again, for as long as it takes; `who` waits, and says for what.
+async fn ready_outside(
+    e: &Engine,
+    who: &str,
+    (need, when): (&dyn Outside, When),
+) -> Result<Ready, Unready> {
+    let mut said: Option<(String, AtIt<'_>)> = None;
+    loop {
+        let ready = need.ready().await?;
+        let Some(why) = ready.at_work.clone().filter(|_| when == When::Healthy) else {
+            return Ok(ready);
+        };
+        if said.as_ref().is_none_or(|(was, _)| *was != why) {
+            // What was said is taken back before the next is.
+            drop(said.take());
+            said = Some((why.clone(), e.at(who, why)));
+        }
+        tokio::time::sleep(OUTSIDE_LOOKS).await;
+    }
 }
 
 /// Waits until `need`, which is awake, is not at work on its first start any more ([`crate::ready::Readiness::at_work`]);

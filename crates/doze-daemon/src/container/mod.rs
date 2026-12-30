@@ -779,6 +779,13 @@ pub fn unfinished_noted(cfg: &Config) -> Vec<unfinished::Unfinished> {
         .collect()
 }
 
+/// What is said while something waits for `block`, which may be in the middle of its first start, for `why`.
+pub(crate) fn at_work_said(block: &str, why: &str) -> String {
+    format!(
+        "{block} may still be setting itself up: {why} (done all the same? `doze up --as-is {block}`)"
+    )
+}
+
 /// The blocks of `cfg` that a first start has begun on and is not known to be finished: one that is stopped now is asked about
 /// by the next start. Only doze's own notes are read. The shared ones are another daemon's.
 #[must_use]

@@ -9,6 +9,14 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+impl ContainerPlanner {
+    /// As once its check alone has passed on a first start, for who tests what others are told of that.
+    pub(crate) fn is_shut_on_its_first_start(&self) {
+        self.began.shut.store(true, Ordering::Relaxed);
+        self.began.open.store(true, Ordering::Relaxed);
+    }
+}
+
 const NAME: &str = "shop-db-data";
 /// When the run of the first start began, and another one after it.
 const FIRST: u64 = 5;

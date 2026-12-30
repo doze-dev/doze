@@ -33,6 +33,10 @@ impl ContainerPlanner {
 
     pub(crate) fn resumes(&self, _now: bool) {}
 
+    pub(crate) fn why_at_work(&self) -> Option<String> {
+        None
+    }
+
     pub(crate) fn first_start_said(&self) -> Option<(&'static str, String)> {
         None
     }
