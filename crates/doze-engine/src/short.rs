@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-/// One short command: argument words (no shell) and where it runs.
+/// One short command: argument words, started as they stand, and where it runs.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Short<'a> {
     pub argv: &'a [String],

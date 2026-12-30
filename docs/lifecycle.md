@@ -49,8 +49,9 @@ whole, only on silence: 60 seconds without a byte. While a start is at one of th
 by its command or its file, and for how long (`InstanceView.doing`). The time that a download takes does not count against
 `--timeout`; that of a command does. `wake`, `restart`, `sleep` and `task` say it after five seconds, or that they still wait.
 
-Commands are lists of words and never go through a shell. A string is split into words by doze itself; whoever wants a
-shell writes `["sh", "-c", "…"]`.
+Each command in `doze.hcl` that doze runs on your computer is one line, given to `sh -c`: `run`, `setup`, `on_ready`, `stop`
+and the command that a readiness check runs. So variables, pipes and `&&` work in it. What `doze run` is given is started
+as it stands, without a shell.
 
 A stop always wins over a start. `doze off` or `doze sleep` during a start cancels it wherever it is, and the block
 ends asleep, not failed. A wake during a stop waits until the old run is gone: two copies on one data folder must

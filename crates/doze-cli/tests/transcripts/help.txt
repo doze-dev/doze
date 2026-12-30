@@ -17,7 +17,7 @@ stdout:
 | 
 | The stack:
 |   up                        Bring the stack up in the background: converge it with doze.hcl, then wake every service
-|   down                      Put every service to sleep and stop doze, then check nothing is left running
+|   down                      Stop everything in this project and doze with it, then check nothing is left running; it stays down until doze up
 |   sync                      Make what module blocks declare and the running stack lacks (topics, buckets, queues); after an edit, doze up does it
 |   status (tree, ls, ps)     Every service: its state, its address and what it uses
 |   env                       The services' connection variables, as exports to eval (or lines for a .env)

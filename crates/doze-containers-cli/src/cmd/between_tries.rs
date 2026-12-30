@@ -1,5 +1,5 @@
 //! `stop` of a container that its restart policy is about to start again. The engine answers that it is not running, and
-//! starts it all the same (engine 0.1.11): so it is started here and stopped at once, which the engine keeps. An engine
+//! starts it all the same (as of engine 0.1.13): so it is started here and stopped at once, which the engine keeps. An engine
 //! that takes the stop is never asked for more. Whether its tries are used up is Docker's `inspect` to say, for the control
 //! protocol does not.
 

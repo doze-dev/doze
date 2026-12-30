@@ -64,7 +64,7 @@ pub enum Cmd {
     // The stack
     /// Bring the stack up in the background: converge it with doze.hcl, then wake every service
     Up(Up),
-    /// Put every service to sleep and stop doze, then check nothing is left running
+    /// Stop everything in this project and doze with it, then check nothing is left running; it stays down until doze up
     Down(Down),
     /// Make what module blocks declare and the running stack lacks (topics, buckets, queues); after an edit, doze up does it
     Sync(Sync),

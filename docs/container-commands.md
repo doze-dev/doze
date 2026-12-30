@@ -110,13 +110,15 @@ an error. An output that is only full is waited for.
 
 ## Between two tries
 
-A container that its restart policy is about to start again is `restarting (1)`, with the code it last ended with. It is
-listed without `-a`, and the list says how often it failed in the last minute. `stop` ends that. The engine (0.1.11)
-answers there that nothing runs, and starts it again all the same, so `stop` starts the container and stops it at once: its
-program runs once more for a moment.
+A container that its restart policy is about to start again is `restarting (1)`, with the code it last ended with, and is
+listed without `-a`. From its third failure within a minute the list also says how often it failed.
 
-With `--restart on-failure:3` it is `exited (1)` once the third try has failed, and `stop` then says that it was already
-stopped.
+`stop` ends that. The engine (as of 0.1.13) answers there that the container is already stopped, and starts it again all the
+same, so `stop` starts the container and stops it at once: its program runs once more for a moment.
+
+With `--restart on-failure:3` it is started three times more. Until its third failure the list shows it as `exited (1)`
+between two tries, because the engine does not yet say that it keeps failing, and `stop` ends the tries there too. Once the
+last try has failed it is `exited (1)` for good, and `stop` says that it was already stopped.
 
 ## Volumes without a name
 

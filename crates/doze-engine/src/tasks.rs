@@ -13,7 +13,7 @@ use std::time::Duration;
 /// A task as the engine runs it (Go's `runspec.TaskSpec`).
 #[derive(Debug, Clone, Default)]
 pub struct TaskSpec {
-    /// Its run line, as argument words (no shell).
+    /// Its run line, as argument words: from doze.hcl `sh -c` and the line.
     pub run: Vec<String>,
     /// Where it runs, and what its `inputs` are relative to.
     pub dir: PathBuf,

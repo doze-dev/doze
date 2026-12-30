@@ -1,5 +1,5 @@
 //! The steps around a command's run (Go's `runtime/steps.go`, lifecycle.md): `setup` once per data folder, `on_ready`
-//! once it is ready, `stop` in place of the signals. Each is argument words, no shell; its output goes to
+//! once it is ready, `stop` in place of the signals. Each is argument words (from doze.hcl `sh -c` and the line); its output goes to
 //! the instance's log under a step tag, and each is a journal event with how long it took.
 
 use crate::cut_short::CutShort;
