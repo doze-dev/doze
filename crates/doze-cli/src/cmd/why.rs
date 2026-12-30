@@ -175,6 +175,11 @@ impl Why {
         if self.running {
             out.push_str(&format!("{} is {}\n", p.bold(&self.name), self.state));
             out.push_str(&format!("  {}\n", self.because));
+            if let Some(v) = &self.live {
+                for c in doze_display::besides(&words::instance(v)) {
+                    out.push_str(&format!("  {}\n", c.title));
+                }
+            }
             let error = self.live.as_ref().map_or("", |v| &v.last_error);
             if let Some(fix) = doze_display::fix(error) {
                 out.push_str(&format!("  {} {}\n", p.dim("fix:"), p.cmd(fix)));
@@ -288,6 +293,27 @@ mod tests {
         let why = Why::of("db", Some((v, String::new())), Vec::new()).human(Paint::new(false));
         let open = "  /p/x.db changed; the app has it open for writing, so it is not restarted (doze restart db)\n  and 2 more\n";
         assert!(why.contains(open), "{why}");
+        // The row counts the conditions beside the worst; here each is said, and none twice.
+        let check = |name: &str, status: &str| doze_control::CheckView {
+            name: name.into(),
+            status: status.into(),
+            ..doze_control::CheckView::default()
+        };
+        let v = InstanceView {
+            state: "active".into(),
+            checks: vec![
+                check("port taken", "warn"),
+                check("offline", "bad"),
+                check("old files", "warn"),
+            ],
+            ..InstanceView::default()
+        };
+        let why = Why::of("db", Some((v, "offline (and 2 more)".into())), Vec::new());
+        let why = why.human(Paint::new(false));
+        assert!(
+            why.contains("  offline (and 2 more)\n  port taken\n  old files\n"),
+            "{why}"
+        );
         // Not what the program wrote.
         assert!(!said("exited (1)\npanic\nfix: it").contains("fix:"));
     }

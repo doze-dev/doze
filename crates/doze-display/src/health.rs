@@ -79,6 +79,15 @@ pub fn worst(v: &Instance) -> Option<&Check> {
         .map(|(_, c)| c)
 }
 
+/// Its conditions beside the worst, which the note only counts, while it runs.
+pub fn besides(v: &Instance) -> impl Iterator<Item = &Check> {
+    let first = worst(v);
+    let runs = first.is_some();
+    v.checks
+        .iter()
+        .filter(move |c| runs && !first.is_some_and(|w| std::ptr::eq(*c, w)))
+}
+
 /// The note's words for its conditions: the worst one's title, and how many more ("2 partitions are offline (and 1
 /// more)").
 #[must_use]
