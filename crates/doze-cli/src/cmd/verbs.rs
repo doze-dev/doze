@@ -10,10 +10,10 @@
 
 use crate::cli::args::{Names, SomeNames};
 use crate::cmd::ask::{Asker, Stop};
-use crate::cmd::dry;
 use crate::cmd::progress::Boot;
 use crate::cmd::ready::Ready;
 use crate::cmd::report::Report;
+use crate::cmd::{dry, runs_on, stopped};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
@@ -214,8 +214,12 @@ pub(crate) fn sleep(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
     if !a.dry.dry_run {
         looked.says_what_is_cut(ctx, &names);
     }
-    let Looked { conn, snap, .. } = looked;
+    let Looked { stack, conn, snap } = looked;
     let Some(conn) = conn else {
+        let cfg = stack.loader.shape(&stack.project)?;
+        if let Some(why) = runs_on::why(&stopped::left(&stack, &cfg), &names) {
+            return Err(why);
+        }
         // Nothing of the project runs, so nothing of it is awake: done, with no results.
         let r = Report::new(mode);
         r.say(
