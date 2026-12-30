@@ -7,6 +7,7 @@
 //!
 //! - A watched file that a program of the app has open for writing is its own ([`doze_os::meters::writes_to`]), and so is the
 //!   journal of such a file. Its changes are none.
+//! - Whatever else it does, a long row of restarts, each for a change right after the start before, gets slower ([`storm`]).
 //! - One that it writes and closes shows by when it changes, over a row of starts ([`moments`]). Those that come or go have one row
 //!   for each folder and ending, for they may have another name each time.
 //! - An `env_file` is saved so seldom that every change of its variables may be its own ([`count`]).
@@ -22,9 +23,12 @@ use std::time::{Duration, Instant};
 mod count;
 mod moments;
 mod said;
+#[path = "own_files/storm.rs"]
+mod storm;
 use count::Count;
 use moments::{After, Moments};
 use said::{Held, ITS_ENV_FILE, ITS_FILE, When};
+use storm::{Late, Storm};
 
 /// A file that is written this soon after a start was over is written by the start.
 const AT_START: Duration = Duration::from_secs(1);
@@ -71,6 +75,8 @@ pub(crate) struct Change {
     pub(crate) not_before: Option<Instant>,
     /// It was not there before, or is gone: the folder it came to or went from.
     pub(crate) place: Option<PathBuf>,
+    /// It is not there any more.
+    pub(crate) gone: bool,
     pub(crate) what: What,
 }
 
@@ -156,6 +162,7 @@ pub(crate) struct Own {
     open: BTreeSet<PathBuf>,
     /// The files that came or went since the start, each with the name that it is counted under.
     came: BTreeMap<PathBuf, PathBuf>,
+    storm: Storm,
 }
 
 /// What is to be done about changes.
@@ -201,15 +208,30 @@ fn counted_as(path: &Path) -> PathBuf {
 /// The name for all files with the ending of `path` that come to `place` or go from there. A program may make one with
 /// another name at each start (`out-1798580376.json`, `build-19f3a.js`), and no part of the name says that it is made so. Once such a
 /// file was there when a program started, it is itself. The first after a start is told apart from the `others`: what somebody
-/// adds beside the one that the program makes has nothing to do with its moments.
-fn that_came(place: &Path, path: &Path, others: bool) -> PathBuf {
+/// adds beside the one that the program makes has nothing to do with its moments. An ending may be another one each time too
+/// (`core.4711`, `state.json.19f3a`): one with a digit in it is left out.
+fn that_came(place: &Path, path: &Path, which: &str) -> PathBuf {
     let ending = path.extension().unwrap_or_default().to_string_lossy();
-    let which = if others { "others" } else { "first" };
+    let anew = ending.chars().any(|c| c.is_ascii_digit());
+    let ending = if anew { "*" } else { &*ending };
     place.join(format!("*.{ending}/{which}"))
 }
 
+/// A file to look at again: after so long, if this turn is still its latest then.
+type ToWait = (PathBuf, Option<(Duration, u64)>);
+
 /// A change to hold: its path, the name that it is counted under, what it is and for how long.
 type ToHold<'a> = (&'a PathBuf, PathBuf, &'a What, When);
+
+impl What {
+    /// The names of the variables, of an `env_file`.
+    fn names(&self) -> Option<String> {
+        match self {
+            What::Text(_) => None,
+            What::Variables(names, _) => Some(names.clone()),
+        }
+    }
+}
 
 impl Own {
     /// The name that the changes of `path` are counted under.
@@ -236,6 +258,7 @@ impl Own {
         }
         self.open.clear();
         self.came.clear();
+        self.storm.starts();
         (self.began, self.over, self.ended) = (Some(now), None, None);
         self.wrote = Some(0);
     }
@@ -259,10 +282,14 @@ impl Own {
     /// A person starts it, or stops it.
     pub(crate) fn forgive(&mut self) {
         self.files.values_mut().for_each(File::forgive);
+        self.storm.forgive();
     }
 
     /// The wait `turn` of `path` is over; whether it was still its latest.
     pub(crate) fn wait_is_over(&mut self, path: &Path, turn: u64) -> bool {
+        if self.storm.is_over(turn) {
+            return true;
+        }
         let file = self.counted(path);
         let f = self.files.get_mut(&file);
         let f = f.filter(|f| f.turn == Some(turn));
@@ -318,7 +345,8 @@ impl Own {
         // What was written in the start is in the reading at its end already.
         let starting = self.over.is_none_or(|over| at <= over);
         let before = if starting { Some(0) } else { self.wrote };
-        let nothing_written = before.zip(wrote).is_some_and(|(b, now)| now <= b);
+        // To remove a file writes nothing.
+        let nothing_written = !change.gone && before.zip(wrote).is_some_and(|(b, now)| now <= b);
         let over = self.over;
         let came = self.came.values().any(|c| c == counted);
         let new = || File::new(&change.what);
@@ -388,16 +416,46 @@ impl Own {
         if let (Some(place), What::Text(_)) = (&change.place, &change.what)
             && counted_as(path) == path
         {
-            let first = that_came(place, path, false);
+            let first = that_came(place, path, "first");
             let others = self.came.values().any(|c| *c == first);
-            let name = || that_came(place, path, others);
+            let which = match (change.gone, others) {
+                (true, _) => "gone",
+                (false, false) => "first",
+                (false, true) => "others",
+            };
+            let name = || that_came(place, path, which);
             self.came.entry(path.to_owned()).or_insert_with(name);
         }
     }
 
+    /// How long after the start `change` came, if that was not with it, or right after it.
+    fn is_late(&self, change: &Change) -> Option<Late> {
+        let since = |of: Option<Instant>| of.and_then(|of| change.at.checked_duration_since(of));
+        let began = since(self.began)?;
+        let over = since(self.over).unwrap_or(began);
+        (began.min(over) > storm::SOON).then_some(Late { began, over })
+    }
+
+    /// The restart for the `change` of `path`, when it has to wait: one of a long row of them.
+    fn hold_in_storm(&mut self, path: &Path, change: &Change, late: bool) -> Option<ToWait> {
+        let when = self.storm.restarts(late)?;
+        self.turns += 1;
+        let held = Held {
+            path: path.to_owned(),
+            came: false,
+            variables: change.what.names(),
+            when,
+        };
+        Some(self.storm.waits_for(held, self.turns))
+    }
+
     /// What `changes` come to, now that the programs `wrote` so much; `None`: that is not known.
     pub(crate) fn next(&mut self, changes: &Changes, wrote: Option<u64>) -> Next {
+        if let Some(path) = self.storm.due() {
+            return Next::Restart(path);
+        }
         let (mut follow, mut held) = (None, Vec::new());
+        let mut late = Vec::new();
         let (mut counted, mut by_a_person) = (BTreeSet::new(), false);
         let (mut followed, mut waited) = (BTreeSet::new(), None);
         for (path, change) in changes {
@@ -412,6 +470,9 @@ impl Own {
             let verdict = self.verdict(&file, change, wrote);
             if !matches!(verdict, Verdict::None) {
                 counted.insert(file.clone());
+            }
+            if matches!(verdict, Verdict::Follow | Verdict::Waits) {
+                late.extend(self.is_late(change));
             }
             match verdict {
                 Verdict::Follow => {
@@ -433,15 +494,32 @@ impl Own {
                 }
             }
         }
+        if self.storm.waits() {
+            let quiet = self.storm.is_late(&late, self.turns + 1);
+            self.turns += u64::from(quiet.is_some());
+            let mut waits = self.hold(held);
+            waits.extend(quiet);
+            return if waits.is_empty() {
+                Next::Nothing
+            } else {
+                Next::Held(waits)
+            };
+        }
         if let Some(path) = follow {
+            // One that waited already was no storm.
+            let in_storm = match waited {
+                None => self.hold_in_storm(path, &changes[path], !late.is_empty()),
+                Some(_) => None,
+            };
             for (file, f) in &mut self.files {
                 // One whose wait began with that one's would be the reason a moment later.
                 let as_long = waited.is_some() && f.behind.as_ref().map(|h| h.when) == waited;
                 if let Before::Text(m) = &mut f.before {
-                    m.restarted(followed.contains(file) || as_long);
+                    // The wait of a storm is as long each time, and so proves nothing.
+                    m.restarted(in_storm.is_none() && (followed.contains(file) || as_long));
                 }
             }
-            return Next::Restart(path.clone());
+            return in_storm.map_or_else(|| Next::Restart(path.clone()), |w| Next::Held(vec![w]));
         }
         if held.is_empty() {
             return Next::Nothing;
@@ -450,7 +528,7 @@ impl Own {
     }
 
     /// Holds these changes: each with how long it waits, and its turn.
-    fn hold(&mut self, held: Vec<ToHold<'_>>) -> Vec<(PathBuf, Option<(Duration, u64)>)> {
+    fn hold(&mut self, held: Vec<ToHold<'_>>) -> Vec<ToWait> {
         let mut waits = Vec::new();
         for (path, file, what, when) in held {
             self.turns += 1;
@@ -459,16 +537,13 @@ impl Own {
                 f.behind = Some(Held {
                     path: path.clone(),
                     came: self.came.contains_key(path),
-                    variables: match what {
-                        What::Text(_) => None,
-                        What::Variables(names, _) => Some(names.clone()),
-                    },
+                    variables: what.names(),
                     when,
                 });
             }
             let wait = match when {
                 When::In(wait) | When::Quiet(wait) => Some((wait, self.turns)),
-                When::Never => None,
+                When::Never | When::InRow(..) => None,
             };
             waits.push((path.clone(), wait));
         }
@@ -494,7 +569,8 @@ impl Own {
     }
 
     fn held(&self, variables: bool) -> Option<&Held> {
-        let mut all = self.files.values().filter_map(|f| f.behind.as_ref());
+        let all = self.files.values().filter_map(|f| f.behind.as_ref());
+        let mut all = self.storm.held().into_iter().chain(all);
         all.find(|h| h.variables.is_some() == variables)
     }
 }
