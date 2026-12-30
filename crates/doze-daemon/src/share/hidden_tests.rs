@@ -86,14 +86,12 @@ async fn a_beta_is_heard_by_a_daemon_from_before_the_betas() {
         ("0.4.0-beta.1", "0.5.0", false),
         ("dev", "0.3.0", false),
     ] {
-        let mut now = there.now();
-        now.told_to_end.clear();
-        now.build = Some(Build {
+        there.now().told_to_end.clear();
+        there.now().build = Some(Build {
             version: runs.into(),
             protocol: doze_module_proto::version::CURRENT.major,
             commit: String::new(),
         });
-        drop(now);
         let hidden = Hidden::of(&dir, dir.join("no-such-doze"), own);
         let took = tokio::task::spawn_blocking(move || {
             let c = Client::socket(hidden.run.socket()).named("stack").dial();
