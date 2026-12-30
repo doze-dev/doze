@@ -138,14 +138,14 @@ impl ContainerPlanner {
     /// Why what needs it is not started yet, though it is awake by its check: it may be in the middle of its first start.
     /// `None`: nothing says so. One that listens on another port is no more at work, and an image that sets nothing up never is.
     pub(super) fn is_at_work(&self) -> Option<String> {
+        Some(super::at_work_said(&self.want.block, &self.why_at_work()?))
+    }
+
+    /// Why one thinks so, for a project that uses a shared one too: it says that with its own block's name.
+    pub(crate) fn why_at_work(&self) -> Option<String> {
         let port = self.waits_for_port().filter(|_| self.is_open())?;
         let left = self.began.half.load(Ordering::Relaxed) || !self.other_ports().is_empty();
-        (!left && self.is_up_now()).then(|| {
-            let block = &self.want.block;
-            format!(
-                "{block} may still be setting itself up: nothing listens on its port {port} yet (done all the same? `doze up --as-is {block}`)"
-            )
-        })
+        (!left && self.is_up_now()).then(|| format!("nothing listens on its port {port} yet"))
     }
 
     /// Comes back once that is over.

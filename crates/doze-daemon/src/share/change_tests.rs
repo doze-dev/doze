@@ -1,6 +1,6 @@
 //! What a change of a shared container costs those who use it, with the containers engine a scripted one: the image is
 //! there before anything is stopped, and nobody loses sight of data they were not told of.
-#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use super::fake::{Seen, Shared, daemon, daemon_of, folder, settings};
 use crate::container::reset_tests::{
@@ -107,6 +107,33 @@ async fn an_image_that_cannot_be_had_changes_nothing_for_anybody() {
     // The other project's next start is not refused.
     assert!(s.call(Op::ShareJoin, s.ask("db", "shop")).await.ok);
     assert_eq!(asked(&fake, "image.pull").len(), 1);
+    s.end().await;
+}
+
+/// Every project that uses it is told, so that what needs it is not started on a part of a database.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn who_uses_one_at_work_on_its_first_start_is_told() {
+    let (s, _fake, _client) = used("told", "").await;
+    let mut ask = another_password(&s);
+    ask.settings["container"]["ready"] = json!({"kind": "exec", "arg": "pg_isready"});
+    let r = change(&s, &ask).await;
+    assert!(r.ok, "{}", r.error);
+    let ready = async || {
+        let as_it_is = ShareAsk {
+            settings: serde_json::Value::Null,
+            ..s.ask("db", "shop")
+        };
+        let r = s.call(Op::ShareReady, as_it_is).await;
+        r.share.unwrap_or_else(|| panic!("{}", r.error)).at_work
+    };
+    assert_eq!(ready().await, "");
+    let db = s.d.container("db").unwrap();
+    db.is_shut_on_its_first_start();
+    let port = s.port;
+    assert_eq!(
+        ready().await,
+        format!("nothing listens on its port {port} yet")
+    );
     s.end().await;
 }
 

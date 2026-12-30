@@ -15,6 +15,8 @@ pub struct Ready {
     pub endpoint: Endpoint,
     /// Which data it has ([`Outside::data`]).
     pub data: String,
+    /// What it is at work on still, as [`crate::ready::Readiness::at_work`]: what needs it asks again until this is empty.
+    pub at_work: Option<String>,
 }
 
 /// Why it is not.

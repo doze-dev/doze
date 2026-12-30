@@ -280,7 +280,11 @@ async fn awake(
             gates.opened(name).await;
             // Told while it is open, and not of data that is new again since.
             let turn = gates.turn(name);
-            let told = told(shares, ask, at.clone());
+            let at_work = d.container(name).and_then(|c| c.why_at_work());
+            let told = ShareView {
+                at_work: at_work.unwrap_or_default(),
+                ..told(shares, ask, at.clone())
+            };
             if gates.is_open(name) && gates.turn(name) == turn {
                 return told;
             }

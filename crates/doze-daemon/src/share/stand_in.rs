@@ -38,6 +38,8 @@ pub(super) struct State {
     pub joins_in: Duration,
     /// The container's image is on its way, and this far.
     pub pulling: Option<doze_control::PullingView>,
+    /// Why it may still be setting itself up, though it is awake.
+    pub at_work: String,
     /// The container runs, and is not ready in its time.
     pub late: bool,
     /// Why the container cannot be had.
@@ -244,6 +246,7 @@ fn reached(s: &State) -> Response {
             address: s.address.clone(),
             second: s.second,
             data: s.data.clone(),
+            at_work: s.at_work.clone(),
             ..ShareView::default()
         }),
         ..Response::default()

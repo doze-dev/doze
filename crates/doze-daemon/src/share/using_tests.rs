@@ -257,6 +257,36 @@ async fn it_is_asked_for_by_name_and_no_value_is_shown() {
     w.end().await;
 }
 
+/// The shared database is awake in the middle of its first start: no app of the project runs against a part of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_at_work_on_its_first_start_is_waited_for() {
+    let why = "nothing listens on its port 5432 yet";
+    let w = world(77, |h| h.now().at_work = why.into());
+    let api = {
+        let e = w.d.engine().clone();
+        tokio::spawn(async move { e.wake("api", Cause::Command).await })
+    };
+    let said = || {
+        w.d.engine()
+            .doing("api")
+            .map(|d| d.said)
+            .unwrap_or_default()
+    };
+    w.until("nobody says what is waited for", || said().contains(why))
+        .await;
+    assert!(
+        said().contains("doze up --as-is db"),
+        "in this project's words: {}",
+        said()
+    );
+    assert!(!api.is_finished() && w.migrated() == 0);
+    w.hidden().now().at_work.clear();
+    api.await.unwrap().unwrap();
+    assert_eq!(w.migrated(), 1);
+    assert!(w.running("api"));
+    w.end().await;
+}
+
 fn holds(dir: &Path, secret: &str) -> bool {
     std::fs::read_dir(dir).unwrap().flatten().any(|e| {
         let path = e.path();

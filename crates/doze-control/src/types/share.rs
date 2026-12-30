@@ -97,6 +97,10 @@ pub struct ShareView {
     /// empty until the container was first made.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub data: String,
+    /// From `share.ready`: it is awake and may still be setting itself up, with why one thinks so (`nothing listens on its
+    /// port 5432 yet`). What needs it is not started before that is over. Not said by one from before this.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub at_work: String,
     /// Instead of the two above, when other projects use it with other settings (the code `differs`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub differs: Option<ShareDiffers>,
