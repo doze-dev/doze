@@ -155,8 +155,10 @@ container on a new volume the main port has to listen for others too, which the 
 `ready_timeout`, counted from when it first passed, the block is awake and a line says that nothing listens on its port. That is
 for an image that listens on another port, on its loopback or on a socket on purpose. It is not noted as finished, and not put to
 sleep, until the port opens; doze looks for that every half minute or sooner. What needs it is not started before then either, and
-`doze up` and `doze status` say what that waits for. That holds for a shared container too, in every project that uses it: the
-daemon that runs it says so with `share.ready`, and a project's daemon asks again each second. One that serves nobody outside needs no `port`. The check decides alone where nobody can tell: a
+`doze up` and `doze status` say what that waits for. While something waits so, doze reads twice a second in the container which
+ports listen (`container/fresh_look.rs`), so an app starts within about a second of the port; in an image without `cat` it can
+be a quarter of a minute. That holds for a shared container too, in every project that uses it: the
+daemon that runs it says so with `share.ready`, and a project's daemon asks again twice a second. One that serves nobody outside needs no `port`. The check decides alone where nobody can tell: a
 port for UDP, no port, or an engine that does not say what listens. A check `tcp()`, or none, asks for the port anyway.
 
 **A wrong `port` is mended by correcting it.** Once the check has passed, or where the port is the check, doze notes which other

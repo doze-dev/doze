@@ -53,6 +53,9 @@ pub(super) struct Began {
     /// It was stopped for a copy, and is what it was again when that is done: first the one, then the other.
     pub(super) copied: AtomicBool,
     pub(super) resumes: AtomicBool,
+    /// When who waits for its port last had it looked at.
+    #[cfg(unix)]
+    pub(super) looked: Mutex<super::fresh_look::Looked>,
 }
 
 impl Began {

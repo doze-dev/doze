@@ -12,8 +12,9 @@ use std::sync::Arc;
 impl ContainerPlanner {
     /// As once its check alone has passed on a first start, for who tests what others are told of that.
     pub(crate) fn is_shut_on_its_first_start(&self) {
-        self.began.shut.store(true, Ordering::Relaxed);
-        self.began.open.store(true, Ordering::Relaxed);
+        for is in [&self.began.shut, &self.began.open, &self.began.passed] {
+            is.store(true, Ordering::Relaxed);
+        }
     }
 }
 

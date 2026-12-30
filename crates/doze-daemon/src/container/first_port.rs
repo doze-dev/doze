@@ -26,10 +26,10 @@ use std::time::Duration;
 /// How often it is looked whether the port of one listens whose check does not pass.
 const LOOKS: Duration = Duration::from_secs(2);
 /// The waits between two looks at one that is awake by its check alone: the first, doubled up to the other. The engine
-/// itself looks at the ports of one that is ready twice a minute.
+/// itself looks at the ports of one that is ready twice a minute; who waits looks for themselves (`fresh_look.rs`).
 const AWAKE_LOOKS: Duration = Duration::from_secs(5);
 const AWAKE_LOOKS_MAX: Duration = Duration::from_secs(30);
-/// How often who needs it looks whether that is known.
+/// How often who needs it looks whether that is over.
 const NEEDED_LOOKS: Duration = Duration::from_millis(500);
 
 impl ContainerPlanner {
@@ -148,9 +148,14 @@ impl ContainerPlanner {
         (!left && self.is_up_now()).then(|| format!("nothing listens on its port {port} yet"))
     }
 
-    /// Comes back once that is over.
+    /// Comes back once that is over, which is looked at meanwhile.
     pub(super) async fn is_no_more_at_work(&self) {
         while self.is_at_work().is_some() {
+            let me = self.clone();
+            let _ = doze_os::task::apart("look", move || me.looks_now()).await;
+            if self.is_at_work().is_none() {
+                return;
+            }
             tokio::time::sleep(NEEDED_LOOKS).await;
         }
     }
