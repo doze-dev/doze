@@ -387,8 +387,10 @@ say why it failed add it.
 What this gets wrong:
 
 - A file that is deleted between the start of an app and the first look at its folder, a moment later, restarts nothing.
-- An app that writes and closes a file at ever other moments, later than two seconds after its start, is restarted for it each
-  time.
+- An app that writes and closes a file at ever other moments, always later than two seconds after its start, is restarted for
+  it each time. The pause after ten restarts in a row is only for changes that come sooner than that.
+- Beside an app that writes files with random names all the time, a save can wait up to a minute: doze cannot tell it from
+  what the app writes. `doze restart` does it at once.
 - A save of a file that the app has open for writing is not followed. `doze why` says so, and `doze restart` does it.
 - A script that saves one file about once a second for a minute may be taken for the app. How often depends on how long the
   app takes to start and on whether it writes a log all the time: mostly less than once in a hundred times, and at worst, with
