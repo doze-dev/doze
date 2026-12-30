@@ -38,7 +38,9 @@ start.
    program itself, as far as the system tells whose it is (macOS and Linux). When another program has taken the port in
    that moment, and the block's own then ends, or moves on to another port, or the other belongs to another block, the
    program is started again on another port; a block with `direct = true` has only its own, and fails with the other's
-   name and pid. Without any of these the other may listen for the block, as a tunnel does: the block is ready, and
+   name and pid. When the new port, too, has at once a program of the same name, or one that began with this start, it is
+   the block's own server, which runs apart from it: the block is ready, and it is said as below. What a start that was
+   given up left running is ended when two starts have left the same command; else doze's log names it. Without any of these the other may listen for the block, as a tunnel does: the block is ready, and
    `status`, `why` and the app say "port 24310 is answered by my-tunnel (pid 812), not by api". Of the programs that
    publish a container's port (`docker run -p`) nothing is said. A start that fails quotes the last 200 lines the program printed.
 5. `on_ready` runs. If it fails the program keeps running, the block is `failed`, and the next wake runs only

@@ -14,14 +14,16 @@
 //! | another for all of `STAYS`, and the program       | [`NotReady::Taken`]: again on another port, when the engine |
 //! | listens elsewhere, or the other is doze's own or  | chose this one                                              |
 //! | another block's                                   |                                                             |
+//! | the same, a second time for one start             | ready, and said: `crate::lost_ports`                        |
 //! | another for all of it, and none of these          | ready, and said as a condition (`Other::condition`)         |
 //! | the same, and it is one of `FORWARDERS`           | ready at once, and nothing is said                          |
 
+use crate::lost_ports::LostPorts;
 use crate::ready::NotReady;
 use doze_module_proto::msg::health::Condition;
 use doze_module_proto::msg::run::{Process, Ready};
 use doze_os::listener::{Started, Whose};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// How long another program has the port before it is no passing look at it (`ports::free_port` of another doze), and how
 /// long the program has to show that it wanted the port itself.
@@ -102,11 +104,13 @@ pub(crate) fn asked_at(ready: Option<&Ready>, mut given: impl Iterator<Item = u1
     given.find(|p| *p == port)
 }
 
-/// The check of `p` has passed at `port`, and `trees` are what its start has started so far: who answered.
+/// The check of `p` has passed at `port`, and `trees` are what its start, which `began` then, has started so far: who
+/// answered. `lost`: the ports it had before and lost.
 pub(crate) async fn answered(
     port: u16,
     p: &Process,
     trees: &[Started],
+    (lost, began): (Option<&LostPorts>, SystemTime),
     mut alive: impl FnMut() -> bool,
 ) -> Result<Answer, NotReady> {
     let since = Instant::now();
@@ -124,7 +128,7 @@ pub(crate) async fn answered(
             Ok(Whose::Its) | Err(_) => return Ok(Answer::Its),
         };
         let name = program(pid);
-        if FORWARDERS.contains(&name.as_str()) {
+        if forwards(&name) {
             return Ok(Answer::Its);
         }
         if !alive() {
@@ -132,7 +136,8 @@ pub(crate) async fn answered(
         }
         if since.elapsed() >= STAYS {
             let other = Other { port, name, pid };
-            let stranger = is_dozes(pid, p) || listens_elsewhere(port, trees).await;
+            let its = lost.is_some_and(|l| l.again(&other, began));
+            let stranger = is_dozes(pid, p) || (!its && listens_elsewhere(port, trees).await);
             return match stranger {
                 true => Err(NotReady::Taken(other)),
                 false => Ok(Answer::Other(other)),
@@ -155,7 +160,7 @@ async fn listens_elsewhere(port: u16, trees: &[Started]) -> bool {
 
 /// Whether `pid` is doze itself, or a program of another block, of this project or any: those listen for nobody else. What
 /// was started on the data of `p` is of its own block: a helper that a step left, or a run before this one.
-fn is_dozes(pid: u32, p: &Process) -> bool {
+pub(crate) fn is_dozes(pid: u32, p: &Process) -> bool {
     if pid == std::process::id() {
         return true;
     }
@@ -165,8 +170,13 @@ fn is_dozes(pid: u32, p: &Process) -> bool {
     get(doze_os::identity::TREE_VAR).is_some() && (data.is_none() || data != p.env.get("DATA"))
 }
 
+/// Whether a program of this name listens for what runs in a container or a VM.
+pub(crate) fn forwards(name: &str) -> bool {
+    FORWARDERS.contains(&name)
+}
+
 /// The name of `pid`'s program, without its folder; empty when it is not told.
-fn program(pid: u32) -> String {
+pub(crate) fn program(pid: u32) -> String {
     let args = doze_os::identity::arguments(pid).unwrap_or_default();
     let first = args.first().map(String::as_str).unwrap_or_default();
     // Some write a title over it: `ssh: /Users/you/.lima/… [mux]`.

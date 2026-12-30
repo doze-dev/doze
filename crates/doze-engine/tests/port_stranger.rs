@@ -133,6 +133,49 @@ async fn an_app_that_moves_on_is_started_on_another_port() {
     started_again_elsewhere(&d, s, "moved").await;
 }
 
+/// The app's server runs apart from it, with nothing on it that says whose it is, and the app itself listens at a port of
+/// its own: twice in a row that is no chance.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_server_that_runs_apart_from_its_app_is_the_apps() {
+    let d = Dir::new("stranger-apart");
+    let own = doze_engine::ports::free_port().unwrap();
+    let script = format!(
+        "echo \"$PORT\" >> ports; \
+         perl -e 'use POSIX; exit if fork; POSIX::setsid(); %ENV = (PORT => $ENV{{PORT}}); exec @ARGV' '{HELPER}' listen 0; \
+         PORT={own} exec '{HELPER}' listen 0"
+    );
+    let run = ["/bin/sh", "-c", &script].map(str::to_owned).to_vec();
+    let e = Engine::builder("t", d.path())
+        .service(svc("alpha", ProcessSpec::new(run, d.path()).port(1)))
+        .build()
+        .unwrap();
+    let woke = e.wake("alpha", Cause::Command).await;
+    let ports = std::fs::read_to_string(d.file("ports")).unwrap();
+    let ports: Vec<u16> = ports.lines().map(|l| l.parse().unwrap()).collect();
+    let listens = |port: u16| std::net::TcpStream::connect(("127.0.0.1", port)).is_ok();
+    let left = ports.first().copied().unwrap();
+    let ended = eventually(Duration::from_secs(5), || !listens(left)).await;
+    let v = e.get("alpha").unwrap();
+    let last = ports.last().copied().unwrap();
+    let serves = listens(last);
+    e.shutdown().await;
+    for port in &ports {
+        if let doze_os::listener::Whose::Other(pid) = doze_os::listener::whose(*port, &[]) {
+            doze_os::process::kill(pid).unwrap();
+        }
+    }
+    assert_eq!(woke.unwrap().backend, format!("127.0.0.1:{last}"));
+    assert_eq!(ports.len(), 2, "started again once");
+    let said = format!("port {last} is answered by doze-engine-helper (pid ");
+    let titles: Vec<&str> = v.conditions.iter().map(|c| c.title.as_str()).collect();
+    assert!(
+        titles.len() == 1 && titles[0].starts_with(&said),
+        "{titles:?}"
+    );
+    assert!(serves, "what serves now is left");
+    assert!(ended, "what the first start left is ended");
+}
+
 /// Another block's program listens for nobody else.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn another_blocks_program_is_a_stranger() {

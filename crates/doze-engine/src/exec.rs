@@ -6,6 +6,7 @@
 use crate::cut_short::CutShort;
 use crate::elsewhere::Pace;
 use crate::logs::RunLog;
+use crate::lost_ports::LostPorts;
 use crate::pidfile::Pids;
 use crate::ready::{self, NotReady, Readiness};
 use crate::stranger::{Answer, Other};
@@ -191,6 +192,8 @@ pub struct Of<'o, 'a> {
     pub left: Option<&'a GivenUp>,
     /// Where it leaves a hook that ran then.
     pub cut: Option<&'a CutShort>,
+    /// The ports that earlier tries of this start lost.
+    pub lost: Option<&'o LostPorts>,
 }
 
 impl std::fmt::Debug for Of<'_, '_> {
@@ -200,6 +203,7 @@ impl std::fmt::Debug for Of<'_, '_> {
             .field("owned", &self.owner.is_some())
             .field("left", &self.left)
             .field("cut", &self.cut)
+            .field("lost", &self.lost)
             .finish()
     }
 }
@@ -217,7 +221,9 @@ pub async fn start_granted<'a>(
         owner,
         left,
         cut,
+        lost,
     } = of;
+    let lost = (lost, std::time::SystemTime::now());
     let ordered = order(plan)?;
     if ordered.is_empty() {
         return Err(StartError::from("spawn plan has no specs".to_string()));
@@ -248,7 +254,16 @@ pub async fn start_granted<'a>(
                 return Err(why.into());
             }
         }
-        match gate(&mut unit, p, log, budget, (pids, cut), (owner, granted)).await {
+        match gate(
+            &mut unit,
+            p,
+            log,
+            budget,
+            (pids, cut),
+            (owner, granted, lost),
+        )
+        .await
+        {
             Ok(by) => unit.answered_by = by.or(unit.answered_by.take()),
             Err(Gate::Failed(e)) => {
                 unit.stop(Grace::Declared).await;
@@ -277,6 +292,9 @@ pub async fn start_granted<'a>(
     Ok(unit)
 }
 
+/// The ports lost before, and when this try began.
+type Lost<'a> = (Option<&'a LostPorts>, std::time::SystemTime);
+
 /// Why a process did not pass its gate.
 enum Gate {
     /// Its check did not pass: quoted once the unit is stopped.
@@ -290,7 +308,7 @@ async fn gate(
     log: &RunLog,
     budget: Duration,
     (pids, cut): (Option<&Pids>, Option<&CutShort>),
-    (owner, granted): (Option<&dyn Readiness>, Option<u16>),
+    (owner, granted, lost): (Option<&dyn Readiness>, Option<u16>, Lost<'_>),
 ) -> Result<Option<Other>, Gate> {
     // One of its processes may answer for another.
     let trees: Vec<Started> = unit.procs.iter().filter_map(|(_, t)| started(t)).collect();
@@ -316,7 +334,7 @@ async fn gate(
             let Some(port) = at else {
                 return Ok(None);
             };
-            match crate::stranger::answered(port, p, &trees, &mut alive).await? {
+            match crate::stranger::answered(port, p, &trees, lost, &mut alive).await? {
                 Answer::Its => return Ok(None),
                 Answer::Other(by) => return Ok(Some(by)),
                 Answer::Gone => {}

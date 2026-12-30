@@ -53,6 +53,7 @@ pub mod elsewhere;
 mod engine;
 mod env_at_start;
 mod env_file;
+pub mod lost_ports;
 mod own_files;
 mod saved;
 mod saved_since;
