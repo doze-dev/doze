@@ -522,3 +522,30 @@ async fn a_task_behind_a_task_runs_again_when_the_data_is_new() {
         e.shutdown().await;
     }
 }
+
+/// Its first start has no end that is known, so whoever waits for it is let go by a stop, a task as well as an app.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stop_ends_the_wait_for_one_at_work_on_its_first_start() {
+    let d = Dir::new("outsidestop");
+    let db = Arc::new(Elsewhere::default());
+    *db.at_work.lock().unwrap() = Some("db may be at work".into());
+    let e = stack(&d, &db, When::Healthy);
+    for name in ["api", "migrate"] {
+        let start = {
+            let e = e.clone();
+            tokio::spawn(async move { e.wake(name, Cause::Command).await })
+        };
+        let waits = || e.doing(name).is_some();
+        assert!(eventually(Duration::from_secs(5), waits).await, "{name}");
+        let stopped = tokio::time::timeout(Duration::from_secs(5), e.stop(name, Cause::Command));
+        stopped.await.unwrap().unwrap();
+        let start = tokio::time::timeout(Duration::from_secs(5), start);
+        assert!(start.await.unwrap().unwrap().is_err(), "{name}");
+        assert!(e.doing(name).is_none(), "{name}");
+        let asked = db.asked();
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert_eq!(db.asked(), asked, "{name}: it is asked no more");
+    }
+    assert_eq!((lines(&d.file("ran")), lines(&d.file("starts"))), (0, 0));
+    e.shutdown().await;
+}
