@@ -243,7 +243,7 @@ fn one_that_may_be_whole_is_not_called_half_made() {
         }
         assert!(why.contains("may be whole, with data in it"), "{why}");
         let at = |what: &str| why.find(what).unwrap_or_else(|| panic!("{what}: {why}"));
-        assert!(at("doze up --as-is") < at("doze backup"), "{why}");
+        assert!(at("doze backup") < at("doze up --as-is"), "{why}");
         assert!(at("doze backup") < at(&it.reset()), "{why}");
         assert!(why.contains("only if nothing in it is wanted"), "{why}");
     }

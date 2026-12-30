@@ -50,20 +50,35 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Service, notices: &mut Not
     let said = events.iter().map(|(k, e)| Said::of(k, e, &zone)).collect();
     let mut why = Why::of(&a.name, live, said).trimmed();
     why.used_by = users(ctx, why.live.as_ref());
-    why.first_start = first_start(ctx, mode, &stack, &a.name);
+    why.first_start = first_start(ctx, mode, &stack, (&a.name, why.live.as_ref()));
     Ok(Done::ok(View::Why(Box::new(why))))
 }
 
 /// What a first start of it that was not finished says, and the ways out: as a start of it is refused. Nothing once it is up.
-fn first_start(ctx: &Ctx<'_>, mode: &Mode, stack: &Stack, name: &str) -> Vec<String> {
-    let cfg = crate::config::shape_of(ctx, mode, &stack.project);
-    let all = cfg.map(|cfg| doze_daemon::container::unfinished_noted(&cfg));
-    let of = all
-        .unwrap_or_default()
-        .into_iter()
-        .find(|u| u.block() == name);
-    of.map(|u| vec![u.happened(), u.there(), u.ways()])
-        .unwrap_or_default()
+fn first_start(
+    ctx: &Ctx<'_>,
+    mode: &Mode,
+    stack: &Stack,
+    (name, live): (&str, Option<&InstanceView>),
+) -> Vec<String> {
+    let Ok(cfg) = crate::config::shape_of(ctx, mode, &stack.project) else {
+        return Vec::new();
+    };
+    let mut all = doze_daemon::container::unfinished_noted(&cfg).into_iter();
+    if let Some(u) = all.find(|u| u.block() == name) {
+        return vec![u.happened(), u.there(), u.ways()];
+    }
+    let cut = match live {
+        Some(v) => crate::cmd::unfinished::cut_off(&cfg, std::slice::from_ref(v)),
+        None => {
+            let mut r = super::status::Report::declared(super::declared::views(&cfg), ctx.now);
+            r.nobody_runs(&super::stopped::left(stack, &cfg));
+            crate::cmd::unfinished::cut_off(&cfg, &r.views)
+        }
+    };
+    let cut = cut.iter().filter(|n| *n == name);
+    cut.map(|_| doze_daemon::container::CUT_OFF.to_owned())
+        .collect()
 }
 
 /// The projects that use the shared container `v` is, as the daemon that runs it has them.

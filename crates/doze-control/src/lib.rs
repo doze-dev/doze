@@ -23,6 +23,7 @@ mod duration;
 mod error;
 pub mod given;
 mod json;
+pub mod judged;
 pub mod shared;
 pub mod skew;
 pub mod time;

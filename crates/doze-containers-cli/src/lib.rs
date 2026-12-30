@@ -121,6 +121,12 @@ pub trait Host {
     fn utc_offset(&self) -> Option<i32> {
         None
     }
+    /// What to say before `block` of the stack `stack` (`doze_containers_view::shared::STACK`: the shared container of that
+    /// name) is stopped, when that cuts its first start: no connection wakes it then. `None`: it does not, or nobody knows.
+    fn cuts_first_start(&self, stack: &str, block: &str) -> Option<String> {
+        let _ = (stack, block);
+        None
+    }
     /// This program's own path: where the engine's program is looked for beside it.
     fn exe(&self) -> Option<PathBuf> {
         None

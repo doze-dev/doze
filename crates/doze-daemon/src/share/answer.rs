@@ -273,6 +273,10 @@ async fn awake(
         return Err(Refused::new(why, code));
     }
     let _awake = d.engine().hold(name);
+    if let Some(c) = d.container(name).filter(|c| c.why_at_work().is_some()) {
+        // Whoever asks waits for that to be over, and asks again.
+        let _ = doze_os::task::apart("look", move || c.looks_now()).await;
+    }
     let limits = shares.0.limits;
     let gates = shares.gates();
     let opens = async {

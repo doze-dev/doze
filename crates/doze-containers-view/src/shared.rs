@@ -288,6 +288,15 @@ impl SharedAct {
     }
 }
 
+/// What is said of `name`, put to sleep in its first start: that is cut, and so its next start is refused until a person has
+/// said what becomes of its data.
+#[must_use]
+pub fn cut(name: &str) -> String {
+    format!(
+        "no connection wakes {name}: its first start was cut off, and `doze up` says what can be done"
+    )
+}
+
 /// What `loses` names, a line each, under what an act that deletes data says before its question.
 #[must_use]
 pub fn by_name(loses: &Reset, home: Option<&str>) -> Vec<Line> {

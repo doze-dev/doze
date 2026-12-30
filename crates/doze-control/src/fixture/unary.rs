@@ -58,9 +58,13 @@ pub(crate) fn answer(state: &State, req: &Request) -> Response {
             ..Response::default()
         },
         // Unscripted: as a daemon from before the op.
-        Op::ResetPlan | Op::Data | Op::Hold | Op::Holding | Op::Release | Op::Restored => {
-            unknown(req)
-        }
+        Op::ResetPlan
+        | Op::Data
+        | Op::Judge
+        | Op::Hold
+        | Op::Holding
+        | Op::Release
+        | Op::Restored => unknown(req),
         // Said of a block whose start the script lets fail: from here on it does not.
         Op::AsItIs => {
             starts(state, &req.db);
@@ -116,6 +120,7 @@ fn canned(state: &State, req: &Request, op: Op) -> Option<Response> {
             | Op::ShareReady
             | Op::Data
             | Op::Holding
+            | Op::Judge
     ) {
         return None;
     }

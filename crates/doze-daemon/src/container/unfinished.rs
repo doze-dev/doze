@@ -317,9 +317,10 @@ impl Unfinished {
         format!("{FIRST}{}{how}{}", self.block, self.cut.how)
     }
 
-    /// Its check passed and nobody could reach it: it was finished, or cut in the middle of its scripts.
-    fn is_shut(&self) -> bool {
-        self.cut.whole && self.cut.how == SHUT
+    /// It was finished, or cut in the middle of its scripts, and nothing tells which: its check passed and nobody could reach
+    /// it, or nobody saw how it went.
+    fn is_either(&self) -> bool {
+        self.cut.whole && matches!(self.cut.how.as_str(), SHUT | ALONE)
     }
 
     /// What is there now, and why nothing starts on it.
@@ -330,7 +331,7 @@ impl Unfinished {
             _ => "its volumes",
         };
         let is = match self.cut.whole {
-            true if self.is_shut() => {
+            true if self.is_either() => {
                 "may be whole, with data in it, or only partly set up".to_owned()
             }
             true => "may be whole, with data in it".to_owned(),
@@ -366,7 +367,7 @@ impl Unfinished {
         };
         let as_is = format!("`doze up --as-is {its}` uses it as it is");
         let copy = format!("`doze backup {its}` keeps a copy");
-        if self.is_shut() {
+        if self.is_either() {
             let logs = match self.shared {
                 false => format!("`doze logs {block}` shows"),
                 true => "`doze logs <name>` in a project that uses it shows".to_owned(),
@@ -377,7 +378,7 @@ impl Unfinished {
         }
         if self.cut.whole {
             return format!(
-                "{there}{as_is}, and {copy}; only if nothing in it is wanted, `{reset}` deletes it and begins again"
+                "{there}{copy}, and {as_is}; only if nothing in it is wanted, `{reset}` deletes it and begins again"
             );
         }
         if !self.cut.failed {

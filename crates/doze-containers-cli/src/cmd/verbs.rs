@@ -192,13 +192,15 @@ pub(crate) fn start(x: &mut Run<'_, '_>, n: &Names) -> Outcome {
 }
 
 fn stop_one(
+    x: &mut Run<'_, '_>,
     (place, conn): (&Place, &mut Conn),
-    host: &dyn crate::Host,
     name: &str,
-    (time, inv): (Option<u32>, &Invocation),
+    time: Option<u32>,
 ) -> Result<Turned, Problem> {
+    let inv = x.inv;
+    let told = (x.io.host, &mut *x.io.err as &mut dyn std::io::Write);
     let before = find(conn, name, inv)?;
-    if let Some(turned) = stacked::off(conn, host, before.clone(), inv) {
+    if let Some(turned) = stacked::off(conn, told, before.clone(), inv) {
         return turned;
     }
     let op = Op::ContainerStop {
@@ -245,7 +247,7 @@ pub(crate) fn stop(x: &mut Run<'_, '_>, s: &StopArgs) -> Outcome {
     let mut conn = Conn::open(x, &place)?;
     let mut each = Each::new();
     for name in names {
-        let r = stop_one((&place, &mut conn), x.io.host, name, (s.time, x.inv));
+        let r = stop_one(x, (&place, &mut conn), name, s.time);
         each.take(x, r);
     }
     each.done()
@@ -260,9 +262,8 @@ pub(crate) fn restart(x: &mut Run<'_, '_>, s: &StopArgs) -> Outcome {
     let place = place::of(x.io);
     let mut each = Each::new();
     for name in names {
-        let host = x.io.host;
         let r = Conn::open(x, &place)
-            .and_then(|mut conn| stop_one((&place, &mut conn), host, name, (s.time, x.inv)))
+            .and_then(|mut conn| stop_one(x, (&place, &mut conn), name, s.time))
             .and_then(|(_, mut said)| {
                 let (mut a, more) = start_one(x, &place, name)?;
                 a.did = Did::Restarted;

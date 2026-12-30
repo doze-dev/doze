@@ -294,7 +294,7 @@ impl Outside for Share {
     fn ready(&self) -> BoxFuture<'_, Result<Ready, Unready>> {
         Box::pin(async {
             let unready = |why: &str, lasts| Unready {
-                why: format!("the shared {}: {why}", self.ask.name),
+                why: super::words::wanting(&self.ask.name, why),
                 lasts,
             };
             let ready = unless_it_comes(READY_LIMIT, self.readied(), || self.is_pulled()).await;

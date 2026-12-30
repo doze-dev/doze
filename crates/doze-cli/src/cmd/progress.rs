@@ -225,6 +225,7 @@ fn progress_line(line: &str) -> bool {
         "is not ready yet: ",
         // What an earlier daemon left is stopped before anything starts.
         "a stopped daemon left behind",
+        doze_daemon::container::LEFT_AT_WORK,
         "still waiting for ",
         SHUT,
         // The daemon of the shared containers.
@@ -329,6 +330,10 @@ mod tests {
         for it in [
             "stopping 1 process a stopped daemon left behind (pid 7), waiting up to 120s for each to finish",
             "still waiting for pid 7 to stop (3s so far)",
+            &format!(
+                "db{}: waiting for it to finish (3s so far, 120s at most)",
+                doze_daemon::container::LEFT_AT_WORK
+            ),
         ] {
             assert_eq!(relayed(&format!("doze daemon: {it}")), Some(it));
         }

@@ -180,6 +180,9 @@ pub fn stop(
         // Nobody waits for a first start here: a person wants it down.
         if up.known.iter().any(its) {
             p.left_alone(Duration::ZERO, &|| false, &mut |_| ());
+            if p.is_unfinished() {
+                say(crate::container::cut_said(&p.want().block));
+            }
         }
     }
     let mut holds = cfg.map(|c| up.holds(c)).unwrap_or_default();

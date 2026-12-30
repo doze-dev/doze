@@ -117,8 +117,28 @@ fn stopping_a_first_start_that_is_under_way_is_said() {
     assert_eq!(cut(Some(&runs("awake")), &["old", "db"]), ["db"]);
     assert_eq!(cut(None, &[]), ["db"], "a daemon that does not answer");
     assert!(cut(Some(&runs("starting")), &["old"]).is_empty());
-    for ended in ["asleep", "failed", "off"] {
-        assert!(cut(Some(&runs(ended)), &[]).is_empty(), "{ended}");
+    for ended in ["reaped", "failed", "", "stopped"] {
+        let snap = runs(ended);
+        assert!(cut(Some(&snap), &[]).is_empty(), "{ended}");
+        assert_eq!(cut_off(&cfg, &snap.instances), ["db"], "{ended}");
+        // What still runs of it without a daemon is not cut yet.
+        for left in [false, true] {
+            let mut r = crate::cmd::status::Report::of(&snap, std::time::SystemTime::UNIX_EPOCH);
+            r.views.clone_from(&snap.instances);
+            if left {
+                r.left.insert("db".into(), "left running (pid 9)".into());
+            }
+            r.first_starts(&cfg);
+            assert_eq!(r.unfinished.contains_key("db"), !left, "{ended}");
+        }
+    }
+    for runs_on in [
+        "booting", "active", "idle", "crashing", "unknown", "running",
+    ] {
+        assert!(
+            cut_off(&cfg, &runs(runs_on).instances).is_empty(),
+            "{runs_on}"
+        );
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
