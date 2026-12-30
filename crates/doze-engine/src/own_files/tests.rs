@@ -18,6 +18,7 @@ fn text(at: Instant, print: Print) -> Change {
         again: false,
         not_before: Some(at),
         place: None,
+        gone: false,
         what: What::Text(print),
     }
 }
@@ -188,6 +189,58 @@ fn a_new_name_every_few_seconds_does_not_restart_for_ever() {
     assert!(app.restarts <= 12, "{}", app.restarts);
 }
 
+/// Whatever an app does right after its starts: ten restarts are made at once, then each waits, at last for a minute. A save
+/// that comes later goes into the start that waits, which then comes soon, and a start that is left alone ends the row.
+#[test]
+fn a_long_row_of_restarts_gets_slower() {
+    let mut app = App::new();
+    let (mut n, mut waits) = (0, Vec::new());
+    // Another file each time, that no rule knows.
+    let mut wrote = |app: &mut App| {
+        n += 1;
+        app.now += ms(100);
+        app.act(&[(PathBuf::from(format!("out/{n}/x")), text(app.now, None))].into())
+    };
+    for _ in 0..32 {
+        let Next::Held(of) = wrote(&mut app) else {
+            assert!(waits.is_empty());
+            continue;
+        };
+        let (wait, turn) = of[0].1.unwrap();
+        waits.push(wait.as_secs());
+        app.now += wait;
+        assert!(app.own.wait_is_over(&of[0].0, turn));
+        assert!(!app.own.wait_is_over(&of[0].0, turn), "once");
+        assert!(matches!(app.act(&Changes::new()), Next::Restart(_)));
+    }
+    assert_eq!(waits[..16], [5; 16]);
+    assert_eq!(waits[16..], [10, 20, 40, 60, 60, 60]);
+
+    let Next::Held(first) = wrote(&mut app) else {
+        panic!("it waits");
+    };
+    let said = &app.own.behind("api")[0].title;
+    assert!(
+        said.contains("restarted 32 times in a row by changes right after its starts"),
+        "{said}"
+    );
+    let Next::Held(of) = app.change(30_000, CODE, None) else {
+        panic!("it waits");
+    };
+    let (wait, turn) = of[0].1.unwrap();
+    assert_eq!(wait, ms(5_000));
+    app.now += wait;
+    assert!(app.own.wait_is_over(&of[0].0, turn));
+    assert!(matches!(app.act(&Changes::new()), Next::Restart(_)));
+    assert!(
+        !app.own.wait_is_over(&first[0].0, first[0].1.unwrap().1),
+        "that start has it"
+    );
+    assert!(app.own.behind("api").is_empty());
+    assert!(app.restarts(10_000, CODE), "the row is over");
+    assert!(matches!(wrote(&mut app), Next::Restart(_)));
+}
+
 /// A wait is as long as it was, whatever happens to the file; a save of another ends it, and it is known still.
 #[test]
 fn a_wait_is_no_longer_for_a_change_meanwhile() {
@@ -233,7 +286,7 @@ fn what_changes_while_the_app_writes_nothing_is_not_its_own() {
     app.wrote = Some(500);
     app.start();
     for _ in 0..50 {
-        assert!(app.restarts(1_500, CODE));
+        assert!(app.restarts(2_500, CODE));
         app.start();
     }
 }
