@@ -339,7 +339,7 @@ impl Looked {
 
     pub(crate) fn new(ctx: &Ctx<'_>, mode: &Mode, names: &[String]) -> Result<Looked, Diagnostic> {
         let stack = Stack::find(ctx, mode)?;
-        let conn = stack.open(mode.timeout)?;
+        let conn = down::open_unless_stopping(&stack, mode.timeout)?;
         let snap = match &conn {
             Some(c) => {
                 let snap = stack::snapshot(c)?;

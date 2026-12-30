@@ -71,7 +71,11 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let asked = stack::unique(&[&a.services[..], &a.as_is[..]].concat());
     check(&cfg, &asked, a)?;
     stack.fits(&cfg)?;
-    let conn = stack.open(mode.timeout)?;
+    if !a.dry.dry_run {
+        // Before the first look: its last moment is no answer, and what is moved or asked about is not in use any more.
+        down::until_stopped(ctx, mode, &stack.key)?;
+    }
+    let conn = down::open_unless_stopping(&stack, mode.timeout)?;
     let old_data = match moved_folder::ask(ctx, mode, &cfg, (a, conn.is_some()))? {
         ControlFlow::Break(declined) => return Ok(declined),
         ControlFlow::Continue(decided) => decided,

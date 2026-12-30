@@ -26,7 +26,7 @@ use crate::plan::{Op, Plan};
 use crate::stack::Stack;
 use crate::view::View;
 use doze_config::Config;
-use doze_control::Snapshot;
+use doze_control::{Connection, Snapshot};
 use doze_daemon::after_stop::Block;
 use doze_daemon::ctl::StackLock;
 use doze_daemon::left_running::{self, NotStopped, Pace};
@@ -426,6 +426,18 @@ pub(crate) fn on<'a>(ctx: &'a mut Ctx<'_>) -> impl FnMut(String) + 'a {
 /// The stack's daemon when it is stopping already, or was asked to.
 pub(crate) fn is_stopping(key: &StackKey) -> Option<u32> {
     identify(key).filter(|pid| stopping::is_asked(key.dir(), *pid))
+}
+
+/// The stack's daemon, for something it is to do: one that is stopping may still answer, or end in the middle of its
+/// greeting, and counts as gone.
+pub(crate) fn open_unless_stopping(
+    stack: &Stack,
+    timeout: Duration,
+) -> Result<Option<Connection>, Diagnostic> {
+    if is_stopping(&stack.key).is_some() {
+        return Ok(None);
+    }
+    stack.open(timeout)
 }
 
 /// What the stopping daemon `pid` of `key` still waits for, for a sentence.
