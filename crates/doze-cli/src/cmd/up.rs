@@ -20,7 +20,7 @@ use crate::cmd::first_start_waits::{self, Cut, Waits};
 use crate::cmd::shares::{self, Agreed};
 use crate::cmd::taken_data::Decided;
 use crate::cmd::{
-    dry, let_go, logs, moved_folder, moving, no_volume, old_name, remember, reread, stub,
+    down, dry, let_go, logs, moved_folder, moving, no_volume, old_name, remember, reread, stub,
     taken_data, this_terminal, turned_off, twin, unfinished, verbs,
 };
 use crate::config::whole;
@@ -180,6 +180,7 @@ fn in_turn(
     let mut waits = Waits::default();
     loop {
         let lock = stack::lock(ctx, run.0)?;
+        down::until_stopped(ctx, mode, &run.0.key)?;
         let is = now(ctx, mode, run, conn)?;
         let (Some(c), Some(why)) = (&is.0, is.2.differs()) else {
             return Ok((lock, is));
@@ -576,6 +577,7 @@ fn spawn(
         Diagnostic::new(ids::DAEMON_REFUSED, what)
             .fix("doze bug writes a report with the daemon's log")
     };
+    down::until_stopped(ctx, mode, &stack.key)?;
     if let Some(c) = stack.open(mode.timeout)? {
         return Ok((c, false));
     }
@@ -666,6 +668,7 @@ pub(crate) fn start_for_spawned(
     stack: &Stack,
     what: &str,
 ) -> Result<(Connection, bool), Diagnostic> {
+    down::until_stopped(ctx, mode, &stack.key)?;
     if let Some(c) = stack.open(mode.timeout)? {
         return Ok((c, false));
     }

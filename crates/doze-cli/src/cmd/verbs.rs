@@ -13,7 +13,7 @@ use crate::cmd::ask::{Asker, Stop};
 use crate::cmd::progress::Boot;
 use crate::cmd::ready::Ready;
 use crate::cmd::report::Report;
-use crate::cmd::{dry, runs_on, stopped};
+use crate::cmd::{down, dry, runs_on, stopped};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
@@ -379,7 +379,9 @@ impl Looked {
         mode: &Mode,
         what: &str,
     ) -> Result<(Stack, Asker), Diagnostic> {
-        let conn = match self.conn {
+        // One that is stopping may still answer, and does nothing for anybody any more.
+        let stays = |_: &Connection| down::is_stopping(&self.stack.key).is_none();
+        let conn = match self.conn.filter(stays) {
             Some(c) => c,
             None => crate::cmd::up::start_for(ctx, mode, &self.stack, what)?,
         };

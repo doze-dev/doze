@@ -423,23 +423,54 @@ pub(crate) fn on<'a>(ctx: &'a mut Ctx<'_>) -> impl FnMut(String) + 'a {
     }
 }
 
-/// Waits for a daemon that is stopping already, and says so; whether there was one. It is not asked again: only `--now`
-/// cuts short what it does.
-fn stopping_already(ctx: &mut Ctx<'_>, stack: &Stack, now_too: bool) -> Result<bool, Diagnostic> {
-    let dir = stack.key.dir();
-    let Some(pid) = identify(&stack.key).filter(|pid| stopping::is_asked(dir, *pid)) else {
-        return Ok(false);
-    };
-    let said = stopping::waits_for(dir, pid);
-    let what = match said.as_deref() {
+/// The stack's daemon when it is stopping already, or was asked to.
+pub(crate) fn is_stopping(key: &StackKey) -> Option<u32> {
+    identify(key).filter(|pid| stopping::is_asked(key.dir(), *pid))
+}
+
+/// What the stopping daemon `pid` of `key` still waits for, for a sentence.
+fn what_is_left(key: &StackKey, pid: u32) -> String {
+    match stopping::waits_for(key.dir(), pid).as_deref() {
         // It does not say yet, or is of an older doze.
         None => "what it runs".to_owned(),
         Some([]) => "its last part".to_owned(),
         Some(names) => listed(names),
+    }
+}
+
+/// For whoever starts the stack: a daemon that is stopping is waited for, as a second `down` does, and that is said. It
+/// is nobody's to join, and has the stack's daemon lock until it is gone.
+pub(crate) fn until_stopped(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    key: &StackKey,
+) -> Result<(), Diagnostic> {
+    let Some(pid) = is_stopping(key) else {
+        return Ok(());
     };
+    let mut say = |line: String| {
+        if !mode.quiet {
+            let _ = writeln!(ctx.err, "{line}");
+        }
+    };
+    let what = what_is_left(key, pid);
+    say(format!(
+        "doze is stopping; waiting for {what}, and then it starts again"
+    ));
+    wait(key, pid, STOP_WAIT, &mut say)
+}
+
+/// Waits for a daemon that is stopping already, and says so; whether there was one. It is not asked again: only `--now`
+/// cuts short what it does.
+fn stopping_already(ctx: &mut Ctx<'_>, stack: &Stack, now_too: bool) -> Result<bool, Diagnostic> {
+    let Some(pid) = is_stopping(&stack.key) else {
+        return Ok(false);
+    };
+    let what = what_is_left(&stack.key, pid);
     let _ = writeln!(ctx.err, "doze is stopping already; waiting for {what}");
     match now_too {
         true => {
+            let said = stopping::waits_for(stack.key.dir(), pid);
             // Only the names are known, and not which of them are containers.
             let costs = match said {
                 Some(names) if !names.is_empty() => {
