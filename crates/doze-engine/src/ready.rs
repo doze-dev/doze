@@ -84,6 +84,17 @@ pub trait Readiness: Send + Sync + std::fmt::Debug {
     /// Answers what is said now of an instance that was late ([`NotReady::Late`]), once that is not `known`; `None`: it
     /// is ready after all. It was not stopped for being late. Dropped when its processes end.
     fn late_now(&self, known: Option<Late>) -> crate::stack::BoxFuture<'_, Option<Late>>;
+
+    /// What one that is ready may be at work on still (its first start), so that what needs it is not started yet: in a
+    /// sentence, which is shown. `None`: nothing.
+    fn at_work(&self) -> Option<String> {
+        None
+    }
+
+    /// Answers once [`Readiness::at_work`] says nothing.
+    fn no_more_at_work(&self) -> crate::stack::BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
 }
 
 /// [`wait_ready`], asking `owner` when there is one.

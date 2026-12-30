@@ -29,7 +29,12 @@ and looks idle. The price is that a database on another port than its block says
 
 **A check that passes wins over a shut port, after the block's own time.** Some images serve nobody outside on purpose, and doze
 does not know which. The time is the one that the block gives its start, so whoever has a long import has set it higher already.
-Nobody reaches half made data before the port opens, and doze does not note the first start as finished by the check alone.
+Nobody reaches half made data before the port opens: what needs the block is started after that, however long it takes, and doze does
+not note the first start as finished by the check alone.
+
+**`doze up` waits for a first start sooner than cut it.** An edit of `doze.hcl` needs the daemon to start again, and that stops its
+containers. For an hour's import that is an hour lost, and a question about its data. Waiting has no limit either, since doze cannot
+know one: it says every ten seconds what it waits for, and names the commands that end the wait.
 
 **Only an image that sets itself up once is refused.** Three things have to be true: something was written into the volume,
 the image declares that path as its data (`VOLUME`), and the image has the folder `/docker-entrypoint-initdb.d`, where images

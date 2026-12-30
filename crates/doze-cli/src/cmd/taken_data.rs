@@ -15,6 +15,7 @@
 //! ([`doze_projects::moved::Taken`]). Stopped half way it goes on with the same command ([`doze_projects::half_way`]).
 
 use crate::cmd::down;
+use crate::cmd::first_start_waits;
 use crate::cmd::moved_folder::has_containers;
 use crate::cmd::stack_line::{self, Change};
 use crate::ctx::Ctx;
@@ -331,6 +332,14 @@ fn take_over(
     let now = doze_projects::load(from.dir()).ok().flatten();
     free(ctx, cfg, (now.as_ref().unwrap_or(old), change.is_some()))?;
     if let Some(pid) = down::identify(&from) {
+        let there = doze_control::Client::socket(from.socket()).dial();
+        let cut = there.and_then(|c| Ok(first_start_waits::cut_by_a_stop(&c, &c.snapshot()?)));
+        if let Some(c) = cut.unwrap_or_default().first() {
+            return Err(refused(format!(
+                "that would cut the first start of {} there ({}): wait for it, or `doze down` there first",
+                c.name, c.why
+            )));
+        }
         if !down::stop(&from, pid, &mut down::on(ctx))? {
             return Err(refused(format!("its daemon (pid {pid}) is another user's")));
         }

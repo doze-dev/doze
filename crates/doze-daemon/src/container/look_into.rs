@@ -2,7 +2,7 @@
 //! volumes (`unfinished.rs`), and, for one that began and ended, what is in them. That look mounts them in a container of
 //! doze's own for a moment, so it is made only when a first start ended without being ready, and once for each.
 
-use super::first_run::run_of;
+use super::first_run::{is_ready, run_of};
 use super::first_start::VOLUME_LABEL;
 use super::last;
 use super::unfinished::{
@@ -109,7 +109,8 @@ fn how(v: Option<&ContainerView>) -> (String, bool) {
 fn missed(m: &Mark, there: Option<&ContainerView>) -> Option<Cut> {
     let run = there.map(run_of).unwrap_or_default();
     let how = match m.missed.as_str() {
-        "" if m.run == run && !run.is_empty() => return None,
+        // Which run it was is not known: that is no word on who started it.
+        "" if m.run == run || m.run.is_empty() => return None,
         "" => OUTSIDE,
         why => why,
     };
@@ -217,15 +218,17 @@ impl ContainerPlanner {
         Ok((does, said))
     }
 
-    /// One that runs and may be whole though doze did not see it finish: its time to start is over, and its port is open. A
-    /// copy cuts nothing off there. Where nobody can tell of its port, it could be at work still.
+    /// One that runs and may be whole though doze did not see it finish: its time to start is over, and its port is open, or
+    /// another one (`port_meant.rs`). A copy cuts nothing off there. Where nobody can tell of its port, it could be at work still.
     fn runs_on(&self, marks: &[Mark], v: &ContainerView) -> Option<Unfinished> {
         let first = |m: &&Mark| sets_up(std::slice::from_ref(*m));
         let its: Vec<&Mark> = marks.iter().filter(first).collect();
         let missed = its.iter().map(|m| m.missed.as_str());
         let how = missed.fold(OUTSIDE, |how, m| if m.is_empty() { how } else { m });
         let starts = v.ready.as_ref().map(|r| r.state) == Some(ReadyState::Starting);
-        if starts || self.is_open_in(v) != Some(true) {
+        // With another `port` than its block names it is as whole.
+        let other = its.iter().any(|m| !m.opened.is_empty());
+        if starts || !other && self.is_open_in(v) != Some(true) {
             return None;
         }
         let cut = Cut {
@@ -270,21 +273,38 @@ impl ContainerPlanner {
         matches!(self.copies(), Ok((Copies::Waits, _)))
     }
 
-    /// A person says that what a first start left is good. Of one that was finished, or that runs, nothing changes.
+    /// A person says that what a first start left is good; `false`: that was not in question. `starts`: the daemon waits for
+    /// it to be ready. One that is awake is finished with that word, and may sleep.
     ///
     /// # Errors
-    /// It is not known whether it runs, or cannot be written down.
-    pub(crate) fn use_as_it_is(&self) -> Result<(), String> {
+    /// Its first start is under way, it is not known whether it runs, or it cannot be written down.
+    pub(crate) fn use_as_it_is(&self, starts: bool) -> Result<bool, String> {
         let _held = crate::lock(&self.work);
         let its = self.all_its();
         let marks = self.first.marks(&its);
-        if judged(&marks, false) == Judged::Goes || runs(self.now()?.as_ref()) {
-            return Ok(());
+        if judged(&marks, false) == Judged::Goes {
+            return Ok(false);
+        }
+        let there = self.now()?;
+        let up = runs(there.as_ref());
+        if up && starts {
+            let block = &self.want.block;
+            return Err(format!(
+                "the first start of {block} is under way: what it makes cannot be taken as it is before `doze status` says that {block} is awake, or late\nfix: wait for that; `doze logs {block}` shows what it does"
+            ));
         }
         self.first.came(&its, |came| match came {
             Came::Half(_) | Came::Begun => Came::AsItIs,
             came => came,
-        })
+        })?;
+        if up {
+            self.began.is_good();
+            if there.as_ref().is_some_and(is_ready) {
+                self.is_ready_now();
+            }
+            self.use_ended();
+        }
+        Ok(true)
     }
 
     fn now(&self) -> Result<Option<ContainerView>, String> {
@@ -297,7 +317,8 @@ impl ContainerPlanner {
         let its = self.all_its();
         let marks = self.first.marks(&its);
         // Nothing is asked of the engine for one that was ready once.
-        if judged(&marks, false) == Judged::Goes || self.began.resumes.load(Ordering::Relaxed) {
+        let resumes = || self.began.resumes.load(Ordering::Relaxed);
+        if judged(&marks, false) == Judged::Goes || resumes() || self.is_put_right(&marks)? {
             return Ok((Judged::Goes, None));
         }
         let _looks = crate::lock(&self.looks);

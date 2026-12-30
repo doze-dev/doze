@@ -11,7 +11,7 @@ use crate::output::Mode;
 use crate::shared;
 use crate::stack::daemon_error;
 use doze_config::Config;
-use doze_control::{Error, InstanceView, Op, Request, Snapshot};
+use doze_control::{Connection, Error, InstanceView, Op, Request, Snapshot};
 use doze_daemon::container::unfinished;
 
 /// What an `up` did not start for that.
@@ -173,17 +173,17 @@ fn one(
     }
 }
 
-/// `--as-is`: what is there of each of `names` is used from here on.
+/// `--as-is`: what is there of each of `names` is used from here on, and that is said.
 pub(crate) fn use_as_is(
-    ctx: &Ctx<'_>,
+    ctx: &mut Ctx<'_>,
     mode: &Mode,
-    ask: &Asker,
+    conn: &Connection,
     names: &[String],
 ) -> Result<(), Diagnostic> {
     if names.is_empty() {
         return Ok(());
     }
-    let snap = ask.conn.snapshot().map_err(|e| daemon_error(&e, None))?;
+    let snap = conn.snapshot().map_err(|e| daemon_error(&e, None))?;
     for name in names {
         let failed = |e: &Error| match e {
             Error::Daemon { message, .. } if message.starts_with("unknown op") => Diagnostic::new(
@@ -196,7 +196,7 @@ pub(crate) fn use_as_is(
         let of = snap.instances.iter().find(|v| v.name == *name);
         let shares = of.map(|v| v.shared.clone()).filter(|s| !s.is_empty());
         let done = match shares {
-            None => ask.conn.call(Request::on(Op::AsItIs, name)),
+            None => conn.call(Request::on(Op::AsItIs, name)),
             Some(shared) => match shared::open(&ctx.home, mode.timeout)? {
                 Some(conn) => conn.call(Request::on(Op::AsItIs, &shared)),
                 None => {
@@ -207,7 +207,10 @@ pub(crate) fn use_as_is(
                 }
             },
         };
-        done.map_err(|e| failed(&e))?;
+        let done = done.map_err(|e| failed(&e))?;
+        if !done.result.is_empty() && !mode.quiet {
+            let _ = writeln!(ctx.err, "{name}: {}", done.result);
+        }
     }
     Ok(())
 }

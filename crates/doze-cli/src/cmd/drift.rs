@@ -187,6 +187,12 @@ impl Drift {
         d
     }
 
+    /// Whether `name`'s own block is another one now, or gone, or gets other variables.
+    pub(crate) fn is_changed(&self, name: &str) -> bool {
+        self.changes.iter().any(|(n, ..)| n == name)
+            || self.env_files.iter().any(|(n, ..)| n == name)
+    }
+
     /// Why a running daemon must be restarted to read doze.hcl again, said in a line (`search is new in doze.hcl`);
     /// `None` when nothing that takes a restart differs ([`Self::urls`] does not).
     pub(crate) fn reason(&self) -> Option<String> {

@@ -25,13 +25,14 @@ use std::time::Duration;
 
 /// How often it is looked whether the port of one listens whose check does not pass.
 const LOOKS: Duration = Duration::from_secs(2);
+/// The waits between two looks at one that is awake by its check alone: the first, doubled up to the other. The engine
+/// itself looks at the ports of one that is ready twice a minute.
+const AWAKE_LOOKS: Duration = Duration::from_secs(5);
+const AWAKE_LOOKS_MAX: Duration = Duration::from_secs(30);
+/// How often who needs it looks whether that is known.
+const NEEDED_LOOKS: Duration = Duration::from_millis(500);
 
 impl ContainerPlanner {
-    /// Its main port, when one can tell whether it listens.
-    fn port(&self) -> Option<u16> {
-        self.want.port.filter(|_| self.want.protocol.tcp())
-    }
-
     /// Whether its main port is open in `v`; `None`: nobody can tell.
     pub(super) fn is_open_in(&self, v: &ContainerView) -> Option<bool> {
         let port = self.port()?;
@@ -66,6 +67,10 @@ impl ContainerPlanner {
             return self.is_ready_now();
         };
         self.may_be_missed(SHUT);
+        self.looks_at_ports();
+        if self.waits_for_port().is_none() {
+            return self.is_ready_now();
+        }
         let marks = self.first.marks(&self.all_its());
         if !unfinished::sets_up(&marks)
             && let Err(e) = self.settled_by_check()
@@ -74,14 +79,80 @@ impl ContainerPlanner {
             self.says(&e);
         }
         crate::say::say(format_args!(
-            "{} is awake by its `ready` check, but nothing listens on its port {port} for others than itself: it may still be setting itself up, so it is not put to sleep before something does. One that serves nobody outside needs no `port`",
-            self.want.block
+            "{} is awake by its `ready` check, but nothing listens on its port {port} for others than itself{}: it may still be setting itself up, so it is not put to sleep before something does. One that serves nobody outside needs no `port`",
+            self.want.block,
+            self.others_said(" (is that its `port`?)")
         ));
     }
 
     fn settled_by_check(&self) -> Result<(), String> {
         let ran = engine::ran(&self.socket, &self.want).ok();
         self.first.settle(&self.want, ran.as_ref(), false)
+    }
+
+    /// Looks at its ports as they are now, for what they say of its first start (blocking, for a moment).
+    pub(super) fn looks_at_ports(&self) {
+        if let Ok(Some(v)) = engine::found(&self.socket, &self.want)
+            && let Err(e) = self.opened_since(&v)
+        {
+            self.says(&e);
+        }
+    }
+
+    /// Looks now and then at the port of one that is awake by its check alone, until it is open or that start is over: what is
+    /// said of it is over then too, and it may sleep.
+    pub(super) async fn port_opens_late(self, nth: u64) {
+        let mut wait = AWAKE_LOOKS;
+        loop {
+            tokio::time::sleep(wait).await;
+            wait = (wait * 2).min(AWAKE_LOOKS_MAX);
+            let me = self.clone();
+            let look = move || {
+                let runs = doze_containers_client::daemon_runs(&me.socket);
+                me.waits_on(nth, runs) && me.is_up_now()
+            };
+            if !matches!(doze_os::task::apart("look", look).await, Ok(true)) {
+                break;
+            }
+        }
+        if self.began.nth() == nth {
+            self.use_ended();
+        }
+    }
+
+    /// Whether the start `nth` still waits for its port, looked at now. `engine_runs`: one that does not is not started for it.
+    pub(super) fn waits_on(&self, nth: u64, engine_runs: bool) -> bool {
+        let waits = || self.began.nth() == nth && self.waits_for_port().is_some();
+        if waits() && engine_runs {
+            self.looks_at_ports();
+        }
+        waits()
+    }
+
+    /// As far as the daemon has heard.
+    fn is_up_now(&self) -> bool {
+        use super::truth::Seen::{Asleep, Gone, Halted, Stopped};
+        !matches!(self.seen(), Asleep | Gone | Halted | Stopped)
+    }
+
+    /// Why what needs it is not started yet, though it is awake by its check: it may be in the middle of its first start.
+    /// `None`: nothing says so. One that listens on another port is no more at work, and an image that sets nothing up never is.
+    pub(super) fn is_at_work(&self) -> Option<String> {
+        let port = self.waits_for_port().filter(|_| self.is_open())?;
+        let left = self.began.half.load(Ordering::Relaxed) || !self.other_ports().is_empty();
+        (!left && self.is_up_now()).then(|| {
+            let block = &self.want.block;
+            format!(
+                "{block} may still be setting itself up: nothing listens on its port {port} yet (done all the same? `doze up --as-is {block}`)"
+            )
+        })
+    }
+
+    /// Comes back once that is over.
+    pub(super) async fn is_no_more_at_work(&self) {
+        while self.is_at_work().is_some() {
+            tokio::time::sleep(NEEDED_LOOKS).await;
+        }
     }
 
     /// Notes that its port listens while its check does not pass: its data may be whole. Comes back once it is noted.
@@ -91,9 +162,14 @@ impl ContainerPlanner {
             let me = self.clone();
             let look = move || {
                 let there = engine::found(&me.socket, &me.want).ok().flatten();
-                let open = there.is_some_and(|v| me.is_open_in(&v) == Some(true));
+                let Some(v) = there else {
+                    return false;
+                };
+                let open = me.is_open_in(&v) == Some(true);
                 if open {
                     me.may_be_missed(OPEN);
+                } else if let Err(e) = me.opened_since(&v) {
+                    me.says(&e);
                 }
                 open
             };
@@ -105,15 +181,16 @@ impl ContainerPlanner {
 
     /// Its check had passed, or is its port, and only that was missing: it is open in `v`, of the same run, so it is finished.
     pub(super) fn opened_since(&self, v: &ContainerView) -> Result<(), String> {
-        if self.is_open_in(v) != Some(true) {
-            return Ok(());
-        }
         let its = self.all_its();
+        let marks = self.first.marks(&its);
+        if self.is_open_in(v) != Some(true) {
+            return self.notes_others(v, &marks);
+        }
         let run = run_of(v);
         let first = |m: &Mark| unfinished::sets_up(std::slice::from_ref(m));
-        let is_check = self.want.ready.as_ref().is_none_or(|p| p.kind == "tcp");
+        let is_check = self.is_judged_by_port();
         let waited = |m: &Mark| first(m) && (is_check || m.missed == SHUT) && m.run == run;
-        if self.first.marks(&its).iter().any(waited) {
+        if marks.iter().any(waited) {
             self.first.used(&its, &run)?;
         }
         self.began.shut.store(false, Ordering::Relaxed);
@@ -132,27 +209,26 @@ impl ContainerPlanner {
             return None;
         }
         // One that finished without a word is found here.
-        if let Ok(Some(v)) = engine::found(&self.socket, &self.want)
-            && let Err(e) = self.opened_since(&v)
-        {
-            self.says(&e);
-        }
+        self.looks_at_ports();
         open().then(|| BY.to_owned())
     }
 
-    /// What `doze status` says beside it while it is awake; `None`: nothing.
-    pub(crate) fn first_start_said(&self) -> Option<String> {
+    /// What `doze status` says beside it while it is awake, after what that is about; `None`: nothing.
+    pub(crate) fn first_start_said(&self) -> Option<(&'static str, String)> {
         if self.began.half.load(Ordering::Relaxed) {
-            return Some(
-                "runs on a first start that was not seen to finish; its next start asks about that"
-                    .into(),
-            );
+            let said =
+                "runs on a first start that was not seen to finish; its next start asks about that";
+            return Some(("half_made", said.into()));
         }
         let port = self.waits_for_port()?;
-        Some(format!("nothing listens on its port {port} yet"))
+        let said = format!(
+            "nothing listens on its port {port} yet{}",
+            self.others_said("")
+        );
+        Some(("first_start", said))
     }
 }
 
 #[cfg(test)]
 #[path = "first_port_tests.rs"]
-mod tests;
+pub(super) mod tests;

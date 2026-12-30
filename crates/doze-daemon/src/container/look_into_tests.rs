@@ -372,7 +372,7 @@ fn used_as_it_is_is_kept_until_the_volume_is_another() {
     let p = began(&s, LOOKS);
     let fake = engine_with(&s, &its("asleep", &json!({})), &[labelled(ID)]);
     assert!(p.unfinished().is_some());
-    p.use_as_it_is().unwrap();
+    p.use_as_it_is(false).unwrap();
     assert_eq!(p.unfinished(), None);
     // Cut again before it is ready: a person has said it.
     p.first_begins().unwrap();
@@ -396,18 +396,44 @@ fn as_it_is_before_anybody_looked() {
         },
     );
     let _fake = engine_with(&s, &its("asleep", &json!({})), &[labelled(ID)]);
-    p.use_as_it_is().unwrap();
+    p.use_as_it_is(false).unwrap();
     assert_eq!(p.unfinished(), None);
     assert_eq!(came(&p), Came::AsItIs);
 }
 
 #[test]
-fn as_it_is_says_nothing_of_one_that_runs_or_is_finished() {
+fn as_it_is_changes_nothing_of_one_that_starts_or_is_finished() {
     let s = Scratch::new("asisrun");
     let p = began(&s, LOOKS);
     let _fake = engine_with(&s, &its("running", &json!({})), &[labelled(ID)]);
-    p.use_as_it_is().unwrap();
+    assert!(p.use_as_it_is(true).is_err());
     assert_eq!(came(&p), Came::Begun);
+    p.first.settle(&p.want, None, true).unwrap();
+    assert!(!p.use_as_it_is(true).unwrap());
+}
+
+/// Which run its first start was is not known: that nobody started it without doze is as likely.
+#[test]
+fn one_whose_run_is_not_known_is_not_said_to_be_started_without_doze() {
+    let row = |run: &str, seen: u64| {
+        let m = Mark {
+            volume: NAME.into(),
+            id: ID.into(),
+            settled: false,
+            came: Came::Begun,
+            keeps: Keeps::SetsUp,
+            run: run.into(),
+            missed: String::new(),
+            opened: Vec::new(),
+        };
+        let v = its("asleep", &json!({"started_ms": seen}));
+        let v: ContainerView = serde_json::from_value(v["ok"]["container"].clone()).unwrap();
+        (missed(&m, Some(&v)).is_some(), run_of(&v))
+    };
+    assert!(!row("", 9).0);
+    assert!(row("another/7", 9).0);
+    let same = row("", 9).1;
+    assert!(!row(&same, 9).0);
 }
 
 /// Deleted with the engine's own commands, or made again there: the note is of another volume.
@@ -443,7 +469,7 @@ fn a_late_one_is_settled_once_it_is_ready() {
     let p = began(&s, LOOKS);
     let _fake = engine_with(&s, &its("asleep", &json!({})), &[labelled(ID)]);
     assert!(p.unfinished().is_some());
-    p.use_as_it_is().unwrap();
+    p.use_as_it_is(false).unwrap();
     p.first_begins().unwrap();
     p.first.settle(&p.want, None, true).unwrap();
     assert!(p.first.marks(&[NAME.to_owned()])[0].settled);
@@ -477,7 +503,7 @@ fn a_record_that_does_not_read_refuses_nothing() {
         let _fake = engine_with(&s, &its("asleep", &json!({})), &[labelled(ID)]);
         assert_eq!(p.unfinished(), None, "{text}");
         assert_eq!(p.copies().unwrap().0, Copies::AsAny, "{text}");
-        p.use_as_it_is().unwrap();
+        p.use_as_it_is(false).unwrap();
         p.first_begins().unwrap();
         let aside = file.with_file_name("first-start.json.bad");
         assert_eq!(std::fs::read_to_string(aside).unwrap(), text);
@@ -525,7 +551,7 @@ fn killed_at_every_write_of_the_record() {
     let steps: [(Step, bool); 4] = [
         (|p| p.first_begins().unwrap(), true),
         (|p| drop(p.unfinished()), true),
-        (|p| p.use_as_it_is().unwrap(), false),
+        (|p| assert!(p.use_as_it_is(false).unwrap()), false),
         (|p| p.first.settle(&p.want, None, true).unwrap(), false),
     ];
     p.first.begin(&p.want, &made).unwrap();

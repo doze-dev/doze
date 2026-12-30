@@ -85,6 +85,7 @@ fn first_of(
         },
         decides,
         first,
+        began: Arc::default(),
         patience,
         since_ms: 1000,
         until: Instant::now() + patience,

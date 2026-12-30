@@ -19,12 +19,12 @@ use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 const NAME: &str = "shop-db-data";
-const BLOCK: &str = "container \"db\" {\n  image = \"postgres:18\"\n  port = 5432\n  PLUS\n  volume \"data\" { path = \"/var/lib/postgresql/data\" }\n}\n";
-const CHECK: &str = "ready = exec(\"pg_isready -U app\")";
+pub(in super::super) const BLOCK: &str = "container \"db\" {\n  image = \"postgres:18\"\n  port = 5432\n  PLUS\n  volume \"data\" { path = \"/var/lib/postgresql/data\" }\n}\n";
+pub(in super::super) const CHECK: &str = "ready = exec(\"pg_isready -U app\")";
 const PORT: &[u16] = &[5432];
 
 /// db's container in `phase`, its run begun at `at`, its probe in `ready`, listening on `open`.
-fn its(phase: &str, at: u64, ready: &str, open: Option<&[u16]>) -> Value {
+pub(in super::super) fn its(phase: &str, at: u64, ready: &str, open: Option<&[u16]>) -> Value {
     let mut v = made(OURS, "shop-db", &ours());
     let c = v["ok"]["container"].as_object_mut().unwrap();
     c.insert("id".into(), "c1".into());
@@ -42,7 +42,7 @@ fn its(phase: &str, at: u64, ready: &str, open: Option<&[u16]>) -> Value {
     v
 }
 
-fn engine_with(s: &Scratch, container: &Value) -> FakeEngine {
+pub(in super::super) fn engine_with(s: &Scratch, container: &Value) -> FakeEngine {
     let labels = json!({"dev.doze.stack": "shop", "dev.doze.block": "db", VOLUME_LABEL: "v1"});
     start(
         &s.0,
@@ -56,7 +56,7 @@ fn engine_with(s: &Scratch, container: &Value) -> FakeEngine {
 }
 
 /// db with `plus` in its block, of an image that sets itself up (`scripts`) or not, its first start begun in the run at 5.
-fn began(s: &Scratch, plus: &str, scripts: bool) -> Arc<ContainerPlanner> {
+pub(in super::super) fn began(s: &Scratch, plus: &str, scripts: bool) -> Arc<ContainerPlanner> {
     let eyes = Eyes {
         declares: |_, _| Ok(vec!["/var/lib/postgresql/data".into()]),
         has: if scripts {
@@ -83,12 +83,16 @@ fn began(s: &Scratch, plus: &str, scripts: bool) -> Arc<ContainerPlanner> {
     p
 }
 
-fn mark(p: &ContainerPlanner) -> Mark {
+pub(in super::super) fn mark(p: &ContainerPlanner) -> Mark {
     p.first.marks(&[NAME.to_owned()]).remove(0)
 }
 
 /// The next start, on a container that sleeps after `it`.
-fn next(s: &Scratch, p: &ContainerPlanner, open: Option<&[u16]>) -> Option<Unfinished> {
+pub(in super::super) fn next(
+    s: &Scratch,
+    p: &ContainerPlanner,
+    open: Option<&[u16]>,
+) -> Option<Unfinished> {
     let _fake = engine_with(s, &its("asleep", 5, "", open));
     p.unfinished()
 }
@@ -137,7 +141,7 @@ fn one_awake_by_its_check_is_finished_when_its_port_opens() {
         p.is_awake_by_its_check();
         assert!(!mark(&p).settled);
         assert!(p.first_start_runs().is_some(), "it is not put to sleep");
-        assert!(p.first_start_said().unwrap().contains("5432"));
+        assert!(p.first_start_said().unwrap().1.contains("5432"));
     }
     {
         // Another run says nothing of this one.
@@ -239,9 +243,38 @@ fn what_its_next_start_makes_of_one_awake_by_its_check() {
         assert_eq!(it.is_some(), refused, "{it:?}");
         if let Some(it) = it {
             assert!(it.there().contains("may be whole"), "{it:?}");
-            assert!(it.ways().starts_with("`doze up --as-is"), "{it:?}");
+            // It may be half made: the copy first, then where to look, and nothing that deletes before the end.
+            let ways = it.ways();
+            let at = |what: &str| ways.find(what).unwrap_or_else(|| panic!("{what}: {ways}"));
+            assert!(ways.starts_with("`doze backup db` keeps a copy"), "{ways}");
+            assert!(at("doze logs db") < at("--as-is") && at("--as-is") < at("doze reset"));
         }
         assert_eq!(mark(&p).settled, !refused);
+    }
+}
+
+/// Awake, and a person says that it is good: noted at once, nothing is said of it any more, and it may sleep.
+#[test]
+fn as_it_is_finishes_one_that_is_awake() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    for (ready, open) in [("ready", Some(&[][..])), ("not-ready", Some(PORT))] {
+        let s = Scratch::new("fp-asis");
+        let p = began(&s, CHECK, true);
+        let fake = engine_with(&s, &its("running", 5, ready, open));
+        match ready {
+            "ready" => p.is_awake_by_its_check(),
+            _ => p.is_late(),
+        }
+        let why = p.use_as_it_is(true).unwrap_err();
+        assert!(why.contains("is under way"), "{why}");
+        assert!(rt.block_on(p.rest()).is_some(), "nothing changed");
+        assert!(p.use_as_it_is(false).unwrap(), "{ready}");
+        assert_eq!(p.first_start_said(), None, "{ready}");
+        assert_eq!(p.copies().unwrap().0, Copies::AsAny, "{ready}");
+        assert!(rt.block_on(p.rest()).is_none(), "{ready}: it may sleep");
+        assert!(!p.use_as_it_is(false).unwrap(), "said once");
+        drop(fake);
+        assert_eq!(next(&s, &p, Some(&[])), None, "{ready}");
     }
 }
 
@@ -386,7 +419,7 @@ fn one_that_runs_half_made_says_so() {
         let _fake = engine_with(&s, &its("running", 9, "ready", Some(PORT)));
         p.first_begins().unwrap();
         p.is_ready_now();
-        let said = p.first_start_said().unwrap();
+        let (_, said) = p.first_start_said().unwrap();
         assert!(said.contains("not seen to finish"), "{said}");
     }
     // One that a new daemon finds at work is the first start itself.

@@ -146,17 +146,26 @@ pub(crate) async fn as_it_is(d: &Daemon, name: &str) -> Response {
         Ok(claim) => claim,
         Err(why) => return failed(why, ""),
     };
-    let noted = doze_os::task::apart("note", move || block.use_as_it_is()).await;
+    let state = d.engine().get(name).map(|i| i.state);
+    let starts = state == Some(doze_engine::State::Booting);
+    let noted = doze_os::task::apart("note", move || block.use_as_it_is(starts)).await;
     is_good(d, name, noted.and_then(|n| n))
 }
 
-fn is_good(d: &Daemon, name: &str, noted: Result<(), String>) -> Response {
+/// The answer's `result` says what changed; empty: nothing, for it was not in question.
+fn is_good(d: &Daemon, name: &str, noted: Result<bool, String>) -> Response {
     match noted {
-        Ok(()) => {
+        Ok(changed) => {
             // It is a person's word: the next start is not held back for those before it.
             d.engine().let_go(name);
+            let said = "what is in it is used as it is from now on; doze does not ask about its first start again";
             Response {
                 ok: true,
+                result: if changed {
+                    said.to_owned()
+                } else {
+                    String::new()
+                },
                 ..Response::default()
             }
         }

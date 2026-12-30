@@ -16,6 +16,7 @@
 use crate::cli::args::Up;
 use crate::cmd::ask::Asker;
 use crate::cmd::drift::Drift;
+use crate::cmd::first_start_waits::{self, Cut, Waits};
 use crate::cmd::shares::{self, Agreed};
 use crate::cmd::taken_data::Decided;
 use crate::cmd::{
@@ -100,7 +101,13 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let closure = starts(&cfg, &targets);
     if a.dry.dry_run {
         goes(notices, &made_again);
-        let known = (&drift, given.as_ref(), closure, &old_data);
+        let cut = match (&conn, drift.differs()) {
+            (Some(c), Some(_)) => {
+                first_start_waits::cut_by_a_restart(c, &cfg, snap.as_ref(), &drift)
+            }
+            _ => Vec::new(),
+        };
+        let known = ((&drift, &cut[..]), given.as_ref(), closure, &old_data);
         let (it, named) = ((a, snap, conn.is_none()), (&targets[..], &asked[..]));
         return planned(ctx, notices, it, run, named, known);
     }
@@ -121,8 +128,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let run = (&stack, &cfg);
     // Held while the daemon starts and the stack boots, so a `down` never stops it half-way; taken after the question
     // and the image of a shared container that changes, so a `down` elsewhere waits for neither.
-    let lock = stack::lock(ctx, &stack)?;
-    let (conn, snap, drift) = now(ctx, mode, run, conn)?;
+    let (lock, (conn, snap, drift)) = in_turn(ctx, mode, run, conn, &a.as_is)?;
     remember::remember_up(ctx, notices, (&cfg, &dir), &targets, snap.as_ref());
     let (conn, again, lock) = match conn {
         Some(c) => converge(ctx, mode, run, c, &drift).map(|(c, again)| (c, again, lock))?,
@@ -162,6 +168,52 @@ fn wakes(
     Ok(done)
 }
 
+/// The stack's lock, and its daemon as it is then ([`now`]). One that has to be restarted is not while a first start is at
+/// work, which that would cut: it is waited for, without the lock, so that whoever stops or decides something can.
+fn in_turn(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    run: (&Stack, &Config),
+    mut conn: Option<Connection>,
+    as_is: &[String],
+) -> Result<(StackLock, Now), Diagnostic> {
+    let mut waits = Waits::default();
+    loop {
+        let lock = stack::lock(ctx, run.0)?;
+        let is = now(ctx, mode, run, conn)?;
+        let (Some(c), Some(why)) = (&is.0, is.2.differs()) else {
+            return Ok((lock, is));
+        };
+        let asked = known(as_is, is.1.as_ref());
+        unfinished::use_as_is(ctx, mode, c, &asked)?;
+        let cut = first_start_waits::cut_by_a_restart(c, run.1, is.1.as_ref(), &is.2);
+        if cut.is_empty() {
+            return Ok((lock, is));
+        }
+        drop(lock);
+        waits.a_moment(ctx, mode, &why, &cut)?;
+        conn = is.0;
+    }
+}
+
+/// Those of `names` that the running daemon has: one that is new in doze.hcl is the next daemon's.
+fn known(names: &[String], snap: Option<&Snapshot>) -> Vec<String> {
+    let has = |n: &&String| snap.is_some_and(|s| s.instances.iter().any(|v| v.name == **n));
+    names.iter().filter(has).cloned().collect()
+}
+
+/// What a dry run knows: how doze.hcl differs and which first starts a restart for that would cut, what was agreed to, what
+/// is to be awake, and whose old data it uses.
+type Known<'a> = (
+    (&'a Drift, &'a [Cut]),
+    Option<&'a Yes>,
+    Vec<String>,
+    &'a Decided,
+);
+
+/// A connection to the stack's daemon, what it runs, and how that differs from doze.hcl.
+type Now = (Option<Connection>, Option<Snapshot>, Drift);
+
 /// The daemon that `conn` was to as it is now, under the stack lock: while this one asked, or waited for the lock, another
 /// `doze up` may have put another daemon there, a `doze down` none, and somebody may use the project.
 fn now(
@@ -169,7 +221,7 @@ fn now(
     mode: &Mode,
     run: (&Stack, &Config),
     conn: Option<Connection>,
-) -> Result<(Option<Connection>, Option<Snapshot>, Drift), Diagnostic> {
+) -> Result<Now, Diagnostic> {
     if conn.is_none() {
         return Ok((None, None, Drift::default()));
     }
@@ -368,7 +420,7 @@ fn planned(
     (a, snap, starts): (&Up, Option<Snapshot>, bool),
     (stack, cfg): (&Stack, &Config),
     (targets, asked): (&[String], &[String]),
-    (drift, given, mut closure, old_data): (&Drift, Option<&Yes>, Vec<String>, &Decided),
+    ((drift, cut), given, mut closure, old_data): Known<'_>,
 ) -> Outcome {
     let snap = snap.unwrap_or_else(|| not_running(cfg));
     if asked.is_empty() && keeps_off(stack, drift) {
@@ -377,6 +429,10 @@ fn planned(
     let command = moved_folder::command(a);
     let mut plan = dry::wake_as(&command, &snap, &closure, (targets, asked), starts);
     reread_step(&mut plan, drift);
+    for c in cut.iter().rev() {
+        let what = format!("wait for the first start of {}", c.name);
+        plan.step_first(&c.name, Step::Do, what, &c.why);
+    }
     shares::steps(ctx, &mut plan, notices, cfg, given)?;
     moving::steps(&mut plan, stack, &old_data.starts_with(cfg))?;
     moved_folder::steps(ctx, &mut plan, cfg, old_data);
@@ -435,6 +491,9 @@ fn converge(
         (None, Some(urls)) => urls,
     };
     let why = why.as_str();
+    // Those that are not waited for ([`in_turn`]).
+    let snap = conn.snapshot().ok();
+    unfinished::says_what_is_cut(ctx, Some(cfg), snap.as_ref(), &[]);
     let r = reread::restart(ctx, mode, stack, conn, (why, "doze up"))?;
     if !mode.quiet {
         let line = reread::said(why, &r.lost);
@@ -636,7 +695,7 @@ fn boot(
     lock: StackLock,
 ) -> Outcome {
     let ask = Asker::new(conn, ctx, mode);
-    unfinished::use_as_is(ctx, mode, &ask, &a.as_is)?;
+    unfinished::use_as_is(ctx, mode, &ask.conn, &a.as_is)?;
     let mut lock = BootLock::of(stack, lock);
     let label = |name: &str| {
         if cfg.task(name).is_some() {

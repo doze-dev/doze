@@ -39,6 +39,7 @@ fn mark(volume: &str, settled: bool, came: &Came, keeps: Keeps) -> Mark {
         keeps,
         run: String::new(),
         missed: String::new(),
+        opened: Vec::new(),
     }
 }
 

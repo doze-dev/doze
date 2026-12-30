@@ -27,16 +27,18 @@ impl ContainerPlanner {
         None
     }
 
+    pub(super) fn looks_at_ports(&self) {}
+
     pub(crate) fn is_copied(&self) {}
 
     pub(crate) fn resumes(&self, _now: bool) {}
 
-    pub(crate) fn first_start_said(&self) -> Option<String> {
+    pub(crate) fn first_start_said(&self) -> Option<(&'static str, String)> {
         None
     }
 
     #[allow(clippy::unnecessary_wraps)] // WHY: as the one that writes it down
-    pub(crate) fn use_as_it_is(&self) -> Result<(), String> {
-        Ok(())
+    pub(crate) fn use_as_it_is(&self, _starts: bool) -> Result<bool, String> {
+        Ok(false)
     }
 }

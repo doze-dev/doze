@@ -27,7 +27,7 @@
 //! equal, but a short password can be guessed from one: it is no more open than doze.hcl beside it.
 
 use super::Want;
-use super::unfinished::{Came, Cut, Keeps, Mark};
+use super::unfinished::{Came, Cut, Keeps, Mark, SHUT};
 use doze_order::Keyed;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -55,9 +55,10 @@ struct Filled {
     came: Came,
     /// What the image does with it, as it was asked before its first start; nothing is meant by it once it is settled.
     keeps: Keeps,
-    /// As [`Mark::run`] and [`Mark::missed`]; nothing is meant by them once it is settled.
+    /// As [`Mark::run`], [`Mark::missed`] and [`Mark::opened`]; nothing is meant by them once it is settled.
     run: String,
     missed: String,
+    opened: Vec<u16>,
     /// Each variable's hash; `None`: it was filled before doze kept these.
     values: Option<BTreeMap<String, String>>,
     /// The image that last became ready on it, and its digest; empty: not known.
@@ -88,6 +89,7 @@ impl Filled {
         self.came = Came::default();
         self.run.clear();
         self.missed.clear();
+        self.opened.clear();
     }
 
     fn json(&self) -> serde_json::Value {
@@ -101,6 +103,9 @@ impl Filled {
         }
         if let Some(values) = &self.values {
             all.insert("values".into(), serde_json::json!(values));
+        }
+        if !self.opened.is_empty() {
+            all.insert("opened".into(), serde_json::json!(self.opened));
         }
         for (key, said) in [
             ("salt", &self.salt),
@@ -127,6 +132,10 @@ impl Filled {
             salt: said("salt").to_owned(),
             run: said("run").to_owned(),
             missed: said("missed").to_owned(),
+            opened: f
+                .get("opened")
+                .and_then(|ports| serde_json::from_value(ports.clone()).ok())
+                .unwrap_or_default(),
             image: said("image").to_owned(),
             digest: said("digest").to_owned(),
             id: f.get("id")?.as_str()?.to_owned(),
@@ -198,6 +207,7 @@ impl FirstStart {
                         f.salt = was;
                     }
                     f.came = f.came.restored(f.keeps, &f.missed);
+                    f.opened.clear();
                     all.insert((*volume).to_owned(), f);
                 }
             }
@@ -252,6 +262,7 @@ impl FirstStart {
                 keeps: f.keeps,
                 run: f.run.clone(),
                 missed: f.missed.clone(),
+                opened: f.opened.clone(),
             })
         };
         volumes.iter().filter_map(of).collect()
@@ -280,6 +291,34 @@ impl FirstStart {
         self.change(|all| {
             for f in begun(all, volumes).filter(|f| f.missed.is_empty()) {
                 why.clone_into(&mut f.missed);
+            }
+        })
+    }
+
+    /// The run `run` of the first start on `volumes` was seen to listen on `ports` for others; `passed`: its check had passed
+    /// too, so whatever was missed before, only its own port is missing now.
+    pub(super) fn opened(
+        &self,
+        volumes: &[String],
+        run: &str,
+        (ports, passed): (&[u16], bool),
+    ) -> Result<(), String> {
+        self.change(|all| {
+            for f in begun(all, volumes).filter(|f| !run.is_empty() && f.run == run) {
+                f.opened = ports.to_vec();
+                if passed {
+                    SHUT.clone_into(&mut f.missed);
+                }
+            }
+        })
+    }
+
+    /// The first start that was the run `run` was finished, as is known since: also of one that was refused meanwhile.
+    pub(super) fn was_whole(&self, volumes: &[String], run: &str) -> Result<(), String> {
+        self.change(|all| {
+            let its = all.iter_mut().filter(|(name, _)| volumes.contains(name));
+            for f in its.map(|(_, f)| f).filter(|f| !f.settled && f.run == run) {
+                f.is_settled();
             }
         })
     }
@@ -353,6 +392,7 @@ impl FirstStart {
                 if f.came == Came::New {
                     f.run.clear();
                     f.missed.clear();
+                    f.opened.clear();
                 }
                 f.came = std::mem::take(&mut f.came).begins();
                 if let Some(now) = keeps.get(name) {

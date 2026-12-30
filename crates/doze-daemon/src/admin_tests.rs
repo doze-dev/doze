@@ -69,7 +69,7 @@ async fn what_a_person_calls_good_is_tried_at_once() {
     assert!(woke(e.clone()).await.contains("the next try is in"));
     assert!(!is_good(&d, "db", Err("a full disk".into())).ok);
     assert!(woke(e.clone()).await.contains("the next try is in"));
-    assert!(is_good(&d, "db", Ok(())).ok);
+    assert!(is_good(&d, "db", Ok(true)).ok);
     let why = woke(e).await;
     assert!(!why.contains("the next try is in"), "{why}");
     let _ = std::fs::remove_dir_all(&dir);

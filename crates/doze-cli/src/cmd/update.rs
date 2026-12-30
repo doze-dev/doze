@@ -159,7 +159,12 @@ fn hand_over(ctx: &mut Ctx<'_>, done: &mut Updated) -> Option<Diagnostic> {
             format!("{} stack(s) keep doze {}", left.len(), done.from),
         )
         .note(left.join("\n"))
-        .fix("doze down, then doze up, in each one moves it to the new doze")
+        .fix(
+            match left.iter().all(|l| l.contains(super::handover::NOT_CUT)) {
+                true => "doze up in each one, when its first start is over",
+                false => "doze down, then doze up, in each one moves it to the new doze",
+            },
+        )
     })
 }
 

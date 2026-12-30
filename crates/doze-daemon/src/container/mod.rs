@@ -28,6 +28,8 @@ pub mod engine;
 mod first_port;
 #[cfg_attr(not(unix), allow(dead_code))]
 mod first_run;
+#[cfg(unix)]
+mod port_meant;
 pub(crate) use first_run::LEFT_WAITS;
 pub mod first_start;
 #[cfg(unix)]
@@ -427,9 +429,29 @@ impl ContainerPlanner {
         all
     }
 
+    /// Its main port, when one can tell whether it listens.
+    fn port(&self) -> Option<u16> {
+        self.want.port.filter(|_| self.want.protocol.tcp())
+    }
+
+    /// Whether its check is that port, and nothing else.
+    fn is_judged_by_port(&self) -> bool {
+        self.want.ready.as_ref().is_none_or(|p| p.kind == "tcp")
+    }
+
+    /// The run of its first start that was finished, for its port as the block names it now was open in it ([`unfinished::Mark::was_open`]).
+    fn was_open(&self, marks: &[unfinished::Mark]) -> Option<String> {
+        let (port, is_check) = (self.port()?, self.is_judged_by_port());
+        let it = marks.iter().find(|m| m.was_open(port, is_check));
+        it.map(|m| m.run.clone())
+    }
+
     /// Its first start, when it is noted that it was not finished.
     fn noted_unfinished(&self) -> Option<unfinished::Unfinished> {
         let marks = self.first.marks(&self.all_its());
+        if self.was_open(&marks).is_some() {
+            return None;
+        }
         match unfinished::judged(&marks, false) {
             unfinished::Judged::Refused(volumes, cut) => {
                 Some(unfinished::Unfinished::of(&self.want, volumes, cut))
@@ -765,7 +787,10 @@ pub fn setting_up(cfg: &Config) -> Vec<String> {
     let all = cfg.instances.iter().filter(own);
     let sets_up = |i: &&Instance| {
         let p = ContainerPlanner::new(cfg, i, PathBuf::new());
-        p.is_some_and(|p| unfinished::sets_up(&p.first.marks(&p.all_its())))
+        p.is_some_and(|p| {
+            let marks = p.first.marks(&p.all_its());
+            unfinished::sets_up(&marks) && p.was_open(&marks).is_none()
+        })
     };
     all.filter(sets_up).map(|i| i.name.clone()).collect()
 }
