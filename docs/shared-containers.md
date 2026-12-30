@@ -28,8 +28,11 @@ asleep. Before it ends it shuts its door: whoever comes too late is told `leavin
 connection that ends without that word belongs to a daemon that was killed, and then only what may be done twice is
 asked again.
 
-A newer release of doze replaces the running one when nobody is connected. Two development builds have no order, so
-nothing replaces the older one. See [development.md](development.md#a-doze-home-of-your-own) for how to stop it
+A newer release of doze replaces the running one when nobody is connected and a project asks for a container. A beta is
+newer than the releases before its number and older than the final one (`doze_module_proto::version`). The dozes from
+before the first beta take `0.4.0-beta.1` for no release and would refuse it, so they are told `0.4.0`
+(`doze_control::skew::asks_as`). Until it is replaced, `doze status` and `doze doctor` say that it is older, and what
+ends it. A development build has no order against any other doze, so nothing replaces the older one. See [development.md](development.md#a-doze-home-of-your-own) for how to stop it
 safely.
 
 A sentence that is easy to forget in a clean-up: `projects/shared-*` belongs to no project, and is not left behind.

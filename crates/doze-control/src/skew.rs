@@ -12,13 +12,15 @@ use std::time::Duration;
 use crate::Build;
 use serde::Deserialize;
 
-use doze_module_proto::version::older;
+use doze_module_proto::version::{beta, older, without_beta};
 
 /// Whose doze is older.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum Whose {
     /// The stack's daemon.
     Daemon,
+    /// The one that runs the containers projects share.
+    Shared,
     /// The stand-in `doze` a test or check script named (`DOZE_APP_CLI`) in place of the app's own.
     Cli,
 }
@@ -99,6 +101,53 @@ pub fn is_older(other: Option<&Build>, own: &Build) -> bool {
 /// most one ever replaces the other.
 pub fn replaces(own: &Build, other: &Build) -> bool {
     is_older(Some(other), own) && !is_older(Some(own), other)
+}
+
+/// `own` as it tells `other`, which it [`replaces`], who asks it to end. The dozes before the first beta take `0.4.0-beta.1` for
+/// no release, and refuse it; they stay as they are. So one that is no beta is told the number alone. That is still
+/// newer than `other`, for a beta replaces no final release of its own number.
+#[must_use]
+pub fn asks_as(own: &Build, other: &Build) -> Build {
+    let version = match beta(&other.version) {
+        true => &own.version,
+        false => without_beta(&own.version),
+    };
+    Build {
+        version: version.to_owned(),
+        ..own.clone()
+    }
+}
+
+/// The verdict on the daemon of the shared containers, the process `pid`, from what it said in its hello. No project's
+/// restart ends that one.
+#[must_use]
+pub fn shared_skew(said: Option<&Build>, own: &Build, pid: Option<u32>) -> Option<Skew> {
+    if !is_older(said, own) {
+        return None;
+    }
+    let version = said
+        .filter(|o| !o.version.is_empty())
+        .map(|o| o.version.clone());
+    let which = version
+        .as_ref()
+        .map_or_else(|| "an older doze".to_owned(), |v| format!("doze {v}"));
+    let who = pid.map(|pid| format!(" (pid {pid})")).unwrap_or_default();
+    let ours = &own.version;
+    let now = pid.map_or_else(String::new, |pid| {
+        format!(
+            ". kill {pid} ends it now, and puts its containers to sleep: the next doze up wakes them on doze {ours}"
+        )
+    });
+    Some(Skew {
+        whose: Whose::Shared,
+        version,
+        text: format!(
+            "doze's daemon for shared containers{who} runs {which}, older than this doze's {ours}"
+        ),
+        detail: format!(
+            "It makes room for doze {ours} when a project starts while nobody is connected to a shared container{now}"
+        ),
+    })
 }
 
 /// The verdict on a stack's daemon, from what it said in its hello (`None` or an empty version: a daemon that

@@ -5,7 +5,7 @@
 use crate::ctl::{self, NotUp, RunDir, StackLock, Start};
 use crate::{LockHolder, lock_holder};
 use doze_config::SharedSettings;
-use doze_control::skew::replaces;
+use doze_control::skew::{asks_as, replaces};
 use doze_control::{
     Build, Client, Connection, Error, Frame, InstanceView, Op, Request, ShareAnswer, ShareAsk,
     ShareProject, Subscription, Topic, codec, fault,
@@ -298,8 +298,11 @@ impl Hidden {
     /// The daemon at `c` is an older doze's and ends to make room, as nobody uses it. In use, or too old to know the
     /// question, it runs on and is used as it is.
     fn replaced(&self, c: &Connection) -> bool {
-        let older = c.daemon().is_some_and(|d| replaces(&self.own, d));
-        if !older || self.took_over.load(Ordering::SeqCst) || c.share_stop(&self.own).is_err() {
+        let older = c.daemon().filter(|d| replaces(&self.own, d));
+        let Some(older) = older.filter(|_| !self.took_over.load(Ordering::SeqCst)) else {
+            return false;
+        };
+        if c.share_stop(&asks_as(&self.own, older)).is_err() {
             return false;
         }
         self.took_over.store(true, Ordering::SeqCst);

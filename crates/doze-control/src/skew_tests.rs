@@ -1,4 +1,6 @@
-use super::{LIMIT, Whose, ask_within, cli_skew, daemon_skew, is_older, read, replaces};
+use super::{
+    LIMIT, Whose, ask_within, asks_as, cli_skew, daemon_skew, is_older, read, replaces, shared_skew,
+};
 use crate::Build;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -42,6 +44,72 @@ fn of_two_dozes_at_most_one_replaces_the_other() {
     assert!(replaces(&v("v0.3.0", 2), &v("v0.2.9", 2)));
     assert!(!replaces(&v("v0.2.9", 2), &v("v0.3.0", 2)));
     assert!(!replaces(&v("dev", 2), &v("dev", 2)));
+}
+
+/// How a doze from before the betas judges whoever asks its shared daemon to end: only digits are a release.
+fn heard_by_an_old_one(asks: &Build, own: &Build) -> bool {
+    let released = |v: &str| {
+        let v = v.strip_prefix('v').unwrap_or(v);
+        let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+        v.split('.').all(number)
+    };
+    released(&asks.version)
+        && released(&own.version)
+        && doze_module_proto::version::compare(&own.version, &asks.version).is_lt()
+}
+
+/// Who takes the shared containers over from whom, with the daemon that runs being a doze as it is out there or this one's.
+#[test]
+fn a_newer_beta_takes_over_from_a_final_release_and_an_older_one_never() {
+    // (who comes, who runs, it takes over, it says it is)
+    let rows = [
+        ("0.4.0-beta.1", "0.3.0", true, "0.4.0"),
+        ("v0.4.0-beta.1", "v0.3.9", true, "0.4.0"),
+        ("0.4.0-beta.10", "0.3.0", true, "0.4.0"),
+        ("0.4.0-beta.2", "0.4.0-beta.1", true, "0.4.0-beta.2"),
+        ("0.4.0-beta.10", "0.4.0-beta.2", true, "0.4.0-beta.10"),
+        ("0.4.0", "0.4.0-beta.2", true, "0.4.0"),
+        ("0.4.0", "0.3.0", true, "0.4.0"),
+        ("0.5.0-beta.1", "0.4.0", true, "0.5.0"),
+        ("0.4.0-beta.1", "0.4.0", false, ""),
+        ("0.4.0-beta.1", "0.4.1", false, ""),
+        ("0.4.0-beta.1", "0.4.0-beta.1", false, ""),
+        ("0.4.0-beta.1", "0.4.0-beta.2", false, ""),
+        ("0.3.0", "0.4.0-beta.1", false, ""),
+        ("dev", "0.3.0", false, ""),
+        ("0.4.0-beta.1", "dev", false, ""),
+    ];
+    for (comes, runs, takes, says) in rows {
+        let (own, other) = (v(comes, 2), v(runs, 2));
+        assert_eq!(replaces(&own, &other), takes, "{comes} for {runs}");
+        if !takes {
+            continue;
+        }
+        let asks = asks_as(&own, &other);
+        assert_eq!(asks.version, says, "{comes} to {runs}");
+        assert!(replaces(&asks, &other), "{runs} hears {comes}");
+        if !runs.contains("beta") {
+            assert!(heard_by_an_old_one(&asks, &other), "{runs} hears {comes}");
+        }
+    }
+    assert!(!heard_by_an_old_one(&v("0.4.0-beta.1", 2), &v("0.3.0", 2)));
+}
+
+#[test]
+fn an_older_shared_daemon_is_named_with_what_ends_it() {
+    let own = v("0.4.0-beta.1", 2);
+    let said = |other: &str| shared_skew(Some(&v(other, 2)), &own, Some(7));
+    let old = said("0.3.0").unwrap_or_else(|| panic!("no skew"));
+    assert_eq!(old.whose, Whose::Shared);
+    assert_eq!(
+        old.text,
+        "doze's daemon for shared containers (pid 7) runs doze 0.3.0, older than this doze's 0.4.0-beta.1"
+    );
+    assert!(old.detail.contains("kill 7 ends it now"), "{}", old.detail);
+    assert_eq!(said("0.4.0-beta.1"), None);
+    assert_eq!(said("0.4.0"), None);
+    let unknown = shared_skew(None, &own, None).unwrap_or_else(|| panic!("no skew"));
+    assert!(!unknown.detail.contains("kill"), "{}", unknown.detail);
 }
 
 #[test]

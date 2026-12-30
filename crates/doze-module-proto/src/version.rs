@@ -68,6 +68,11 @@ pub fn beta(v: &str) -> bool {
     released(v) && parts(v).1.is_some()
 }
 
+/// The release that `v` is, or comes before: `0.4.0` of `0.4.0-beta.1`.
+pub fn without_beta(v: &str) -> &str {
+    if beta(v) { parts(v).0 } else { v }
+}
+
 /// The one order of doze and module versions: a leading `v` is ignored, dotted segments compare as numbers where both
 /// are numbers and as text otherwise, and a missing segment counts as 0 (`0.3` is `0.3.0`; `0.10.0` is newer than
 /// `0.9.1`). What has a `-` comes before the same number without one, and then in the order of what follows it
@@ -108,12 +113,10 @@ pub fn older(a: &str, b: &str) -> bool {
 /// the release it comes before: `0.4.0-beta.1` has what `>= 0.4` asks for. Only a `need` that is itself a beta tells
 /// betas apart. False for a development build.
 pub fn too_old(current: &str, need: &str) -> bool {
-    let counts_as = if beta(current) && !beta(need) {
-        parts(current).0
-    } else {
-        current
-    };
-    older(counts_as, need)
+    match beta(need) {
+        true => older(current, need),
+        false => older(without_beta(current), need),
+    }
 }
 
 /// Whether `latest` is a newer doze to offer to `current`, as `doze update`, its daily line and the app's About all

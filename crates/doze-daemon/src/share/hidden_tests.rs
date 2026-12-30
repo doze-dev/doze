@@ -73,6 +73,41 @@ async fn a_join_that_takes_its_time_says_so() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A beta takes the shared containers over from a final release that is out there, and never from a newer one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_beta_is_heard_by_a_daemon_from_before_the_betas() {
+    let dir = folder("b");
+    let socket = Hidden::of(&dir, dir.join("no-such-doze"), "").run.socket();
+    let there = StandIn::at(&socket);
+    for (own, runs, takes) in [
+        ("0.4.0-beta.1", "0.3.0", true),
+        ("0.4.0", "0.3.0", true),
+        ("0.4.0-beta.1", "0.4.0", false),
+        ("0.4.0-beta.1", "0.5.0", false),
+        ("dev", "0.3.0", false),
+    ] {
+        let mut now = there.now();
+        now.told_to_end.clear();
+        now.build = Some(Build {
+            version: runs.into(),
+            protocol: doze_module_proto::version::CURRENT.major,
+            commit: String::new(),
+        });
+        drop(now);
+        let hidden = Hidden::of(&dir, dir.join("no-such-doze"), own);
+        let took = tokio::task::spawn_blocking(move || {
+            let c = Client::socket(hidden.run.socket()).named("stack").dial();
+            hidden.replaced(&c.unwrap())
+        });
+        assert_eq!(took.await.unwrap(), takes, "{own} from {runs}");
+        let told = there.now().told_to_end.clone();
+        let want: &[&str] = if takes { &["0.4.0"] } else { &[] };
+        assert_eq!(told, want, "{own} to {runs}");
+    }
+    drop(there);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// One that takes a connection and says nothing is named with its own way out: `doze down --now` would end the person's own
 /// project, and not this one.
 #[test]
