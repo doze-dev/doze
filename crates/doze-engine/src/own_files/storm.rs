@@ -2,10 +2,12 @@
 //! restarted for ever without a pause. After [`ROW`] restarts in a row, each for a change [`SOON`] after the start before, the
 //! next one waits for [`PAUSE`]. What changes meanwhile goes into that start, so no save is lost.
 //!
-//! Somebody who saves without a pause gets into it too, and goes on saving during the wait. So after a change in it that comes
-//! later than the start does, the wait is over once nothing was saved for [`PAUSE`]; for longer when that was so in the wait
-//! before too, for an app may do it each time. Nobody saves so for ever: after [`MANY`] waits in a row each one is twice as
-//! long, to [`LONGEST`]. A change later than [`SOON`] while nothing waits ends the row.
+//! Somebody who saves without a pause gets into it too, and so does somebody who works beside an app that does this. So after a
+//! change in the wait that comes later than the start does, the wait is over once nothing was saved for [`PAUSE`]. An app may
+//! write something later too: what comes at the same moment as in the wait before does not count for that, nor does
+//! anything where that had [`OFTEN`] of them. Nobody saves so for
+//! ever: after [`MANY`] waits in a row each one is twice as long, to [`LONGEST`]. A change later than [`SOON`] while nothing
+//! waits ends the row.
 
 use super::ToWait;
 use super::said::{Held, When};
@@ -18,19 +20,29 @@ pub(super) const SOON: Duration = Duration::from_secs(2);
 /// How many such restarts in a row are made at once.
 const ROW: u32 = 10;
 
+/// So many late changes in one wait are of something that writes all the time, at any moment.
+const OFTEN: usize = 8;
+
 const PAUSE: Duration = Duration::from_secs(5);
 const LONGEST: Duration = Duration::from_secs(60);
 
 /// So many waits in a row are no longer than that: a script may save so evenly for some time.
 const MANY: u32 = 16;
 
+/// How long after a start began, and after it was over, a change came: more than [`SOON`].
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Late {
+    pub(super) began: Duration,
+    pub(super) over: Duration,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Storm {
     /// How many restarts there were in this row, and how many of them waited.
     row: u32,
     waited: u32,
-    /// Something changed late in the latest one that waited.
-    was_late: bool,
+    /// The late changes in the latest one that waited.
+    late: Vec<Late>,
     wait: Option<Wait>,
 }
 
@@ -41,6 +53,7 @@ struct Wait {
     /// The look that ends it, and the one that ends it once nothing changes any more.
     turn: u64,
     quiet: Option<u64>,
+    late: Vec<Late>,
     is_over: bool,
 }
 
@@ -58,7 +71,8 @@ impl Storm {
 
     /// A person asked for it. What waits goes on waiting, for its change is not in a start yet.
     pub(super) fn forgive(&mut self) {
-        (self.row, self.waited, self.was_late) = (0, 0, false);
+        (self.row, self.waited) = (0, 0);
+        self.late.clear();
     }
 
     /// It is to be restarted, for a change that came `late` after the start or not. `None`: at once.
@@ -83,6 +97,7 @@ impl Storm {
             held,
             turn,
             quiet: None,
+            late: Vec::new(),
             is_over: false,
         });
         (path, Some((wait, turn)))
@@ -92,12 +107,24 @@ impl Storm {
         self.wait.is_some()
     }
 
-    /// Something changed late during the wait. The look that is to be made in this `turn`; the wait may be over before.
-    pub(super) fn is_late(&mut self, turn: u64) -> Option<ToWait> {
-        let quiet = if self.was_late { self.pause() } else { PAUSE };
+    /// Something changed during the wait, so `late`. The look that is to be made in this `turn`, if that may end the
+    /// wait before its time.
+    pub(super) fn is_late(&mut self, late: &[Late], turn: u64) -> Option<ToWait> {
         let wait = self.wait.as_mut()?;
+        let same = |a: Duration, b: Duration| a.abs_diff(b) <= super::LATE;
+        let known = |at: &Late| {
+            self.late
+                .iter()
+                .any(|l| same(l.began, at.began) || same(l.over, at.over))
+        };
+        let all_known = self.late.len() >= OFTEN || late.iter().all(known);
+        let room = OFTEN.saturating_sub(wait.late.len());
+        wait.late.extend(late.iter().take(room));
+        if all_known {
+            return None;
+        }
         wait.quiet = Some(turn);
-        Some((wait.held.path.clone(), Some((quiet, turn))))
+        Some((wait.held.path.clone(), Some((PAUSE, turn))))
     }
 
     /// The time of the look `turn` has come. Whether the wait is over.
@@ -110,7 +137,7 @@ impl Storm {
         }
         wait.is_over = true;
         self.waited += 1;
-        self.was_late = wait.quiet.is_some();
+        self.late = std::mem::take(&mut wait.late);
         true
     }
 

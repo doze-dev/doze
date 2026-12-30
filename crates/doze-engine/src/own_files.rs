@@ -28,7 +28,7 @@ mod storm;
 use count::Count;
 use moments::{After, Moments};
 use said::{Held, ITS_ENV_FILE, ITS_FILE, When};
-use storm::Storm;
+use storm::{Late, Storm};
 
 /// A file that is written this soon after a start was over is written by the start.
 const AT_START: Duration = Duration::from_secs(1);
@@ -428,11 +428,12 @@ impl Own {
         }
     }
 
-    /// Whether it came with a start, or right after one.
-    fn is_soon(&self, change: &Change) -> bool {
-        let since = [self.began, self.over].into_iter().flatten();
-        let mut since = since.filter_map(|of| change.at.checked_duration_since(of));
-        since.any(|d| d <= storm::SOON)
+    /// How long after the start `change` came, if that was not with it, or right after it.
+    fn is_late(&self, change: &Change) -> Option<Late> {
+        let since = |of: Option<Instant>| of.and_then(|of| change.at.checked_duration_since(of));
+        let began = since(self.began)?;
+        let over = since(self.over).unwrap_or(began);
+        (began.min(over) > storm::SOON).then_some(Late { began, over })
     }
 
     /// The restart for the `change` of `path`, when it has to wait: one of a long row of them.
@@ -454,7 +455,7 @@ impl Own {
             return Next::Restart(path);
         }
         let (mut follow, mut held) = (None, Vec::new());
-        let mut late = false;
+        let mut late = Vec::new();
         let (mut counted, mut by_a_person) = (BTreeSet::new(), false);
         let (mut followed, mut waited) = (BTreeSet::new(), None);
         for (path, change) in changes {
@@ -470,7 +471,9 @@ impl Own {
             if !matches!(verdict, Verdict::None) {
                 counted.insert(file.clone());
             }
-            late |= matches!(verdict, Verdict::Follow | Verdict::Waits) && !self.is_soon(change);
+            if matches!(verdict, Verdict::Follow | Verdict::Waits) {
+                late.extend(self.is_late(change));
+            }
             match verdict {
                 Verdict::Follow => {
                     waited = waited.or(wait);
@@ -492,7 +495,7 @@ impl Own {
             }
         }
         if self.storm.waits() {
-            let quiet = late.then(|| self.storm.is_late(self.turns + 1)).flatten();
+            let quiet = self.storm.is_late(&late, self.turns + 1);
             self.turns += u64::from(quiet.is_some());
             let mut waits = self.hold(held);
             waits.extend(quiet);
@@ -505,7 +508,7 @@ impl Own {
         if let Some(path) = follow {
             // One that waited already was no storm.
             let in_storm = match waited {
-                None => self.hold_in_storm(path, &changes[path], late),
+                None => self.hold_in_storm(path, &changes[path], !late.is_empty()),
                 Some(_) => None,
             };
             for (file, f) in &mut self.files {

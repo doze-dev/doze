@@ -224,18 +224,28 @@ fn a_long_row_of_restarts_gets_slower() {
         said.contains("restarted 32 times in a row by changes right after its starts"),
         "{said}"
     );
-    let Next::Held(of) = app.change(30_000, CODE, None) else {
-        panic!("it waits");
+    let save = |app: &mut App, after: u64| {
+        let Next::Held(of) = app.change(after, CODE, None) else {
+            panic!("it waits");
+        };
+        let (wait, turn) = of[0].1.unwrap();
+        assert_eq!(wait, ms(5_000));
+        app.now += wait;
+        assert!(app.own.wait_is_over(&of[0].0, turn));
+        assert!(matches!(app.act(&Changes::new()), Next::Restart(_)));
     };
-    let (wait, turn) = of[0].1.unwrap();
-    assert_eq!(wait, ms(5_000));
-    app.now += wait;
-    assert!(app.own.wait_is_over(&of[0].0, turn));
-    assert!(matches!(app.act(&Changes::new()), Next::Restart(_)));
+    save(&mut app, 30_000);
+    let (path, wait) = &first[0];
     assert!(
-        !app.own.wait_is_over(&first[0].0, first[0].1.unwrap().1),
+        !app.own.wait_is_over(path, wait.unwrap().1),
         "that start has it"
     );
+    // The next save is as soon in one; what comes at that moment again ends no wait.
+    wrote(&mut app);
+    save(&mut app, 9_000);
+    wrote(&mut app);
+    assert_eq!(app.change(9_000, "other", None), Next::Nothing);
+    save(&mut app, 3_000);
     assert!(app.own.behind("api").is_empty());
     assert!(app.restarts(10_000, CODE), "the row is over");
     assert!(matches!(wrote(&mut app), Next::Restart(_)));

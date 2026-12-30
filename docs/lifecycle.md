@@ -370,7 +370,8 @@ is followed at once.
 
 **No app is restarted for ever without a pause**, whatever it does with its files. After ten restarts in a row, each for a
 change within two seconds of a start, the next one waits five seconds. What changes meanwhile goes into that start, which then
-comes as soon as nothing was saved for five seconds. After sixteen such waits each one is twice as long, up to a minute.
+comes as soon as nothing was saved for five seconds; what changes at the same moment as in the wait before is not taken for a
+save. After sixteen such waits each one is twice as long, up to a minute.
 `doze status` says how many restarts there were, names the last file and says how long the next one waits. A start that is
 left alone for more than two seconds before the next change ends the row (`crates/doze-engine/src/own_files/storm.rs`).
 
