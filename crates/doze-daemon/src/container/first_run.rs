@@ -5,7 +5,7 @@
 //! | What is seen                                              | What is noted                                       |
 //! |-----------------------------------------------------------|-----------------------------------------------------|
 //! | the container runs, by another run than the one before     | which run that is                                   |
-//! | that run is ready, and its port is open (`first_port.rs`)  | finished                                            |
+//! | that run is ready, and its port is open (`first_port.rs`, `no_port.rs`) | finished                             |
 //! | that run answered a client that came to doze's address    | finished: its data may be in it, whatever `ready` says |
 //! | it is not ready in its time                               | that doze may miss it                               |
 //! | it is another run that is ready, or answers               | nothing                                             |
@@ -14,7 +14,7 @@
 //! | the same, and it takes longer                             | nothing: the stop that follows cuts it              |
 //! | the same, and it has ended, or nobody can say             | that doze may have missed it                        |
 
-use super::unfinished::{self, ALONE, Came, LATE, Mark, SHUT};
+use super::unfinished::{self, ALONE, Came, LATE, Mark, SHUT, UNSEEN};
 use super::{ContainerPlanner, engine};
 use doze_containers_proto::control::{ContainerPhase, ContainerView, ReadyState};
 use doze_engine::leftovers::SAY_EVERY;
@@ -28,6 +28,8 @@ pub(crate) const LEFT_WAITS: Duration = Duration::from_secs(120);
 pub const LEFT_AT_WORK: &str = " is in its first start, which a stopped daemon left at work";
 /// How often it is looked at meanwhile.
 const LOOKS: Duration = Duration::from_millis(250);
+/// The same where its ports have to be read in the container.
+const LOOKS_INSIDE: Duration = Duration::from_secs(1);
 /// The waits between two looks at one that has not begun to run: the first, doubled up to the other.
 const AGAIN: Duration = Duration::from_millis(5);
 const AGAIN_MAX: Duration = Duration::from_millis(100);
@@ -49,6 +51,10 @@ pub(super) struct Began {
     pub(super) by_port: AtomicBool,
     /// Its check passed in this start: nothing but its port is missing.
     pub(super) passed: AtomicBool,
+    /// When that was, in this daemon.
+    pub(super) passed_at: Mutex<Option<Instant>>,
+    /// It is awake by its check alone, and nothing else can show that it is finished (`no_port.rs`).
+    pub(super) unseen: AtomicBool,
     /// The ports beside its own on which it listens then (`port_meant.rs`).
     pub(super) others: Mutex<Vec<u16>>,
     /// It runs on what a first start left that was not seen to finish, and somebody else started it.
@@ -81,6 +87,8 @@ impl Began {
             .store(sets_up || fresh && begun, Ordering::Relaxed);
         self.by_port.store(false, Ordering::Relaxed);
         self.passed.store(false, Ordering::Relaxed);
+        self.unseen.store(false, Ordering::Relaxed);
+        *crate::lock(&self.passed_at) = None;
         crate::lock(&self.others).clear();
         self.half.store(half, Ordering::Relaxed);
         self.here.store(sets_up && new, Ordering::Relaxed);
@@ -89,7 +97,13 @@ impl Began {
 
     /// A person says so of what it made, and it runs.
     pub(super) fn is_good(&self) {
-        for asks in [&self.shut, &self.by_port, &self.half, &self.open] {
+        for asks in [
+            &self.shut,
+            &self.by_port,
+            &self.half,
+            &self.open,
+            &self.unseen,
+        ] {
             asks.store(false, Ordering::Relaxed);
         }
     }
@@ -160,6 +174,7 @@ impl ContainerPlanner {
     pub(super) fn is_ready_now(&self) {
         self.began.shut.store(false, Ordering::Relaxed);
         self.began.by_port.store(false, Ordering::Relaxed);
+        self.began.unseen.store(false, Ordering::Relaxed);
         // Not knowing what it runs is no reason to say that it is not ready.
         let ran = engine::ran(&self.socket, &self.want).ok();
         if let Err(e) = self
@@ -243,8 +258,12 @@ impl ContainerPlanner {
         loop {
             let there = engine::found(&self.socket, &self.want).ok().flatten();
             let up = there.filter(|v| self.is_up_in(v, &mark.run));
+            let up = up.map(|v| match is_ready(&v) {
+                true => self.with_ports(v),
+                false => v,
+            });
             match up {
-                Some(v) if is_ready(&v) && self.is_open_in(&v) != Some(false) => {
+                Some(v) if is_ready(&v) && self.is_over_in(&v, &marks) => {
                     return self.is_ready_now();
                 }
                 Some(_) if since.elapsed() < within && !over() => {}
@@ -260,7 +279,10 @@ impl ContainerPlanner {
                 ));
                 said = Some(Instant::now());
             }
-            std::thread::sleep(LOOKS);
+            std::thread::sleep(match self.port() {
+                Some(_) => LOOKS,
+                None => LOOKS_INSIDE,
+            });
         }
     }
 
@@ -271,7 +293,8 @@ impl ContainerPlanner {
             Some(ReadyState::Starting) => {}
             Some(ReadyState::NotReady) => self.may_be_missed(LATE),
             Some(ReadyState::Ready) => {
-                self.may_be_missed(SHUT);
+                let is_shut = self.is_open_in(v).is_some();
+                self.may_be_missed(if is_shut { SHUT } else { UNSEEN });
                 if let Err(e) = self.opened_since(v) {
                     self.says(&e);
                 }

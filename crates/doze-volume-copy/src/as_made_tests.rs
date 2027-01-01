@@ -118,3 +118,9 @@ fn a_path_is_a_part_of_an_address() {
     assert_eq!(escaped("/var/lib/my sql?a&b"), "/var/lib/my%20sql%3Fa%26b");
     assert_eq!(escaped("db@sha256:0a"), "db@sha256:0a");
 }
+
+#[test]
+fn the_ports_of_an_image_are_those_that_carry_tcp() {
+    let all = ["33060/tcp", "3306/tcp", "53/udp", "80", "x/tcp"].map(String::from);
+    assert_eq!(tcp(all.iter()), [80, 3306, 33060]);
+}

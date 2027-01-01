@@ -137,8 +137,8 @@ fn who_needs_it_waits_while_nothing_listens() {
         (CHECK, true, Some(&[][..]), true),
         (CHECK, true, Some(OTHER), false),
         (CHECK, true, Some(&[5432][..]), false),
-        // Nobody can tell.
-        (CHECK, true, None, true),
+        // Nobody can tell, and it has run for long.
+        (CHECK, true, None, false),
         // It sets nothing up.
         (CHECK, false, Some(&[][..]), false),
     ];

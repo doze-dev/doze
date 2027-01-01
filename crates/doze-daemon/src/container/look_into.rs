@@ -13,7 +13,7 @@ use super::{ContainerPlanner, engine, kept};
 use doze_containers_proto::control::{ContainerPhase, ContainerView, ReadyState};
 use doze_runspec::Mount;
 use doze_volume_copy::Engine;
-use doze_volume_copy::as_made::{self, At};
+use doze_volume_copy::as_made::{self, At, Serves};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -30,6 +30,8 @@ type Written = fn(&Engine, &str, &[At]) -> Result<Vec<bool>, String>;
 pub(super) struct Eyes {
     /// Where the image, of these names the first the engine has, declares its own data.
     pub(super) declares: fn(&Engine, &[String]) -> Result<Vec<String>, String>,
+    /// What the image of these names runs, and on which ports it serves.
+    pub(super) serves: fn(&Engine, &[String]) -> Serves,
     /// Whether the image of this container, which never started, has something at this path.
     pub(super) has: fn(&Engine, &str, &str) -> bool,
     pub(super) written: Written,
@@ -39,6 +41,7 @@ impl Default for Eyes {
     fn default() -> Eyes {
         Eyes {
             declares,
+            serves,
             has,
             written,
         }
@@ -55,6 +58,12 @@ fn declares(engine: &Engine, names: &[String]) -> Result<Vec<String>, String> {
         }
     }
     Err(why)
+}
+
+fn serves(engine: &Engine, names: &[String]) -> Serves {
+    let until = Instant::now() + LOOKS_WITHIN;
+    let of = |name: &String| as_made::serves(engine, name, &|| Instant::now() > until).ok();
+    names.iter().find_map(of).unwrap_or_default()
 }
 
 fn has(engine: &Engine, container: &str, path: &str) -> bool {
@@ -146,8 +155,14 @@ impl ContainerPlanner {
         let first = |m: &&Mark| !m.settled && matches!(m.came, Came::New | Came::Begun);
         let first: Vec<&Mark> = marks.iter().filter(first).collect();
         if !first.is_empty() {
-            self.first
-                .begins(&its, &self.keeps(&first, there.as_ref()))?;
+            let keeps = self.keeps(&first, there.as_ref());
+            let sets_up = keeps.values().any(|k| *k == Keeps::SetsUp);
+            let serves = match sets_up {
+                true => (self.eyes.serves)(&self.engine(), &self.images(there.as_ref())),
+                false => Serves::default(),
+            };
+            let other = sets_up && self.runs_another(&serves.program);
+            self.first.begins(&its, &keeps, (&serves.ports, other))?;
         }
         let new = resumes || first.iter().any(|m| m.came == Came::New);
         let shown = there.as_ref().map(run_of).unwrap_or_default();
@@ -322,7 +337,7 @@ impl ContainerPlanner {
             return Ok((Judged::Goes, None));
         }
         let _looks = crate::lock(&self.looks);
-        let there = self.now()?;
+        let there = self.now()?.map(|v| self.with_ports(v));
         let up = runs(there.as_ref());
         if let Some(v) = &there {
             self.opened_since(v)?;

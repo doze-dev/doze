@@ -12,6 +12,7 @@ use super::super::{VOLUME_LABEL, engine};
 use super::*;
 use doze_containers_client::fake::FakeEngine;
 use doze_engine::rest::Rest;
+use doze_volume_copy::as_made::Serves;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -57,8 +58,31 @@ pub(in super::super) fn engine_with(s: &Scratch, container: &Value) -> FakeEngin
 
 /// db with `plus` in its block, of an image that sets itself up (`scripts`) or not, its first start begun in the run at 5.
 pub(in super::super) fn began(s: &Scratch, plus: &str, scripts: bool) -> Arc<ContainerPlanner> {
+    let block = BLOCK.replace("PLUS", plus);
+    began_at(s, &block, (scripts, |_, _| serves(&[5432])), 5)
+}
+
+/// What an image says that it runs.
+pub(in super::super) type Image = fn(&doze_volume_copy::Engine, &[String]) -> Serves;
+
+/// One that runs `postgres`, and serves on `ports`.
+pub(in super::super) fn serves(ports: &[u16]) -> Serves {
+    Serves {
+        ports: ports.to_vec(),
+        program: "postgres".into(),
+    }
+}
+
+/// The same of any `block`, of an image with these ports, in the run at `at`.
+pub(in super::super) fn began_at(
+    s: &Scratch,
+    block: &str,
+    (scripts, serves): (bool, Image),
+    at: u64,
+) -> Arc<ContainerPlanner> {
     let eyes = Eyes {
         declares: |_, _| Ok(vec!["/var/lib/postgresql/data".into()]),
+        serves,
         has: if scripts {
             |_, _, _| true
         } else {
@@ -68,7 +92,7 @@ pub(in super::super) fn began(s: &Scratch, plus: &str, scripts: bool) -> Arc<Con
     };
     let p = Arc::new(ContainerPlanner {
         eyes,
-        ..ContainerPlanner::clone(&planner(&s.0, &BLOCK.replace("PLUS", plus)))
+        ..ContainerPlanner::clone(&planner(&s.0, block))
     });
     let made = BTreeMap::from([(NAME.to_owned(), "v1".to_owned())]);
     p.first.begin(&p.want, &made).unwrap();
@@ -77,7 +101,7 @@ pub(in super::super) fn began(s: &Scratch, plus: &str, scripts: bool) -> Arc<Con
         p.first_begins().unwrap();
     }
     {
-        let _fake = engine_with(s, &its("running", 5, "starting", Some(&[])));
+        let _fake = engine_with(s, &its("running", at, "starting", Some(&[])));
         p.notes_run(&AtomicBool::new(false), Instant::now() + LOOKS);
     }
     p
@@ -106,8 +130,6 @@ fn the_port_is_waited_for_where_a_check_could_pass_without_it() {
         // The engine looks at the port itself.
         ("", None),
         ("ready = tcp()", None),
-        // Nobody can tell.
-        ("protocol = \"udp\"\n  ready = exec(\"true\")", None),
         // The main one decides.
         (
             "ready = exec(\"true\")\n  port \"web\" { port = 80 }",
@@ -120,6 +142,12 @@ fn the_port_is_waited_for_where_a_check_could_pass_without_it() {
         // And of an image that has no scripts, for its container never ran.
         let s = Scratch::new("fp-which-own");
         assert_eq!(began(&s, plus, false).waits_for_port(), port, "{plus}");
+    }
+    // Nobody can tell of UDP: a port of its image shows it, and only of one that sets itself up.
+    for (scripts, port) in [(true, Some(5432)), (false, None)] {
+        let s = Scratch::new("fp-udp");
+        let p = began(&s, "protocol = \"udp\"\n  ready = exec(\"true\")", scripts);
+        assert_eq!(p.waits_for_port(), port);
     }
     // Once it is finished, a later start goes by its check.
     let s = Scratch::new("fp-later");

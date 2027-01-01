@@ -70,16 +70,32 @@ impl ContainerPlanner {
         }
     }
 
-    /// Whether others reach `port` of its container, which is up in `v`, looked at now; `None`: nobody can tell.
-    pub(super) fn is_heard_on(&self, v: &ContainerView, port: u16) -> Option<bool> {
-        match listening(&self.socket, &v.id) {
-            Some(open) => Some(open.contains(&port)),
-            None => v.listening.as_ref().map(|_| listens(v, port)),
+    /// `v` with the ports on which it listens now, when its block names none: the engine looks at those of one that publishes
+    /// nothing in its first seconds alone. As it is when they cannot be read, and when the block names one.
+    pub(super) fn with_ports(&self, mut v: ContainerView) -> ContainerView {
+        let runs = v.phase == ContainerPhase::Running;
+        if self.port().is_some() || !runs || self.its_ports().is_empty() {
+            return v;
         }
+        let there = || engine::found(&self.socket, &self.want).ok().flatten();
+        let same = |now: &ContainerView| run_of(now) == run_of(&v);
+        let Some(open) = listening(&self.socket, &v.id) else {
+            // The engine looks at them with a sample of what its containers use.
+            let _ = engine::usage(&self.socket);
+            return there().filter(same).unwrap_or(v);
+        };
+        // What was read is of the run that is there before and after.
+        let is_its = there().is_some_and(|now| same(&now));
+        v.listening = is_its.then(|| open.into_iter().collect());
+        v
     }
 
     /// `false`: the list could not be read in the container.
     fn reads_ports(&self) -> bool {
+        if self.port().is_none() {
+            self.looks_at_ports();
+            return true;
+        }
         let Ok(Some(before)) = engine::found(&self.socket, &self.want) else {
             return true;
         };
@@ -107,6 +123,17 @@ impl ContainerPlanner {
             self.says(&e);
         }
         true
+    }
+}
+
+/// Whether others reach one of `ports` of the container that is up in `v`, looked at now; `None`: nobody can tell.
+pub(super) fn is_heard(socket: &Path, v: &ContainerView, ports: &[u16]) -> Option<bool> {
+    match listening(socket, &v.id) {
+        Some(open) => Some(ports.iter().any(|port| open.contains(port))),
+        None => {
+            let heard = || ports.iter().any(|port| listens(v, *port));
+            v.listening.as_ref().map(|_| heard())
+        }
     }
 }
 

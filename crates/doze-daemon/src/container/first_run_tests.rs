@@ -55,6 +55,7 @@ fn engine_with(s: &Scratch, container: &Value) -> FakeEngine {
 fn begins(s: &Scratch) -> Arc<ContainerPlanner> {
     let eyes = super::super::look_into::Eyes {
         declares: |_, _| Ok(vec!["/var/lib/postgresql/data".into()]),
+        serves: |_, _| Default::default(),
         has: |_, _, _| true,
         written: |_, _, all| Ok(vec![true; all.len()]),
     };

@@ -59,6 +59,10 @@ struct Filled {
     run: String,
     missed: String,
     opened: Vec<u16>,
+    /// As [`Mark::exposes`].
+    exposes: Vec<u16>,
+    /// As [`Mark::another`].
+    another: bool,
     /// Each variable's hash; `None`: it was filled before doze kept these.
     values: Option<BTreeMap<String, String>>,
     /// The image that last became ready on it, and its digest; empty: not known.
@@ -90,6 +94,8 @@ impl Filled {
         self.run.clear();
         self.missed.clear();
         self.opened.clear();
+        self.exposes.clear();
+        self.another = false;
     }
 
     fn json(&self) -> serde_json::Value {
@@ -107,6 +113,12 @@ impl Filled {
         if !self.opened.is_empty() {
             all.insert("opened".into(), serde_json::json!(self.opened));
         }
+        if !self.exposes.is_empty() {
+            all.insert("exposes".into(), serde_json::json!(self.exposes));
+        }
+        if self.another {
+            all.insert("another".into(), true.into());
+        }
         for (key, said) in [
             ("salt", &self.salt),
             ("run", &self.run),
@@ -123,6 +135,11 @@ impl Filled {
 
     fn read(f: &serde_json::Value) -> Option<Filled> {
         let said = |key: &str| f.get(key).and_then(|s| s.as_str()).unwrap_or_default();
+        let ports = |key: &str| {
+            let all = f.get(key).cloned();
+            all.and_then(|all| serde_json::from_value(all).ok())
+                .unwrap_or_default()
+        };
         let one = |(k, h): (&String, &serde_json::Value)| Some((k.clone(), h.as_str()?.to_owned()));
         let values = match f.get("values") {
             Some(all) => Some(all.as_object()?.iter().filter_map(one).keyed()),
@@ -132,10 +149,9 @@ impl Filled {
             salt: said("salt").to_owned(),
             run: said("run").to_owned(),
             missed: said("missed").to_owned(),
-            opened: f
-                .get("opened")
-                .and_then(|ports| serde_json::from_value(ports.clone()).ok())
-                .unwrap_or_default(),
+            opened: ports("opened"),
+            exposes: ports("exposes"),
+            another: f.get("another").and_then(|a| a.as_bool()) == Some(true),
             image: said("image").to_owned(),
             digest: said("digest").to_owned(),
             id: f.get("id")?.as_str()?.to_owned(),
@@ -263,6 +279,8 @@ impl FirstStart {
                 run: f.run.clone(),
                 missed: f.missed.clone(),
                 opened: f.opened.clone(),
+                exposes: f.exposes.clone(),
+                another: f.another,
             })
         };
         volumes.iter().filter_map(of).collect()
@@ -377,12 +395,13 @@ impl FirstStart {
         })
     }
 
-    /// A program is about to be started on `volumes`; `keeps`: what its image does with each, where the image was asked now.
-    /// It is on the disk once this answers.
+    /// A program is about to be started on `volumes`; `keeps`: what its image does with each; `exposes`: on which ports it
+    /// serves, and whether the block runs `another` program, where the image was asked now. It is on the disk once this answers.
     pub(super) fn begins(
         &self,
         volumes: &[String],
         keeps: &BTreeMap<String, Keeps>,
+        (exposes, another): (&[u16], bool),
     ) -> Result<(), String> {
         self.change(|all| {
             for name in volumes {
@@ -397,6 +416,8 @@ impl FirstStart {
                 f.came = std::mem::take(&mut f.came).begins();
                 if let Some(now) = keeps.get(name) {
                     f.keeps = *now;
+                    f.exposes = exposes.to_vec();
+                    f.another = another;
                 }
             }
         })

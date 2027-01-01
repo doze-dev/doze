@@ -65,7 +65,7 @@ fn first_of(
     (decides, first): (Decides, Option<u16>),
     (exec, over, patience): (bool, bool, Duration),
     lines: &[(&str, Value)],
-) -> (Asked, Option<bool>) {
+) -> (Asked, Option<Known>) {
     let dir = std::env::temp_dir().join(format!("dzr-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let mut script = vec![r#"{"hello": {"proto": 1, "version": "0.1.0"}}"#.to_owned()];
@@ -84,7 +84,8 @@ fn first_of(
             within_ms: None,
         },
         decides,
-        first,
+        first: first.map(Shows::Port),
+        block: "db".into(),
         began: Arc::default(),
         patience,
         since_ms: 1000,
@@ -382,7 +383,7 @@ fn a_first_start_is_finished_with_its_port_and_its_check() {
     let first = (Decides::Engine, Some(5432));
     let patience = (true, false, Duration::from_secs(20));
     let (a, finished) = first_of("first", first, patience, &lines);
-    assert_eq!((a.got, finished), (Ok(Readied::Checked), Some(true)));
+    assert_eq!((a.got, finished), (Ok(Readied::Checked), Some(Known::Yes)));
     assert_eq!(a.ops.len(), lines.len(), "all of it is needed: {:?}", a.ops);
 }
 
@@ -396,7 +397,10 @@ fn a_check_that_passes_all_the_time_wins_and_finishes_nothing() {
     let first = (Decides::Engine, Some(5432));
     let patience = (true, false, Duration::from_secs(20));
     let (a, finished) = first_of("steady", first, patience, &lines);
-    assert_eq!((a.got, finished), (Ok(Readied::Checked), Some(false)));
+    assert_eq!(
+        (a.got, finished),
+        (Ok(Readied::Checked), Some(Known::ByItsCheck))
+    );
     // One whose check does not pass by then is late.
     let not = of_two("not-ready", CHECK, &[]);
     let lines = [
@@ -408,7 +412,7 @@ fn a_check_that_passes_all_the_time_wins_and_finishes_nothing() {
     assert!(matches!(a.got, Err(NotReady::Late(_))), "{:?}", a.got);
 }
 
-/// An engine that does not say what listens is taken at its check's word, as before.
+/// With an engine that does not say what listens it is awake with its check, and not known to be finished.
 #[test]
 fn an_engine_that_cannot_tell_of_ports_goes_by_the_check() {
     let lines = [
@@ -419,7 +423,10 @@ fn an_engine_that_cannot_tell_of_ports_goes_by_the_check() {
     let first = (Decides::Engine, Some(5432));
     let patience = (true, false, Duration::from_secs(5));
     let (a, finished) = first_of("cannot", first, patience, &lines);
-    assert_eq!((a.got, finished), (Ok(Readied::Checked), Some(true)));
+    assert_eq!(
+        (a.got, finished),
+        (Ok(Readied::Checked), Some(Known::Unseen))
+    );
 }
 
 /// A check that passed late leaves the port as long as it had itself, and is asked again with that time once more.
@@ -439,6 +446,9 @@ fn the_port_has_its_own_time() {
     let first = (Decides::Engine, Some(5432));
     let patience = (true, false, Duration::from_millis(1100));
     let (a, finished) = first_of("own", first, patience, &lines);
-    assert_eq!((a.got, finished), (Ok(Readied::Checked), Some(false)));
+    assert_eq!(
+        (a.got, finished),
+        (Ok(Readied::Checked), Some(Known::ByItsCheck))
+    );
     assert_eq!(a.ops.len(), lines.len(), "{:?}", a.ops);
 }
