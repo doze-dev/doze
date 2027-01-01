@@ -50,7 +50,7 @@ fn a_page_says_what_a_first_start_means_for_it() {
         said,
         "Its first start may still be at work, so it stays awake until that is done."
     );
-    let at_work = words::Instance {
+    let at_work = doze_display::Instance {
         first_start: doze_display::FirstStart::AtWork,
         ..db.clone()
     };

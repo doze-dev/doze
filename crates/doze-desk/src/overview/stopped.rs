@@ -230,7 +230,7 @@ mod tests {
         st.dir = "/code/billing".into();
         let now = SystemTime::now();
         assert_eq!(stopped(&st, now).gone, "");
-        st.folder.missing = "the folder is gone";
+        std::sync::Arc::make_mut(&mut st.folder).missing = "the folder is gone";
         st.not_back = "its folder /code/billing is gone".into();
         let gone = stopped(&st, now).gone;
         assert!(

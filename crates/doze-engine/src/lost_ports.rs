@@ -6,7 +6,7 @@
 //! | Who has the port that was lost                            | Then                                                  |
 //! |-----------------------------------------------------------|-------------------------------------------------------|
 //! | the second time one of the same name, or one that began   | it is the block's: ready, and who answers is said     |
-//! | with this start                                           | ([`LostPorts::again`])                                |
+//! | with this start                                           | (`LostPorts::again`)                                  |
 //! | began with its start, and another start lost its port to  | it is of a start that was given up: ended             |
 //! | one with the same command line but for the port           |                                                       |
 //! | began with its start, and nothing more is known           | left, and said                                        |
