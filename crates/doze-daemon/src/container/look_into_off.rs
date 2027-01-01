@@ -40,6 +40,22 @@ impl ContainerPlanner {
         None
     }
 
+    /// Nobody can tell, and its check is all there is.
+    pub(super) fn is_over_in(
+        &self,
+        _v: &doze_containers_proto::control::ContainerView,
+        _marks: &[super::unfinished::Mark],
+    ) -> bool {
+        true
+    }
+
+    pub(super) fn with_ports(
+        &self,
+        v: doze_containers_proto::control::ContainerView,
+    ) -> doze_containers_proto::control::ContainerView {
+        v
+    }
+
     pub(super) fn looks_at_ports(&self) {}
 
     #[allow(clippy::unnecessary_wraps)] // WHY: as the one that writes it down
