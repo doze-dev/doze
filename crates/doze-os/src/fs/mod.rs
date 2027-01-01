@@ -6,6 +6,8 @@ use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
+mod access_list;
 mod disks;
 mod folder;
 mod marks;
