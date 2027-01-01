@@ -104,6 +104,7 @@ impl InstIn {
             checks: Vec::new(),
             shared: None,
             first_start: doze_display::FirstStart::None,
+            first_start_cut: false,
             waits_for: Vec::new(),
             kept_asleep_by: String::new(),
             kept_asleep_while: String::new(),

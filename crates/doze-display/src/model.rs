@@ -251,6 +251,8 @@ pub struct Instance {
     pub checks: Vec<crate::health::Check>,
     /// `first_start`: whether a stop now cuts its first start.
     pub first_start: crate::FirstStart,
+    /// `first_start_cut`: it does not run, and its first start was cut off.
+    pub first_start_cut: bool,
     /// `shared`: the name of the shared container this is, which other stacks use too. The rest of the instance says
     /// that container's state.
     pub shared: Option<String>,

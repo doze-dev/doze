@@ -11,6 +11,7 @@ pub(crate) mod connect;
 pub(crate) mod console;
 pub(crate) mod containers;
 pub(crate) mod crashed;
+mod crossed;
 pub(crate) mod decl;
 pub(crate) mod declared;
 pub(crate) mod docs;
@@ -118,16 +119,16 @@ pub(crate) fn dispatch(
         Cmd::Uninstall(u) => uninstall::run(ctx, mode, &u),
         Cmd::Refresh(r) => update::refresh(ctx, &r),
         Cmd::Status(s) => status::run(ctx, mode, &s, notices),
-        Cmd::Wake(n) => verbs::wake(ctx, mode, &n),
-        Cmd::Sleep(n) => verbs::sleep(ctx, mode, &n),
-        Cmd::Restart(n) => verbs::restart(ctx, mode, &n),
+        Cmd::Wake(n) => crossed::by_a_stop(ctx, mode, |ctx| verbs::wake(ctx, mode, &n)),
+        Cmd::Sleep(n) => crossed::by_a_stop(ctx, mode, |ctx| verbs::sleep(ctx, mode, &n)),
+        Cmd::Restart(n) => crossed::by_a_stop(ctx, mode, |ctx| verbs::restart(ctx, mode, &n)),
         Cmd::Reset(n) => reset::reset(ctx, mode, &n),
         Cmd::Backup(b) => backup::run(ctx, mode, &b),
         Cmd::Restore(r) => restore::run(ctx, mode, &r, notices),
-        Cmd::Off(n) => verbs::on_off(ctx, mode, &n, true),
-        Cmd::On(n) => verbs::on_off(ctx, mode, &n, false),
-        Cmd::Pin(p) => pin::run(ctx, mode, &p),
-        Cmd::Task(t) => task::run(ctx, mode, &t),
+        Cmd::Off(n) => crossed::by_a_stop(ctx, mode, |ctx| verbs::on_off(ctx, mode, &n, true)),
+        Cmd::On(n) => crossed::by_a_stop(ctx, mode, |ctx| verbs::on_off(ctx, mode, &n, false)),
+        Cmd::Pin(p) => crossed::by_a_stop(ctx, mode, |ctx| pin::run(ctx, mode, &p)),
+        Cmd::Task(t) => crossed::by_a_stop(ctx, mode, |ctx| task::run(ctx, mode, &t)),
         Cmd::Logs(l) => logs::run(ctx, mode, &l),
         Cmd::Why(w) => why::run(ctx, mode, &w, notices),
         Cmd::Lint(l) => lint::run(ctx, mode, &l),

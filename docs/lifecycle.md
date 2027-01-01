@@ -195,7 +195,7 @@ that (`container/first_run.rs`).
 
 At a terminal `doze up` asks, also with `-y`, and Enter changes nothing. Everywhere else, in the app, with `--json`, for a
 client's connection and for `wake` and `restart`, it is a failure with those words. `doze status`, `doze why` and `doze doctor --look` say it too, also when doze is
-stopped. After a stop that cut one, `doze status` and `doze why` say that at once; whether anything was written is looked at by the
+stopped. After a stop that cut one, `doze status` and `doze why` say that at once, and of one that was put to sleep alone that no connection wakes it; whether anything was written is looked at by the
 next start. One that somebody else started on a half made volume is awake, and `doze status` says beside it what it runs on.
 
 **Nothing that doze does by itself cuts a first start.** `down`, `sleep`, `off` and `restart` say it before they do, those of
@@ -238,7 +238,9 @@ too: a daemon that says it is another project's is left alone.
 
 A stop goes on when the `doze down` that asked for it is gone (Ctrl-C, a closed terminal). `doze up`, and whatever else
 starts the project's daemon, then waits for it as a second `doze down` does, says for what, and starts the project
-(`down::until_stopped`). Ctrl-C ends that wait and not the stop.
+(`down::until_stopped`). Ctrl-C ends that wait and not the stop. A `wake`, `restart`, `sleep`, `on`, `off`, `pin` or `task`
+that had begun before the stop starts nothing behind it: it says that the project is being stopped, and that `doze up` starts
+it again (`cmd/crossed.rs`).
 
 A `doze.hcl` that no longer loads does not keep the project from stopping. Neither does a folder that is gone or does not
 answer within five seconds: the project is found by its name in what doze wrote down (`cmd/folder_away.rs`), and its

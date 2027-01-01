@@ -31,6 +31,10 @@ impl FirstStart {
 /// What it is at, for a row.
 pub const SETS_UP: &str = "setting itself up for the first time";
 
+/// What is said of one that does not run, and whose first start was cut off.
+const CUT_OFF: &str =
+    "no connection wakes it: its first start was cut off, and `doze up` says what can be done";
+
 /// The condition of one whose port nothing listens on yet ([`crate::Check::id`]).
 pub const FIRST_START: &str = "first_start";
 
@@ -62,6 +66,12 @@ pub(crate) fn said(v: &Instance) -> Option<String> {
         Some(why) => format!("{SETS_UP} · {why}"),
         None => SETS_UP.to_owned(),
     })
+}
+
+/// Why no connection wakes one whose first start was cut off, and what to do; `None` for any other.
+pub(crate) fn cut_off(v: &Instance) -> Option<&'static str> {
+    let asleep = look(v) == Look::Asleep && v.first_start_cut;
+    asleep.then_some(CUT_OFF)
 }
 
 /// What `v`, which starts, waits for: something it needs that is at work on its first start.

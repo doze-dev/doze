@@ -40,13 +40,18 @@ impl Drop for Runs {
 impl Runs {
     /// A project that runs, whose app takes four seconds to stop: longer than a new daemon waits for the lock of the old.
     fn new() -> Option<Runs> {
+        Runs::beside("")
+    }
+
+    /// The same, with `more` in its doze.hcl, which is not started.
+    fn beside(more: &str) -> Option<Runs> {
         if !setup::sockets() {
             return None;
         }
         let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
         host.daemon_exe = Some(sb.program());
         let hcl = format!(
-            "stack = \"shop\"\nhome = \"{}\"\n\napp \"web\" {{\n  run = \"exec 2>/dev/null; trap 'sleep 4; echo saved >> {}; exit 0' TERM INT; echo $$ >> {}; while :; do (trap '' TERM INT; exec sleep 0.1); done\"\n}}\n",
+            "stack = \"shop\"\nhome = \"{}\"\n\napp \"web\" {{\n  run = \"exec 2>/dev/null; trap 'sleep 4; echo saved >> {}; exit 0' TERM INT; echo $$ >> {}; while :; do (trap '' TERM INT; exec sleep 0.1); done\"\n}}\n{more}",
             sb.home().display(),
             sb.root.join("saved").display(),
             sb.root.join("pids").display(),
@@ -59,7 +64,7 @@ impl Runs {
             key,
             seen: Vec::new(),
         };
-        let up = runs.doze(&["up"]);
+        let up = runs.doze(&["up", "web"]);
         assert_eq!(up.code, 0, "{}", up.stderr);
         runs.seen.push(runs.daemon());
         runs.apps(1);
@@ -157,4 +162,39 @@ fn ctrl_c_ends_the_wait() {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert!(doze_projects::daemon_pid(&r.key).is_none());
+}
+
+/// What was typed before the stop and is not done when it comes: the stop has won, and that is said with the way back.
+#[test]
+fn what_a_stop_crosses_says_so_and_starts_nothing() {
+    for asked in [&["wake"][..], &["restart", "slow"]] {
+        // One that takes longer to start than the stop takes to come.
+        let slow = "\napp \"slow\" {\n  run = \"exec sleep 60\"\n  ready = exec(\"false\")\n  ready_timeout = \"60s\"\n}\n";
+        let Some(mut r) = Runs::beside(slow) else {
+            return;
+        };
+        let (dir, pid) = (r.key.dir().to_owned(), r.daemon());
+        let stop = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(1000));
+            doze_daemon::stopping::ask(&dir, pid).unwrap();
+        });
+        let ran = r.doze(asked);
+        stop.join().unwrap();
+        let all = format!("{}{}", ran.stdout, ran.stderr);
+        assert_ne!(ran.code, 0, "{asked:?}: {all}");
+        assert!(all.contains("the project is being stopped"), "{all}");
+        assert!(all.contains("doze up starts it again"), "{all}");
+        for never in ["hung up", "shutting down", "doze down, then", "reset by"] {
+            assert!(!all.contains(never), "{asked:?}: {all}");
+        }
+        // Once it is stopped, it stays so.
+        let from = Instant::now();
+        while doze_projects::daemon_pid(&r.key).is_some_and(|p| p.alive) {
+            assert!(from.elapsed() < Duration::from_secs(20));
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(doze_projects::daemon_pid(&r.key).is_none(), "{asked:?}");
+        r.apps(1);
+    }
 }

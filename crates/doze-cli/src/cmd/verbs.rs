@@ -10,6 +10,7 @@
 
 use crate::cli::args::{Names, SomeNames};
 use crate::cmd::ask::{Asker, Stop};
+use crate::cmd::crossed::{self, Before};
 use crate::cmd::progress::Boot;
 use crate::cmd::ready::Ready;
 use crate::cmd::report::Report;
@@ -339,7 +340,11 @@ impl Looked {
 
     pub(crate) fn new(ctx: &Ctx<'_>, mode: &Mode, names: &[String]) -> Result<Looked, Diagnostic> {
         let stack = Stack::find(ctx, mode)?;
+        let before = Before::of(&stack.key);
         let conn = down::open_unless_stopping(&stack, mode.timeout)?;
+        if conn.is_none() && before.was_stopped() {
+            return Err(crossed::stopped());
+        }
         let snap = match &conn {
             Some(c) => {
                 let snap = stack::snapshot(c)?;
@@ -379,9 +384,11 @@ impl Looked {
         mode: &Mode,
         what: &str,
     ) -> Result<(Stack, Asker), Diagnostic> {
-        // One that is stopping may still answer, and does nothing for anybody any more.
-        let stays = |_: &Connection| down::is_stopping(&self.stack.key).is_none();
-        let conn = match self.conn.filter(stays) {
+        let conn = match self.conn {
+            // It may still answer, and does nothing for anybody any more.
+            Some(_) if down::is_stopping(&self.stack.key).is_some() => {
+                return Err(crossed::stopped());
+            }
             Some(c) => c,
             None => crate::cmd::up::start_for(ctx, mode, &self.stack, what)?,
         };

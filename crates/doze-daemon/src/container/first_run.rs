@@ -285,6 +285,14 @@ impl ContainerPlanner {
         let marks = self.first.marks(&self.all_its());
         unfinished::sets_up(&marks) && self.was_open(&marks).is_none()
     }
+
+    /// It does not run, and its first start was cut off: its next start is refused before a person has said what becomes of its
+    /// data. Its notes are read only while this daemon holds that start to be open.
+    pub(crate) fn is_cut_off(&self) -> bool {
+        use super::truth::Seen::{Asleep, Gone, Halted, Stopped};
+        let down = matches!(self.seen(), Asleep | Gone | Halted | Stopped);
+        down && self.is_open() && (self.is_unfinished() || self.noted_unfinished().is_some())
+    }
 }
 
 #[cfg(all(test, unix))]

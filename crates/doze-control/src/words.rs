@@ -53,6 +53,7 @@ pub fn instance(v: &wire::InstanceView) -> words::Instance {
         held_by: v.held_by.as_ref().map(wire::HeldByView::words),
         checks: v.checks.iter().map(check).collect(),
         first_start: words::FirstStart::parse(&v.first_start),
+        first_start_cut: v.first_start_cut,
         kept_asleep_by: v.kept_asleep_by.clone(),
         pulling: v.pulling.as_ref().map(pulling),
         doing: v.doing.as_ref().map(pulling),

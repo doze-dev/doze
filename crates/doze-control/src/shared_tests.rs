@@ -87,7 +87,13 @@ fn a_stack_says_what_the_owner_knows() {
         name: "market".into(),
         dir: "/code/market".into(),
     }];
+    let mut cut = container("reaped");
+    cut.first_start_cut = true;
     let table = [
+        (
+            cut,
+            "asleep · no connection wakes it: its first start was cut off, and `doze up` says what can be done",
+        ),
         (waits, "waiting · for market to stop its apps"),
         (container("reaped"), "asleep · wakes on a connection"),
         (container("booting"), "waking · 5432 does not listen yet"),
