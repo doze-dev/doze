@@ -45,6 +45,9 @@ pub(super) async fn by(
     let Some(l) = d.label(name) else {
         return Ok(At::default());
     };
+    if has_no_port(shares, name).await {
+        return Ok(At::default());
+    }
     let by_port = needs_port(d, shares, ask, project, &l).await;
     if by_port != shares.told_port(name, &project.dir) {
         let dir = project.dir.clone();
@@ -75,6 +78,9 @@ pub(super) async fn would_be(
     let Some(l) = d.label(&ask.name) else {
         return Ok((At::default(), false));
     };
+    if has_no_port(shares, &ask.name).await {
+        return Ok((At::default(), false));
+    }
     Ok(match needs_port(d, shares, ask, project, &l).await {
         true => {
             let at = on_loopback(&l);
@@ -119,6 +125,13 @@ fn on_loopback(l: &Labels) -> At {
         address: l.localhost.clone(),
         ports: ports.map(|p| (p.name.clone(), p.localhost.clone())).keyed(),
     }
+}
+
+/// Whether the container `name` has no `port`: nobody can connect to it, so it is nowhere, whatever names do. One whose
+/// settings do not read is not said to.
+async fn has_no_port(shares: &Shares, name: &str) -> bool {
+    let listed = shares.listed(name).await.ok().flatten();
+    listed.is_some_and(|l| l.settings.read().is_ok_and(|s| s.port() == 0))
 }
 
 /// Whether the name is of no use to `project`.

@@ -290,6 +290,15 @@ pub(super) fn place(
     own: u16,
     addressing: Addressing,
 ) -> Result<Place, String> {
+    if own == 0 {
+        // Without a `port` nobody connects to it: it listens nowhere, whatever a record of before says.
+        return Ok(Place {
+            port: 0,
+            beside: None,
+            told: Vec::new(),
+            record: (None, None),
+        });
+    }
     let mine = users.get(key).filter(|s| !s.projects.is_empty());
     let told = (mine.and_then(|s| s.port), mine.and_then(|s| s.named));
     table(told, own, addressing, || {
