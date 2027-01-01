@@ -33,7 +33,7 @@ replacement would cut it) and a project asks for a container. A beta is
 newer than the releases before its number and older than the final one (`doze_module_proto::version`). The dozes from
 before the first beta take `0.4.0-beta.1` for no release and would refuse it, so they are told `0.4.0`
 (`doze_control::skew::asks_as`). Until it is replaced, `doze status` and `doze doctor` say that it is older, and what
-ends it. A development build has no order against any other doze, so nothing replaces the older one. See [development.md](development.md#a-doze-home-of-your-own) for how to stop it
+ends it; while a first start is unfinished they name the container it stays for instead, for ending it would cut that. A development build has no order against any other doze, so nothing replaces the older one. See [development.md](development.md#a-doze-home-of-your-own) for how to stop it
 safely.
 
 A sentence that is easy to forget in a clean-up: `projects/shared-*` belongs to no project, and is not left behind.
@@ -105,8 +105,8 @@ A daemon stopped in the middle goes on from the record, with the gate shut first
 
 ## When its daemon dies
 
-A first start that was at work goes on: the next daemon finds the container by its record and waits two minutes at most for it
-to finish, before it stops what else was left. `doze up` says so meanwhile. See [lifecycle.md](lifecycle.md).
+A first start that was at work goes on: the next daemon finds the container by its record, takes it up as it is and stops
+only what else was left. It answers at once, so other shared containers start meanwhile. See [lifecycle.md](lifecycle.md).
 
 After a crash the projects' daemons start it again, at once and then with growing waits. If it is not back after ten
 seconds, each project stops its own apps that use a shared container, because meanwhile anybody could take the port.

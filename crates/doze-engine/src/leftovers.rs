@@ -30,7 +30,7 @@ use std::time::SystemTime;
 
 #[path = "leftovers_sweep.rs"]
 mod sweeping;
-pub use sweeping::{SAY_EVERY, Sweep, sweep};
+pub use sweeping::{SAY_EVERY, Sweep, kill, sweep};
 
 /// A leftover the sweep stopped: the pid that was signalled, and whether it had to be killed because its grace ran
 /// out. `killed` is said only of a kill that was delivered.

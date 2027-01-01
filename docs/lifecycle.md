@@ -204,8 +204,9 @@ Where its check passed and nothing was seen to listen, or where nobody saw how i
   finishes it: another one is ready at once, on whatever is there;
 - doze's daemon was killed during it, and it ended before doze looked again.
 
-After a killed daemon the next one gives a first start that is still at work two minutes, and `doze up` says so meanwhile; `doze down`
-gives it none, and says that it cuts it. One that is stopped while its check still has time was surely not finished, and is refused as
+After a killed daemon a first start that is still at work goes on: the next daemon serves at once and takes the container up as it is.
+Only one that it would have to make again, because its block changed meanwhile, is stopped, after two minutes at most to finish, and
+`doze up` says so. `doze down` waits for none, and says that it cuts it. One that is stopped while its check still has time was surely not finished, and is refused as
 that (`container/first_run.rs`).
 
 At a terminal `doze up` asks, also with `-y`, and Enter changes nothing. Everywhere else, in the app, with `--json`, for a
@@ -305,7 +306,8 @@ A program must not stay behind with nobody to stop it, and must never be killed 
   and how it wants to be stopped. A recorded number is signalled only while it is still the same process.
 - On Linux the kernel ends a program when its daemon dies, on Windows a job object does. On a Mac it goes on running.
   The next `doze up` or `doze down` stops what was left in the usual order, each with its own time. It is stopped and
-  never taken over: its output went with the old daemon, and so did the port it was told.
+  never taken over: its output went with the old daemon, and so did the port it was told. The one exception is a container in
+  its first start, which the engine keeps with its output and its port: there only the process beside it is ended.
 - If the container engine does not say within 5 seconds what runs, everything is asked to stop at once, so the wait is
   one stop time and not one for each level. The process beside a container gives the engine 10 seconds to say hello and
   no limit after that, so a database's own stop time is never cut short by it.

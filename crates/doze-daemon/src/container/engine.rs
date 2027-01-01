@@ -182,6 +182,12 @@ pub fn ensure(
     Ok(Prepared { id, private })
 }
 
+/// Whether the container `v` is of the block as it is now, so that [`ensure`] leaves it as it is.
+pub(super) fn is_its(socket: &Path, want: &Want, v: &ContainerView, any: &AnyDoes) -> bool {
+    want.container_elses(&v.request.labels).is_none()
+        && connect(socket).is_ok_and(|mut c| is_made_from(&mut c, want, v, any).unwrap_or(false))
+}
+
 fn has_or_pulls(
     c: &mut Client,
     socket: &Path,

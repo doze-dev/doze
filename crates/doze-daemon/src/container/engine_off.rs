@@ -84,6 +84,15 @@ pub fn ensure(
     ))
 }
 
+pub(super) fn is_its(
+    _socket: &Path,
+    _want: &Want,
+    _v: &doze_containers_proto::control::ContainerView,
+    _any: &AnyDoes,
+) -> bool {
+    false
+}
+
 /// Refused, as [`ensure`].
 pub fn provide(
     _socket: &Path,

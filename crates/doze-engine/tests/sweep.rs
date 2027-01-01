@@ -198,6 +198,46 @@ async fn a_slow_leftover_is_said_while_it_is_waited_for() {
     assert!(all_gone(&[pid]).await);
 }
 
+/// One that is killed is not asked first: what it does when asked does not happen. The others are left to the sweep.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_that_is_killed_is_not_asked_and_the_others_run_on() {
+    if !doze_os::process::sweep_needed() {
+        return;
+    }
+    let d = Dir::new("killed");
+    let run_dir = d.path().join("run");
+    let mut trees = Vec::new();
+    for name in ["db", "web"] {
+        let up = d.file(&format!("{name}-up"));
+        let script = format!(
+            "trap 'echo asked > {}; exit 0' TERM; echo $$ > {}; while :; do sleep 0.05; done",
+            d.file(name).display(),
+            up.display()
+        );
+        let mut cmd = tokio::process::Command::new("/bin/sh");
+        cmd.args(["-c", &script]).stdin(std::process::Stdio::null());
+        let tree = Tree::spawn(cmd).unwrap();
+        assert!(eventually(Duration::from_secs(10), || pid_in(&up) > 0).await);
+        doze_engine::pidfile::Pids::new(&run_dir, name)
+            .write_records(&[doze_engine::pidfile::Record {
+                pid: tree.pid().unwrap(),
+                ask: doze_os::process::Ask::Terminate,
+                grace: Duration::from_secs(10),
+                token: tree.token().to_owned(),
+            }])
+            .unwrap();
+        trees.push(tree);
+    }
+    let dir = run_dir.clone();
+    let killed = tokio::task::spawn_blocking(move || doze_engine::leftovers::kill(&dir, "db"));
+    assert!(killed.await.unwrap());
+    let left = doze_engine::leftovers::running(&run_dir);
+    assert_eq!(left, [("web".to_owned(), trees[1].pid().unwrap())]);
+    let (stopped, said) = swept(&run_dir).await;
+    assert_eq!(stopped, [trees[1].pid().unwrap()], "{said}");
+    assert!(!d.file("db").exists() && d.file("web").exists());
+}
+
 /// Four leftovers whose leaders go when asked and each leave a member that does not: the sweep takes the members up
 /// and kills them at the end of the grace, all four side by side. It is never silent for longer than a starting
 /// daemon may be (ten seconds), where waiting for one record after another would have been.

@@ -98,7 +98,7 @@ fn a_newer_beta_takes_over_from_a_final_release_and_an_older_one_never() {
 #[test]
 fn an_older_shared_daemon_is_named_with_what_ends_it() {
     let own = v("0.4.0-beta.1", 2);
-    let said = |other: &str| shared_skew(Some(&v(other, 2)), &own, Some(7));
+    let said = |other: &str| shared_skew(Some(&v(other, 2)), &own, (Some(7), &[]));
     let old = said("0.3.0").unwrap_or_else(|| panic!("no skew"));
     assert_eq!(old.whose, Whose::Shared);
     assert_eq!(
@@ -108,8 +108,36 @@ fn an_older_shared_daemon_is_named_with_what_ends_it() {
     assert!(old.detail.contains("kill 7 ends it now"), "{}", old.detail);
     assert_eq!(said("0.4.0-beta.1"), None);
     assert_eq!(said("0.4.0"), None);
-    let unknown = shared_skew(None, &own, None).unwrap_or_else(|| panic!("no skew"));
+    let unknown = shared_skew(None, &own, (None, &[])).unwrap_or_else(|| panic!("no skew"));
     assert!(!unknown.detail.contains("kill"), "{}", unknown.detail);
+}
+
+/// Ended meanwhile it would cut that first start, so nobody is told how.
+#[test]
+fn an_older_shared_daemon_with_an_unfinished_first_start_is_not_to_be_killed() {
+    let (own, old) = (v("0.4.0", 2), v("0.3.0", 2));
+    for (state, word, kill, says) in [
+        ("active", "", true, "nobody is connected"),
+        (
+            "booting",
+            "at_work",
+            false,
+            "the first start of seeded is over",
+        ),
+        ("booting", "", false, "the first start of seeded is over"),
+        ("active", "unfinished", false, "`doze up --as-is`"),
+    ] {
+        let runs = [crate::InstanceView {
+            name: "seeded".into(),
+            state: state.into(),
+            first_start: word.into(),
+            ..Default::default()
+        }];
+        let said = shared_skew(Some(&old), &own, (Some(7), &runs));
+        let said = said.unwrap_or_else(|| panic!("no skew")).detail;
+        assert_eq!(said.contains("kill 7"), kill, "{state} {word}: {said}");
+        assert!(said.contains(says), "{state} {word}: {said}");
+    }
 }
 
 #[test]
