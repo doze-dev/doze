@@ -161,7 +161,7 @@ impl ContainerPlanner {
                 true => (self.eyes.serves)(&self.engine(), &self.images(there.as_ref())),
                 false => Serves::default(),
             };
-            let other = sets_up && self.runs_another(&serves.program);
+            let other = sets_up && self.runs_another(&serves);
             self.first.begins(&its, &keeps, (&serves.ports, other))?;
         }
         let new = resumes || first.iter().any(|m| m.came == Came::New);

@@ -304,7 +304,7 @@ impl Wait {
     /// Waits until one of `ports`, which its image serves on, listens for others. The container publishes none of them, so the
     /// engine does not look for one: they are read in the container.
     fn reached(&self, ports: &[u16]) -> Result<Result<Readied, NotReady>, String> {
-        let waits = format!("{} to listen", of_image(ports));
+        let waits = format!("waiting for {} to listen", of_image(ports));
         let began = Instant::now();
         let mut said = false;
         while !self.over.load(Ordering::Relaxed) && Instant::now() < self.until {

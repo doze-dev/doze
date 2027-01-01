@@ -124,3 +124,20 @@ fn the_ports_of_an_image_are_those_that_carry_tcp() {
     let all = ["33060/tcp", "3306/tcp", "53/udp", "80", "x/tcp"].map(String::from);
     assert_eq!(tcp(all.iter()), [80, 3306, 33060]);
 }
+
+#[test]
+fn an_image_says_what_it_runs_and_with_what() {
+    let config = serde_json::json!({
+        "ExposedPorts": {"5432/tcp": {}},
+        "Entrypoint": ["docker-entrypoint.sh"],
+        "Cmd": ["postgres", "-c", "fsync=off"],
+    });
+    let runs = Serves {
+        ports: vec![5432],
+        entrypoint: vec!["docker-entrypoint.sh".into()],
+        program: "postgres".into(),
+    };
+    assert_eq!(said_in(&config), runs);
+    let none = serde_json::json!({"Entrypoint": null, "Cmd": null});
+    assert_eq!(said_in(&none), Serves::default());
+}

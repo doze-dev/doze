@@ -18,6 +18,7 @@ use super::first_run::{is_ready, run_of};
 use super::ready::{ENGINES_OWN, now_ms};
 use super::unfinished::{self, Mark, UNSEEN};
 use doze_containers_proto::control::ContainerView;
+use doze_volume_copy::as_made::Serves;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -39,16 +40,25 @@ pub(super) enum Shows {
 }
 
 impl ContainerPlanner {
-    /// Whether its block has it run another program than `program`, its image's own: an entrypoint of its own, or a command
-    /// that does not begin with it. Words that begin with a dash are for that program.
-    pub(super) fn runs_another(&self, program: &str) -> bool {
+    /// Whether its block has it run another program than `its`, its image's own: an entrypoint that does not lead to the
+    /// image's, or a command that begins with another program. Either may be written out, or wrapped
+    /// (`sh -c "exec docker-entrypoint.sh postgres"`): then what follows the image's entrypoint counts.
+    pub(super) fn runs_another(&self, its: &Serves) -> bool {
         let request = &self.want.request;
-        let given = |words: &Option<Vec<String>>| {
-            let first = words.as_ref().and_then(|w| w.first());
-            first.filter(|w| !w.is_empty()).cloned()
+        let other = request
+            .entrypoint
+            .as_ref()
+            .filter(|e| **e != its.entrypoint);
+        let given = other.into_iter().chain(&request.command).flatten();
+        let words: Vec<&str> = given.flat_map(|w| w.split_whitespace()).map(bare).collect();
+        let entry = its.entrypoint.last().map(|e| file_name(e));
+        let begins = match words.iter().rposition(|w| Some(file_name(w)) == entry) {
+            Some(at) => words.get(at + 1),
+            None if other.is_some() => return true,
+            None => words.first(),
         };
-        request.entrypoint.is_some()
-            || given(&request.command).is_some_and(|w| !w.starts_with('-') && w != program)
+        // A dash begins words for the image's program, a `$` what a shell puts there, which is not known.
+        begins.is_some_and(|w| !w.starts_with(['-', '$']) && *w != its.program)
     }
 
     /// What its first start waits for once its check has passed; `None`: for nothing.
@@ -159,6 +169,15 @@ impl super::first_run::Began {
         *crate::lock(&self.passed_at) = Some(Instant::now());
         self.passed.store(true, Ordering::Relaxed);
     }
+}
+
+/// A word of a shell's text without what stands around it there.
+fn bare(word: &str) -> &str {
+    word.trim_matches(['"', '\'', ';'])
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
 }
 
 /// The program of its image sets one of them up.
