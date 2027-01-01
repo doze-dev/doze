@@ -4,7 +4,9 @@
 #
 # doze (package doze-cli), in its own profile, release-doze. The byte limit is for x86_64 Linux, the largest. No server:
 # idle memory is not weighed (0).
-# 13,035,952 B was measured by CI, plus 1 %. The last rise was for a first hour with doze: a moved folder finds its data, ports
-# that another program has, what a killed daemon left, what an edit changed, an image's progress. No library is new, and
-# nothing in it is compiled twice.
-doze-cli 13170000 240 0
+# 14,068,512 B, plus 1 %: CI's last measurement, 13,035,952 B, and the 1,032,560 B that the same build on a Mac has grown
+# by since; CI's next measurement corrects it. The last rise was for data that is never lost by itself: the first start of a
+# database is waited for, judged by its port, and asked about when it was cut; projects come back after a restart; saved files
+# are told by the system; who answers at an app's port is known; a newer doze takes the shared containers over. No library
+# is new.
+doze-cli 14210000 240 0
