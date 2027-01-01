@@ -314,7 +314,8 @@ impl ContainerPlanner {
     pub(crate) fn is_cut_off(&self) -> bool {
         use super::truth::Seen::{Asleep, Gone, Halted, Stopped};
         let down = matches!(self.seen(), Asleep | Gone | Halted | Stopped);
-        down && self.is_open() && (self.is_unfinished() || self.noted_unfinished().is_some())
+        let unfinished = || self.is_unfinished() && !self.is_a_job();
+        down && self.is_open() && (unfinished() || self.noted_unfinished().is_some())
     }
 }
 

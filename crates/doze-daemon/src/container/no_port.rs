@@ -61,6 +61,11 @@ impl ContainerPlanner {
         begins.is_some_and(|w| !w.starts_with(['-', '$']) && *w != its.program)
     }
 
+    /// Its block names no port and has it run another program than its image does: that sets nothing up.
+    pub(super) fn is_a_job(&self) -> bool {
+        self.port().is_none() && !is_at_work(&self.first.marks(&self.all_its()))
+    }
+
     /// What its first start waits for once its check has passed; `None`: for nothing.
     pub(super) fn shows(&self) -> Option<Shows> {
         if !self.began.shut.load(Ordering::Relaxed) {

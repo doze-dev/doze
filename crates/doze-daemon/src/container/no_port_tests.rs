@@ -331,6 +331,20 @@ fn a_check_that_passes_late_finishes_nothing_alone() {
     }
 }
 
+/// It ended before it was ready: there was no set-up to cut, and the next start asks nothing.
+#[test]
+fn a_job_that_ended_is_not_said_to_be_cut_off() {
+    for (row, plus, cut) in [
+        ("a job", "command = [\"pg_dump\", \"--version\"]", false),
+        ("its image's program", "command = [\"postgres\"]", true),
+    ] {
+        let s = Scratch::new("np-ended");
+        let p = begins(&s, plus, (true, ONE), now_ms());
+        p.heard(Heard::from(Seen::Stopped));
+        assert_eq!(p.is_cut_off(), cut, "{row}");
+    }
+}
+
 /// Stopped within that time: the next start asks, the copy first, and says that it may be either.
 #[test]
 fn one_stopped_before_anything_showed_it_is_asked_about() {

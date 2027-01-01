@@ -1,6 +1,6 @@
 //! `share.stop`: a newer doze asks this daemon to end, so its own runs the shared containers. The daemon decides alone,
 //! under the lock that lets connections in ([`crate::door`]): a count read by somebody else could be old by the time they
-//! act on it. Of two dozes only the newer is heard, or two installed versions would replace each other for ever.
+//! act on it. A first start that is not finished is use, too: this daemon's stop would cut it. Of two dozes only the newer is heard, or two installed versions would replace each other for ever.
 
 use crate::Daemon;
 use crate::unary::failed;
@@ -41,7 +41,12 @@ pub(crate) fn stop(d: &Daemon, asks: Option<&Build>) -> Response {
         return failed(&why, fault::NOT_NEWER);
     }
     let clients = || -> u32 { d.engine().snapshot().iter().map(|i| i.conns).sum() };
-    if d.inner.door.shut_if_empty(|| clients() == 0) {
+    let all = d.inner.containers.now();
+    let first = || all.iter().find(|c| !c.first_start_word().is_empty());
+    if d.inner
+        .door
+        .shut_if_empty(|| clients() == 0 && first().is_none())
+    {
         crate::say::say(format_args!("doze {} takes over", asks.version));
         return Response {
             ok: true,
@@ -49,6 +54,9 @@ pub(crate) fn stop(d: &Daemon, asks: Option<&Build>) -> Response {
         };
     }
     let using = match clients() {
+        0 if let Some(c) = first() => {
+            format!("{} has not finished its first start", c.want().block)
+        }
         0 => "work is under way in them".to_owned(),
         1 => "1 connection is open".to_owned(),
         n => format!("{n} connections are open"),

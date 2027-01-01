@@ -126,6 +126,20 @@ async fn one_that_is_late_is_asked_for_again() {
     s.end().await;
 }
 
+/// Between two tries its engine names a command of a stack's own daemon, and knows nothing of the data.
+#[test]
+fn why_it_did_not_start_names_what_helps_in_any_folder() {
+    let held = "db failed; the next try is in 5s (`doze restart db` tries now): exited (1)";
+    let said = super::not_started("db", held, None);
+    assert!(
+        said.contains("`doze containers restart db` tries now"),
+        "{said}"
+    );
+    let cut = "the first start of db was not finished\nfix: `doze up --as-is <name>`";
+    let said = super::not_started("db", held, Some(cut.to_owned()));
+    assert_eq!(said, format!("the shared container db: {cut}"));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_program_that_does_not_say_who_it_is_and_another_daemon_are_refused() {
     let s = daemon(&folder("who")).await;

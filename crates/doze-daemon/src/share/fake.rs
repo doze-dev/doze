@@ -193,14 +193,19 @@ impl Maker for Fake {
     }
 }
 
-/// `i` as the containers engine under the doze home `home` has it.
-fn in_engine(home: &Path, i: &Instance) -> Arc<ContainerPlanner> {
+/// What the daemon of the shared containers under the doze home `home` starts with.
+pub(crate) fn host(home: &Path) -> doze_config::Config {
     let env = [("DOZE_HOME".to_owned(), home.to_string_lossy().into_owned())];
     let path = doze_projects::shared::config(home);
-    let cfg = crate::entry::with_options("0.0.0", &doze_config::NoModules, env.into(), |o| {
+    crate::entry::with_options("0.0.0", &doze_config::NoModules, env.into(), |o| {
         doze_config::parse("stack = \"shared\"\n", &path.to_string_lossy(), o, false)
     })
-    .unwrap();
+    .unwrap()
+}
+
+/// `i` as the containers engine under the doze home `home` has it.
+fn in_engine(home: &Path, i: &Instance) -> Arc<ContainerPlanner> {
+    let cfg = host(home);
     Arc::new(ContainerPlanner::new(&cfg, i, "doze".into()).unwrap())
 }
 

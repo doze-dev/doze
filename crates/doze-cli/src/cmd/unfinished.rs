@@ -240,7 +240,7 @@ fn has_ended(v: &InstanceView) -> bool {
 
 /// Of `views`, those that run no more and whose first start was not seen to finish.
 pub(crate) fn cut_off(cfg: &Config, views: &[InstanceView]) -> Vec<String> {
-    let mut all = doze_daemon::container::setting_up(cfg);
+    let mut all = doze_daemon::container::cut_off(cfg);
     all.retain(|name| views.iter().any(|v| v.name == *name && has_ended(v)));
     all
 }
