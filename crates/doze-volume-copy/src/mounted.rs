@@ -69,6 +69,9 @@ pub fn helper(container: &str) -> String {
     format!("doze-copies-{container}")
 }
 
+/// Says of a helper that it only looks: nobody asked for it, and it lets go by itself in a moment.
+pub const LOOKS: &str = "dev.doze.looks";
+
 fn removed(name: &str) -> Op {
     Op::ContainerRemove {
         container: name.to_owned(),
@@ -83,6 +86,27 @@ impl Mounted {
         engine: &Engine,
         container: &str,
         volumes: &[(&str, &str)],
+        stop: Stop<'_>,
+    ) -> io::Result<Mounted> {
+        Mounted::saying(engine, container, volumes, BTreeMap::new(), stop)
+    }
+
+    /// [`Mounted::of`] for a look that nobody asked for ([`LOOKS`]).
+    pub(crate) fn to_look(
+        engine: &Engine,
+        container: &str,
+        volumes: &[(&str, &str)],
+        stop: Stop<'_>,
+    ) -> io::Result<Mounted> {
+        let looks = BTreeMap::from([(LOOKS.to_owned(), "true".to_owned())]);
+        Mounted::saying(engine, container, volumes, looks, stop)
+    }
+
+    fn saying(
+        engine: &Engine,
+        container: &str,
+        volumes: &[(&str, &str)],
+        labels: BTreeMap<String, String>,
         stop: Stop<'_>,
     ) -> io::Result<Mounted> {
         let docker = Docker::at(engine.docker.clone());
@@ -107,6 +131,7 @@ impl Mounted {
             mounts: volumes.iter().map(mount).collect(),
             network_mode: NetworkMode::None,
             open_stdin: true,
+            labels,
             ..ContainerRequest::default()
         };
         let create = Op::ContainerCreate(Box::new(Create {
