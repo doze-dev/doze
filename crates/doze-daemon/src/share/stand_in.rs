@@ -59,6 +59,10 @@ pub(super) struct State {
     /// Alive when the project said that it is quiet.
     pub watched: Option<u32>,
     pub alive_at_quiet: bool,
+    /// The doze it says it is.
+    pub build: Option<doze_control::Build>,
+    /// Who asked it to end, by version. It hears only one that is digits alone, as the dozes before the betas do.
+    pub told_to_end: Vec<String>,
 }
 
 /// One that serves until it is dropped.
@@ -125,6 +129,7 @@ async fn serve(state: Arc<Mutex<State>>, mut from: ReadHalf, mut to: WriteHalf) 
     let hello = Frame {
         hello: Some(Hello {
             proto: 2,
+            doze: state.lock().unwrap().build.clone(),
             ..Hello::default()
         }),
         ..Frame::default()
@@ -147,7 +152,10 @@ async fn serve(state: Arc<Mutex<State>>, mut from: ReadHalf, mut to: WriteHalf) 
             if op == Op::Subscribe {
                 return stream(&state, &mut to, req.id).await;
             }
-            let response = answer(&state, op, req.share.unwrap_or_default()).await;
+            let response = match op {
+                Op::ShareStop => told_to_end(&state, req.build),
+                _ => answer(&state, op, req.share.unwrap_or_default()).await,
+            };
             let frame = Frame {
                 id: req.id,
                 response: Some(response),
@@ -249,6 +257,19 @@ fn reached(s: &State) -> Response {
             at_work: s.at_work.clone(),
             ..ShareView::default()
         }),
+        ..Response::default()
+    }
+}
+
+/// An old doze that nobody uses is asked to end.
+fn told_to_end(state: &Mutex<State>, asks: Option<doze_control::Build>) -> Response {
+    let version = asks.unwrap_or_default().version;
+    let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let ok = version.split('.').all(number);
+    state.lock().unwrap().told_to_end.push(version);
+    Response {
+        ok,
+        code: (if ok { "" } else { fault::NOT_NEWER }).into(),
         ..Response::default()
     }
 }

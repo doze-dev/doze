@@ -20,7 +20,7 @@ use crate::cmd::first_start_waits::{self, Cut, Waits};
 use crate::cmd::shares::{self, Agreed};
 use crate::cmd::taken_data::Decided;
 use crate::cmd::{
-    dry, let_go, logs, moved_folder, moving, no_volume, old_name, remember, reread, stub,
+    down, dry, let_go, logs, moved_folder, moving, no_volume, old_name, remember, reread, stub,
     taken_data, this_terminal, turned_off, twin, unfinished, verbs,
 };
 use crate::config::whole;
@@ -71,7 +71,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let asked = stack::unique(&[&a.services[..], &a.as_is[..]].concat());
     check(&cfg, &asked, a)?;
     stack.fits(&cfg)?;
-    let conn = stack.open(mode.timeout)?;
+    let conn = first_look(ctx, mode, &stack, a)?;
     let old_data = match moved_folder::ask(ctx, mode, &cfg, (a, conn.is_some()))? {
         ControlFlow::Break(declined) => return Ok(declined),
         ControlFlow::Continue(decided) => decided,
@@ -144,6 +144,20 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     Ok(done)
 }
 
+/// The stack's daemon, when it runs. One that is stopping is waited for first, but by a dry run: its last moment is no
+/// answer, and what is moved or asked about then is not in use any more.
+fn first_look(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    stack: &Stack,
+    a: &Up,
+) -> Result<Option<Connection>, Diagnostic> {
+    if !a.dry.dry_run {
+        down::until_stopped(ctx, mode, &stack.key)?;
+    }
+    down::open_unless_stopping(stack, mode.timeout)
+}
+
 /// Wakes `closure` in the daemon that runs now, with what a restart put to sleep (`again`), and without what is off when
 /// nothing was named. `made_again` were to lose what they wrote: what became of that is said.
 fn wakes(
@@ -180,6 +194,7 @@ fn in_turn(
     let mut waits = Waits::default();
     loop {
         let lock = stack::lock(ctx, run.0)?;
+        down::until_stopped(ctx, mode, &run.0.key)?;
         let is = now(ctx, mode, run, conn)?;
         let (Some(c), Some(why)) = (&is.0, is.2.differs()) else {
             return Ok((lock, is));
@@ -576,6 +591,7 @@ fn spawn(
         Diagnostic::new(ids::DAEMON_REFUSED, what)
             .fix("doze bug writes a report with the daemon's log")
     };
+    down::until_stopped(ctx, mode, &stack.key)?;
     if let Some(c) = stack.open(mode.timeout)? {
         return Ok((c, false));
     }
@@ -666,6 +682,7 @@ pub(crate) fn start_for_spawned(
     stack: &Stack,
     what: &str,
 ) -> Result<(Connection, bool), Diagnostic> {
+    down::until_stopped(ctx, mode, &stack.key)?;
     if let Some(c) = stack.open(mode.timeout)? {
         return Ok((c, false));
     }

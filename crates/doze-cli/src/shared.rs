@@ -10,6 +10,7 @@ use doze_containers_cli::{
     stack_of,
 };
 use doze_control::shared::{Owner, Stands};
+use doze_control::skew::{Skew, shared_skew};
 use doze_control::{
     Backoff, Client, Connection, Error, Follow, FollowEvent, Frame, InstanceView, ShareProject,
     Snapshot, Subscription, Topic, Verb, shared,
@@ -101,11 +102,17 @@ fn told(c: &Container, v: &InstanceView, answers: bool) -> Told {
 struct Heard {
     stands: Stands,
     said: Snapshot,
+    /// It answers, and is an older doze than this one: in words, with what ends it.
+    older: Option<Skew>,
 }
 
 impl Heard {
     fn new(stands: Stands, said: Snapshot) -> Heard {
-        Heard { stands, said }
+        Heard {
+            stands,
+            said,
+            older: None,
+        }
     }
 
     fn silent(stands: Stands) -> Heard {
@@ -134,9 +141,26 @@ fn asked(home: &Path) -> Result<Snapshot, Diagnostic> {
     }
 }
 
+fn older_of(home: &Path, conn: &Connection) -> Option<Skew> {
+    let pid = doze_projects::daemon_pid(&doze_projects::shared::key(home));
+    let pid = pid.filter(|p| p.alive).map(|p| p.pid);
+    shared_skew(conn.daemon(), &crate::ctx::build(), pid)
+}
+
+/// That it runs, and is an older doze than this one.
+pub(crate) fn older(home: &Path) -> Option<Skew> {
+    let conn = dial(home, READ).ok().flatten()?;
+    older_of(home, &conn)
+}
+
 /// How it stands, with what it or its record says.
 fn hear(home: &Path) -> Result<Heard, Error> {
-    let said = |conn: &Connection| conn.snapshot().map(|s| Heard::new(Stands::Answers, s));
+    let said = |conn: &Connection| {
+        conn.snapshot().map(|said| Heard {
+            older: older_of(home, conn),
+            ..Heard::new(Stands::Answers, said)
+        })
+    };
     if let Some(conn) = dial(home, READ)? {
         return said(&conn);
     }
@@ -180,7 +204,7 @@ fn recorded(on_disk: OnDisk) -> Snapshot {
 
 /// `views` of one stack, with the state of each shared container among them. `running` says whether doze runs the stack:
 /// one that it does not run reads as its doze.hcl has it where nothing is known of a container. That daemon's silence comes
-/// back, with the way out, for whoever has more room than a row.
+/// back, or that it is an older doze's, with the way out, for whoever has more room than a row.
 pub(crate) fn fold(home: &Path, views: &mut [InstanceView], running: bool) -> Option<String> {
     if views.iter().all(|v| v.shared.is_empty()) {
         return None;
@@ -189,7 +213,7 @@ pub(crate) fn fold(home: &Path, views: &mut [InstanceView], running: bool) -> Op
     fold_of(&heard, views, running);
     match heard.stands {
         Stands::Silent(why) => Some(why.replace('\n', ". ")),
-        _ => None,
+        _ => heard.older.map(|s| format!("{}. {}", s.text, s.detail)),
     }
 }
 

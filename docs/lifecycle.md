@@ -221,6 +221,10 @@ stopped as [below](#when-the-daemon-was-killed), still with two seconds each. It
 or `doze down` that has the project's lock, and then goes on without it. Before the kill the lock's second line is compared
 too: a daemon that says it is another project's is left alone.
 
+A stop goes on when the `doze down` that asked for it is gone (Ctrl-C, a closed terminal). `doze up`, and whatever else
+starts the project's daemon, then waits for it as a second `doze down` does, says for what, and starts the project
+(`down::until_stopped`). Ctrl-C ends that wait and not the stop.
+
 A `doze.hcl` that no longer loads does not keep the project from stopping. Neither does a folder that is gone or does not
 answer within five seconds: the project is found by its name in what doze wrote down (`cmd/folder_away.rs`), and its
 containers are then not looked at. No data is deleted.
@@ -273,6 +277,7 @@ A program must not stay behind with nobody to stop it, and must never be killed 
 - If the container engine does not say within 5 seconds what runs, everything is asked to stop at once, so the wait is
   one stop time and not one for each level. The process beside a container gives the engine 10 seconds to say hello and
   no limit after that, so a database's own stop time is never cut short by it.
+- `doze sleep` cannot reach what was left. It names it, puts nothing to sleep and ends with exit code 1 (`cmd/runs_on.rs`).
 - `doze status` shows what still runs as `left running` or `stopping`, and says `unknown` where it cannot tell. `doze
   down` fails, with the reason, when it could not ask the engine.
 - The app says of such a project that it is not all stopped, and how each service is. It looks again after 2 seconds, then
@@ -290,6 +295,9 @@ says it. That line leaves out what differs only because `--var` or this terminal
 the stack was started, for `doze up` would only take that value away. To tell the two apart the daemon also notes what the
 files alone make, without any such value. A saved `*.auto.doze.vars` or `.env` is an edit like one of `doze.hcl`. When `doze.hcl` does not load as it is now, the line says that. A restart of
 the daemon stops everything for a moment and wakes what was awake.
+
+After an update the record is an older doze's, and lacks the line of a setting that doze learned about since. That is no
+edit (`doze_config::changed_settings`).
 
 The `env_file` of a container belongs to this too, for a container gets its variables when it is made: `doze sync` names
 the file and the variables, and `doze up` applies it.

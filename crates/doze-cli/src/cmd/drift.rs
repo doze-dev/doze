@@ -77,7 +77,7 @@ impl Drift {
         let shared = cfg.instances.iter().filter(|i| i.shared().is_some());
         d.shared = shared.map(|i| i.name.clone()).collect();
         if let Some(then) = doze_daemon::ctl::settings(&run) {
-            d.settings = doze_config::differing(&then, &cfg.setting_prints());
+            d.settings = doze_config::changed_settings(&then, &cfg.setting_prints());
         }
         d.dotenv = dotenv_saved(stack, &run);
         if let Some(then) = started_pins::started(&run) {

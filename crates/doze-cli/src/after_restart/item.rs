@@ -79,17 +79,11 @@ fn takes_over(
     if own == other || !is_installed(own, person) {
         return false;
     }
-    let numbers = |v: &str| {
-        let release = v.split(['-', '+']).next().unwrap_or_default();
-        let parts: Result<Vec<u64>, _> = release.split('.').map(str::parse).collect();
-        parts.ok().filter(|p| p.len() == 3)
-    };
     let older = || {
         // By the file: the item may name a link to it.
         let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
         let known = real(Path::new(&at_login.program)) == real(other);
-        let (then, now) = (numbers(&at_login.version), numbers(version));
-        known && then.zip(now).is_some_and(|(then, now)| then < now)
+        known && doze_module_proto::version::older(&at_login.version, version)
     };
     !is_installed(other, person) || older()
 }
@@ -180,6 +174,11 @@ mod tests {
             (app, "0.5.0", brew, &ran(brew, "0.4.9"), true),
             (app, "0.5.0", brew, &ran(brew, "0.10.0"), false),
             (app, "0.5.0", brew, &ran(brew, "0.5.0"), false),
+            (app, "0.5.0-beta.2", brew, &ran(brew, "0.5.0-beta.1"), true),
+            (app, "0.5.0-beta.2", brew, &ran(brew, "0.4.9"), true),
+            (app, "0.5.0", brew, &ran(brew, "0.5.0-beta.2"), true),
+            (app, "0.5.0-beta.1", brew, &ran(brew, "0.5.0-beta.2"), false),
+            (app, "0.5.0-beta.2", brew, &ran(brew, "0.5.0"), false),
             (
                 app,
                 "0.5.0",
