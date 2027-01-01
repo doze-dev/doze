@@ -1,7 +1,7 @@
-//! The first moments of a container's program, in which a signal to end is lost. Most images begin with a shell script that
-//! makes things right and then becomes the program. The kernel throws away a signal that the first process of a container
-//! has no handler for, and the engine, which has sent it, waits out the stop time and then kills what runs by then: a
-//! database at work that nobody asked to end.
+//! The first moments of a container's program, in which a signal to end is lost. The image of a database begins with a script
+//! that makes things right and then starts the database. The script does not pass the signal on until the database itself
+//! runs, and the engine, which has sent it, waits out the stop time and then kills what runs by then: a database at work that
+//! nobody asked to end.
 //!
 //! So a stop or a sleep of a container that has only just started is asked for a little later: once its `ready` passes, or
 //! it has run for [`HEARS_AFTER`]. One that does not run any more is not waited for.

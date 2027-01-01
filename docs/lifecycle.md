@@ -240,8 +240,8 @@ program is to be stopped. The whole process group goes, so what the program star
 its group with `setsid` escapes this.
 
 A container that started less than two seconds ago is asked once its `ready` passes, or the two seconds are over
-(`container/first_moments.rs`). Most images begin with a shell script that then becomes the program, and until then the
-kernel throws the signal away: a database would run on without having heard it, and be killed at the end of its stop time.
+(`container/first_moments.rs`). The image of a database begins with a script, which does not pass the signal on until the
+database itself runs: that would run on without having heard it, and be killed at the end of its stop time.
 `doze down --now` does not wait for that. `doze containers stop` of a container that is in no project keeps Docker's rule:
 it asks once, at once.
 
