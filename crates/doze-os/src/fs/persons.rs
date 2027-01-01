@@ -69,6 +69,13 @@ fn refused(kind: io::ErrorKind) -> bool {
     )
 }
 
+/// Whether the old file is written over when no new one could be made beside it. On Windows that one is asked for with the
+/// right to change its list, which a folder on the network may refuse with any error. A full disk is none of that.
+fn without_a_new_one(e: &io::Error, windows: bool) -> bool {
+    use io::ErrorKind as K;
+    refused(e.kind()) || (windows && !matches!(e.kind(), K::StorageFull | K::QuotaExceeded))
+}
+
 fn saved_again() -> io::Error {
     let why = "it was saved again meanwhile, and stays as it is";
     io::Error::new(io::ErrorKind::ResourceBusy, why)
@@ -78,15 +85,20 @@ fn saved_again() -> io::Error {
 fn by_a_new_one(file: &Path, was: &[u8], bytes: &[u8]) -> io::Result<bool> {
     // One that a person may not write is not replaced either, though the folder would allow it.
     let old = OpenOptions::new().read(true).write(true).open(file)?;
-    if !has_one_name(&old)? {
+    // What the system cannot tell, here and of the owner, is taken as a no: then the old file stays the one it is.
+    if !has_one_name(&old).unwrap_or(false) {
         return Ok(false);
     }
     let mut beside = file.file_name().unwrap_or_default().to_owned();
     beside.push(format!("{BESIDE}{}", std::process::id()));
     let beside = file.with_file_name(beside);
     let written = || {
-        let mut new = beside_it(&beside, &old.metadata()?.permissions())?;
-        if !same_owner(&old, &new)? || !marks::carried_over(&old, &new) {
+        let mut new = match beside_it(&beside, &old.metadata()?.permissions()) {
+            Ok(new) => new,
+            Err(e) if without_a_new_one(&e, cfg!(windows)) => return Ok(false),
+            Err(e) => return Err(e),
+        };
+        if !same_owner(&old, &new).unwrap_or(false) || !marks::carried_over(&old, &new) {
             return Ok(false);
         }
         new.write_all(bytes)?;
@@ -199,7 +211,9 @@ fn same_owner(old: &File, new: &File) -> io::Result<bool> {
 }
 
 /// A new file that has `like` before anything is in it. On Windows it is born with the folder's access list, so nobody else
-/// can open it before it is closed: by then it has the old one's.
+/// can open it to read or write before it is closed: by then it has the old one's. That does not keep out who asks only for
+/// the right to change the list or the owner: whoever the folder's list gives that right could open it so in the moment
+/// before it has the old one's, and let themselves in later.
 fn beside_it(path: &Path, like: &std::fs::Permissions) -> io::Result<File> {
     let mut how = OpenOptions::new();
     how.write(true).create_new(true);
@@ -232,6 +246,22 @@ mod tests {
         let all = std::fs::read_dir(dir).unwrap();
         all.map(|e| e.unwrap().file_name().into_string().unwrap())
             .collect()
+    }
+
+    #[test]
+    fn a_folder_that_cannot_have_a_new_file_is_no_reason_and_a_full_disk_is() {
+        use io::ErrorKind as K;
+        let goes_on = |kind: K, windows| without_a_new_one(&io::Error::from(kind), windows);
+        for kind in [K::PermissionDenied, K::ReadOnlyFilesystem] {
+            assert!(goes_on(kind, false) && goes_on(kind, true), "{kind}");
+        }
+        // ERROR_NOT_SUPPORTED, ERROR_INVALID_PARAMETER, and ERROR_INVALID_FUNCTION, which has no kind of its own.
+        for kind in [K::Unsupported, K::InvalidInput, K::Other] {
+            assert!(goes_on(kind, true) && !goes_on(kind, false), "{kind}");
+        }
+        for kind in [K::StorageFull, K::QuotaExceeded] {
+            assert!(!goes_on(kind, true) && !goes_on(kind, false), "{kind}");
+        }
     }
 
     #[test]
