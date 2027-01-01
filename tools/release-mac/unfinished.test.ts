@@ -8,7 +8,11 @@ import { forget, keep, newWork, remembering, resume } from "./unfinished";
 
 const was = process.env.TMPDIR;
 beforeAll(() => void (process.env.TMPDIR = temp()));
-afterAll(() => void (process.env.TMPDIR = was));
+// Assigned, `undefined` would be a folder of that name for every test after these: Linux has no TMPDIR by itself.
+afterAll(() => {
+  if (was === undefined) delete process.env.TMPDIR;
+  else process.env.TMPDIR = was;
+});
 
 /** A build's folder with a clone in it, and one program signed. */
 function stopped(apple = new FakeApple()) {
