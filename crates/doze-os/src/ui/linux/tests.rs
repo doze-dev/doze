@@ -186,10 +186,14 @@ struct Seen {
 }
 
 fn tray(bus: &Bus) -> Seen {
+    tray_at(&bus.address)
+}
+
+fn tray_at(address: &str) -> Seen {
     let (tx, picks) = channel();
     let (etx, events) = channel();
     let tray = Tray::on(
-        Some(bus.address.clone()),
+        Some(address.to_owned()),
         GRACE,
         icons(),
         "doze",
@@ -425,19 +429,25 @@ fn no_bus_means_no_tray() {
     assert_eq!(events.recv_timeout(SOON), Ok(TrayEvent::Gone));
 }
 
+/// Where the bus listens.
+fn socket_of(bus: &Bus) -> std::os::unix::net::SocketAddr {
+    use std::os::linux::net::SocketAddrExt as _;
+    use std::os::unix::net::SocketAddr;
+
+    let at = bus.address.split([':', ',']).nth(1).unwrap();
+    match at.split_once('=').unwrap() {
+        ("path", p) => SocketAddr::from_pathname(p),
+        (_, name) => SocketAddr::from_abstract_name(name),
+    }
+    .unwrap()
+}
+
 /// Sends `to` a call with a flag that no version of D-Bus has, as any program on the bus can: zbus 5 then reads no more.
 fn send_what_nobody_knows(bus: &Bus, to: &str) {
     use std::io::Write as _;
-    use std::os::linux::net::SocketAddrExt as _;
     use std::os::unix::fs::MetadataExt as _;
-    use std::os::unix::net::{SocketAddr, UnixStream};
 
-    let at = bus.address.split([':', ',']).nth(1).unwrap();
-    let at = match at.split_once('=').unwrap() {
-        ("path", p) => SocketAddr::from_pathname(p),
-        (_, name) => SocketAddr::from_abstract_name(name),
-    };
-    let mut socket = UnixStream::connect_addr(&at.unwrap()).unwrap();
+    let mut socket = std::os::unix::net::UnixStream::connect_addr(&socket_of(bus)).unwrap();
     let me = std::fs::metadata("/proc/self").unwrap().uid().to_string();
     let me: String = me.bytes().map(|b| format!("{b:02x}")).collect();
     write!(socket, "\0AUTH EXTERNAL {me}\r\n").unwrap();
@@ -462,14 +472,85 @@ fn send_what_nobody_knows(bus: &Bus, to: &str) {
     std::thread::sleep(QUIET);
 }
 
+/// zbus before 5.19.2 stopped reading at such a message, and the tray was gone (RUSTSEC-2026-0724).
 #[test]
-fn a_tray_that_a_message_cut_off_comes_back_by_itself() {
+fn a_message_nobody_knows_does_not_cut_the_tray_off() {
     let (bus, watcher, seen, desktop) = shown();
     send_what_nobody_knows(&bus, &desktop.item);
+    assert!(!desktop.read().is_empty(), "the same item still answers");
+    seen.hears_nothing();
+    assert!(seen.tray.is_shown());
+    assert!(watcher.items.try_recv().is_err(), "it did not come again");
+}
+
+/// A way to a bus that can be cut, as a bus cuts off a program.
+struct Way {
+    _dir: tempfile::TempDir,
+    address: String,
+    open: Receiver<std::os::unix::net::UnixStream>,
+}
+
+impl Way {
+    fn to(bus: &Bus) -> Way {
+        use std::os::unix::net::UnixListener;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bus");
+        let listener = UnixListener::bind(&path).unwrap();
+        let at = socket_of(bus);
+        let (tx, open) = channel();
+        std::thread::spawn(move || {
+            for ours in listener.incoming() {
+                let ours = ours.unwrap();
+                // No bus any more: the program sees its connection end.
+                let Ok(theirs) = std::os::unix::net::UnixStream::connect_addr(&at) else {
+                    continue;
+                };
+                let _ = tx.send(ours.try_clone().unwrap());
+                pass(ours.try_clone().unwrap(), theirs.try_clone().unwrap());
+                pass(theirs, ours);
+            }
+        });
+        Way {
+            address: format!("unix:path={}", path.display()),
+            _dir: dir,
+            open,
+        }
+    }
+
+    /// Ends the connection that was made first of those still open.
+    fn cut(&self) {
+        let c = self.open.recv_timeout(SOON).unwrap();
+        c.shutdown(std::net::Shutdown::Both).unwrap();
+    }
+}
+
+/// Passes on what comes from `from`, and its end to both.
+fn pass(mut from: std::os::unix::net::UnixStream, mut to: std::os::unix::net::UnixStream) {
+    std::thread::spawn(move || {
+        let _ = std::io::copy(&mut from, &mut to);
+        for s in [from, to] {
+            let _ = s.shutdown(std::net::Shutdown::Both);
+        }
+    });
+}
+
+#[test]
+fn a_tray_whose_connection_is_cut_comes_back_by_itself() {
+    let bus = Bus::start();
+    let watcher = Watcher::on(&bus, GOOD);
+    let way = Way::to(&bus);
+    let seen = tray_at(&way.address);
+    seen.hears(TrayEvent::Shown);
+    let first = watcher.items.recv_timeout(SOON).unwrap();
+    way.cut();
     seen.hears(TrayEvent::Shown);
     let item = watcher.items.recv_timeout(SOON).unwrap();
-    assert_ne!(item, desktop.item, "on a connection of its own");
-    let desktop = Desktop { item, ..desktop };
+    assert_ne!(item, first, "on a connection of its own");
+    let desktop = Desktop {
+        conn: bus.connect(),
+        item,
+    };
     assert!(!desktop.read().is_empty());
     // Without a bus there is no tray, and no more tries.
     drop(bus);
