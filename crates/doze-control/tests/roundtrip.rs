@@ -197,9 +197,9 @@ fn the_names_match_go() {
     // server.go dispatches 23 op names (with the aliases down/sleep, boot/wake, keepawake/pin); types.go has five
     // topics; daemon.go ten verbs. Its `add` is gone here. The Rust daemon adds `plan`, `resetplan`, `lint`, `outputs`, `reach`, `reread`,
     // the console blocks' `value` and `children`, `share.join`, `share.ready`, `share.keep`, `share.quiet` and
-    // `share.stop`, `give_way`, and `data`, `hold`, `holding`, `release`, `restored` and `asitis` of a
+    // `share.stop`, `give_way`, and `data`, `hold`, `holding`, `release`, `restored`, `asitis` and `judge` of a
     // backup and a first start.
-    assert_eq!(Op::ALL.len(), 42);
+    assert_eq!(Op::ALL.len(), 43);
     assert_eq!(Topic::ALL.len(), 5);
     assert_eq!(Verb::ALL.len(), 10);
     for op in Op::ALL {

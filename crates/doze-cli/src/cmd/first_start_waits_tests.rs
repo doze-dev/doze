@@ -122,7 +122,38 @@ fn a_stop_cuts_those_that_run_and_are_not_finished() {
     let asked = daemon.requests();
     let asked = asked.iter().find(|r| r.op == "data").unwrap();
     assert_eq!(asked.names, ["db", "late", "starts", "done"]);
-    // One that sleeps, or is another daemon's, is not asked about at all.
+}
+
+/// The daemon would say of each that it sets itself up: one that sleeps, or is another daemon's, is not cut here.
+#[test]
+fn a_stop_of_one_cuts_only_what_runs_here() {
+    let snap = Snapshot {
+        instances: vec![
+            view("db", "idle"),
+            view("asleep", "reaped"),
+            InstanceView {
+                shared: "pg".into(),
+                ..view("shared", "idle")
+            },
+        ],
+        ..Snapshot::default()
+    };
+    let all = ["db", "asleep", "shared"].map(|name| data(name, true, ""));
+    let answer = Answer {
+        op: "data".into(),
+        response: Response {
+            ok: true,
+            data: all.to_vec(),
+            ..Response::default()
+        },
+        ..Answer::default()
+    };
+    let script = Script {
+        answers: vec![answer],
+        ..Script::default()
+    };
+    let daemon = FixtureDaemon::start(&temp_socket("first-start-one"), script).unwrap();
+    let conn = daemon.client().dial().unwrap();
     for (name, is_cut) in [("db", true), ("asleep", false), ("shared", false)] {
         assert_eq!(is_cut_by_a_stop(&conn, &snap, name), is_cut, "{name}");
     }
