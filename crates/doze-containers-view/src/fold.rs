@@ -1,8 +1,7 @@
 //! The engine as a client follows it: one model, folded once, for every surface that follows the engine (the app's
 //! hub, the terminal UI). A surface reads the engine whole once ([`Snapshot::read`], [`EngineModel::load`]), then
 //! folds each event of `events_and_stock` from the snapshot's `seq` on ([`EngineModel::apply`]); on a new
-//! connection it resumes from [`EngineModel::next`] and reads whole again only when the engine no longer holds that
-//! far back (`doze_containers_client::Client::follow`). Each surface keeps its own screen's state beside the
+//! connection it reads whole again, for another engine may answer there (`doze_containers_client::Client::follow`). Each surface keeps its own screen's state beside the
 //! model (a selection, a toast, a chart's history) and never writes into it, so a new event or rule is folded here
 //! once and every surface says the same engine.
 
@@ -42,23 +41,22 @@ impl Snapshot {
     /// # Errors
     /// The engine's fault for `engine.status` or a list, or `internal` when it answers something else.
     pub fn read(mut call: impl FnMut(Op) -> Result<Answer, Fault>) -> Result<Snapshot, Fault> {
+        // Never an empty list for an answer that is none: it would read as if there were nothing.
+        let other = |asked: &str| {
+            let why = format!("{asked} answered something else");
+            Err(Fault::new(ErrorCode::Internal, why))
+        };
         let Answer::Engine(engine) = call(Op::EngineStatus)? else {
-            return Err(Fault::new(
-                ErrorCode::Internal,
-                "engine.status answered something else",
-            ));
+            return other("engine.status");
         };
-        let containers = match call(Op::ContainerList)? {
-            Answer::Containers(list) => list,
-            _ => Vec::new(),
+        let Answer::Containers(containers) = call(Op::ContainerList)? else {
+            return other("container.list");
         };
-        let images = match call(Op::ImageList)? {
-            Answer::Images(list) => list,
-            _ => Vec::new(),
+        let Answer::Images(images) = call(Op::ImageList)? else {
+            return other("image.list");
         };
-        let volumes = match call(Op::VolumeList)? {
-            Answer::Volumes(list) => list,
-            _ => Vec::new(),
+        let Answer::Volumes(volumes) = call(Op::VolumeList)? else {
+            return other("volume.list");
         };
         let disk = match call(Op::DiskUsage) {
             Ok(Answer::Disk(d)) => Some(d),
@@ -113,7 +111,7 @@ pub struct EngineModel {
     pub pull: Option<Pulling>,
     /// When the engine was seen to begin waking (an event's time, or the read's), while it wakes.
     pub waking_since_ms: Option<u64>,
-    /// The number of the next event this model expects: where a new connection resumes. `None` before a snapshot
+    /// The number of the next event this model expects, one past the last it folded. `None` before a snapshot
     /// from an engine that numbers its events.
     pub next: Option<u64>,
 }
@@ -155,6 +153,7 @@ impl EngineModel {
         self.engine = None;
         self.set_engine(s.engine, at_ms);
         self.containers = Container::all(s.containers);
+        crate::restarting::tell(&mut self.containers, &self.notices);
         self.images = s.images;
         self.volumes = s.volumes;
         self.disk = s.disk;
@@ -218,6 +217,7 @@ impl EngineModel {
         let now = Container {
             view: view.clone(),
             told,
+            failures: had.map_or(0, |had| had.failures),
         };
         put(&mut self.containers, &now, |x| x.id == view.id)
     }
@@ -226,6 +226,7 @@ impl EngineModel {
     fn notice(&mut self, n: &NeedsYouView) -> bool {
         let before = self.notices.clone();
         needs::apply(&mut self.notices, n.clone());
+        crate::restarting::tell(&mut self.containers, &self.notices);
         let failed = needs::Kind::of(&n.kind) == needs::Kind::PullFailed && !n.cleared;
         let dropped = failed && self.pull.take().is_some();
         if let Some(e) = self.engine.as_mut() {

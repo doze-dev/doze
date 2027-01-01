@@ -1,9 +1,9 @@
 //! A port another process holds (the PortClash board, Go `serve/portclash.go`): what holds the port a crash could not
 //! have (its daemon's `held_by` says which) now, from `lsof` (or `ss` where there is none, on Linux). A lookup is a
 //! fork and tens of milliseconds, so each port's answer is kept for a few seconds, and a page asks off the UI thread.
+#![allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 
 use std::collections::HashMap;
-use std::process::Command;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -50,7 +50,7 @@ pub fn forget(port: u16) {
 }
 
 fn lsof(port: u16) -> Option<Holder> {
-    let out = Command::new("lsof")
+    let out = doze_os::start::program("lsof")
         .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-Fpcn"])
         .output()
         .ok()?;
@@ -94,7 +94,7 @@ fn in_the_way(at: &str) -> u8 {
 }
 
 fn ss(port: u16) -> Option<Holder> {
-    let out = Command::new("ss")
+    let out = doze_os::start::program("ss")
         .args(["-ltnpH", &format!("sport = :{port}")])
         .output()
         .ok()?;
@@ -129,7 +129,7 @@ fn held(port: u16, pid: i64, command: String) -> Holder {
 /// Marks a holder that is one of doze's own: a service of a stack the hub knows (its pid, or its parent's, is that
 /// service's), so the page says which and does not offer to stop it. `stacks` are (stack, service, pid).
 pub fn owned_by<'a>(h: &mut Holder, stacks: impl IntoIterator<Item = (&'a str, &'a str, i64)>) {
-    let parent = Command::new("ps")
+    let parent = doze_os::start::program("ps")
         .args(["-o", "ppid=", "-p", &h.pid.to_string()])
         .output()
         .ok()

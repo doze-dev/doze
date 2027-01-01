@@ -19,7 +19,7 @@ use tokio::task::JoinHandle;
 pub const SHUTDOWN_LIMIT: Duration = Duration::from_secs(120);
 /// The grace of a stop made in a hurry ([`Engine::hurry`]): no stop steps, no patience,
 /// and this long after the signal before the kill.
-pub(crate) const HURRY_GRACE: Duration = Duration::from_secs(2);
+pub const HURRY_GRACE: Duration = Duration::from_secs(2);
 /// After the deadline, how long the rest gets: the most one may declare, and room for its `stop` steps.
 pub const REST_WAIT: Duration = MAX_STOP_GRACE.saturating_add(Duration::from_secs(20));
 /// How long the last kills get to be reaped and said.
@@ -34,6 +34,9 @@ impl Engine {
         self.ours(name)?;
         let fx = self.update(|c| {
             unwatch(c, name);
+            if let (Cause::Command, Some(l)) = (&cause, c.live.get_mut(name)) {
+                l.saves.forgive();
+            }
             c.m.stop(name, cause)
         })?;
         for w in self.run(fx) {
@@ -222,7 +225,9 @@ pub(crate) fn spawn_stop(e: &Engine, name: String, generation: u64) -> JoinHandl
     let e = e.clone();
     doze_os::task::spawn(async move {
         let (handle, step) = e.update(|c| {
-            unwatch(c, &name);
+            if let Some(l) = c.live.get_mut(&name) {
+                l.saves.stops();
+            }
             let step = c.live.get(&name).map(|l| l.cut.clone());
             (c.handles.get(&generation).cloned(), step)
         });
@@ -281,7 +286,7 @@ async fn stop_steps(e: &Engine, name: &str) -> Duration {
     let Some((stop, at, Some(log))) = found else {
         return Duration::ZERO;
     };
-    let ran = steps::run(Moment::Stop, &stop, &at, &log, |r| {
+    let ran = steps::run((e, name), (Moment::Stop, &stop), &at, &log, |r| {
         crate::boot::step_event(e, name, r)
     })
     .await;
@@ -321,9 +326,14 @@ pub(crate) async fn watch(e: Engine, name: String, generation: u64, handle: Hand
     let fx = e.update(|c| {
         let fx =
             c.m.exited(&name, generation, success, &text, Now::current());
+        if let Some(l) = c.live.get_mut(&name) {
+            l.saves.ended();
+        }
         // One that failed is watched on: the next save may be what mends it.
-        if c.m.table().state(&name) == Some(State::Reaped) {
-            unwatch(c, &name);
+        if c.m.table().state(&name) == Some(State::Reaped)
+            && let Some(l) = c.live.get_mut(&name)
+        {
+            l.saves.stops();
         }
         if !c.m.stopping(&name, generation) {
             c.handles.remove(&generation);

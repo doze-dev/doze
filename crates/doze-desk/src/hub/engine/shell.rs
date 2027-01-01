@@ -12,16 +12,16 @@ use crate::hub::Hub;
 mod socket;
 
 impl Hub {
-    /// Opens a shell in the container `name` with a terminal of `size` (columns, rows). A sleeping container is
+    /// Opens a shell in the container `who` (its id or its name) with a terminal of `size` (columns, rows). A sleeping container is
     /// woken by it: call it only when a person asked. The link's `from` says `Began`, then what the shell writes,
     /// then `Ended` or `Failed`; dropping its `to` ends the session.
     #[must_use]
-    pub fn container_shell(&self, name: &str, size: (u16, u16)) -> ShellLink {
+    pub fn container_shell(&self, who: &str, size: (u16, u16)) -> ShellLink {
         let (to, keys) = async_channel::unbounded();
         let (out, from) = async_channel::unbounded();
         let mut pump = None;
         match &self.shared.o.engine {
-            EngineSource::Fixed(_) => pump = Some(fixture::run(name, keys, out)),
+            EngineSource::Fixed(_) => pump = Some(fixture::run(&self.called(who), keys, out)),
             EngineSource::Off => {
                 let _ = out.try_send(ShellOut::Failed(
                     "no containers engine is connected".to_owned(),
@@ -29,7 +29,7 @@ impl Hub {
             }
             #[cfg(unix)]
             EngineSource::Socket(s) => {
-                socket::start(&self.shared, s.clone(), (name.to_owned(), size), keys, out);
+                socket::start(&self.shared, s.clone(), (who.to_owned(), size), keys, out);
             }
             #[cfg(not(unix))]
             EngineSource::Socket(_) => {

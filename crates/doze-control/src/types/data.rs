@@ -51,6 +51,12 @@ pub struct DataView {
     /// ways on. It cannot be copied, and only be replaced by who gives the old up.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub half_restored: String,
+    /// Its first start runs still: a copy would cut it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sets_up: bool,
+    /// Its first start was not finished: how that ended. It is copied only by who names it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub unfinished: String,
     /// Why it can be copied and not replaced.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub not_replaced: String,

@@ -74,6 +74,12 @@ pub(crate) fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String 
     if let Some(image) = crate::pulling::pulling(v, now) {
         return image;
     }
+    if let Some(text) = crate::first_start::said(v) {
+        return text;
+    }
+    if let Some(text) = crate::first_start::cut_off(v) {
+        return text.to_owned();
+    }
     match look(v) {
         Look::Paused => "enabled = false in doze.hcl".to_owned(),
         Look::Restarting => "doze is bringing it back".to_owned(),

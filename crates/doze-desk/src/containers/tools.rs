@@ -1,11 +1,12 @@
 //! The Engine page's Docker card, "Run the checks" and "Engine log": the commands' own library
 //! (`doze-containers-cli`), called as `doze containers …` is, so the app says what the CLI says. Each reads the
 //! machine or waits on the engine: call them off the UI thread.
+#![allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 
 use std::ffi::OsString;
 use std::io;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use doze_containers_cli::{Host, Invocation, Io, Terminals};
 use doze_containers_view::default::Decision;
@@ -25,7 +26,7 @@ impl Host for Here {
     }
 
     fn output(&self, program: &Path, args: &[String]) -> io::Result<(i32, Vec<u8>)> {
-        let out = Command::new(program)
+        let out = doze_os::start::program(program)
             .args(args)
             .stdin(Stdio::null())
             .stderr(Stdio::null())

@@ -7,10 +7,16 @@
 //! a black-holed IPv6 spend the registry's whole budget. What is here is doze-fetch's own: its agent (the trust store,
 //! the user agent), its budgets and its words for each way a request fails.
 
-use super::{Budget, CONNECT, Failure, TOO_BIG, UNTRUSTED, dns_failure, no_connection, timed_out};
+use super::{
+    Budget, CONNECT, Comes, Failure, TOO_BIG, UNTRUSTED, dns_failure, gone_silent, no_connection,
+    timed_out,
+};
 use doze_dial::ureq;
 use doze_dial::{Eyeballs, Raced};
+use std::io::Read as _;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 use ureq::tls::{Certificate, RootCerts, TlsConfig};
 use ureq::unversioned::resolver::{DefaultResolver, Resolver};
 
@@ -38,6 +44,88 @@ fn request(agent: &ureq::Agent, url: &str, budget: Budget, limit: u64) -> Result
         .limit(limit)
         .read_to_vec()
         .map_err(|e| Failure::Unreachable(words(&e, budget)))
+}
+
+/// An archive: it may take as long as something of it comes. A thread of its own reads it, for a read cannot be given a
+/// limit; one that is given up is left to end with this program, which goes on only to say so.
+pub(super) fn archive<S: Fn(&str)>(
+    url: &str,
+    silent: Duration,
+    limit: u64,
+    comes: &mut Comes<S>,
+) -> Result<Vec<u8>, Failure> {
+    let budget = Budget {
+        whole: silent,
+        connect: silent.min(CONNECT),
+    };
+    let resp = agent()
+        .get(url)
+        .config()
+        .timeout_resolve(Some(silent))
+        .timeout_connect(Some(budget.connect))
+        .timeout_recv_response(Some(silent))
+        .build()
+        .call()
+        .map_err(|e| Failure::Unreachable(raced(&e, url).unwrap_or_else(|| words(&e, budget))))?;
+    let status = resp.status().as_u16();
+    if status != 200 {
+        return Err(Failure::Status(status));
+    }
+    let all = resp.body().content_length();
+    if all.is_some_and(|all| all > limit) {
+        return Err(Failure::Unreachable(TOO_BIG.into()));
+    }
+    let (tx, rx) = std::sync::mpsc::sync_channel::<std::io::Result<Vec<u8>>>(16);
+    let mut body = resp.into_body().into_reader();
+    let reads = std::thread::Builder::new().name("doze-download".into());
+    let reads = reads.spawn(move || {
+        loop {
+            let mut some = vec![0; 64 << 10];
+            let read = body.read(&mut some);
+            let last = !matches!(read, Ok(1..));
+            let sent = tx.send(read.map(|n| {
+                some.truncate(n);
+                some
+            }));
+            if last || sent.is_err() {
+                return;
+            }
+        }
+    });
+    reads.map_err(|e| Failure::Unreachable(format!("no thread to read it with ({e})")))?;
+    gathered(&rx, (silent, limit), all, comes)
+}
+
+/// What the reader sends, put together. An empty piece is the end.
+fn gathered<S: Fn(&str)>(
+    rx: &Receiver<std::io::Result<Vec<u8>>>,
+    (silent, limit): (Duration, u64),
+    all: Option<u64>,
+    comes: &mut Comes<S>,
+) -> Result<Vec<u8>, Failure> {
+    let mut got = Vec::new();
+    let mut last = Instant::now();
+    let look = (silent / 5).min(Duration::from_secs(1));
+    let failed = |why: String| Err(Failure::Unreachable(why));
+    loop {
+        match rx.recv_timeout(look) {
+            Ok(Ok(some)) if some.is_empty() => return Ok(got),
+            Ok(Ok(some)) => {
+                last = Instant::now();
+                got.extend_from_slice(&some);
+                if got.len() as u64 > limit {
+                    return failed(TOO_BIG.into());
+                }
+            }
+            Ok(Err(e)) => return failed(format!("the connection failed ({e})")),
+            Err(RecvTimeoutError::Timeout) if last.elapsed() >= silent => {
+                return failed(gone_silent(silent));
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return failed("the connection failed".into()),
+        }
+        comes.at(got.len(), all, last.elapsed());
+    }
 }
 
 fn words(e: &ureq::Error, budget: Budget) -> String {

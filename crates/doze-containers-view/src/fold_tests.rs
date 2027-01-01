@@ -474,3 +474,16 @@ fn what_was_told_of_a_container_outlives_its_next_view() {
     let ended = say(&mut m, &stopped);
     assert_eq!(crate::container::state(&ended), "exited");
 }
+
+/// How often a container failed is in a notice alone, which a first reading brings with it.
+#[test]
+fn a_first_reading_tells_which_container_keeps_failing() {
+    let mut s = snapshot();
+    let details = json!({"times": "3"});
+    let mut n = notice("container-keeps-exiting", &s.containers[0].id, false);
+    n["details"] = details;
+    s.engine.needs_you = vec![serde_json::from_value(n).unwrap()];
+    let mut m = EngineModel::default();
+    m.load(s, T0);
+    assert_eq!(m.containers[0].failures, 3);
+}

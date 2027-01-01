@@ -155,6 +155,8 @@ export const SDK = new Set([
   "doze-order",
   // The local socket as blocking I/O: doze-os and the containers' client, which the engine links without tokio.
   "doze-local",
+  // Starting a program with none of this process's open files: doze-os, and what does without tokio.
+  "doze-start",
   // The server side of the OCI Distribution API over doze-oci's store: the container engine's registry here, and
   // doze-cloud's ECR (and any later module that serves images) without linking the engine.
   "doze-oci-registry",

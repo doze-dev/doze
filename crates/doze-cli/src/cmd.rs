@@ -11,17 +11,20 @@ pub(crate) mod connect;
 pub(crate) mod console;
 pub(crate) mod containers;
 pub(crate) mod crashed;
+mod crossed;
 pub(crate) mod decl;
 pub(crate) mod declared;
 pub(crate) mod docs;
 mod docs_view;
 pub(crate) mod doctor;
 pub(crate) mod down;
-mod drift;
+pub(crate) mod drift;
 mod dry;
 pub(crate) mod env;
 pub(crate) mod fetch;
 pub(crate) mod first_start;
+pub(crate) mod first_start_waits;
+pub(crate) mod folder_away;
 pub(crate) mod format;
 mod graph;
 mod handover;
@@ -50,6 +53,8 @@ mod reread;
 mod reset;
 pub(crate) mod restore;
 mod run;
+mod runs_on;
+pub(crate) mod settings;
 pub(crate) mod setup;
 mod shares;
 mod stack_line;
@@ -59,12 +64,17 @@ pub(crate) mod stub;
 mod sync;
 pub(crate) mod taken_data;
 pub(crate) mod task;
+mod this_terminal;
+mod told;
 mod trust;
 mod trust_hint;
 mod trust_settle;
+mod turned_off;
 mod twin;
+mod unapplied;
+pub(crate) mod unfinished;
 pub(crate) mod uninstall;
-mod up;
+pub(crate) mod up;
 pub(crate) mod update;
 pub(crate) mod upgrade;
 mod verbs;
@@ -94,6 +104,7 @@ pub(crate) fn dispatch(
         Cmd::Containers(c) => Ok(containers::run(ctx, mode, &c)),
         Cmd::Engine(w) => containers::engine_word(&w),
         Cmd::Version => version::run(),
+        Cmd::Settings(s) => settings::run(ctx, &s, notices),
         Cmd::Completion(c) => Ok(Done::ok(View::Raw(crate::complete::registration(c.shell)))),
         Cmd::Doctor(d) if d.dry_run && !d.fix && !d.print_fix => Err(crate::diag::Diagnostic::new(
             crate::diag::ids::USAGE,
@@ -108,18 +119,18 @@ pub(crate) fn dispatch(
         Cmd::Uninstall(u) => uninstall::run(ctx, mode, &u),
         Cmd::Refresh(r) => update::refresh(ctx, &r),
         Cmd::Status(s) => status::run(ctx, mode, &s, notices),
-        Cmd::Wake(n) => verbs::wake(ctx, mode, &n),
-        Cmd::Sleep(n) => verbs::sleep(ctx, mode, &n),
-        Cmd::Restart(n) => verbs::restart(ctx, mode, &n),
+        Cmd::Wake(n) => crossed::by_a_stop(ctx, mode, |ctx| verbs::wake(ctx, mode, &n)),
+        Cmd::Sleep(n) => crossed::by_a_stop(ctx, mode, |ctx| verbs::sleep(ctx, mode, &n)),
+        Cmd::Restart(n) => crossed::by_a_stop(ctx, mode, |ctx| verbs::restart(ctx, mode, &n)),
         Cmd::Reset(n) => reset::reset(ctx, mode, &n),
         Cmd::Backup(b) => backup::run(ctx, mode, &b),
         Cmd::Restore(r) => restore::run(ctx, mode, &r, notices),
-        Cmd::Off(n) => verbs::on_off(ctx, mode, &n, true),
-        Cmd::On(n) => verbs::on_off(ctx, mode, &n, false),
-        Cmd::Pin(p) => pin::run(ctx, mode, &p),
-        Cmd::Task(t) => task::run(ctx, mode, &t),
+        Cmd::Off(n) => crossed::by_a_stop(ctx, mode, |ctx| verbs::on_off(ctx, mode, &n, true)),
+        Cmd::On(n) => crossed::by_a_stop(ctx, mode, |ctx| verbs::on_off(ctx, mode, &n, false)),
+        Cmd::Pin(p) => crossed::by_a_stop(ctx, mode, |ctx| pin::run(ctx, mode, &p)),
+        Cmd::Task(t) => crossed::by_a_stop(ctx, mode, |ctx| task::run(ctx, mode, &t)),
         Cmd::Logs(l) => logs::run(ctx, mode, &l),
-        Cmd::Why(w) => why::run(ctx, mode, &w),
+        Cmd::Why(w) => why::run(ctx, mode, &w, notices),
         Cmd::Lint(l) => lint::run(ctx, mode, &l),
         Cmd::Fmt(f) => format::run(ctx, mode, &f),
         Cmd::Add(a) => add::run(&a),

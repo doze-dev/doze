@@ -95,11 +95,20 @@ pub(crate) fn overview(
 /// a page with nothing to show from the last run points at the logs instead.
 fn crash_words(c: &doze_desk::page::parts::Crash) -> (String, &'static str) {
     let not_ready = c.error.contains("not become ready");
-    // The head keeps Stop trying and Try now in every crash state (Go's), so the line names them in every one.
-    let sub = if c.last_run.is_empty() {
-        "Its logs usually say why. Fix it and press Try now, or stop trying while you look."
-    } else {
-        "What it said is below. Fix it and press Try now, or stop trying while you look."
+    // The head has both buttons in every crash state, so the line names them in every one, by their words.
+    let sub = match (c.last_run.is_empty(), c.gave_up) {
+        (true, false) => {
+            "Its logs usually say why. Fix it and press Try now, or stop trying while you look."
+        }
+        (false, false) => {
+            "What it said is below. Fix it and press Try now, or stop trying while you look."
+        }
+        (true, true) => {
+            "Its logs usually say why. Fix it and press Try now, or turn it off while you look."
+        }
+        (false, true) => {
+            "What it said is below. Fix it and press Try now, or turn it off while you look."
+        }
     };
     let said = if not_ready {
         "It started but never answered, so doze stopped it. It waits for you.".to_owned()
@@ -299,10 +308,10 @@ fn state(t: &Tokens, p: &InstancePage, cx: &mut Context<InstanceView>) -> AnyEle
     c.into_any_element()
 }
 
-/// What its processes say is wrong, worst first: each a banner in its tone (a warning is not a problem), with the fixes
+/// What its processes or doze say of it, worst first: each a banner in its tone (a warning is not a problem), with the fixes
 /// the module offers beside it. First in the column, as a crash is: it is still awake, and this is why it may not be well.
 fn unwell(t: &Tokens, p: &InstancePage, cx: &mut Context<InstanceView>) -> AnyElement {
-    let mut c = card(t).child(heading(t, "What it says is wrong", None));
+    let mut c = card(t).child(heading(t, "Worth a look", None));
     for (i, u) in p.unwell.iter().enumerate() {
         let tone = if u.bad { ui::Tone::Bad } else { ui::Tone::Warn };
         let fixes = u.fixes.iter().enumerate().map(|(j, f)| {

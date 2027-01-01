@@ -55,6 +55,34 @@ fn the_engines_old_verbs_name_their_new_place() {
     );
 }
 
+/// The engine has no `restart` of its own, so none is named.
+#[test]
+fn restart_with_no_name_asks_for_one() {
+    for (inv, list, one) in [
+        (
+            Invocation::DZC,
+            "dzc ps -a   (lists them)",
+            "dzc restart <container>",
+        ),
+        (
+            Invocation::DOZE,
+            "doze containers ps -a   (lists them)",
+            "doze containers restart <container>",
+        ),
+    ] {
+        let p = engine_verb("restart", "", &inv);
+        assert_eq!(
+            p.message,
+            "`restart` stops containers and starts them again: name one"
+        );
+        assert_eq!((p.code.exit, p.fix.as_deref()), (2, Some(list)));
+        assert_eq!(
+            engine_flag("restart", "--force", &inv).fix.as_deref(),
+            Some(one)
+        );
+    }
+}
+
 #[test]
 fn the_docker_line_names_the_shell_init_of_the_door_used() {
     assert_eq!(

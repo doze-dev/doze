@@ -5,6 +5,7 @@
 //! stream it into its sheet. A script run as root through the system's prompt prints nothing until it ends (the
 //! prompt's `do shell script` keeps the output); so the script's output goes to a file of the person's own, which is
 //! read as it grows.
+#![allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 
 use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};
@@ -111,7 +112,7 @@ impl SystemHands {
 
     /// The stand-in runner, run as the person, its output said as it comes.
     fn admin_by_runner(&self, runner: &Path, what: &str, script: &str) -> Result<(), Fail> {
-        let mut c = Command::new(runner);
+        let mut c = doze_os::start::program(runner);
         c.arg(doze_os::privilege::prompt(what)).arg(script);
         let (ok, text) = self
             .stream(c)
@@ -252,7 +253,7 @@ impl Hands for SystemHands {
     fn doze(&mut self, dir: Option<&Path>, args: &[String]) -> Result<(), Fail> {
         let at = dir.unwrap_or(&self.home);
         self.say(Said::Run(self.cli.line(args)));
-        let mut c = Command::new(&self.cli.program);
+        let mut c = doze_os::start::program(&self.cli.program);
         doze_os::shell_env::give(&mut c)
             .args(args)
             .current_dir(at)
@@ -281,7 +282,7 @@ impl Hands for SystemHands {
         self.say(Said::Note(
             "macOS asks for your password in its own dialog…".into(),
         ));
-        let mut c = Command::new("sh");
+        let mut c = doze_os::start::program("sh");
         c.arg("-c").arg(script);
         let (ok, text) = self
             .stream(c)

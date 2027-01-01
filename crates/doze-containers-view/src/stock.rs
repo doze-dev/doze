@@ -1,8 +1,12 @@
 //! What the engine keeps: an image's row and a volume's, for the surfaces that list them (the terminal UI, the
 //! app's Containers tab).
 
+use crate::Container;
 use crate::format::{bytes, span};
+use crate::invocation::Invocation;
+use crate::problem::{Problem, codes};
 use doze_containers_proto::control::{ImageView, VolumeView};
+use doze_order::Order;
 
 /// When an image came, said with how when it was not by a pull (`ImageView::origin`): `2 days ago` for a pulled
 /// one, `loaded 2 days ago`, `built 41m ago`, `committed …`, `pushed …`. `when` is the time already written in the
@@ -63,12 +67,64 @@ pub fn short(reference: &str) -> &str {
         .map_or(reference, |r| r.strip_prefix("library/").unwrap_or(r))
 }
 
+/// Whether `i` is the image a person means by `asked`: one of its names, or the start of its digest.
+fn is(i: &ImageView, asked: &str) -> bool {
+    let bare = short(asked);
+    let digest = i.digest.to_string();
+    let hex = asked.strip_prefix("sha256:").unwrap_or(asked);
+    i.references
+        .iter()
+        .any(|r| short(r) == bare || short(r).strip_suffix(":latest") == Some(bare))
+        || (hex.len() >= 4 && digest.trim_start_matches("sha256:").starts_with(hex))
+}
+
+/// The containers that use the image `asked`, by name.
+#[must_use]
+pub fn users_of(asked: &str, images: &[ImageView], containers: &[Container]) -> Vec<String> {
+    let used_by = images.iter().find(|i| is(i, asked));
+    let ids = used_by.and_then(|i| i.used_by.as_ref());
+    let mut names: Vec<String> = containers
+        .iter()
+        .filter(|c| ids.is_some_and(|ids| ids.contains(&c.id)))
+        .map(|c| c.name.clone())
+        .collect();
+    names.order();
+    names
+}
+
+/// `rmi` of an image that the containers `users` were made from. `None` when none is known to be.
+#[must_use]
+pub fn image_in_use(asked: &str, users: &[String], inv: &Invocation) -> Option<Problem> {
+    if users.is_empty() {
+        return None;
+    }
+    let said = format!(
+        "{asked} stays: {} made from it",
+        match users {
+            [one] => format!("{one} is"),
+            all => format!("{} are", all.join(", ")),
+        }
+    );
+    Some(
+        Problem::new(codes::ENGINE_REFUSED, said)
+            .note("an image goes once no container uses it")
+            .note(crate::verbs::FILES_GO)
+            .fix(inv.cmd(&format!("rm {}", users.join(" ")))),
+    )
+}
+
+/// No image by that name.
+#[must_use]
+pub fn no_such_image(asked: &str, inv: &Invocation) -> Problem {
+    Problem::new(codes::ENGINE_NO_SUCH, format!("there is no image {asked}")).fix(inv.cmd("images"))
+}
+
 /// One volume.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VolumeRow {
     /// Its name; an unnamed one's is cut short.
     pub name: String,
-    /// What it holds (`2.6 GB`).
+    /// What it holds (`2.6 GB`), `-` while that is not known.
     pub size: String,
     /// `used by pg`, `used by 3 containers`, or `not used by any container`.
     pub used: String,
@@ -86,7 +142,7 @@ impl VolumeRow {
             } else {
                 v.name.clone()
             },
-            size: bytes(v.bytes),
+            size: crate::volumes::size(v),
             used: match v.used_by.as_slice() {
                 [] => "not used by any container".to_owned(),
                 [one] => format!("used by {one}"),

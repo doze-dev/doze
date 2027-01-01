@@ -100,6 +100,7 @@ fn the_dry_run_names_what_would_go_and_keeps_volumes() {
         volumes: false,
         unused_volumes: Some(1),
         now_ms: NOW,
+        origins: &Origins::new(),
     };
     assert_eq!(
         plain(&plan.preview()),
@@ -116,6 +117,7 @@ fn the_dry_run_names_what_would_go_and_keeps_volumes() {
         volumes: true,
         unused_volumes: None,
         now_ms: NOW,
+        origins: &Origins::new(),
     };
     let said = plain(&with.preview());
     assert_eq!(said[3], "would remove 1 volume, 614 MB");
@@ -127,6 +129,7 @@ fn the_dry_run_names_what_would_go_and_keeps_volumes() {
         volumes: false,
         unused_volumes: None,
         now_ms: NOW,
+        origins: &Origins::new(),
     };
     assert!(none.nothing());
     assert_eq!(
@@ -160,6 +163,7 @@ fn volumes_go_only_on_the_typed_word() {
         volumes: true,
         unused_volumes: None,
         now_ms: NOW,
+        origins: &Origins::new(),
     };
     assert!(plan.takes_volumes());
     assert_eq!(
@@ -195,7 +199,10 @@ fn volumes_go_only_on_the_typed_word() {
     );
     assert_eq!(
         p.notes,
-        ["1 volume (old_pgdata): a volume is data, and this cannot be undone"]
+        [
+            "old_pgdata   614 MB   last used 23 days ago",
+            "a volume is data, and this cannot be undone"
+        ]
     );
 }
 
@@ -208,6 +215,7 @@ fn images_alone_go_on_a_yes() {
         volumes: false,
         unused_volumes: None,
         now_ms: NOW,
+        origins: &Origins::new(),
     };
     assert_eq!(plan.warning().len(), 3, "the images are named");
     assert_eq!(YES_QUESTION, "Remove them?");
@@ -223,5 +231,32 @@ fn images_alone_go_on_a_yes() {
     assert_eq!(
         removed(&DiskReclaimView::default()).plain(),
         "✓  nothing to give back"
+    );
+}
+
+/// A volume that nobody named is told by whose it was; one that is not known is said not to be.
+#[test]
+fn an_unnamed_volume_says_whose_it_was() {
+    let gone = |name: String| VolumeGone {
+        name,
+        bytes: 39 * MB,
+        last_used_ms: None,
+    };
+    let known = "6bb942bdb3cc".to_owned() + &"0".repeat(52);
+    let r = DiskReclaimView {
+        volumes: vec![gone(known.clone()), gone("f".repeat(64))],
+        ..DiskReclaimView::default()
+    };
+    let origin = crate::left_volumes::Origin {
+        container: "db".into(),
+        image: "docker.io/library/postgres:18".into(),
+    };
+    let origins = Origins::from([(known, origin)]);
+    assert_eq!(
+        plain(&volume_rows(&r, NOW, &origins)),
+        [
+            "  6bb942bdb3cc   39 MB   unnamed, of db (postgres:18)",
+            "  ffffffffffff   39 MB   unnamed: its container is gone, and which it was is not known",
+        ]
     );
 }

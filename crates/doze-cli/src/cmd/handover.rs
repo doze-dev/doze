@@ -8,8 +8,9 @@
 //! which it does not do yet. The new daemon has this command's environment, so `--var`s the stack
 //! was started with are not carried over; the result says to `doze up` again for those.
 
+use crate::cmd::first_start_waits::{self, Cut};
 use crate::cmd::{accepts, down};
-use doze_control::{Client, Verb};
+use doze_control::{Client, Connection, Snapshot, Verb};
 use doze_daemon::ctl::{self, RunDir, StackLock};
 use doze_projects::StackKey;
 use doze_projects::moves::Held;
@@ -18,6 +19,8 @@ use std::path::Path;
 use std::time::Duration;
 
 const ASK: Duration = Duration::from_secs(30);
+/// How long another doze that starts or stops a stack is waited for.
+const LOCK_WAIT: Duration = Duration::from_secs(30);
 
 /// Why `exe` is not handed the stacks, or `None` when it runs and is this doze: `doze --json version` answers with
 /// the envelope and a version. An older doze cannot (the Go one exits with "unknown flag: --json").
@@ -93,13 +96,13 @@ enum Stop {
     After(String),
 }
 
-/// The doze.hcl the stack's record names.
+/// The doze.hcl the stack's record names, or its folder when all of that is read.
 fn recorded(key: &StackKey) -> Result<String, Stop> {
     doze_projects::load(key.dir())
         .ok()
         .flatten()
-        .map(|p| p.config)
-        .filter(|c| !c.is_empty())
+        .filter(|p| !p.config.is_empty())
+        .map(|p| p.starts_with().to_string_lossy().into_owned())
         .ok_or_else(|| {
             Stop::Before(
                 "its record names no doze.hcl to start it with; doze down, then doze up, moves it"
@@ -113,15 +116,17 @@ fn recorded(key: &StackKey) -> Result<String, Stop> {
 fn one(key: &StackKey, exe: &Path, home: &Path) -> Result<Woke, Stop> {
     let config = recorded(key)?;
     let run = RunDir::of(key.dir());
-    let lock =
-        StackLock::take(&run).map_err(|e| Stop::Before(format!("could not take its lock: {e}")))?;
+    let mut who = String::new();
+    let lock = StackLock::take_saying(&run, Some(LOCK_WAIT), &mut |w| who = w.to_string())
+        .map_err(|e| Stop::Before(format!("could not take its lock: {e}")))?
+        .ok_or_else(|| Stop::Before(format!("another doze is at work on it: {who}")))?;
     let client = Client::socket(key.socket())
         .named("cli")
         .with_timeout(Some(ASK));
-    let snap = client
-        .dial()
-        .and_then(|c| c.snapshot())
-        .map_err(|e| Stop::Before(format!("its daemon did not answer: {e}")))?;
+    let silent = |e| Stop::Before(format!("its daemon did not answer: {e}"));
+    let conn = client.dial().map_err(silent)?;
+    let snap = conn.snapshot().map_err(silent)?;
+    not_cut(&conn, &snap)?;
     let awake: Vec<String> = snap
         .instances
         .iter()
@@ -134,6 +139,8 @@ fn one(key: &StackKey, exe: &Path, home: &Path) -> Result<Woke, Stop> {
     })?;
     accepts::ask(exe, home, Path::new(&config), accepts::LIMIT)
         .map_err(|why| Stop::Before(format!("{why}; nothing was stopped")))?;
+    // The new doze took a moment to answer.
+    not_cut(&conn, &conn.snapshot().map_err(silent)?)?;
     if !down::stop(key, pid, &mut |_| {}).map_err(|d| Stop::Before(d.message))? {
         return Err(Stop::Before(
             "its daemon is another user's; it was left running".into(),
@@ -155,13 +162,12 @@ fn one(key: &StackKey, exe: &Path, home: &Path) -> Result<Woke, Stop> {
         exe,
         config: Path::new(&config),
         vars: &[],
+        asleep: false,
+        in_its_place: false,
     };
     // As `doze up` does it: the first that a doze from before this has of it. The start is what matters here.
     let _ = doze_projects::update(key.dir(), |p| {
-        if p.config.is_empty() {
-            p.config.clone_from(&config);
-        }
-        doze_projects::moved::note_folder(p, Path::new(&config));
+        p.is_at(Path::new(&config));
     });
     ctl::start(&run, &start).map_err(|e| {
         Stop::After(format!(
@@ -179,6 +185,19 @@ fn one(key: &StackKey, exe: &Path, home: &Path) -> Result<Woke, Stop> {
     match note {
         Some(line) => Ok(Woke::Partly(line)),
         None => Ok(Woke::All(awake)),
+    }
+}
+
+/// How that is said.
+pub(super) const NOT_CUT: &str = "left on the old doze: moving it would cut the first start of";
+
+/// Nobody asked for a stop: a first start that is at work goes on, on the old doze.
+fn not_cut(conn: &Connection, snap: &Snapshot) -> Result<(), Stop> {
+    match first_start_waits::cut_by_a_stop(conn, snap).first() {
+        Some(Cut { name, why }) => Err(Stop::Before(format!(
+            "{NOT_CUT} {name} ({why}); doze up moves it once that is over"
+        ))),
+        None => Ok(()),
     }
 }
 

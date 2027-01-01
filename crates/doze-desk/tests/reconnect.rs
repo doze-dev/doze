@@ -1,4 +1,5 @@
 //! The connection's state machine: Connecting, Live, Down and back, as the rule and on a real socket.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 mod common;
@@ -21,6 +22,7 @@ fn the_rule() {
 
     let down = FollowEvent::Down {
         error: "connection refused".into(),
+        silent: false,
         retry_in: Duration::from_secs(3),
     };
     assert!(l.on(&down, now));

@@ -35,6 +35,16 @@ pub fn connect_within(_socket: &Path, _limit: std::time::Duration) -> Result<Cli
     Err(NOT_HERE.into())
 }
 
+/// Nothing was asked.
+pub(crate) fn not_in_time(_socket: &Path, _within: std::time::Duration) -> String {
+    NOT_HERE.into()
+}
+
+/// Nothing runs that could be silent.
+pub(crate) fn silent(_socket: &Path, _limit: std::time::Duration) -> Option<String> {
+    None
+}
+
 /// The same.
 pub fn inspect(
     _c: &mut Client,
@@ -74,6 +84,15 @@ pub fn ensure(
     ))
 }
 
+pub(super) fn is_its(
+    _socket: &Path,
+    _want: &Want,
+    _v: &doze_containers_proto::control::ContainerView,
+    _any: &AnyDoes,
+) -> bool {
+    false
+}
+
 /// Refused, as [`ensure`].
 pub fn provide(
     _socket: &Path,
@@ -89,8 +108,8 @@ pub(super) fn needs_image(_socket: &Path, _want: &Want, _any: &AnyDoes) -> Resul
 }
 
 /// Not known: no engine answers here.
-pub(super) fn is_gone(_socket: &Path, _id: &str) -> bool {
-    false
+pub(super) fn is_gone(_socket: &Path, _id: &str) -> Result<bool, String> {
+    Ok(false)
 }
 
 /// No container, so no data.
@@ -140,7 +159,36 @@ pub fn usage(_socket: &Path) -> Option<BTreeMap<String, Sampled>> {
     None
 }
 
+/// Nothing runs here.
+pub(super) fn ran(_socket: &Path, _want: &Want) -> Result<super::first_start::Ran, String> {
+    Err(NOT_HERE.into())
+}
+
+/// The same.
+pub(crate) fn is_up(_v: &doze_containers_proto::control::ContainerView) -> bool {
+    false
+}
+
+/// The same.
+pub(crate) fn stop_if(
+    _socket: &Path,
+    _name: &str,
+    _grace_secs: Option<u32>,
+    _is_its: impl Fn(&doze_containers_proto::control::ContainerView) -> bool,
+) -> Result<(), String> {
+    Ok(())
+}
+
 /// Nothing to stop: no container runs here.
+pub(super) fn kill_if(
+    _socket: &Path,
+    _name: &str,
+    _is_its: impl Fn(&doze_containers_proto::control::ContainerView) -> bool,
+) -> Result<(), String> {
+    Ok(())
+}
+
+/// Nothing of it runs here.
 pub fn stop_if_up(_socket: &Path, _name: &str) -> Result<(), String> {
     Ok(())
 }

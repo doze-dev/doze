@@ -2,14 +2,15 @@
 //! the volumes, the disk and the engine; the `:` line that goes to them; the question before something is
 //! removed; and a pull seen on the stream. State and keys only: every word is the view crate's.
 
-use crate::model::{Filter, Model};
+use crate::model::{Filter, Link, Model};
 use crate::msg::{Cmd, Key};
 use crate::update::PAGE;
-use doze_containers_client::control::{DiskReclaimView, VmPhase};
+use doze_containers_client::control::{DiskReclaimView, VmPhase, VolumeView};
 use doze_containers_view::Container;
 use doze_containers_view::machine;
 
 use doze_containers_view::shelf::{self, ImageLine, VolumeLine};
+use doze_containers_view::top::actions::own_volumes;
 use doze_containers_view::top::details::Pane;
 use doze_containers_view::top::shelf_view::View;
 
@@ -81,6 +82,15 @@ pub enum Ask {
     Container {
         /// Its id.
         id: String,
+    },
+    /// Do to a container what a row of the search said, when the row alone did not make sure of it?
+    Sure {
+        /// The container's id.
+        id: String,
+        /// The key that does it.
+        key: Key,
+        /// The row's words: `Stop shop-web-1`.
+        title: String,
     },
     /// Remove these exited containers (their ids, as they were when asked)? A yes is enough.
     ClearExited {
@@ -167,6 +177,50 @@ impl Model {
     }
 }
 
+/// Whose sizes are about to be read: those of the screen, and of the question, each while it is there.
+pub(crate) type Sizes = (Option<View>, Option<String>);
+
+/// What on screen says the size of a volume.
+pub(crate) fn sizes(m: &Model) -> Sizes {
+    let screen = match m.screen {
+        Screen::Volumes => Some(View::Volumes),
+        Screen::Disk => Some(View::Disk),
+        _ => None,
+    };
+    let own = |id: &String| {
+        let c = m.containers.iter().find(|c| c.id == *id);
+        c.is_some_and(|c| !own_volumes(c, &m.volumes).is_empty())
+    };
+    let question = match &m.ask {
+        Some(Ask::Container { id }) if own(id) => Some(id.clone()),
+        Some(Ask::Volume { full, .. }) => Some(full.clone()),
+        Some(Ask::CleanVolumes { .. }) => Some(String::new()),
+        _ => None,
+    };
+    (screen, question)
+}
+
+/// Has the volumes measured when a screen or a question that says their sizes has just opened, `before` being what did
+/// so far.
+pub(crate) fn measure(m: &Model, before: &Sizes, cmds: &mut Vec<Cmd>) {
+    let (screen, question) = sizes(m);
+    let new =
+        (screen.is_some() && screen != before.0) || (question.is_some() && question != before.1);
+    if new && m.link == Link::Up {
+        cmds.push(Cmd::Volumes);
+    }
+}
+
+/// The sizes of the volumes, as the engine measured them just now. What there is comes with the events: a list that was
+/// on its way brings none back that has gone since.
+pub(crate) fn measured(m: &mut Model, all: &[VolumeView]) {
+    for v in &mut m.known.volumes {
+        if let Some(now) = all.iter().find(|now| now.name == v.name) {
+            v.bytes = now.bytes;
+        }
+    }
+}
+
 /// Goes to `view`: what it shows is kept already (nothing is read for it).
 pub(crate) fn go(m: &mut Model, view: View) {
     m.screen = match view {
@@ -226,6 +280,7 @@ pub(crate) fn on_ask(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         m.ask,
         Some(
             Ask::Container { .. }
+                | Ask::Sure { .. }
                 | Ask::ClearExited { .. }
                 | Ask::SleepEngine
                 | Ask::StopAll { .. }
@@ -242,6 +297,7 @@ pub(crate) fn on_ask(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         Ask::Image { .. }
         | Ask::Clean
         | Ask::Container { .. }
+        | Ask::Sure { .. }
         | Ask::ClearExited { .. }
         | Ask::SleepEngine
         | Ask::StopAll { .. } => None,
@@ -270,9 +326,17 @@ pub(crate) fn on_ask(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
             m.cleaning_from = before;
         }
         cmds.push(cmd);
+        m.said = None;
         m.ask = None;
     } else if key == Key::Esc || !typing || key == Key::Enter {
-        // Any other key takes a yes-or-no question back; a typed one goes on esc, or on ⏎ with the wrong word.
+        // Any other key takes a yes-or-no question back; a typed one goes on esc, or on ⏎ with the wrong word, which
+        // may be a slip: that nothing went is said.
+        if typing && key == Key::Enter {
+            m.said = Some((
+                doze_containers_view::disk::NOTHING_REMOVED.to_owned(),
+                m.now_ms,
+            ));
+        }
         m.ask = None;
     }
 }
@@ -290,8 +354,9 @@ fn remove_selected(m: &mut Model) {
                     name: i.name,
                 });
             } else {
-                let why = doze_containers_view::top::shelf_view::image_in_use(&i.name, &i.used_by);
-                m.refused = Some((why, m.now_ms));
+                // The engine would refuse, in Docker's words: said at once in the command's.
+                let why = doze_containers_view::stock::image_in_use(&i.name, &i.used_by, &m.inv);
+                m.refused = why.map(|p| (p.message, m.now_ms));
             }
         }
         Screen::Volumes => {
@@ -324,7 +389,6 @@ fn on_details(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         m.screen = Screen::Containers;
         return;
     };
-    let vm = m.vm();
     // The files pane has taken its keys already; the rest are not the container's there.
     if matches!(
         m.screen,
@@ -382,9 +446,7 @@ fn on_details(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
             cmds.push(crate::logs::read(m, &c.id));
             m.logs = Some(crate::logs::Logs::new(&c.id));
         }
-        Key::Char('s') if doze_containers_view::top::shell_key(&c, vm).is_some() => {
-            cmds.push(Cmd::Shell(c.id.clone()));
-        }
+        Key::Char('s') => crate::actions::shell(m, &c, cmds),
         // What is done to a container from the list is done to it from here: the keys are the same.
         Key::Char('x' | 'R' | 'z' | 'c' | 'C') | Key::Backspace => {
             m.selected = Some(c.id.clone());
@@ -508,7 +570,7 @@ fn everywhere(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) -> bool {
             _ => leave(m),
         },
         Key::Char(':') => m.go_to = Some(String::new()),
-        Key::Char('?') => m.sheet = true,
+        Key::Char('?') => m.sheet = Some(0),
         Key::Char('w') if m.vm() == Some(VmPhase::Asleep) => cmds.push(Cmd::WakeEngine),
         Key::Char('Z' | 'L') => {
             crate::actions::on_key(m, key, cmds);

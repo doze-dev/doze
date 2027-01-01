@@ -44,10 +44,10 @@ pub struct Global {
     /// Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
     #[arg(long, global = true)]
     pub json: bool,
-    /// Print nothing on stdout: the exit code is the answer
+    /// Print nothing on stdout: the exit code is the answer (of containers, images and volumes: their ids)
     #[arg(short, long, global = true)]
     pub quiet: bool,
-    /// Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
+    /// Answer yes to the question a command asks (DOZE_YES=1); one about another project's containers or an unfinished first start is still asked
     #[arg(short = 'y', long, global = true)]
     pub yes: bool,
     /// How long to wait for one service to become ready, not counting the time its image takes to download
@@ -64,7 +64,7 @@ pub enum Cmd {
     // The stack
     /// Bring the stack up in the background: converge it with doze.hcl, then wake every service
     Up(Up),
-    /// Put every service to sleep and stop doze, then check nothing is left running
+    /// Stop everything in this project and doze with it, then check nothing is left running; it stays down until doze up
     Down(Down),
     /// Make what module blocks declare and the running stack lacks (topics, buckets, queues); after an edit, doze up does it
     Sync(Sync),
@@ -156,6 +156,9 @@ pub enum Cmd {
     /// Set this machine up for the stack's own domains: routes and https (one sudo)
     #[command(after_help = examples::TRUST)]
     Trust(Trust),
+    /// What you set for doze on this computer, for every project: whether they come back after a restart
+    #[command(after_help = examples::SETTINGS)]
+    Settings(Settings),
 
     // The app
     /// Open the doze app at this project, or a module's web console (--console)

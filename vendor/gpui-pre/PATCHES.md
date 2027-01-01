@@ -109,7 +109,9 @@ logout is gone at once, and has no way to finish something first. The patch adds
   within 60 s of `NSWorkspaceWillPowerOffNotification`, is answered `NSTerminateLater`, and the callback is told. Any other
   quit, and any quit while nobody listens, is answered `NSTerminateNow`, which is what AppKit does without the method;
 - the answer that follows is always yes: when the app says so, 43 s after the question at the latest, or 3 s after it when
-  the main queue is not served and the app could not be told. The two limits are run loop timers for that reason.
+  the main queue is not served and the app could not be told. The two limits are run loop timers for that reason;
+- each quit has a number, which its timers and its answer carry: somebody may stop a logout, and what is left of that one
+  must not answer the next.
 
 **Checked** (2026-12-28, Darwin 27, debug build): the app sent itself the event with `shut`, `rlgo` (as an attribute and as a
 parameter), none after the notice, `quia`, none, and from a block of the main queue. A real shutdown was not tried.

@@ -124,30 +124,42 @@ pub(super) fn page(
             t,
             "Startup",
             "the bat is light; the window is not kept",
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .child(toggle(
-                    t,
-                    "login",
-                    v.login,
-                    concat!("Open at login, in the ", doze_desk::menu_bar!(), " only"),
-                    cx,
-                    |v, cx| v.set_login(cx),
-                ))
-                .child(toggle(
-                    t,
-                    "reopen",
-                    v.reopen,
-                    "Reopen the page I had, when the window opens",
-                    cx,
-                    |v, cx| {
-                        v.reopen = !v.reopen;
-                        crate::prefs::page::save_reopen(v.reopen);
-                        cx.notify();
-                    },
-                )),
+            startup(t, v, cx),
+        ))
+}
+
+fn startup(t: &Tokens, v: &SettingsView, cx: &mut Context<SettingsView>) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .child(toggle(
+            t,
+            "login",
+            v.login,
+            concat!("Open at login, in the ", doze_desk::menu_bar!(), " only"),
+            cx,
+            |v, cx| v.set_login(!v.login, cx),
+        ))
+        .child(toggle(
+            t,
+            "after-restart",
+            v.after_restart,
+            "Bring projects back after a restart, all asleep",
+            cx,
+            |v, cx| v.set_after_restart(cx),
+        ))
+        .child(toggle(
+            t,
+            "reopen",
+            v.reopen,
+            "Reopen the page I had, when the window opens",
+            cx,
+            |v, cx| {
+                v.reopen = !v.reopen;
+                crate::prefs::page::save_reopen(v.reopen);
+                cx.notify();
+            },
         ))
 }
 

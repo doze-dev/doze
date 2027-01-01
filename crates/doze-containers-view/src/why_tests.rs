@@ -353,3 +353,31 @@ fn a_mount_or_the_image_says_where_a_refusal_is_fixed() {
     assert_eq!(w.title, "/app/run.sh was not found in db");
     assert!(w.then.as_deref().unwrap().contains("CRLF"));
 }
+
+/// An empty log, one not read yet and one that could not be read are three things, and each is said as itself.
+#[test]
+fn a_log_that_could_not_be_read_is_not_an_empty_one() {
+    let mut c = exited("worker", 1);
+    let w = why(&c, &facts(&[], &[])).unwrap();
+    assert_eq!(w.from, "it wrote nothing to its log");
+    assert_eq!(before_the_log(w.clone()).from, "reading its log…");
+    let w = unread(w, "connection reset");
+    let said = lines(&w).iter().map(crate::Line::plain).collect::<Vec<_>>();
+    assert_eq!(
+        said,
+        [
+            "✗ worker stopped",
+            "  its log could not be read",
+            "  Reading it failed: connection reset"
+        ]
+    );
+    // What the engine knows is said whether or not the log can be read; the log is still not said to be there.
+    c.oom = Some(true);
+    let w = unread(why(&c, &facts(&[], &[])).unwrap(), "connection reset");
+    assert_eq!(w.title, "worker ran out of memory");
+    assert_eq!(w.from, "its log could not be read");
+    // Lines that were read stay what they are.
+    let read = owned(&["processing batch 7"]);
+    let w = why(&c, &facts(&read, &[])).unwrap();
+    assert_eq!(unread(w.clone(), "x"), w);
+}

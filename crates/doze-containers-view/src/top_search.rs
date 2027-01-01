@@ -1,6 +1,8 @@
 //! The live view's one search (`^k`): what its box is called, the kinds of thing it finds and the heading each
 //! stands under, how a name is matched and ranked, and what it says when nothing is found or more is out of sight.
 
+use crate::text::Line;
+
 /// The box's name, in its top edge.
 pub const TITLE: &str = "Find anything";
 
@@ -74,6 +76,25 @@ pub fn rank(name: &str, typed: &str) -> Option<u8> {
     Some(if begins_a_word { 1 } else { 2 })
 }
 
+/// Whether `name` itself was typed, whole and as a word of its own: `c1` in `stop c1`, which is not in `stop c10`.
+#[must_use]
+pub fn is_named(name: &str, typed: &str) -> bool {
+    let name = name.to_lowercase();
+    typed.to_lowercase().split_whitespace().any(|w| w == name)
+}
+
+/// The question before the act `title` (`Stop shop-web-1`), which ends something, when its row did not show the
+/// whole of it or what was typed fits several containers; and under it its keys.
+#[must_use]
+pub fn sure(title: &str) -> (Line, Line) {
+    let keys = Line::of("   ")
+        .bright("y")
+        .text(" yes    ")
+        .bright("n")
+        .text(" no");
+    (Line::of(format!(" {title}?")), keys)
+}
+
 /// How many were found, at the right of the box's top edge: `12 found`.
 #[must_use]
 pub fn found(n: usize) -> String {
@@ -108,6 +129,13 @@ mod tests {
             None,
             "nothing typed finds nothing"
         );
+    }
+
+    #[test]
+    fn a_name_typed_whole_is_told_from_one_that_begins_with_it() {
+        assert!(is_named("c1", "stop C1") && is_named("c1", "c1"));
+        assert!(!is_named("c10", "stop c1") && !is_named("c1", "stop c10"));
+        assert!(!is_named("c1", ""));
     }
 
     #[test]

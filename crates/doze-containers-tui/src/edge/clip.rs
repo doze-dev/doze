@@ -5,7 +5,7 @@
 
 use std::io::Write;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use crate::msg::Address;
 use doze_containers_view::{Here, names};
@@ -64,7 +64,7 @@ fn piped(program: &[&str], text: &str) -> bool {
     };
     // Its own output goes nowhere: it must not draw over the view, and the ones that stay to hold the selection
     // must not keep a pipe open.
-    let child = Command::new(name)
+    let child = doze_start::program(name)
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())

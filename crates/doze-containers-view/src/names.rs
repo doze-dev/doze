@@ -139,7 +139,8 @@ pub fn listing(all: &[Container], here: Here) -> Vec<Listed> {
 }
 
 /// Said under an empty listing.
-pub const NONE_LISTED: &str = "No container answers at a name: none is running or asleep.";
+pub const NONE_LISTED: &str =
+    "No container answers at a name: none that is awake or asleep publishes a port.";
 
 /// The names a label asked for that it does not have, each with why: `api.shop.doze: a label may name only …`.
 #[must_use]

@@ -12,9 +12,12 @@ use super::{Run, docker};
 use crate::out::{Done, Outcome, View};
 use crate::place::{self, Conn, Place};
 use crate::render::checks::Checks;
+use doze_containers_client::control::EngineView;
+use doze_containers_client::daemon_runs;
 use doze_containers_client::dirs::MAX_SOCKET_PATH;
 use doze_containers_client::launchd::daemon_in;
-use doze_containers_view::doctor::{self, Check};
+use doze_containers_view::Container;
+use doze_containers_view::doctor::{self, Check, State};
 use std::path::PathBuf;
 
 /// Where the engine's program is, as packaging puts it: an asset set named by `DOZE_CONTAINERS_ASSETS`, Doze.app's
@@ -54,17 +57,25 @@ pub(crate) fn set_dirs(x: &Run<'_, '_>) -> Vec<PathBuf> {
 }
 
 /// The rows that start nothing, and whether the engine answered.
-fn rows(x: &Run<'_, '_>) -> (Vec<Check>, bool) {
+fn rows(x: &mut Run<'_, '_>) -> (Vec<Check>, bool) {
     let place = place::of(x.io);
     let socket = place.socket();
     let answer = Conn::open(x, &place).and_then(|mut c| c.status());
-    let mut out = vec![doctor::engine_row(
+    let mut engine = doctor::engine_row(
         answer.as_ref(),
         &socket.display().to_string(),
         x.person_home().as_deref(),
         doze_containers_view::Os::here(),
         x.inv,
-    )];
+    );
+    // One that is not there is installed or started; one that runs and says nothing is broken.
+    if answer.is_err() && daemon_runs(&socket) {
+        engine.state = State::Fail;
+    }
+    let mut out = vec![engine];
+    if let Ok(v) = &answer {
+        out.extend(doctor::notices(v, &told_of(x, &place, v), x.inv));
+    }
     if cfg!(target_os = "macos")
         && let Some(row) = super::mac::job_row(x)
     {
@@ -82,6 +93,15 @@ fn rows(x: &Run<'_, '_>) -> (Vec<Check>, bool) {
     out.push(doctor::default_socket(&facts, x.inv));
     out.extend(doctor::context(&facts, x.inv));
     (out, answer.is_ok())
+}
+
+/// The containers, for the names in what `v` says needs the person; asked only when something does.
+fn told_of(x: &mut Run<'_, '_>, place: &Place, v: &EngineView) -> Vec<Container> {
+    if v.needs_you.is_empty() {
+        return Vec::new();
+    }
+    let asked = Conn::open(x, place).and_then(|mut c| c.containers());
+    asked.unwrap_or_default()
 }
 
 /// The host as the engine sees it, from `doze-containerd --doctor --json` (its own `socket path` row is ours).

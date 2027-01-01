@@ -55,6 +55,7 @@ impl Source {
             Some(state) => doze_desk::EngineSource::Fixed(Box::new(state)),
             None => doze_desk::EngineSource::under(&o.home),
         };
+        o.folders = doze_desk::Reader::threads();
         o.keeper = Some(std::sync::Arc::new(crate::keeper::Daemon::default()));
         // The machine's files, watched: doctor, the status line's docker and About read again when theirs change.
         o.spots = Some(doze_desk::Spots {
@@ -116,6 +117,26 @@ impl Source {
         let mut o = f.options();
         o.policy = policy();
         o.engine = engine;
+        let first = f.key.clone();
+        Ok(Source {
+            hub: Hub::start(o),
+            first,
+            facts: crate::facts::Mode::Fixture,
+            _fixture: Some(f),
+        })
+    }
+
+    /// [`Source::fixture`] `name`, its projects' folders read by `folders` (a test's stand-in for a slow disk).
+    #[cfg(all(test, feature = "capture"))]
+    pub(crate) fn fixture_reading(
+        name: &str,
+        folders: doze_desk::Reader,
+    ) -> anyhow::Result<Source> {
+        let f = crate::fixture::Fixture::start(name, None)?;
+        let mut o = f.options();
+        o.policy = policy();
+        o.folders = folders;
+        o.every = Duration::from_millis(50);
         let first = f.key.clone();
         Ok(Source {
             hub: Hub::start(o),

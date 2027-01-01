@@ -57,8 +57,8 @@ pub(crate) fn prepare(setup: &[String]) -> (Sandbox, FakeHost, Option<FixtureDae
                 );
                 append(&state_dir(&sb).join("logs").join(inst).join(seg), text);
             }
-            // `@ journal <json>`: an event in the stack's journal.
-            "journal" => append(&state_dir(&sb).join("run/journal.jsonl"), arg),
+            // `@ journal <json>`: an event in the stack's journal; `{project}` is the project's folder.
+            "journal" => journal(&sb, arg),
             "file" => {
                 let (path, text) = arg.split_once(' ').unwrap();
                 let to = sb.root.join(path);
@@ -185,6 +185,11 @@ fn state_dir(sb: &Sandbox) -> std::path::PathBuf {
         .to_path_buf()
 }
 
+fn journal(sb: &Sandbox, line: &str) {
+    let line = line.replace("{project}", &sb.project().display().to_string());
+    append(&state_dir(sb).join("run/journal.jsonl"), &line);
+}
+
 fn append(path: &Path, line: &str) {
     use std::io::Write;
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -254,6 +259,12 @@ impl doze_config::host::DomainChecks for NamesOff {
 }
 
 fn started(sb: &Sandbox) {
+    let run = recorded(sb);
+    std::fs::remove_file(run.blocks_file()).unwrap();
+}
+
+/// What a daemon notes that started with the project's doze.hcl as it is now.
+pub(crate) fn recorded(sb: &Sandbox) -> doze_daemon::ctl::RunDir {
     let config = sb.project().join("doze.hcl");
     let key = StackKey::for_config(&sb.home(), &config);
     let run = doze_daemon::ctl::RunDir::of(key.dir());
@@ -269,7 +280,7 @@ fn started(sb: &Sandbox) {
     doze_daemon::ctl::write_record(&run, &cfg.unwrap()).unwrap();
     // The other prints have the home of whoever runs the tests in them.
     std::fs::remove_file(run.path().join("settings.prints")).unwrap();
-    std::fs::remove_file(run.blocks_file()).unwrap();
+    run
 }
 
 const SHOP: &str = r#"

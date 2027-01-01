@@ -37,7 +37,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Task) -> Outcome {
         let _ = writeln!(ctx.err, "{} {name} running…", mode.err().dim("→"));
     }
     let start = Instant::now();
-    if let Err(stop) = ask.verb(Verb::Task, name) {
+    if let Err(stop) = ask.verb_told(ctx.err, Verb::Task, name) {
         let d = r.stopped(name, &stop);
         return Ok(Done {
             view: View::Verbs(r),

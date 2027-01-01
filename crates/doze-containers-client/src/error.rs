@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-/// A connection that did not begin. Both kinds mean "no engine this client can use here" (the CLI's exit 10);
+/// A connection that did not begin. All kinds mean "no engine this client can use here" (the CLI's exit 10);
 /// they differ in what fixes them.
 #[derive(Debug, thiserror::Error)]
 pub enum ConnectError {
@@ -25,6 +25,9 @@ pub enum ConnectError {
         /// The engine's version, when it said one.
         engine_version: Option<String>,
     },
+    /// It runs, took the connection and does not say hello.
+    #[error("{0}")]
+    Silent(crate::patience::Silent),
     /// The connection broke during the hello.
     #[error("the connection to the engine failed during its hello: {0}")]
     Broken(String),

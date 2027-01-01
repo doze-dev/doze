@@ -20,6 +20,8 @@ test-support = []
 # The control protocol's types and codec. Its image types come from doze-oci without the `store` feature: no
 # hashing, no decompression, no file seam.
 doze-containers-proto = { path = "../doze-containers-proto" }
+# Programs started with none of this process's open files.
+doze-start = { path = "../doze-start" }
 # The socket as blocking I/O whose reads no end can pass by. Not by way of doze-os, which would bring tokio into the
 # container engine's tree on Linux.
 doze-local = { path = "../doze-local" }

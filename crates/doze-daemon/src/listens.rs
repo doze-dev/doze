@@ -123,7 +123,7 @@ fn is_here(host: &str) -> bool {
 }
 
 fn output(program: &str, args: &[&str]) -> Option<String> {
-    let mut cmd = std::process::Command::new(program);
+    let mut cmd = doze_os::start::program(program);
     cmd.args(args).stdin(std::process::Stdio::null());
     #[cfg(windows)]
     {

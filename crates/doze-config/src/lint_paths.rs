@@ -19,10 +19,7 @@ pub(crate) fn warnings(cfg: &Config, host: &dyn Host, at: &BTreeMap<String, At>)
             .get(&inst.name)
             .map_or_else(|| cfg.path.clone(), ToString::to_string);
         let one = |what: &str, path: &str, hint: &str| {
-            format!(
-                "{place}: {}: {what} {path} does not exist{hint}",
-                inst.title()
-            )
+            format!("{place}: {}: {what} {path} {hint}", inst.title())
         };
         for (what, path, hint) in missing(inst, host) {
             if !is_made(&made, &host.abs(Path::new(&path))) {
@@ -34,8 +31,10 @@ pub(crate) fn warnings(cfg: &Config, host: &dyn Host, at: &BTreeMap<String, At>)
     out
 }
 
-const MADE_BY_SETUP: &str = "; if a setup step or another block makes it, ignore this";
-const MOUNTED: &str = "; make it, or list it in the outputs of the task that makes it. For a folder that starts empty, write create = true in the mount";
+const MADE_BY_SETUP: &str =
+    "does not exist; if a setup step or another block makes it, ignore this";
+const NO_FILE: &str = "is not a regular file, and a container's variables are read more than once: name a file, or give the variables in env";
+const MOUNTED: &str = "does not exist; make it, or list it in the outputs of the task that makes it. For a folder that starts empty, write create = true in the mount";
 
 /// What the stack's tasks say they make.
 fn made_by_tasks(cfg: &Config, host: &dyn Host) -> Vec<PathBuf> {
@@ -57,11 +56,10 @@ fn is_made(made: &[PathBuf], path: &Path) -> bool {
         .any(|m| m.starts_with(path) || path.starts_with(m))
 }
 
-/// What the block names that is missing: (what it is, its absolute path, what to add to the message).
+/// What the block names that is missing: (what it is, its absolute path, what is wrong with it).
 fn missing(inst: &Instance, host: &dyn Host) -> Vec<(&'static str, String, &'static str)> {
     let mut out = Vec::new();
     let is_dir = |p: &str| host.abs(Path::new(p)).is_dir();
-    let is_file = |p: &str| host.abs(Path::new(p)).is_file();
     match &inst.spec {
         Spec::Command(c) => {
             // A download with no `dir` runs where it lands, which is there once it has run.
@@ -69,7 +67,9 @@ fn missing(inst: &Instance, host: &dyn Host) -> Vec<(&'static str, String, &'sta
             if !lands && !is_dir(&c.dir) {
                 out.push(("dir", c.dir.clone(), MADE_BY_SETUP));
             }
-            if !c.env_file.is_empty() && !is_file(&c.env_file) {
+            // It may be a named pipe, which a start reads.
+            let env_file = host.abs(Path::new(&c.env_file));
+            if !c.env_file.is_empty() && (env_file.is_dir() || !env_file.exists()) {
                 out.push(("env_file", c.env_file.clone(), MADE_BY_SETUP));
             }
         }
@@ -87,8 +87,14 @@ fn in_container(
     mounts: &[Mount],
 ) {
     let at = |p: &str| host.abs(Path::new(p));
-    if !env_file.is_empty() && !at(env_file).is_file() {
-        out.push(("env_file", env_file.to_owned(), MADE_BY_SETUP));
+    let there = std::fs::metadata(at(env_file));
+    let is_file = there.is_ok_and(|m| m.is_file() || doze_os::dotenv::is_null(&m));
+    if !env_file.is_empty() && !is_file {
+        let hint = match at(env_file).exists() {
+            true => NO_FILE,
+            false => MADE_BY_SETUP,
+        };
+        out.push(("env_file", env_file.to_owned(), hint));
     }
     // A file may be mounted as well as a folder.
     for m in mounts

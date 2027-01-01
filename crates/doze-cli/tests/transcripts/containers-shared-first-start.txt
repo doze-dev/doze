@@ -1,0 +1,34 @@
+# A shared container in its first start: whoever puts it to sleep is told that this cuts it, before the question.
+@ unix
+@ shared shared-owner-first-start
+@ now 2026-12-04T09:00:00Z
+@ no-json
+
+$ doze containers sleep postgres-18
+exit 9
+stderr:
+| postgres-18 has not finished its first start: cut off now, it is not started again before you say what becomes of its data
+| error[DZ0705]: sleep of a shared container cuts projects off and will not guess
+|   market and shop use it, and its 3 open connections are cut
+|   fix: doze containers sleep postgres-18 -y
+
+$ doze containers sleep postgres-18 -y
+exit 0
+stdout:
+|   ✓ postgres-18 is asleep · no connection wakes postgres-18: its first start was cut off, and `doze up` says what can be done
+stderr:
+| postgres-18 has not finished its first start: cut off now, it is not started again before you say what becomes of its data
+
+$ doze containers restart postgres-18 -y
+exit 0
+stdout:
+|   ✓ postgres-18 restarted · market and shop use it; its 3 open connections were closed
+stderr:
+| postgres-18 has not finished its first start: cut off now, it is not started again before you say what becomes of its data
+
+$ doze containers off postgres-18 -y
+exit 0
+stdout:
+|   ✓ postgres-18 is off · market and shop use it; its 3 open connections were closed; nothing wakes it until doze containers on postgres-18
+stderr:
+| postgres-18 has not finished its first start: cut off now, it is not started again before you say what becomes of its data

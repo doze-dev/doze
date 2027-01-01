@@ -5,7 +5,7 @@
 use doze_display::{self as words, plural};
 
 use super::{Shared, User};
-use crate::act::{Button, Dialog, Fact, Span};
+use crate::act::{Button, Dialog, Fact, Span, first_start};
 use crate::overview::and_list;
 use crate::view::StackView;
 
@@ -300,7 +300,7 @@ pub fn delete_dialog(s: &Shared, plan: &words::Reset, lets_go: &[String]) -> Dia
     d
 }
 
-/// Before `act` (a sleep, a restart or an off) while somebody is connected; `needed` is false when nobody is.
+/// Before `act` (a sleep, a restart or an off) while somebody is connected, or while it sets itself up; `needed` is false else.
 #[must_use]
 pub fn sleep_dialog(s: &Shared, act: SharedAct) -> Dialog {
     let conns = words::connections(&s.words());
@@ -327,10 +327,13 @@ pub fn sleep_dialog(s: &Shared, act: SharedAct) -> Dialog {
             },
         ),
     };
-    let mut facts = vec![says(
-        "closes",
-        format!("{conns} open connection{}", plural(u64::from(conns))),
-    )];
+    let stops = matches!(act, SharedAct::Sleep | SharedAct::Restart | SharedAct::Off);
+    let first = stops && words::in_first_start(&s.words());
+    let mut facts = Vec::new();
+    if conns > 0 {
+        let open = format!("{conns} open connection{}", plural(u64::from(conns)));
+        facts.push(says("closes", open));
+    }
     if !using.is_empty() {
         let mut by = bold(names(using));
         by.push(Span::plain(match (using.len(), running) {
@@ -344,10 +347,15 @@ pub fn sleep_dialog(s: &Shared, act: SharedAct) -> Dialog {
     }
     facts.push(says("then", then));
     facts.push(says("keeps", "all data"));
-    Dialog {
+    let why = if conns > 0 {
+        "it is in use"
+    } else {
+        "it may still be setting itself up"
+    };
+    let d = Dialog {
         kind: act.word().into(),
-        needed: conns > 0 && matches!(act, SharedAct::Sleep | SharedAct::Restart | SharedAct::Off),
-        title: format!("{word} {} · it is in use", s.name),
+        needed: stops && (conns > 0 || first),
+        title: format!("{word} {} · {why}", s.name),
         facts,
         buttons: vec![
             Button::run(press, act.word(), &[&s.key()]),
@@ -355,7 +363,9 @@ pub fn sleep_dialog(s: &Shared, act: SharedAct) -> Dialog {
         ],
         default: 1,
         ..Dialog::default()
-    }
+    };
+    let cut = first.then(|| s.name.clone());
+    first_start::told(d, cut.into_iter().collect())
 }
 
 /// A container of a stack's doze.hcl whose data does not come with it: `shared` was turned on or off, or

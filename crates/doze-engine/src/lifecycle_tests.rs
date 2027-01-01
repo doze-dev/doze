@@ -245,6 +245,24 @@ fn a_crash_loop_is_crashing_then_failed() {
     assert!(t.braked("api"), "nothing automatic starts it again");
 }
 
+/// While its own restart is on its way it says why the run before ended; a start that somebody asked for begins afresh.
+#[test]
+fn the_reason_of_a_crash_stays_until_the_restart_runs() {
+    let (mut t, now) = (Table::new(), t0());
+    let said = |t: &Table| t.get("api", now).unwrap_or_default().last_error;
+    t.mark_running("api", "", 5, now);
+    let _ = crash(&mut t, Some(on_failure(2)), now);
+    let why = said(&t);
+    assert!(why.starts_with("exited with status 1"), "{why}");
+    t.mark_booting("api");
+    assert_eq!(said(&t), why);
+    t.mark_running("api", "", 6, now);
+    assert_eq!(said(&t), "");
+    t.set_error("api", "of before");
+    t.mark_booting("api");
+    assert_eq!(said(&t), "");
+}
+
 #[test]
 fn a_long_life_resets_the_budget() {
     let (mut t, now) = (Table::new(), t0());

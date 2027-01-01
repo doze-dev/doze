@@ -53,7 +53,13 @@ pub(crate) fn named(x: &mut Run<'_, '_>, act: SharedAct, asked: &[String]) -> Op
     }
     let may = may_be(x, act, asked, &ours);
     Some(may.and_then(|()| {
-        let ours = lost(x, act, ours)?;
+        let mut ours = lost(x, act, ours)?;
+        if matches!(act, SharedAct::Sleep | SharedAct::Off | SharedAct::Restart) {
+            for c in &mut ours {
+                let its = (STACK, c.container.name.as_str());
+                c.cut = super::stacked::warned(x.io.host, x.io.err, its);
+            }
+        }
         agreed(x, act, &ours)?;
         acted(x, act, ours)
     }))
@@ -65,6 +71,8 @@ struct Named {
     loses: Option<Reset>,
     /// What its daemon said once it was done.
     said: String,
+    /// It cut its first start.
+    cut: bool,
 }
 
 /// Each with what `act` deletes of it, asked first: a person agrees to that by name, and nothing else goes.
@@ -85,6 +93,7 @@ fn lost(
                 container: c.clone(),
                 loses,
                 said: String::new(),
+                cut: false,
             }),
         }
     };
@@ -200,6 +209,7 @@ impl Render for Did {
                     (SharedAct::Reset, Some(l)) => {
                         shared::but_left(&c.container, l, said, home.as_deref())
                     }
+                    (SharedAct::Sleep, _) if c.cut => (said.0, shared::cut(&c.container.name)),
                     _ => said,
                 };
                 Line::new()

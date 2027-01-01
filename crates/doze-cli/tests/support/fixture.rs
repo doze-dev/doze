@@ -208,16 +208,21 @@ pub(crate) fn write_registry(dir: &Path) {
         &dir.join("index.json"),
         r#"{"namespaces":{"doze":{"modules":{"viewdb":{},"recorddb":{}}}}}"#,
     );
+    write_latest(dir, latest::PATH, "9.9.9");
+}
+
+/// A signed release file at `path` in the registry, naming `version`.
+pub(crate) fn write_latest(dir: &Path, path: &str, version: &str) {
     let l = Latest {
-        version: "9.9.9".into(),
+        version: version.into(),
         news: vec!["viewdb sleeps with a snapshot".into()],
         security: false,
     };
-    let sig = sign_hex(&key, &latest::message(&l));
+    let sig = sign_hex(&test_key(), &latest::message(&l));
     write(
-        &dir.join(latest::PATH),
+        &dir.join(path),
         &format!(
-            "schema: 1\nversion: 9.9.9\nnews:\n  - viewdb sleeps with a snapshot\nsecurity: false\nsignature: {sig}\n"
+            "schema: 1\nversion: {version}\nnews:\n  - viewdb sleeps with a snapshot\nsecurity: false\nsignature: {sig}\n"
         ),
     );
 }
@@ -257,6 +262,8 @@ pub(crate) struct FakeHost {
     pub now: Option<SystemTime>,
     /// What `watch_interrupt` hands out, so a test can press Ctrl-C.
     pub interrupt: doze_os::interrupt::Interrupt,
+    /// Standard output's reader is gone.
+    pub reader_gone: bool,
     /// Where the machine's system files are (`/etc/resolver`, the launchd job): never the real ones.
     pub system: Option<PathBuf>,
     /// Each privileged script handed over: what it is for, the script, whether the system's prompt was asked for.
@@ -367,6 +374,9 @@ impl Host for FakeHost {
     }
     fn now(&self) -> SystemTime {
         self.now.unwrap_or_else(SystemTime::now)
+    }
+    fn reader_gone(&self) -> bool {
+        self.reader_gone
     }
     fn watch_interrupt(&self) -> doze_os::interrupt::Interrupt {
         self.interrupt.clone()

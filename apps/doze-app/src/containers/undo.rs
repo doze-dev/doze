@@ -12,6 +12,32 @@ use crate::instance::ui::{button, card};
 use crate::kit::s;
 use crate::theme::{Tokens, ty};
 
+/// Containers that go once the Undo bar has gone.
+#[derive(Debug, Clone)]
+pub(crate) struct Leaving {
+    /// Which showing of the bar this is.
+    round: u64,
+    /// What the list calls them.
+    pub(crate) names: Vec<String>,
+    /// Which they are: what the engine is asked for, name by name.
+    ids: Vec<String>,
+    /// The Compose project they are, when Remove project asked.
+    pub(crate) project: Option<String>,
+}
+
+impl Leaving {
+    /// Keeps those that `held` says the engine has, by id; `false` when none is left.
+    pub(super) fn keep(&mut self, held: impl Fn(&str) -> bool) -> bool {
+        let stay: Vec<(String, String)> = std::mem::take(&mut self.names)
+            .into_iter()
+            .zip(std::mem::take(&mut self.ids))
+            .filter(|(_, id)| held(id))
+            .collect();
+        (self.names, self.ids) = stay.into_iter().unzip();
+        !self.names.is_empty()
+    }
+}
+
 /// How long the Undo bar stays before the remove is sent.
 pub(crate) const UNDO_FOR: Duration = Duration::from_secs(6);
 
@@ -30,14 +56,20 @@ impl ContainersView {
         cx: &mut Context<Self>,
     ) {
         self.flush(cx);
-        let round = self.pending.as_ref().map_or(1, |(r, _, _)| r + 1);
-        self.pending = Some((round, names, project));
+        let round = self.pending.as_ref().map_or(1, |l| l.round + 1);
+        let ids = names.iter().map(|n| self.id_of(Ask::Remove, n)).collect();
+        self.pending = Some(Leaving {
+            round,
+            names,
+            ids,
+            project,
+        });
         self.open = None;
         self.refresh(cx);
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(UNDO_FOR).await;
             let _ = this.update(cx, |v, cx| {
-                if v.pending.as_ref().is_some_and(|(r, _, _)| *r == round) {
+                if v.pending.as_ref().is_some_and(|l| l.round == round) {
                     v.flush(cx);
                 }
             });
@@ -51,15 +83,20 @@ impl ContainersView {
     /// person's own goes behind the Undo bar at once, as it always has.
     pub(crate) fn ask_remove(&mut self, name: &str, cx: &mut Context<Self>) {
         match doze_desk::containers::remove::stack_remove(&self.hub.engine(), name) {
-            Some(d) => cx.emit(super::ContainersEvent::Ask(Box::new(d))),
+            Some(d) => {
+                let d = self.hub.tells_first_start(name, d);
+                cx.emit(super::ContainersEvent::Ask(Box::new(d)));
+            }
             None => self.remove_later(vec![name.to_owned()], cx),
         }
     }
 
     /// Sends the removes now (the bar's time is up, or another remove takes its place).
     fn flush(&mut self, cx: &mut Context<Self>) {
-        if let Some((_, names, _)) = self.pending.take() {
-            self.ask_each(Ask::Remove, &names, cx);
+        if let Some(l) = self.pending.take() {
+            for (name, id) in l.names.iter().zip(l.ids) {
+                self.ask_by(Ask::Remove, name, id, true, cx);
+            }
         }
     }
 
@@ -79,7 +116,7 @@ impl ContainersView {
 
     /// The names a remove is waiting on, for the list to leave out while the bar shows.
     pub(crate) fn removing(&self) -> &[String] {
-        self.pending.as_ref().map_or(&[], |(_, n, _)| n.as_slice())
+        self.pending.as_ref().map_or(&[], |l| l.names.as_slice())
     }
 }
 
@@ -93,7 +130,7 @@ pub(super) fn bar(
     if names.is_empty() {
         return None;
     }
-    let project = v.pending.as_ref().and_then(|(_, _, p)| p.as_deref());
+    let project = v.pending.as_ref().and_then(|l| l.project.as_deref());
     let said = doze_desk::containers::remove::removing(names, project);
     Some(
         card(t)

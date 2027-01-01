@@ -52,9 +52,14 @@ pub(crate) fn mark(pid: u32) -> Option<String> {
 
 /// The start in Unix seconds.
 pub(crate) fn started_secs(pid: u32) -> Option<u64> {
-    info(pid)
-        .map(|bi| bi.pbi_start_tvsec)
-        .filter(|secs| *secs != 0)
+    started(pid).map(|at| at.as_secs())
+}
+
+/// The start since the Unix epoch, to the microsecond.
+pub(crate) fn started(pid: u32) -> Option<std::time::Duration> {
+    let bi = info(pid).filter(|bi| bi.pbi_start_tvsec != 0)?;
+    let secs = std::time::Duration::from_secs(bi.pbi_start_tvsec);
+    Some(secs + std::time::Duration::from_micros(bi.pbi_start_tvusec))
 }
 
 /// `kern.boottime`.
@@ -80,6 +85,25 @@ pub(crate) fn boot_secs() -> Option<u64> {
         .then(|| u64::try_from(at.tv_sec).ok())
         .flatten()
         .filter(|secs| *secs != 0)
+}
+
+/// `kern.bootsessionuuid`.
+pub(crate) fn boot_id() -> Option<String> {
+    let mut id = [0u8; 64];
+    let mut len = id.len();
+    // SAFETY: the name ends in a NUL, and `id` has the `len` writable bytes that are said; nothing is set.
+    let r = unsafe {
+        libc::sysctlbyname(
+            c"kern.bootsessionuuid".as_ptr(),
+            id.as_mut_ptr().cast(),
+            &raw mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    let id = std::ffi::CStr::from_bytes_until_nul(&id).ok()?;
+    let id = id.to_str().ok().filter(|id| r == 0 && !id.is_empty())?;
+    Some(id.to_owned())
 }
 
 /// The live members of group `pgid` (`proc_listpgrppids`, less the zombies it lists).

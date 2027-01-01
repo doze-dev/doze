@@ -72,6 +72,9 @@ pub struct Block {
     /// What its volumes were first filled with, as doze noted it: hashes, no values.
     #[serde(skip_serializing_if = "Value::is_null")]
     pub first_start: Value,
+    /// Its first start was not finished when it was copied, and how that ended: what is in it is a part of a set-up.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub unfinished: String,
 }
 
 /// A volume, or a folder.

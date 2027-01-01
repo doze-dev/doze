@@ -136,6 +136,7 @@ fn a_fresh_resolve_pins_the_newest_fit_and_a_warm_pin_needs_no_network() {
     );
     let m = modules(&reg);
     let mut lock = Lock::default();
+    assert!(!m.is_here(&viewdb(), &lock), "nothing is pinned");
     let r = m.resolve(&viewdb(), &majors(&["9"]), &mut lock).unwrap();
     assert_eq!(r.version, "0.3.0");
     assert_eq!(std::fs::read(&r.exe).unwrap(), b"0.3.0");
@@ -152,6 +153,15 @@ fn a_fresh_resolve_pins_the_newest_fit_and_a_warm_pin_needs_no_network() {
     std::fs::remove_dir_all(&reg.root).unwrap();
     let again = m.resolve(&viewdb(), &majors(&["9"]), &mut lock).unwrap();
     assert_eq!((again.version.as_str(), again.notes.len()), ("0.3.0", 0));
+    // Which can be told without taking it.
+    assert!(m.is_here(&viewdb(), &lock));
+    let newer = Modules {
+        protocol: 3,
+        ..modules(&reg)
+    };
+    assert!(!newer.is_here(&viewdb(), &lock), "of an older protocol");
+    std::fs::remove_dir_all(reg.home.join("modules")).unwrap();
+    assert!(!m.is_here(&viewdb(), &lock), "its files are gone");
 }
 
 #[test]

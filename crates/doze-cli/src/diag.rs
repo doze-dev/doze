@@ -34,6 +34,8 @@ pub struct More {
     pub data_asks: Vec<String>,
     /// The data that this project had where its folder was before, when nobody said yet what becomes of it (the same).
     pub old_folder: Option<OldFolder>,
+    /// What is known of each block after a stop that did not end everything (the same).
+    pub blocks: Vec<doze_daemon::after_stop::Block>,
 }
 
 /// `error.old_folder`: a program asks a person which it is, and starts with `--take-data` or `--start-empty`.
@@ -90,6 +92,12 @@ impl Diagnostic {
         self
     }
 
+    /// `error.blocks`.
+    pub(crate) fn blocks(mut self, blocks: Vec<doze_daemon::after_stop::Block>) -> Diagnostic {
+        self.more.get_or_insert_default().blocks = blocks;
+        self
+    }
+
     pub fn span(mut self, span: Span) -> Diagnostic {
         self.span = Some(Box::new(span));
         self
@@ -125,7 +133,11 @@ impl Diagnostic {
             out.push_str(&d.render(p));
         }
         if let Some(fix) = &self.fix {
-            out.push_str(&format!("  {} {}\n", p.dim("fix:"), p.cmd(fix)));
+            // Of a fix in steps each has a line, under the first.
+            for (n, step) in fix.lines().enumerate() {
+                let lead = if n == 0 { p.dim("fix:") } else { "    ".into() };
+                out.push_str(&format!("  {lead} {}\n", p.cmd(step)));
+            }
         }
         out
     }
@@ -149,6 +161,7 @@ impl Diagnostic {
             differs: self.more.as_ref().map_or(&[], |m| &m.differs),
             data_asks: self.more.as_ref().map_or(&[], |m| &m.data_asks),
             old_folder: self.more.as_ref().and_then(|m| m.old_folder.as_ref()),
+            blocks: self.more.as_ref().map_or(&[], |m| &m.blocks),
         }
     }
 }
@@ -175,4 +188,20 @@ pub(crate) struct ErrorBody<'a> {
     data_asks: &'a [String],
     #[serde(skip_serializing_if = "Option::is_none")]
     old_folder: Option<&'a OldFolder>,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    blocks: &'a [doze_daemon::after_stop::Block],
+}
+
+#[cfg(test)]
+mod fix_tests {
+    use super::*;
+
+    #[test]
+    fn a_fix_in_steps_has_each_under_the_first() {
+        let d = Diagnostic::new(ids::USAGE, "no").fix("one\ntwo");
+        assert!(
+            d.render(Paint::new(false))
+                .ends_with("  fix: one\n       two\n")
+        );
+    }
 }

@@ -56,3 +56,49 @@ fn every_ask_has_a_word_that_reads_back() {
     assert_eq!(Ask::of("sleep"), None);
     assert!(items(&EngineState::default(), NOW).is_empty());
 }
+
+#[test]
+fn an_engine_that_hangs_again_is_told_again() {
+    let first = vec![hangs(1_000)];
+    let not_now = first
+        .iter()
+        .map(|i| (i.id.clone(), i.print.clone()))
+        .collect();
+    assert_eq!(attention_of(first, &not_now).hidden, 1);
+    assert_eq!(attention_of(vec![hangs(90_000)], &not_now).hidden, 0);
+}
+
+/// After an update nothing is broken: an amber item, with the command as somebody with the app types it.
+#[test]
+fn the_machine_of_another_version_is_amber_with_dozes_own_command() {
+    let mut e = EngineState::default();
+    e.known.notices = serde_json::from_value(serde_json::json!([{
+        "code": "host", "kind": "other-machine", "since_ms": 1,
+        "message": "The virtual machine is still that of 0.1.11, and the engine is 0.1.13: what 0.1.13 repairs in it \
+                    holds once it has started anew",
+        "hint": "dzc sleep --force, then start your containers again",
+    }]))
+    .unwrap();
+    let all = items_on(&e, "arm64", Os::Mac, NOW);
+    let [one] = all.as_slice() else {
+        panic!("{all:?}");
+    };
+    assert!(!one.red);
+    assert_eq!(
+        one.detail,
+        "Its repairs hold once the engine has started anew. That stops the containers that run."
+    );
+    // What the button does not do is on the engine's page, whole.
+    let whole = other_machine(&e);
+    assert!(!whole.contains("dzc"), "{whole}");
+    assert!(whole.contains("sleep --force, then doze containers start NAME for each"));
+    assert_eq!(other_machine(&EngineState::default()), "");
+    let [copy] = one.fixes.as_slice() else {
+        panic!("{:?}", one.fixes);
+    };
+    assert_eq!(
+        (copy.kind, copy.text.as_str()),
+        (FixKind::Copy, "doze containers sleep --force")
+    );
+    assert_eq!(one.show.as_ref().unwrap().section, "engine");
+}

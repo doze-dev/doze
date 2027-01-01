@@ -6,6 +6,7 @@
 //! its clients itself (`wire.accept`) is handed the connection instead, and wakes it and counts it through the host's
 //! callbacks.
 
+use crate::answers::Answers;
 use crate::door::{Door, Entered};
 use crate::gate::{Gates, Pass};
 use crate::names::{BindError, Zone};
@@ -66,6 +67,12 @@ pub trait Targets: Send + Sync {
     fn align<'a>(&'a self, instance: &'a str) -> BoxFuture<'a, ()> {
         let _ = instance;
         Box::pin(async {})
+    }
+    /// What is to be done once the program of `instance` has answered a client, when that is news of it (a container whose
+    /// first start is not finished).
+    fn answered(&self, instance: &str) -> Option<Box<dyn FnOnce() + Send>> {
+        let _ = instance;
+        None
     }
 }
 
@@ -603,11 +610,14 @@ async fn connection(
     if !pass.good() {
         return hang_up(conn).await;
     }
+    let answered = targets
+        .filter(|_| matches!(to, To::Listener(_)))
+        .and_then(|t| t.answered(&name));
     let mut conn = conn;
     let over = tokio::select! {
         biased;
         () = pass.ended() => true,
-        carried = splice(&shared.engine, &name, &mut conn, &backend, to.opens_within()) => !carried,
+        carried = splice(&shared.engine, &name, (&mut conn, answered), &backend, to.opens_within()) => !carried,
     };
     if over {
         hang_up(conn).await;
@@ -645,11 +655,12 @@ async fn reach(
     }
 }
 
-/// Carries `conn` to `backend`, which may take `within` to open, until either ends; `false`: there was nobody.
+/// Carries `conn` to `backend`, which may take `within` to open, until either ends; `false`: there was nobody. `answered` is
+/// done at the first that comes back.
 async fn splice(
     engine: &Engine,
     name: &str,
-    conn: &mut TcpStream,
+    (conn, answered): (&mut TcpStream, Option<Box<dyn FnOnce() + Send>>),
     backend: &str,
     within: std::time::Duration,
 ) -> bool {
@@ -664,7 +675,13 @@ async fn splice(
     // Counted against this declaration of it: a connection that outlives a remove and an add of the same name does
     // not count against the new one.
     let held = engine.hold(name);
-    let _ = tokio::io::copy_bidirectional(conn, &mut upstream).await;
+    let _ = match answered {
+        None => tokio::io::copy_bidirectional(conn, &mut upstream).await,
+        Some(then) => {
+            let mut upstream = Answers::new(upstream, then);
+            tokio::io::copy_bidirectional(conn, &mut upstream).await
+        }
+    };
     drop(held);
     true
 }

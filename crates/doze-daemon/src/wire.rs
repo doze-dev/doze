@@ -51,6 +51,18 @@ impl crate::front::Targets for Targets {
         }
     }
 
+    fn answered(&self, instance: &str) -> Option<Box<dyn FnOnce() + Send>> {
+        let block = self.daemon()?.container(instance)?;
+        block.is_open().then(|| {
+            let noted: Box<dyn FnOnce() + Send> = Box::new(move || {
+                doze_os::task::spawn(async move {
+                    let _ = doze_os::task::apart("note", move || block.answered()).await;
+                });
+            });
+            noted
+        })
+    }
+
     fn wire<'a>(&'a self, instance: &'a str) -> BoxFuture<'a, Option<Wire>> {
         Box::pin(async move {
             let d = self.daemon()?;

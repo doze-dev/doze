@@ -150,20 +150,30 @@ fn chips(f: &Facts<'_>) -> Vec<Chip> {
     out
 }
 
+/// The tiles, but for what woke.
+fn figures(f: &Facts<'_>, once: &Once<'_>) -> Tiles {
+    // What one that does not answer has now is not known: the figures leave it out, and say what it had.
+    let (silent, answer): (Vec<StackView>, Vec<StackView>) =
+        f.stacks.iter().cloned().partition(|s| s.daemon_lost(f.now));
+    let mut four = Tiles {
+        running: tiles::running(&answer, f.own, f.engine),
+        asleep: tiles::asleep(&answer, f.engine),
+        woken: Woken::default(),
+        containers: tiles::containers(f.engine, f.line.docker.as_ref(), f.now_ms),
+    };
+    once.count_running(&mut four.running);
+    once.count_asleep(&mut four.asleep, &answer);
+    four.say_silent(&silent);
+    once.say_containers(&mut four.containers);
+    four
+}
+
 /// Home, as of the facts.
 #[must_use]
 pub fn pulse(f: &Facts<'_>) -> Pulse {
     let once = Once::new(f.sharing, f.stacks, &f.engine.containers);
     let day = wakes::day(f.stacks, once.wakes(), f.now, f.zone);
-    let mut four = Tiles {
-        running: tiles::running(f.stacks, f.own, f.engine),
-        asleep: tiles::asleep(f.stacks, f.engine),
-        woken: Woken::default(),
-        containers: tiles::containers(f.engine, f.line.docker.as_ref(), f.now_ms),
-    };
-    once.count_running(&mut four.running);
-    once.count_asleep(&mut four.asleep, f.stacks);
-    once.say_containers(&mut four.containers);
+    let mut four = figures(f, &once);
     let cards = f
         .lib
         .stacks

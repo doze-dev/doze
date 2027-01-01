@@ -28,8 +28,12 @@ asleep. Before it ends it shuts its door: whoever comes too late is told `leavin
 connection that ends without that word belongs to a daemon that was killed, and then only what may be done twice is
 asked again.
 
-A newer release of doze replaces the running one when nobody is connected. Two development builds have no order, so
-nothing replaces the older one. See [development.md](development.md#a-doze-home-of-your-own) for how to stop it
+A newer release of doze replaces the running one when nobody is connected, no first start of a container is unfinished (the
+replacement would cut it) and a project asks for a container. A beta is
+newer than the releases before its number and older than the final one (`doze_module_proto::version`). The dozes from
+before the first beta take `0.4.0-beta.1` for no release and would refuse it, so they are told `0.4.0`
+(`doze_control::skew::asks_as`). Until it is replaced, `doze status` and `doze doctor` say that it is older, and what
+ends it; while a first start is unfinished they name the container it stays for instead, for ending it would cut that. A development build has no order against any other doze, so nothing replaces the older one. See [development.md](development.md#a-doze-home-of-your-own) for how to stop it
 safely.
 
 A sentence that is easy to forget in a clean-up: `projects/shared-*` belongs to no project, and is not left behind.
@@ -67,6 +71,9 @@ then is asked again. `doze up --change-shared` is the yes of a script. The new i
 that takes, and only then is the record written and the container stopped, so a daemon killed before that has changed
 nothing.
 
+A reset waits up to 20 seconds while doze itself looks into the volumes, which it does by itself after a first start that
+was cut short. It is refused while a `doze backup` or a `doze restore` is at work.
+
 `sleep`, `restart`, `off` and `reset` of a shared container are refused inside a project and name the command that
 does it for everybody: `doze containers … <name>`. `remove` is refused while a project uses it, and leaves the volumes
 unless `-v` is given.
@@ -81,6 +88,8 @@ Where names are off, a project is told a port on `127.0.0.1`. **A port that a pr
 others use the container, for an app that is awake keeps dialling it. The daemon listens there also while the
 container sleeps, is off or is made again. If another program has the port when the daemon comes back, the container
 stays out and says who has it.
+
+A container without `port` has no address, with names on or off. It starts all the same, for what runs inside it.
 
 This daemon has names on, whatever `DOZE_ZONE` says, for it serves every project. Only the empty file
 `$DOZE_HOME/shared/names-off` turns them off. It exists for tests, which must not reach this machine's names.
@@ -98,6 +107,9 @@ project's tasks have run. Each volume doze makes has a random id. When the id is
 A daemon stopped in the middle goes on from the record, with the gate shut first.
 
 ## When its daemon dies
+
+A first start that was at work goes on: the next daemon finds the container by its record, takes it up as it is and stops
+only what else was left. It answers at once, so other shared containers start meanwhile. See [lifecycle.md](lifecycle.md).
 
 After a crash the projects' daemons start it again, at once and then with growing waits. If it is not back after ten
 seconds, each project stops its own apps that use a shared container, because meanwhile anybody could take the port.

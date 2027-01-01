@@ -3,15 +3,16 @@
 //! A pid alone proves nothing: the system hands a dead process's number to the next one. Three things do:
 //!
 //! - a [`mark`]: what the system keeps for a process from its start and never changes (on Linux the boot's id and the
-//!   start in ticks of the boot clock; on macOS the start the kernel recorded at the spawn, to the microsecond). Two
-//!   reads that agree are one process. A step of the wall clock moves neither.
+//!   start in ticks of the boot clock; on macOS the start the kernel recorded at the spawn, to the microsecond; on
+//!   Windows when it was made). Two reads that agree are one process. A step of the wall clock moves neither.
 //! - a token ([`new_token`]) put in the environment of every tree doze spawns ([`TREE_VAR`]) and inherited by all its
 //!   descendants: [`carries`] reads a process's environment for it. Only this user's processes can be read, so a
 //!   process that carries the token is this user's too.
 //! - the boot ([`boot_secs`]): a record with no mark that was written before it is not of this boot.
 //!
 //! Each look says "could not look" apart from "no": a caller treats the first as doubt and signals nothing. No look
-//! starts a program: Linux reads `/proc`, macOS asks the kernel through libproc and sysctl.
+//! starts a program: Linux reads `/proc`, macOS asks the kernel through libproc and sysctl. Windows says the
+//! mark, and whether a process is there.
 
 use std::io;
 
@@ -67,6 +68,12 @@ pub fn mark(pid: u32) -> Option<String> {
 /// When the machine started, in Unix seconds; `None` where the system would not say.
 pub fn boot_secs() -> Option<u64> {
     imp::boot_secs()
+}
+
+/// Which start of the computer this is: another word after each restart, the same one until then, whatever the clock
+/// does. `None` where the system would not say (Windows).
+pub fn boot_id() -> Option<String> {
+    imp::boot_id()
 }
 
 /// The live processes of group `pgid`, whoever owns them (a process that has exited and not been reaped is not
@@ -140,6 +147,12 @@ pub fn started_secs(pid: u32) -> Option<u64> {
     imp::started_secs(pid)
 }
 
+/// The same to the microsecond, since the Unix epoch.
+#[cfg(target_os = "macos")]
+pub(crate) fn started(pid: u32) -> Option<std::time::Duration> {
+    imp::started(pid)
+}
+
 /// Signals the one process `pid` (never its group) if its environment carries `token` at the moment of the
 /// signal: `ask` says how it is asked to stop, `None` kills it. The environment is read again here, since the
 /// number may have changed hands after an earlier look; on Linux the process is held open while it is read and
@@ -167,11 +180,12 @@ mod imp {
     use rustix::process::{Pid, Signal};
 
     pub(super) use super::look::{
-        arguments, boot_secs, carries, command, environment, group_members, mark, own, stopped,
+        arguments, boot_id, boot_secs, carries, command, environment, group_members, mark, own,
+        stopped,
     };
 
     #[cfg(target_os = "macos")]
-    pub(super) use super::look::started_secs;
+    pub(super) use super::look::{started, started_secs};
 
     #[cfg(not(target_os = "macos"))]
     pub(super) fn started_secs(_pid: u32) -> Option<u64> {
@@ -268,13 +282,16 @@ mod imp {
 mod imp {
     use super::Presence;
 
-    // A dead daemon's Job objects ended every tree it started: there is nothing to prove and nothing to signal.
-    pub(super) fn presence(_pid: u32, _group: bool) -> Presence {
-        Presence::Gone
-    }
+    pub(super) use super::look::mark;
 
-    pub(super) fn mark(_pid: u32) -> Option<String> {
-        None
+    /// It has no groups of processes: a dead daemon's Job objects ended every tree it started.
+    pub(super) fn presence(pid: u32, group: bool) -> Presence {
+        match pid {
+            _ if group => Presence::Gone,
+            pid if crate::process::alive_own(pid) => Presence::Here,
+            pid if crate::process::alive(pid) => Presence::NotOurs,
+            _ => Presence::Gone,
+        }
     }
 
     pub(super) fn stopped(_pid: u32) -> bool {
@@ -282,6 +299,10 @@ mod imp {
     }
 
     pub(super) fn boot_secs() -> Option<u64> {
+        None
+    }
+
+    pub(super) fn boot_id() -> Option<String> {
         None
     }
 
@@ -337,6 +358,10 @@ mod look;
 #[path = "identity/macos.rs"]
 mod look;
 
+#[cfg(windows)]
+#[path = "identity/windows.rs"]
+mod look;
+
 /// Elsewhere nothing can be looked up, so nothing is ever proven.
 #[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
 mod look {
@@ -353,6 +378,10 @@ mod look {
     }
 
     pub(crate) fn boot_secs() -> Option<u64> {
+        None
+    }
+
+    pub(crate) fn boot_id() -> Option<String> {
         None
     }
 
@@ -429,6 +458,14 @@ mod tests {
         child.kill().unwrap();
         child.wait().unwrap();
         assert!(!stopped(pid) && !stopped(0));
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn this_start_of_the_computer_has_one_name() {
+        let id = boot_id().unwrap();
+        assert!(id.len() >= 32 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-'));
+        assert_eq!(boot_id(), Some(id));
     }
 
     /// A child that has exited and was not reaped is gone: nothing runs there.

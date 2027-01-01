@@ -1,8 +1,9 @@
 //! `doze update [--dry-run]` and `doze __refresh`, the background check behind the update line and the module copies.
 //!
 //! The newest doze comes from the state file when it is under a day old, else the registry's signed release file,
-//! within the budget (through doze's one HTTP client, `doze_cli::http`). A doze installed by Homebrew is updated by
-//! running `brew upgrade doze`; the app and a download update themselves another way, and the message gives the
+//! within the budget (through doze's one HTTP client, `doze_cli::http`). A beta reads the betas' release file beside it and
+//! takes the newer of the two; a final release never looks at it. A doze installed by Homebrew is updated by
+//! running `brew upgrade doze` (or `doze-beta`, the betas' name there); the app and a download update themselves another way, and the message gives the
 //! exact one. Then each running stack is handed over to the new doze ([`super::handover`]: its daemon restarts on the
 //! new doze and what was awake wakes again; the services stop for that moment, as keeping them running needs the daemon
 //! to pass its listeners on). A stack that could not be moved keeps the old doze, is named
@@ -25,6 +26,7 @@ use crate::registry::source::Source;
 use crate::registry::{FetchError, Wait};
 use crate::update::{self, newer};
 use crate::view::View;
+use doze_module_proto::version;
 use serde::Serialize;
 
 /// What `doze update` did.
@@ -42,6 +44,9 @@ pub struct Updated {
     /// The install tool ran and succeeded (false: this doze is the newest). Which version it installed is not read back:
     /// `doze version` says.
     pub installed: bool,
+    /// What was run, for the words only.
+    #[serde(skip)]
+    pub command: &'static str,
     /// The stacks that were running when the update started.
     pub running: usize,
     /// Each running stack's hand-over to the new doze. Not in the first `update` result; left out when empty.
@@ -62,11 +67,12 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, dry_run: bool) -> Outcome {
         development: None,
         through: install.name(),
         installed: false,
+        command: install.how(),
         running,
         stacks: Vec::new(),
     };
     // A development build is never told a newer release is out, nor replaced by one; nothing is asked.
-    if !doze_module_proto::version::released(&current) {
+    if !version::released(&current) {
         let said = crate::ctx::development_build();
         if dry_run {
             let mut plan = Plan::new("doze update");
@@ -86,7 +92,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, dry_run: bool) -> Outcome {
     if !newer(&latest.version, &current) {
         return Ok(Done::ok(View::Updated(done)));
     }
-    if install != Install::Brew {
+    let Some(package) = install.package() else {
         return Err(Diagnostic::new(
             ids::SELF_UPDATE_UNSUPPORTED,
             format!(
@@ -96,9 +102,10 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, dry_run: bool) -> Outcome {
             ),
         )
         .fix(install.how()));
-    }
-    brew(ctx)?;
+    };
+    brew(ctx, package, install.how())?;
     done.installed = true;
+    done.command = install.how();
     let problem = hand_over(ctx, &mut done);
     Ok(Done {
         view: View::Updated(done),
@@ -152,30 +159,36 @@ fn hand_over(ctx: &mut Ctx<'_>, done: &mut Updated) -> Option<Diagnostic> {
             format!("{} stack(s) keep doze {}", left.len(), done.from),
         )
         .note(left.join("\n"))
-        .fix("doze down, then doze up, in each one moves it to the new doze")
+        .fix(
+            match left.iter().all(|l| l.contains(super::handover::NOT_CUT)) {
+                true => "doze up in each one, when its first start is over",
+                false => "doze down, then doze up, in each one moves it to the new doze",
+            },
+        )
     })
 }
 
-/// `brew upgrade doze`, on this terminal.
-fn brew(ctx: &mut Ctx<'_>) -> Result<(), Diagnostic> {
+/// `brew upgrade` of `package` (`command`, as a person types it), on this terminal.
+fn brew(ctx: &mut Ctx<'_>, package: &str, command: &str) -> Result<(), Diagnostic> {
     let path = ctx.var("PATH").unwrap_or_default();
     let Some(brew) = doze_os::which::which_in("brew", path.as_ref(), None) else {
         return Err(Diagnostic::new(
             ids::SELF_UPDATE_UNSUPPORTED,
             "Homebrew's brew is not on the PATH",
         )
-        .fix("brew upgrade doze, wherever brew is"));
+        .fix(format!("{command}, wherever brew is")));
     };
-    match ctx.host.run(&brew, &["upgrade".into(), "doze".into()]) {
+    match ctx.host.run(&brew, &["upgrade".into(), package.into()]) {
         Ok(0) => Ok(()),
         Ok(code) => Err(Diagnostic::new(
             ids::UPDATE_FAILED,
-            format!("brew upgrade doze stopped with exit {code}"),
+            format!("{command} stopped with exit {code}"),
         )
-        .fix("its words are above; run brew upgrade doze yourself to see them again")),
+        .fix(format!(
+            "its words are above; run {command} yourself to see them again"
+        ))),
         Err(e) => Err(
-            Diagnostic::new(ids::UPDATE_FAILED, format!("brew could not be run: {e}"))
-                .fix("brew upgrade doze"),
+            Diagnostic::new(ids::UPDATE_FAILED, format!("brew could not be run: {e}")).fix(command),
         ),
     }
 }
@@ -214,8 +227,9 @@ impl Updated {
             // brew exits 0 when its formula is behind too ("already installed"): what is installed now is not
             // known here, so it is not claimed.
             let mut out = format!(
-                "{} brew upgrade doze finished · the newest is {}; doze version says which this is now\n",
+                "{} {} finished · the newest is {}; doze version says which this is now\n",
                 p.ok("✓"),
+                self.command,
                 self.to
             );
             for m in self.stacks.iter().filter(|m| m.moved) {
@@ -240,10 +254,20 @@ impl Updated {
 
 /// The newest doze: the background check's answer if it is fresh, else the registry's release file now.
 fn newest(ctx: &mut Ctx<'_>) -> Result<Latest, Diagnostic> {
-    if let Some(l) = update::load(&ctx.home).fresh(ctx.unix_now()) {
+    let current = ctx.host.version();
+    if let Some(l) = update::load(&ctx.home)
+        .fresh(ctx.unix_now())
+        .filter(|l| for_this(&l.version, current))
+    {
         return Ok(l.clone());
     }
     check(ctx, Wait::Long)
+}
+
+/// Whether a doze of version `v` is one that `current` may be offered at all: a beta is only for a beta. What a beta
+/// found stays in the state file after the final release took its place.
+fn for_this(v: &str, current: &str) -> bool {
+    version::beta(current) || !version::beta(v)
 }
 
 /// The one update check, behind `doze update`, its daily line and the app's About: the registry's release file, read
@@ -254,7 +278,12 @@ fn newest(ctx: &mut Ctx<'_>) -> Result<Latest, Diagnostic> {
 fn check(ctx: &mut Ctx<'_>, wait: Wait) -> Result<Latest, Diagnostic> {
     let mut state = update::load(&ctx.home);
     let got = read(ctx, wait).map(|l| match state.latest.take() {
-        Some(told) if update::newer(&told.version, &l.version) => told,
+        Some(told)
+            if version::older(&l.version, &told.version)
+                && for_this(&told.version, ctx.host.version()) =>
+        {
+            told
+        }
         _ => l,
     });
     state.attempted_at = ctx.unix_now();
@@ -270,24 +299,42 @@ fn check(ctx: &mut Ctx<'_>, wait: Wait) -> Result<Latest, Diagnostic> {
     got
 }
 
+/// The newest doze the registry tells this one of. While only betas are out there is no `latest.yaml`, and later a beta may
+/// be older than the final release: either file may be missing, and the newer one counts.
 fn read(ctx: &mut Ctx<'_>, wait: Wait) -> Result<Latest, Diagnostic> {
-    let got = ctx
-        .registry
-        .get_within(latest::PATH, wait)
-        .map_err(|e| match e {
-            FetchError::Missing { from } => Diagnostic::new(
-                ids::LATEST_UNKNOWN,
-                "the newest doze is not known: the registry publishes no release file yet",
-            )
-            .note(format!("{from} has no {}", latest::PATH))
-            .fix(format!("see {}", crate::install::RELEASES)),
-            e => Diagnostic::new(
+    let mut found = release_file(ctx, latest::PATH, wait)?;
+    if version::beta(ctx.host.version())
+        && let Some(beta) = release_file(ctx, latest::BETA_PATH, wait)?
+    {
+        found = match found {
+            Some(l) if version::older(&beta.version, &l.version) => Some(l),
+            _ => Some(beta),
+        };
+    }
+    found.ok_or_else(|| {
+        Diagnostic::new(
+            ids::LATEST_UNKNOWN,
+            "the newest doze is not known: the registry publishes no release file yet",
+        )
+        .note(format!("the registry has no {}", latest::PATH))
+        .fix(format!("see {}", crate::install::RELEASES))
+    })
+}
+
+/// One release file, believed; `None` when the registry has none.
+fn release_file(ctx: &mut Ctx<'_>, path: &str, wait: Wait) -> Result<Option<Latest>, Diagnostic> {
+    let got = match ctx.registry.get_within(path, wait) {
+        Ok(got) => got,
+        Err(FetchError::Missing { .. }) => return Ok(None),
+        Err(e) => {
+            return Err(Diagnostic::new(
                 ids::LATEST_UNKNOWN,
                 "the newest doze is not known: the registry can't be reached",
             )
             .note(e.reasons())
-            .fix("check the network and run it again"),
-        })?;
+            .fix("check the network and run it again"));
+        }
+    };
     let l = latest::parse(&String::from_utf8_lossy(&got.body), &ctx.registry.key).map_err(|e| {
         Diagnostic::new(
             ids::REGISTRY_UNSIGNED,
@@ -295,7 +342,7 @@ fn read(ctx: &mut Ctx<'_>, wait: Wait) -> Result<Latest, Diagnostic> {
         )
         .fix("do not work around this: report it with doze bug")
     })?;
-    Ok(l)
+    Ok(Some(l))
 }
 
 /// The detached check (and the app's Check now): silent, bounded by the budget, and only ever writes the doze home.

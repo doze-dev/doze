@@ -139,7 +139,7 @@ pub(crate) fn hostname() -> String {
         .iter()
         .find_map(|v| std::env::var(v).ok().filter(|h| !h.is_empty()));
     let name = from_env.or_else(|| {
-        let out = std::process::Command::new("hostname").output().ok()?;
+        let out = doze_os::start::program("hostname").output().ok()?;
         Some(String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|h| !h.is_empty())
     });
     name.map(|h| h.trim_end_matches(".local").to_string())

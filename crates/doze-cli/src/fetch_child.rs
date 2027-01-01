@@ -24,6 +24,8 @@ pub fn serve_then(home: &Path, mut registry: registry::Config, document: impl Fn
     // The daemon's log, whose lines `doze up` shows while it waits.
     registry.waiting = |said| {
         let _ = writeln!(std::io::stderr(), "doze: {said}");
+        // And the daemon itself, which waits for the reply, that this one is at work.
+        let _ = writeln!(std::io::stdout());
     };
     let place = Place {
         modules: Modules {
@@ -38,8 +40,8 @@ pub fn serve_then(home: &Path, mut registry: registry::Config, document: impl Fn
     };
     let stdin = std::io::stdin();
     let mut input = stdin.lock();
-    let mut out = std::io::stdout().lock();
-    // Not locked: `waiting` writes to it from a thread of its own while this one waits.
+    // Neither is locked: `waiting` writes to them from a thread of its own while this one waits.
+    let mut out = std::io::stdout();
     let mut log = std::io::stderr();
     match child::run(&mut input, &mut out, &mut log, &place) {
         Ok(reply) => {

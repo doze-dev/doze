@@ -9,13 +9,14 @@
 
 use crate::cmd::modules;
 use crate::cmd::old_name::{self, Stays};
+use crate::cmd::taken_data;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::Mode;
 use crate::project::Project;
 use doze_control::{Client, Connection, Error, InstanceView, Snapshot, fault};
-use doze_daemon::ctl::{RunDir, StackLock};
-use doze_projects::StackKey;
+use doze_daemon::ctl::{RunDir, StackLock, Waited};
+use doze_projects::{StackKey, half_way};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -111,8 +112,32 @@ impl Stack {
         match self.client(timeout).dial() {
             Ok(c) => Ok(Some(c)),
             Err(Error::Connect(_)) => Ok(None),
+            Err(Error::NoHello(why)) => Err(self.silent(&why)),
             Err(e) => Err(daemon_error(&e, None)),
         }
+    }
+
+    /// The daemon takes a connection and says nothing: `why`.
+    fn silent(&self, why: &str) -> Diagnostic {
+        let pid = doze_projects::daemon_pid(&self.key).filter(|p| p.alive);
+        let (who, stopped) = match pid {
+            Some(p) => (
+                format!(" (pid {})", p.pid),
+                doze_os::identity::stopped(p.pid),
+            ),
+            None => (String::new(), false),
+        };
+        let what = format!("doze runs{who} but does not answer: {why}");
+        let first = match pid.filter(|_| stopped) {
+            Some(p) => format!(
+                "it is suspended: kill -CONT {} lets it go on. Or else",
+                p.pid
+            ),
+            None => "try again in a moment; if it stays so,".to_owned(),
+        };
+        Diagnostic::new(ids::DAEMON_UNREADABLE, what).fix(format!(
+            "{first} doze down --now ends it and what it runs: each has 2 s to save, and unsaved data may be lost"
+        ))
     }
 
     /// A connection for reading (status, logs).
@@ -156,8 +181,22 @@ pub(crate) fn is_default(ctx: &Ctx<'_>, project: &Project, key: &StackKey) -> bo
 
 /// The stack lock (`run/doze.ctl.lock`), held while `up` starts or boots the stack, `run` starts it and `down`
 /// stops it, so none of them races another. Its folder is made when it is missing. Waiting for another holder is said
-/// on stderr.
+/// on stderr. So is waiting for one that moves the stack's data: between two of its steps the folder is not there, and the lock
+/// of one made meanwhile keeps nobody out. A plan that is there after this was stopped half way.
 pub(crate) fn lock(ctx: &mut Ctx<'_>, stack: &Stack) -> Result<StackLock, Diagnostic> {
+    loop {
+        if let Some(held) = lock_within(ctx, stack, None)? {
+            return Ok(held);
+        }
+    }
+}
+
+/// The same for one who does not wait longer than `most`: `None`, somebody has it still.
+pub(crate) fn lock_within(
+    ctx: &mut Ctx<'_>,
+    stack: &Stack,
+    most: Option<Duration>,
+) -> Result<Option<StackLock>, Diagnostic> {
     let run = stack.run_dir();
     let failed = |e: std::io::Error| {
         Diagnostic::new(
@@ -169,14 +208,28 @@ pub(crate) fn lock(ctx: &mut Ctx<'_>, stack: &Stack) -> Result<StackLock, Diagno
         )
         .fix("check that the doze home is writable")
     };
-    if let Some(held) = StackLock::try_take(&run).map_err(failed)? {
-        return Ok(held);
+    let mut said = false;
+    let mut say = |waited: &Waited| {
+        // A move of its data and a lock that is held are one wait.
+        if !std::mem::replace(&mut said, true) || !waited.so_far.is_zero() {
+            let _ = writeln!(ctx.err, "{waited}…");
+        }
+    };
+    let dir = stack.key.dir();
+    loop {
+        // Nothing of it runs meanwhile, and that wait has an end of its own.
+        if half_way::is_moving(dir) {
+            say(&Waited::now(&run));
+            taken_data::wait_for(dir)?;
+        }
+        let Some(held) = StackLock::take_saying(&run, most, &mut say).map_err(failed)? else {
+            return Ok(None);
+        };
+        // In this order: nobody begins to move it while the lock of the folder that is there is held.
+        if !half_way::is_moving(dir) && held.is_of(&run) {
+            return Ok(Some(held));
+        }
     }
-    let _ = writeln!(
-        ctx.err,
-        "waiting for another doze up, run or down on this stack…"
-    );
-    StackLock::take(&run).map_err(failed)
 }
 
 /// How long a daemon that hangs up is given to be gone.
@@ -291,9 +344,15 @@ fn refusal(e: &Error, subject: Option<&str>, first: &str) -> Diagnostic {
     };
     match e.code() {
         Some(fault::NOT_FOUND) => Diagnostic::new(ids::NO_SUCH_SERVICE, words).fix("doze status"),
+        // Its own time was over, which no `--timeout` of a command makes longer.
         Some(fault::TIMEOUT) => Diagnostic::new(ids::TOO_SLOW, words).fix(match subject {
-            Some(name) => format!("doze logs {name} says why · --timeout gives it longer"),
-            None => "doze status says what it waits for · --timeout gives it longer".to_owned(),
+            Some(name) => {
+                format!("doze logs {name} says why · `ready_timeout` in doze.hcl gives it longer")
+            }
+            None => {
+                "doze status says what it waits for · `ready_timeout` in doze.hcl gives it longer"
+                    .to_owned()
+            }
         }),
         Some(fault::DAEMON_DOWN) => down(&what),
         Some(fault::NEEDS_CONFIRMATION) => Diagnostic::new(ids::NEEDS_YES, words).fix("-y"),
@@ -302,6 +361,10 @@ fn refusal(e: &Error, subject: Option<&str>, first: &str) -> Diagnostic {
                 .note("the daemon may still finish it")
                 .fix("doze status · --timeout gives it longer"),
             Error::Daemon { .. } => Diagnostic::new(ids::DAEMON_REFUSED, words),
+            // So many at once are soon gone again, and the stack is well.
+            Error::Refused(why) if why.contains("control connections") => {
+                Diagnostic::new(ids::DAEMON_UNREADABLE, words).fix("try again in a few seconds")
+            }
             _ => Diagnostic::new(ids::DAEMON_UNREADABLE, words).fix("doze down, then doze up"),
         },
     }
@@ -389,6 +452,23 @@ pub(crate) fn check_offline(stack: &Stack, names: &[String]) -> Result<Vec<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A block's own time is over; a command's `--timeout` is another one.
+    #[test]
+    fn what_took_too_long_names_the_time_that_was_over() {
+        let late = Error::Daemon {
+            message: "db not ready within 8 s: port 5432 does not listen".into(),
+            code: fault::TIMEOUT.into(),
+        };
+        for subject in [Some("db"), None] {
+            let fix = daemon_error(&late, subject).fix.unwrap();
+            assert!(fix.contains("`ready_timeout` in doze.hcl"), "{fix}");
+            assert!(!fix.contains("--timeout"), "{fix}");
+        }
+        let command = Error::Timeout(Duration::from_secs(1));
+        let fix = daemon_error(&command, None).fix.unwrap();
+        assert!(fix.contains("--timeout"), "{fix}");
+    }
 
     #[test]
     fn each_line_after_the_daemons_first_is_a_note() {

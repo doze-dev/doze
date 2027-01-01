@@ -44,7 +44,7 @@ pub struct Running {
 
 /// Starts `program` as the module for `engine` and waits for its hello.
 pub async fn launch(engine: &str, program: &Path, services: Services) -> Result<Running, Error> {
-    let mut cmd = tokio::process::Command::new(program);
+    let mut cmd = doze_os::start::async_program(program);
     cmd.kill_on_drop(true);
     let (child, ch) = doze_os::channel::spawn_module(cmd).await.map_err(|e| {
         Error::new(

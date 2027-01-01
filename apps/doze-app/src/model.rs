@@ -71,6 +71,8 @@ pub(crate) struct Page {
     /// `up 14m`, or empty when stopped.
     pub(crate) up: String,
     pub(crate) running: bool,
+    /// It is the last word of a daemon that does not answer now.
+    pub(crate) last_word: bool,
     pub(crate) rows: Vec<Row>,
     /// The Map's input, in display order.
     pub(crate) map: Vec<doze_map::Instance>,
@@ -93,7 +95,7 @@ pub(crate) fn engine_version(i: &words::Instance) -> String {
 
 /// The page for a stack, as of `now`.
 pub(crate) fn page(v: &StackView, now: SystemTime) -> Page {
-    let snap = v.words();
+    let snap = v.words_at(now);
     let rows: Vec<Row> = snap
         .instances
         .iter()
@@ -101,14 +103,14 @@ pub(crate) fn page(v: &StackView, now: SystemTime) -> Page {
             name: i.name.clone(),
             kind: i.kind,
             look: words::look(i),
-            because: words::because(i, &snap, now),
+            because: words::brief(i, &snap, now),
             mem: words::mem(i).into_owned(),
             // With its version (`postgres 18`), as the Map's module card says it.
             engine: engine_version(i),
             trouble: words::troubled(i),
             awake: words::awake_now(i),
             pinned: i.keep_awake,
-            unwell: words::unwell(i),
+            unwell: words::unwell(i).filter(|_| !i.last_word),
             on: words::switch_on(i),
             flips: !(i.disabled || i.paused || i.kind == Kind::Task || i.shared.is_some()),
             shared: i.shared.clone(),
@@ -124,6 +126,7 @@ pub(crate) fn page(v: &StackView, now: SystemTime) -> Page {
         dir: v.dir.clone(),
         up: if v.running { up } else { String::new() },
         running: v.running,
+        last_word: v.daemon_lost(now),
         map: v
             .instances
             .iter()

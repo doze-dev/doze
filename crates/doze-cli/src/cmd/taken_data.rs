@@ -15,6 +15,7 @@
 //! ([`doze_projects::moved::Taken`]). Stopped half way it goes on with the same command ([`doze_projects::half_way`]).
 
 use crate::cmd::down;
+use crate::cmd::first_start_waits;
 use crate::cmd::moved_folder::has_containers;
 use crate::cmd::stack_line::{self, Change};
 use crate::ctx::Ctx;
@@ -22,9 +23,9 @@ use crate::diag::{Diagnostic, ids};
 use crate::plan::{Op, Plan as Steps};
 use crate::stack::{self, Stack};
 use doze_config::Config;
-use doze_daemon::ctl::{RunDir, StackLock};
+use doze_daemon::ctl::{RunDir, StackLock, Waited};
 use doze_daemon::places;
-use doze_projects::half_way::{Kind, Of, Plan, RealDisk};
+use doze_projects::half_way::{self, Kind, Of, Plan, RealDisk};
 use doze_projects::moved::{self, Taken, Wrote};
 use doze_projects::moves::Held;
 use doze_projects::{Project, StackKey};
@@ -179,6 +180,31 @@ fn refused(kind: Kind) -> impl Fn(String) -> Diagnostic {
     }
 }
 
+/// Waits for another command that moves data of the project with the state folder `dir` now.
+///
+/// # Errors
+/// There was one: what was read of the project before is not so any more.
+pub(crate) fn nobody_moves(ctx: &mut Ctx<'_>, dir: &Path) -> Result<(), Diagnostic> {
+    if !half_way::is_moving(dir) {
+        return Ok(());
+    }
+    let _ = writeln!(ctx.err, "{}…", Waited::now(&RunDir::of(dir)));
+    wait_for(dir)?;
+    Err(meanwhile())
+}
+
+/// Waits until nobody moves data of the project with the state folder `dir`.
+///
+/// # Errors
+/// They are at it for too long.
+pub(crate) fn wait_for(dir: &Path) -> Result<(), Diagnostic> {
+    half_way::wait_for(dir).map_err(|e| {
+        Diagnostic::new(ids::DAEMON_REFUSED, e.to_string())
+            .note("nothing was started")
+            .fix("the same command, once that is done")
+    })
+}
+
 /// Between the look that the answer is about and the stack's lock another command did it.
 fn meanwhile() -> Diagnostic {
     let what =
@@ -292,7 +318,10 @@ fn take_over(
     if moved::taken(here(cfg)).is_some() || !from.record().exists() {
         return Err(meanwhile());
     }
-    let there = StackLock::take_there(&RunDir::of(from.dir()))
+    let mut say = |waited: &Waited| {
+        let _ = writeln!(ctx.err, "{waited}, whose data is taken…");
+    };
+    let there = StackLock::take_there(&RunDir::of(from.dir()), &mut say)
         .map_err(|e| refused(format!("the lock of {}: {e}", from.dir().display())))?;
     // Another project may have waited for the same data.
     let Some(there) = there.filter(|_| from.record().exists()) else {
@@ -303,6 +332,14 @@ fn take_over(
     let now = doze_projects::load(from.dir()).ok().flatten();
     free(ctx, cfg, (now.as_ref().unwrap_or(old), change.is_some()))?;
     if let Some(pid) = down::identify(&from) {
+        let there = doze_control::Client::socket(from.socket()).dial();
+        let cut = there.and_then(|c| Ok(first_start_waits::cut_by_a_stop(&c, &c.snapshot()?)));
+        if let Some(c) = cut.unwrap_or_default().first() {
+            return Err(refused(format!(
+                "that would cut the first start of {} there ({}): wait for it, or `doze down` there first",
+                c.name, c.why
+            )));
+        }
         if !down::stop(&from, pid, &mut down::on(ctx))? {
             return Err(refused(format!("its daemon (pid {pid}) is another user's")));
         }
@@ -526,8 +563,13 @@ fn later_notes(cfg: &Config, stack: &str, of: &Path) -> Result<(), String> {
     }
 }
 
-/// Where doze.hcl is.
+/// Where doze.hcl is, also when the folder was named.
 pub(crate) fn config_of(ctx: &Ctx<'_>, cfg: &Config) -> PathBuf {
+    doze_projects::file_of(&told(ctx, cfg))
+}
+
+/// The doze.hcl or the folder that the command was told.
+fn told(ctx: &Ctx<'_>, cfg: &Config) -> PathBuf {
     doze_config::paths::clean(&ctx.cwd.join(&cfg.path))
 }
 
@@ -537,11 +579,10 @@ pub(crate) fn note(
     cfg: &Config,
     change: impl FnOnce(&mut Project),
 ) -> Result<(), Diagnostic> {
-    let config = config_of(ctx, cfg);
+    let told = told(ctx, cfg);
     doze_projects::update(here(cfg), |p| {
-        p.config = config.to_string_lossy().into_owned();
+        p.is_at(&told);
         p.name = cfg.stack();
-        moved::note_folder(p, &config);
         change(p);
     })
     .map_err(unwritten)

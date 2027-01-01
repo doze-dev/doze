@@ -1,7 +1,8 @@
 //! The built-in process engine (`app` and `service` blocks; Go's `engine/process`): a command run directly on the host,
 //! supervised, restarted per its policy, ready when its check passes.
 //!
-//! Run lines are argument lists and never go through a shell; doze-config splits a string into words.
+//! A run line comes here as argument words and is started as they stand; doze-config gives each line of doze.hcl to
+//! `sh -c`.
 //! A command doze fronts (`port` without `direct`) listens on a private port chosen at every start and told as `$PORT`
 //! and `$HOST`; doze holds the declared port. `$DATA` is a folder of its own that survives restarts.
 
@@ -176,11 +177,17 @@ impl ProcessSpec {
 
     /// The variables it is given on top of doze's environment (Go's `envFor`).
     pub fn env_for(&self, ctx: &PlanCtx, private: Option<u16>) -> BTreeMap<String, String> {
-        let mut env = self
-            .env_file
-            .as_deref()
-            .map(parse_env_file)
-            .unwrap_or_default();
+        self.env_with(ctx, private, self.env_file_vars().unwrap_or_default())
+    }
+
+    /// [`Self::env_for`], with what [`Self::env_file_vars`] read.
+    pub(crate) fn env_with(
+        &self,
+        ctx: &PlanCtx,
+        private: Option<u16>,
+        from_file: BTreeMap<String, String>,
+    ) -> BTreeMap<String, String> {
+        let mut env = from_file;
         env.extend(self.env.clone());
         env.insert("DATA".into(), ctx.data_dir.to_string_lossy().into_owned());
         if let (true, Some(p)) = (self.proxied(), private) {
@@ -188,6 +195,23 @@ impl ProcessSpec {
             env.insert("HOST".into(), PRIVATE_HOST.into());
         }
         env
+    }
+
+    /// What its program gets of its `env_file` as the file is now: not a variable that the block's `env` or doze sets
+    /// over it. Nothing without an `env_file`; an error when the file cannot be read.
+    pub(crate) fn env_file_vars(&self) -> std::io::Result<BTreeMap<String, String>> {
+        let Some(file) = &self.env_file else {
+            return Ok(BTreeMap::new());
+        };
+        Ok(self.gets_of(doze_os::dotenv::read(file)?))
+    }
+
+    /// What its program gets of the `vars` of its `env_file`.
+    pub(crate) fn gets_of(&self, mut vars: BTreeMap<String, String>) -> BTreeMap<String, String> {
+        let dozes =
+            |name: &str| name == "DATA" || self.proxied() && ["PORT", "HOST"].contains(&name);
+        vars.retain(|name, _| !self.env.contains_key(name) && !dozes(name));
+        vars
     }
 
     fn ready_check(&self, port: Option<u16>) -> Option<Ready> {
@@ -260,6 +284,16 @@ impl ProcessSpec {
 
     /// The plan for one start, `private` being the port picked for it when fronted.
     pub fn planned(&self, ctx: &PlanCtx, private: Option<u16>) -> Result<Planned, String> {
+        self.planned_with(ctx, private, self.env_file_vars().unwrap_or_default())
+    }
+
+    /// [`Self::planned`], with what [`Self::env_file_vars`] read.
+    pub(crate) fn planned_with(
+        &self,
+        ctx: &PlanCtx,
+        private: Option<u16>,
+        from_file: BTreeMap<String, String>,
+    ) -> Result<Planned, String> {
         self.check(&ctx.name)?;
         let (program, args) = self.run.split_first().ok_or("an empty run line")?;
         let port = self.listen_port(private);
@@ -267,7 +301,7 @@ impl ProcessSpec {
             name: ctx.name.clone(),
             program: program.clone(),
             args: args.to_vec(),
-            env: self.env_for(ctx, private),
+            env: self.env_with(ctx, private, from_file),
             dir: Some(self.dir.to_string_lossy().into_owned()),
             after: Vec::new(),
             ready: self.ready_check(port),
@@ -332,10 +366,21 @@ pub fn idle_policy(supervised: bool, proxied: bool, sleep: Sleep) -> (bool, Opti
     }
 }
 
+/// [`idle_policy`] of `svc` before it ever ran: what waits for a person to wake it is said of a stack that just started.
+pub(crate) fn declared_policy(svc: &crate::Service) -> (bool, Option<Duration>) {
+    use crate::stack::Kind;
+    match &svc.kind {
+        Kind::Process(spec) => idle_policy(true, spec.proxied(), svc.sleep),
+        Kind::Planned(planner) => idle_policy(planner.supervised(), false, svc.sleep),
+        Kind::Task(_) | Kind::Outside(_) => (false, None),
+    }
+}
+
 /// Why an instance is never put to sleep for being idle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stays {
-    /// Its block says `sleep = "never"`.
+    /// Its block says `sleep = "never"`. A connection wakes it all the same when it was put to sleep: one that none can wake is
+    /// one of the others, whatever its block says.
     Told,
     /// It has no port, so no connection could wake it.
     NoPort,
@@ -363,16 +408,25 @@ pub fn stays(i: &crate::Instance, svc: &crate::Service) -> Option<Stays> {
         crate::stack::Kind::Process(spec) => spec.port.is_some(),
         _ => !i.backend.is_empty(),
     };
-    Some(match (svc.sleep, port) {
-        (Sleep::Never, _) => Stays::Told,
+    Some(match (wakes_by_connection(svc), port) {
+        (true, _) => Stays::Told,
         (_, true) => Stays::OwnPort,
         (_, false) => Stays::NoPort,
     })
 }
 
+/// Whether doze sits in front of `svc`, so that a connection to its address starts it.
+pub fn wakes_by_connection(svc: &crate::Service) -> bool {
+    match &svc.kind {
+        crate::stack::Kind::Process(spec) => spec.proxied(),
+        crate::stack::Kind::Planned(planner) => !planner.supervised(),
+        _ => false,
+    }
+}
+
 /// What an `env_file` sets, read as every `.env` is ([`doze_os::dotenv`]). A missing file gives nothing.
 pub fn parse_env_file(path: &Path) -> BTreeMap<String, String> {
-    doze_os::dotenv::parse(&std::fs::read_to_string(path).unwrap_or_default())
+    doze_os::dotenv::read(path).unwrap_or_default()
 }
 
 #[cfg(test)]

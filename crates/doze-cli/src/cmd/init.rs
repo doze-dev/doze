@@ -75,12 +75,15 @@ fn target(
         .fix(format!("name the file to write: -c {shown}/doze.hcl")));
     }
     if path.exists() && !force {
-        return Err(
-            Diagnostic::new(ids::CONFIG_EXISTS, format!("{shown} already exists"))
-                .fix(format!("write in it what is missing ({PAGES} has blocks to copy) · doze init --force overwrites it")),
-        );
+        return Err(exists(&shown, "already exists"));
     }
     Ok((path, shown))
+}
+
+fn exists(shown: &str, how: &str) -> Diagnostic {
+    Diagnostic::new(ids::CONFIG_EXISTS, format!("{shown} {how}")).fix(format!(
+        "write in it what is missing ({PAGES} has blocks to copy) · doze init --force overwrites it"
+    ))
 }
 
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Init) -> Outcome {
@@ -137,7 +140,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Init) -> Outcome {
     if a.dry.dry_run {
         done.text = text;
     } else {
-        write(&path, text.as_bytes(), &shown)?;
+        write(&path, text.as_bytes(), &shown, a.force)?;
         done.written = true;
     }
     // Rule 3: with no module's declaration to be had, no module could be guessed; the run says so and is partial.
@@ -176,8 +179,17 @@ fn must_read(
         })
 }
 
-fn write(path: &Path, bytes: &[u8], shown: &str) -> Result<(), Diagnostic> {
-    std::fs::write(path, bytes).map_err(|e| {
+/// Writes the file. One that was made since doze looked, while a question stood, is only replaced with `--force`.
+fn write(path: &Path, bytes: &[u8], shown: &str, force: bool) -> Result<(), Diagnostic> {
+    let written = match std::fs::read(path) {
+        Ok(was) if force => doze_os::fs::replace(path, &was, bytes),
+        Err(e) if force && e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => doze_os::fs::create_new(path, bytes),
+    };
+    written.map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists && !force {
+            return exists(shown, "was made meanwhile, and stays as it is");
+        }
         Diagnostic::new(
             ids::CONFIG_UNWRITABLE,
             format!("{shown} can't be written: {e}"),
@@ -385,9 +397,9 @@ fn named(stack: &str) -> String {
 
 /// The line a new doze.hcl starts with: the oldest doze the stack needs (this one's major and minor); none for a
 /// development build (Go's `dozeversion.Marker`).
-fn marker() -> String {
-    let v = VERSION.trim_start_matches('v');
-    if !doze_module_proto::version::released(VERSION) {
+fn marker(version: &str) -> String {
+    let v = version.trim_start_matches('v');
+    if !doze_module_proto::version::released(version) {
         return String::new();
     }
     let mm: Vec<&str> = v.split('.').take(2).collect();
@@ -399,7 +411,7 @@ fn marker() -> String {
 
 /// The wizard's file (Go's `scaffoldFor`): each pick's block, and the app wired to what it picked.
 fn scaffold(stack: &str, picks: &[Offer<'_>], app: &str) -> String {
-    let mut b = format!("{HEADER}{}{}{DEFAULTS}", marker(), named(stack));
+    let mut b = format!("{HEADER}{}{}{DEFAULTS}", marker(VERSION), named(stack));
     // Two picks may go by one name (valkey and redis are both a cache); the app is given the first.
     let mut names: Vec<String> = if app.is_empty() {
         vec![]
@@ -459,7 +471,7 @@ fn starter(found: &Found) -> String {
          # Blocks to copy for other tools: {PAGES}\n\
          # Any image is a container, your own programs are app blocks: app \"api\" {{ run = \"...\" }}, and doze's own\n\
          # programs are modules: module kafka \"events\" {{ ... }}, which `doze modules docs kafka` shows whole.\n{}",
-        marker(),
+        marker(VERSION),
         named(&found.stack),
         commented(&example.unwrap_or_default()),
         left_out
@@ -540,6 +552,37 @@ impl Inited {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    /// A beta asks for its release's major and minor, which `too_old` says it has.
+    #[test]
+    fn a_new_file_asks_for_a_doze_that_the_one_writing_it_is() {
+        for (v, line) in [
+            ("0.4.0", ">= 0.4"),
+            ("v0.4.0-beta.1", ">= 0.4"),
+            ("dev", ""),
+        ] {
+            assert!(marker(v).contains(line), "{v}: {}", marker(v));
+            let need = marker(v).split('"').nth(1).map(|n| n.replace(">= ", ""));
+            assert!(
+                !need.is_some_and(|n| doze_module_proto::version::too_old(v, &n)),
+                "{v}"
+            );
+        }
+    }
+
+    /// The question may stand for as long as it takes to write the file by hand.
+    #[test]
+    fn a_file_made_meanwhile_is_kept() {
+        let t = tempfile::tempdir().unwrap();
+        let file = t.path().join("doze.hcl");
+        write(&file, b"one", "doze.hcl", false).unwrap();
+        let d = write(&file, b"two", "doze.hcl", false).unwrap_err();
+        assert_eq!(d.id, ids::CONFIG_EXISTS);
+        assert!(d.message.contains("doze.hcl was made meanwhile"));
+        assert_eq!(std::fs::read(&file).unwrap(), b"one");
+        write(&file, b"two", "doze.hcl", true).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"two");
+    }
 
     #[test]
     fn a_word_that_names_nothing_is_said_and_never_dropped() {

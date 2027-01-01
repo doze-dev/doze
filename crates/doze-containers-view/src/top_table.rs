@@ -7,6 +7,7 @@ use crate::Here;
 use crate::container::{self, GroupKind, Memory};
 use crate::invocation::Invocation;
 use doze_containers_proto::control::ContainerStatsView;
+use doze_display::natural_cmp;
 use doze_order::Order;
 
 /// How the rows are ordered inside their groups.
@@ -38,6 +39,27 @@ impl Sort {
         }
     }
 
+    /// Said when a number key orders by a column that the window does not show: `sorted by wakes`.
+    #[must_use]
+    pub fn said(self) -> String {
+        let by = match self.by {
+            Column::Name => "name",
+            Column::State => "state",
+            Column::Cpu => "cpu",
+            Column::Mem => "memory",
+            Column::Address => "address",
+            Column::Wakes => "how often each woke",
+            Column::WokeBy => "which woke last",
+            Column::For => "how long in its state",
+        };
+        let turned = if self.reversed {
+            ", the other way round"
+        } else {
+            ""
+        };
+        format!("sorted by {by}{turned}")
+    }
+
     /// Orders `rows`: names and states as words, figures largest first.
     pub fn apply(self, rows: &mut [TopRow]) {
         use std::cmp::Ordering;
@@ -60,7 +82,7 @@ impl Sort {
                 Column::WokeBy => b.woke_at_ms.cmp(&a.woke_at_ms),
                 Column::For => b.since_ms.cmp(&a.since_ms),
             };
-            let o = o.then_with(|| a.row.name.cmp(&b.row.name));
+            let o = o.then_with(|| natural_cmp(&a.row.name, &b.row.name));
             if self.reversed { o.reverse() } else { o }
         });
     }
@@ -111,7 +133,7 @@ pub fn groups(t: &Table<'_>) -> Vec<Group> {
         let own = |k: &GroupKind| *k == GroupKind::OnTheirOwn;
         own(&a.0)
             .cmp(&own(&b.0))
-            .then_with(|| a.0.label().cmp(b.0.label()))
+            .then_with(|| natural_cmp(a.0.label(), b.0.label()))
     });
     by_kind
         .into_iter()
@@ -121,7 +143,7 @@ pub fn groups(t: &Table<'_>) -> Vec<Group> {
                 .map(|c| {
                     let live = t.stats.iter().find(|s| s.id == c.id);
                     let mut row = TopRow::of(c, live, t.containers, t.inv, t.now_ms, t.here);
-                    if t.stopping.contains(&c.id) && super::actions::can_stop(c) {
+                    if t.stopping.contains(&c.id) && super::actions::can_end(c) {
                         row.row.state = super::actions::STOPPING.to_owned();
                         row.row.tone = super::actions::STOPPING_TONE;
                     }

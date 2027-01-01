@@ -14,6 +14,9 @@
 //! Where the stack's name in doze.hcl goes with the data, that is done before the first folder moves, both ways: a take
 //! writes it, and a way back takes it out again. It is seen in the file whether that is done ([`Disk::line`]).
 //!
+//! Between two renames the project's state folder is not there, and whoever wants its lock makes it anew: that one is set aside,
+//! and the rename tried again (`Plan::go`). Who has such a lock looks whether a move is under way ([`is_moving`]).
+//!
 //! A step that fails is undone with those before it; where that fails too the plan stays, and says where everything is.
 
 use crate::legacy;
@@ -23,6 +26,9 @@ use crate::{Project, StackKey};
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
+
+/// How long a rename is tried again while others make a folder in its place.
+const IN_THE_WAY: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The plan's file: the project's slug, which has no dot in it, and this.
 const PLAN: &str = ".moving";
@@ -185,6 +191,28 @@ pub fn all(home: &Path) -> Vec<Plan> {
         .filter(|p| is_plan(p))
         .filter_map(|p| read(&p).ok().flatten())
         .collect()
+}
+
+fn home_of(dir: &Path) -> &Path {
+    dir.parent().and_then(Path::parent).unwrap_or(dir)
+}
+
+/// Whether another command moves data of the project with the state folder `dir` at this moment. A plan that nobody is at was
+/// stopped.
+#[must_use]
+pub fn is_moving(dir: &Path) -> bool {
+    file(dir).exists() && moves::is_busy(home_of(dir))
+}
+
+/// Waits until nobody moves data of the project with the state folder `dir`.
+///
+/// # Errors
+/// They are at it for too long.
+pub fn wait_for(dir: &Path) -> io::Result<()> {
+    match is_moving(dir) {
+        true => moves::alone(home_of(dir)).map(drop),
+        false => Ok(()),
+    }
 }
 
 fn file(dir: &Path) -> PathBuf {
@@ -406,9 +434,8 @@ impl Plan {
     /// # Errors
     /// What stood in the way, and whether anything is elsewhere now.
     pub fn run(&self, disk: &dyn Disk, ctl: &[&Path], given: Held) -> Result<Held, Stopped> {
-        let home = self.here.parent().and_then(Path::parent);
-        let _alone = moves::alone(home.unwrap_or(&self.here))
-            .map_err(|why| self.stopped(why.to_string()))?;
+        let _alone =
+            moves::alone(home_of(&self.here)).map_err(|why| self.stopped(why.to_string()))?;
         // Who had the turn before may have come to the end of this very plan. Its folders are there again then, made by
         // whoever looks at them, so nothing else shows that it is done.
         let there = Plan::of(&self.here).map_err(|why| self.stopped(why))?;
@@ -498,18 +525,29 @@ impl Plan {
             return Err(format!("{} is not what it was", shown(from)));
         }
         let failed = |e: io::Error| format!("moving {} to {}: {e}", shown(from), shown(to));
-        if to.exists() {
-            // What a command that looked at the project made: a lock, a record. It is not deleted either.
-            let marked = [What::Data, What::Own].iter().any(|w| self.is(to, *w));
-            if marked || !legacy::only_run(&StackKey::new(to)) {
-                return Err(format!(
-                    "{} has something in it that is not of this: move that away first",
-                    shown(to)
-                ));
+        let until = std::time::Instant::now() + IN_THE_WAY;
+        loop {
+            if to.exists() {
+                // What a command that looked at the project made: a lock, a record. It is not deleted either.
+                let marked = [What::Data, What::Own].iter().any(|w| self.is(to, *w));
+                if marked || !legacy::only_run(&StackKey::new(to)) {
+                    return Err(format!(
+                        "{} has something in it that is not of this: move that away first",
+                        shown(to)
+                    ));
+                }
+                let aside = legacy::free_aside(to);
+                disk.rename(to, &aside)
+                    .map_err(|e| format!("moving {} to {}: {e}", shown(to), shown(&aside)))?;
             }
-            disk.rename(to, &legacy::free_aside(to)).map_err(failed)?;
+            match disk.rename(from, to) {
+                // Somebody made it in between.
+                Err(_) if to.exists() && from.exists() && std::time::Instant::now() < until => {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                done => return done.map_err(failed),
+            }
         }
-        disk.rename(from, to).map_err(failed)
     }
 
     /// Everything back where it was, and the plan gone; what cannot be stays where the plan says.
@@ -529,9 +567,8 @@ impl Plan {
         let unwritten =
             |e: crate::Error| format!("could not write down which data the stack starts with: {e}");
         let here = |name: &str, p: &mut Project| {
-            p.config = self.config.to_string_lossy().into_owned();
+            p.is_at(&self.config);
             name.clone_into(&mut p.name);
-            moved::note_folder(p, &self.config);
         };
         let (dir, taken) = (&self.here, &self.taken);
         match self.kind {

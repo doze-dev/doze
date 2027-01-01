@@ -1,16 +1,16 @@
 //! Who listens where, for the checks before Up (Go `listening`, `bindable`): one `lsof` for every TCP port something
 //! listens on (`ss` on Linux), so the checks cost one call; and whether this user could listen on a port now, which
 //! catches what `lsof` cannot see (another user's process, or root's).
+#![allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 
 use std::collections::HashMap;
 use std::net::TcpListener;
-use std::process::Command;
 
 use crate::ports::Holder;
 
 /// Every TCP port something listens on, with who holds it.
 pub fn listening() -> HashMap<u16, Holder> {
-    let lsof = Command::new("lsof")
+    let lsof = doze_os::start::program("lsof")
         .args(["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpcn"])
         .output();
     if let Ok(o) = &lsof
@@ -18,7 +18,7 @@ pub fn listening() -> HashMap<u16, Holder> {
     {
         return parse_lsof_all(&String::from_utf8_lossy(&o.stdout));
     }
-    Command::new("ss")
+    doze_os::start::program("ss")
         .args(["-ltnpH"])
         .output()
         .map(|o| parse_ss_all(&String::from_utf8_lossy(&o.stdout)))

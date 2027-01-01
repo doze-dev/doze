@@ -36,6 +36,31 @@ pub fn waking(c: &Container) -> Line {
     )
 }
 
+/// Said when the shell takes a moment to open: the way back.
+#[must_use]
+pub fn opening(c: &Container) -> Line {
+    Line::new().dim(format!(
+        "opening a shell in {} · ctrl-c goes back to the list",
+        c.name
+    ))
+}
+
+/// Said on the terminal when the engine has not answered for long, before the shell opens or while it runs.
+#[must_use]
+pub fn silent() -> Line {
+    let l = Line::new().span(Tone::Warn, "the engine does not answer");
+    l.dim(" · ctrl-c goes back to the list")
+}
+
+/// Said in the list after a shell that was left because nothing answered.
+#[must_use]
+pub fn left_silent(c: &Container) -> String {
+    format!(
+        "the engine does not answer: the shell in {} was left",
+        c.name
+    )
+}
+
 /// `● awake`, and after it the wake as it is said everywhere, when the shell woke the container.
 #[must_use]
 pub fn awake(woke: Option<Line>) -> Line {
@@ -76,6 +101,12 @@ pub fn none(c: &Container, engine_said: &str) -> String {
 #[must_use]
 pub fn is_missing(engine_said: &str) -> bool {
     engine_said.contains("executable file not found") || engine_said.contains("no such file")
+}
+
+/// Whether what came in place of a program's output is the engine saying that it could not be started.
+#[must_use]
+pub fn not_started(said: &str) -> bool {
+    said.starts_with("unable to start container process")
 }
 
 /// The programs the app's Shell tab opens, in the order tried: bash where the image has it, else sh.
@@ -158,6 +189,7 @@ mod tests {
         let said =
             "unable to start container process: exec: \"sh\": executable file not found in $PATH\n";
         assert!(is_missing(said) && !is_missing("# "));
+        assert!(not_started(said) && !not_started("sh: unable to start"));
         assert_eq!(tab::exited(Some(0)), "exited 0");
         assert_eq!(tab::exited(Some(1)), "exited 1");
         assert_eq!(tab::exited(None), "ended");

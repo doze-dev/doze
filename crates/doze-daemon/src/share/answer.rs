@@ -245,6 +245,20 @@ async fn not_off(d: &Daemon, name: &str) -> Result<(), Refused> {
     })
 }
 
+/// Why `name` is not started before a person has said what becomes of its data, with the ways out. The engine's word between
+/// two tries has none of them, and names a command that would only be refused again.
+async fn cut_off(d: &Daemon, name: &str) -> Option<String> {
+    let c = d.container(name)?;
+    let noted = doze_os::task::apart("look", move || c.noted_unfinished()).await;
+    noted.ok().flatten().map(|u| u.refusal())
+}
+
+/// Why `name` did not start, as its engine `said` it or for it was `cut` off, with the commands that help from any folder.
+fn not_started(name: &str, said: &str, cut: Option<String>) -> String {
+    let why = cut.unwrap_or_else(|| words::in_its_words(name, said));
+    words::not_ready(name, &why)
+}
+
 /// The container awake and ready, and connections going through to it.
 async fn awake(
     d: &Daemon,
@@ -268,11 +282,18 @@ async fn awake(
             Error::Off(_) => (words::off(name), fault::OFF),
             // It runs on, and may be ready in a while: asked again, it answers.
             Error::Timeout(_) => (words::not_ready(name, &e.to_string()), fault::STARTING),
-            _ => (words::not_ready(name, &e.to_string()), code(&e)),
+            _ => {
+                let cut = cut_off(d, name).await;
+                (not_started(name, &e.to_string(), cut), code(&e))
+            }
         };
         return Err(Refused::new(why, code));
     }
     let _awake = d.engine().hold(name);
+    if let Some(c) = d.container(name).filter(|c| c.why_at_work().is_some()) {
+        // Whoever asks waits for that to be over, and asks again.
+        let _ = doze_os::task::apart("look", move || c.looks_now()).await;
+    }
     let limits = shares.0.limits;
     let gates = shares.gates();
     let opens = async {
@@ -280,7 +301,11 @@ async fn awake(
             gates.opened(name).await;
             // Told while it is open, and not of data that is new again since.
             let turn = gates.turn(name);
-            let told = told(shares, ask, at.clone());
+            let at_work = d.container(name).and_then(|c| c.why_at_work());
+            let told = ShareView {
+                at_work: at_work.unwrap_or_default(),
+                ..told(shares, ask, at.clone())
+            };
             if gates.is_open(name) && gates.turn(name) == turn {
                 return told;
             }

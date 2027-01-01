@@ -1,6 +1,7 @@
 //! The output contract, the doze CLI's: stdout carries what a command produced; stderr carries questions, notes and
 //! errors. `-o json` is `doze/v2`: the result alone on stdout as one document (NDJSON for streams), an error as a
-//! document on stderr. `-q` prints nothing on stdout. Colour only on a terminal, never under `NO_COLOR`.
+//! document on stderr. `-q` prints nothing on stdout, but for the ids of what a
+//! command lists or made ([`Render::ids`]). Colour only on a terminal, never under `NO_COLOR`.
 //!
 //! v2's field rules: camelCase, units in the name (`Bytes`, `Ms`), times as RFC 3339 UTC strings, absent rather than
 //! `null`, keys sorted when printed, and `schema` and `kind` on every top-level document.
@@ -12,8 +13,10 @@ use crate::{Globals, Io};
 use doze_containers_view::Problem;
 use serde_json::{Map, Value};
 
-/// The contract's name, on every top-level document.
-pub(crate) const SCHEMA: &str = "doze/v2";
+/// The contract's name, on every top-level document, and how a time is said.
+pub(crate) use doze_containers_view::document::SCHEMA;
+#[cfg(unix)]
+pub(crate) use doze_containers_view::document::rfc3339;
 
 /// How this run prints.
 #[derive(Debug, Clone, Copy)]
@@ -67,8 +70,18 @@ pub(crate) trait Render {
     fn notes(&self, _p: Paint) -> String {
         String::new()
     }
+    /// What `-q` prints, a line each: the ids of a list or of what was made, for another command to take.
+    fn ids(&self) -> Vec<String> {
+        Vec::new()
+    }
     /// The `doze/v2` document.
     fn doc(&self) -> Value;
+}
+
+/// An id as short as Docker shows it, which every command takes.
+pub(crate) fn short_id(id: &str) -> String {
+    let id = id.strip_prefix("sha256:").unwrap_or(id);
+    id.chars().take(12).collect()
 }
 
 /// A command's result.
@@ -145,6 +158,12 @@ pub(crate) fn object(fields: Value) -> Value {
     }
 }
 
+/// The error document as printed, for a front door that refuses a command line before [`crate::run`] sees it.
+#[must_use]
+pub fn error_document(p: &Problem) -> String {
+    text(error(p), true)
+}
+
 /// The error document, for stderr.
 pub(crate) fn error(p: &Problem) -> Value {
     let body = object(serde_json::json!({
@@ -167,27 +186,6 @@ pub(crate) fn text(mut v: Value, pretty: bool) -> String {
         serde_json::to_string(&v)
     };
     s.unwrap_or_default()
-}
-
-/// Milliseconds since the epoch as RFC 3339 UTC, to the second (`2026-12-04T09:12:44Z`).
-pub(crate) fn rfc3339(ms: u64) -> String {
-    let secs = ms / 1000;
-    let (days, rem) = (secs / 86_400, secs % 86_400);
-    // Days since 1970-01-01 to a civil date (Howard Hinnant's `civil_from_days`, for dates from 1970 on).
-    let z = days + 719_468;
-    let (era, doe) = (z / 146_097, z % 146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + u64::from(month <= 2);
-    format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
-        rem / 3600,
-        rem % 3600 / 60,
-        rem % 60
-    )
 }
 
 /// The lines a person reads of a problem, on stderr: `error[DZ0714]: …`, its notes, the fix. A problem that is an
@@ -256,6 +254,11 @@ pub(crate) fn finish(io: &mut Io<'_>, mode: &Mode, outcome: Outcome) -> u8 {
         }
         return exit;
     }
+    if let (Some(View::Result(r)), true) = (&view, mode.quiet) {
+        for id in r.ids() {
+            let _ = writeln!(io.out, "{id}");
+        }
+    }
     if let (Some(View::Result(r)), false) = (&view, mode.quiet) {
         let _ = write!(io.out, "{}", r.human(mode.out()));
         // The result first, then what is said about it: stdout is buffered, stderr is not.
@@ -273,14 +276,6 @@ pub(crate) fn finish(io: &mut Io<'_>, mode: &Mode, outcome: Outcome) -> u8 {
 mod tests {
     use super::*;
     use doze_containers_view::problem::codes;
-
-    #[test]
-    fn times_are_rfc_3339_to_the_second() {
-        assert_eq!(rfc3339(0), "1970-01-01T00:00:00Z");
-        assert_eq!(rfc3339(1_764_840_764_210), "2025-12-04T09:32:44Z");
-        assert_eq!(rfc3339(1_796_374_800_000), "2026-12-04T09:00:00Z");
-        assert_eq!(rfc3339(951_782_400_000), "2000-02-29T00:00:00Z");
-    }
 
     #[test]
     fn a_document_carries_schema_and_kind_and_a_list_its_items_without_schema() {

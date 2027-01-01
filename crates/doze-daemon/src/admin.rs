@@ -135,6 +135,44 @@ pub(crate) fn half_reset(d: &Daemon, name: &str) -> Option<String> {
     Place::of(&d.engine().stack()).barred(name, its)
 }
 
+/// `asitis`: what an unfinished first start left is good, a person says.
+pub(crate) async fn as_it_is(d: &Daemon, name: &str) -> Response {
+    let Some(block) = d.container(name) else {
+        let what = format!("{name} is no container of this stack");
+        return failed(what, fault::NOT_FOUND);
+    };
+    // Whoever deletes or replaces its data has the name.
+    let _claim = match d.claim(name, "changed") {
+        Ok(claim) => claim,
+        Err(why) => return failed(why, ""),
+    };
+    let state = d.engine().get(name).map(|i| i.state);
+    let starts = state == Some(doze_engine::State::Booting);
+    let noted = doze_os::task::apart("note", move || block.use_as_it_is(starts)).await;
+    is_good(d, name, noted.and_then(|n| n))
+}
+
+/// The answer's `result` says what changed; empty: nothing, for it was not in question.
+fn is_good(d: &Daemon, name: &str, noted: Result<bool, String>) -> Response {
+    match noted {
+        Ok(changed) => {
+            // It is a person's word: the next start is not held back for those before it.
+            d.engine().let_go(name);
+            let said = "what is in it is used as it is from now on; doze does not ask about its first start again";
+            Response {
+                ok: true,
+                result: if changed {
+                    said.to_owned()
+                } else {
+                    String::new()
+                },
+                ..Response::default()
+            }
+        }
+        Err(why) => failed(why, ""),
+    }
+}
+
 /// Keeps how `name` was while a reset of it is half done (`made`), for the one that finishes it.
 fn keep_before(d: &Daemon, name: &str, was_off: bool, made: &Result<Option<ResetView>, NotReset>) {
     let mut all = crate::lock(&d.inner.before_reset);
@@ -206,20 +244,21 @@ pub(crate) async fn reset(d: &Daemon, name: &str, agreed: Option<Vec<String>>) -
     let work = move |was_off| async move {
         // Its containers go with its data (`crate::container::for_modules`).
         crate::container::for_modules::remove_owned_by(owned.module(&its)).await;
-        // A data folder can hold many files, and the task record is a file rewritten: on a blocking thread.
+        #[cfg(test)]
+        let _turn = owned.inner.wipes.lock().await;
+        // A data folder can hold many files, and the task record is a file rewritten, and the engine is asked.
         let (e, name) = (owned.engine().clone(), its.clone());
-        let wiped = owned
-            .heavy(move || {
-                let wipe = Wipe {
-                    engine: &e,
-                    name: &name,
-                    container: block.as_deref(),
-                    agreed: &agreed,
-                    asked_now: true,
-                };
-                wipe.run()
-            })
-            .await;
+        let wiped = doze_os::task::apart("reset", move || {
+            let wipe = Wipe {
+                engine: &e,
+                name: &name,
+                container: block.as_deref(),
+                agreed: &agreed,
+                asked_now: true,
+            };
+            wipe.run()
+        })
+        .await;
         let made = wiped.map_err(NotReset::midway).and_then(|w| w);
         keep_before(&owned, &its, was_off, &made);
         made
@@ -234,15 +273,18 @@ pub(crate) async fn reset(d: &Daemon, name: &str, agreed: Option<Vec<String>>) -
             Ok(()) => Response { reset: did, ..ok() },
             Err(err) => failed(format!("the data of {name:?} was removed, but {err}"), ""),
         },
-        Ok(KeptOff { made: Err(not), .. }) => {
-            let said = if not.begun {
-                not_reset(name, &not.why)
-            } else {
-                nothing_removed(name, &not.why)
-            };
-            failed(said, "")
-        }
+        Ok(KeptOff { made: Err(not), .. }) => failed(how_far(name, &not), ""),
     }
+}
+
+/// What to say of a reset of `name` that ended early.
+fn how_far(name: &str, not: &NotReset) -> String {
+    let said = if not.begun {
+        not_reset
+    } else {
+        nothing_removed
+    };
+    said(name, &not.why)
 }
 
 /// `name` is nothing that this daemon resets: a shared container is another daemon's.
@@ -306,10 +348,12 @@ pub(crate) fn not_reset(name: &str, why: &str) -> String {
 
 /// Waits, for at most `bound`, until no instance is being reset, added or removed, and says what it waits
 /// for. A daemon asked to stop calls it before it stops anything: work on an instance's data is not cut off in the
-/// middle when a moment more would let it end.
+/// middle when a moment more would let it end. `told_now` ends the wait: the records of what is under way are on the disk,
+/// and the next start goes on from them.
 pub(crate) async fn let_work_end(
     d: &Daemon,
     bound: std::time::Duration,
+    told_now: impl Future<Output = ()>,
     say: &mut (dyn FnMut(String) + Send),
 ) {
     const LOOK: std::time::Duration = std::time::Duration::from_millis(50);
@@ -322,12 +366,15 @@ pub(crate) async fn let_work_end(
         "waiting up to {}s before stopping: {first}",
         bound.as_secs()
     ));
-    let from = tokio::time::Instant::now();
-    while from.elapsed() < bound {
-        tokio::time::sleep(LOOK).await;
-        if under_way().is_empty() {
-            return;
+    let ends = async {
+        while !under_way().is_empty() {
+            tokio::time::sleep(LOOK).await;
         }
+    };
+    tokio::select! {
+        () = ends => return,
+        () = tokio::time::sleep(bound) => {}
+        () = told_now => {}
     }
     say(format!(
         "stopping all the same: {}; the next start finishes a reset",

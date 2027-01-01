@@ -89,7 +89,9 @@ fn press_then_time_limit_then_failure() {
     );
     assert_eq!(
         late[0].said().as_deref(),
-        Some("blog-web-1 did not stop within 30 s: the engine has not said it stopped.")
+        Some(
+            "blog-web-1 is still stopping after 30 s. It goes on, and this page shows when it is done."
+        )
     );
     assert!(p.is_empty() && p.next_due().is_none());
     let mut p = Pending::default();
@@ -97,7 +99,9 @@ fn press_then_time_limit_then_failure() {
     let late = p.settle(&[c], NOW + LIMIT_MS);
     assert_eq!(
         late[0].said().as_deref(),
-        Some("blog-web-1 did not restart within 30 s: the engine has not said it started again.")
+        Some(
+            "blog-web-1 is still restarting after 30 s. It goes on, and this page shows when it is done."
+        )
     );
 }
 

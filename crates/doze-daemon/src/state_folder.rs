@@ -7,6 +7,7 @@
 
 use crate::ctl::{RunDir, StackLock};
 use crate::{LockHolder, entry, lock_holder, stop_leftovers, stopping};
+use doze_projects::after_restart::Ended;
 use doze_projects::{StackKey, deleted, shared};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -47,6 +48,21 @@ pub fn runs(dir: &Path) -> Runs {
     match (identify(dir), mark) {
         (Some(pid), Some(mark)) => Runs::Daemon { pid, mark },
         _ => Runs::Somebody,
+    }
+}
+
+/// How the last daemon of the state folder `dir` ended, by what it left there.
+#[must_use]
+pub fn ended(dir: &Path) -> Ended {
+    if runs(dir) != Runs::Nothing {
+        return Ended::Runs;
+    }
+    let Some(pid) = doze_projects::daemon_pid(&StackKey::new(dir)).map(|p| p.pid) else {
+        return Ended::InOrder;
+    };
+    match crate::stopping::was_asked(dir, pid) {
+        true => Ended::MidStop,
+        false => Ended::Killed,
     }
 }
 
@@ -132,6 +148,37 @@ pub(crate) fn project_of(config: &Path) -> Option<PathBuf> {
 pub fn recorded(dir: &Path) -> Vec<u32> {
     let all = doze_engine::leftovers::still_there(RunDir::of(dir).path());
     all.into_iter().map(|(_, pid)| pid).collect()
+}
+
+/// Ends the daemon `pid` of `dir` where it stands (SIGKILL), for one that does not end when it is told to. Only the process
+/// that is proven at this moment: it holds the folder's lock, by the pid and the mark that it wrote there, and leads its
+/// own group, and the lock names no other project. No pid file is believed, for its number may be another program's by now. What it ran runs on
+/// ([`crate::left_running`]).
+///
+/// # Errors
+/// It cannot be proven, so nothing was killed; or it could not be.
+pub fn kill(dir: &Path, pid: u32) -> Result<(), String> {
+    let key = StackKey::new(dir);
+    // A data folder of its own (`data_dir`) has a name that says nothing of the project.
+    let others = said_to_serve(dir).filter(|p| !key.project_name().is_empty() && !key.is_for(p));
+    if let Some(project) = others {
+        return Err(format!(
+            "pid {pid} says that it is the daemon of {}, another project, so it was not killed",
+            project.display()
+        ));
+    }
+    match lock_holder(dir) {
+        LockHolder::Named {
+            pid: holder,
+            mark: Some(mark),
+        } if holder == pid && is_it(pid, &mark) => {
+            doze_os::process::kill(pid).map_err(|e| format!("pid {pid} could not be killed: {e}"))
+        }
+        LockHolder::Nobody => Ok(()),
+        _ => Err(format!(
+            "pid {pid} could not be proven to be this stack's daemon, so it was not killed"
+        )),
+    }
 }
 
 /// Stops the daemon of `dir` as `doze down` does: it is asked, and waited for as long as its whole stop can take, and never

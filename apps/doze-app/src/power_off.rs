@@ -2,15 +2,17 @@
 //! and lets it go on ([`doze_desk::power_off`] decides what, in what order and for how long). Nobody is asked anything, and
 //! an ordinary Quit does not come here: it leaves the stacks running.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use doze_desk::power_off::{LOOK_EVERY, MOST_LINES, Notice, Now, Real, Turns};
+use doze_desk::power_off::{LIMIT, LOOK_EVERY, MOST_LINES, Notice, Now, Patient, Real, Turns};
 use gpui::{
-    App, AppContext as _, AsyncApp, Bounds, Context, IntoElement, ParentElement as _, Render,
-    Styled as _, Window, WindowBounds, WindowHandle, WindowKind, WindowOptions, div, px, size,
+    App, AppContext as _, AsyncApp, Bounds, Context, Global, IntoElement, ParentElement as _,
+    Render, Styled as _, Task, Window, WindowBounds, WindowHandle, WindowKind, WindowOptions, div,
+    px, size,
 };
 
 use crate::app::State;
+use crate::aside::Aside as _;
 use crate::outward::Probe as _;
 use crate::theme::{self, ty};
 use crate::widgets::UI_FAMILY;
@@ -26,6 +28,39 @@ pub(crate) fn listen(cx: &mut App) {
     cx.on_power_off(begin);
 }
 
+/// How much later than its limit the system goes on whatever became of the looks: well within what macOS waits.
+const LATE: Duration = Duration::from_secs(1);
+
+/// One time that the system waits. Its looks and its limit end with it: somebody may stop a logout, and what is left of
+/// that one must not let the next go on before the stacks have stopped.
+#[derive(Default)]
+struct Attempt {
+    /// Which it is, for the looks that are over: only the one there is now lets the system go on.
+    number: u64,
+    under_way: Vec<Task<()>>,
+}
+
+impl Global for Attempt {}
+
+/// The attempt `number` is over: the system goes on, unless it waits for another one by now.
+fn over(number: u64, cx: &mut App) {
+    if cx.default_global::<Attempt>().number == number {
+        // Its limit counts for nothing any more. Its looks end by themselves: they may be what calls this.
+        let done = std::mem::take(&mut cx.default_global::<Attempt>().under_way);
+        cx.spawn(async move |_: &mut AsyncApp| drop(done)).detach();
+        cx.let_power_off();
+    }
+}
+
+/// Lets the system go on after `limit`, on a timer that waits for nothing else.
+fn goes_on(limit: Duration, number: u64, cx: &mut App) -> Task<()> {
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        cx.background_executor().timer(limit).await;
+        eprintln!("doze-app: the system powers off: it has waited {limit:?}");
+        cx.update(|cx| over(number, cx));
+    })
+}
+
 fn begin(cx: &mut App) {
     let Some((hub, facts)) = cx
         .try_global::<State>()
@@ -35,14 +70,26 @@ fn begin(cx: &mut App) {
         return;
     };
     let cli = crate::act::ensure(&hub, &facts, cx).read(cx).cli.clone();
-    let machine = Real::new(hub, cli);
+    let machine = Patient::new(Real::new(hub, cli));
+    let now = cx.default_global::<Attempt>();
+    now.number += 1;
+    // Whatever is left of the one before ends here.
+    now.under_way.clear();
+    let number = now.number;
+    let limit = goes_on(LIMIT + LATE, number, cx);
+    let looks = looks(machine, number, cx);
+    cx.global_mut::<Attempt>().under_way = vec![limit, looks];
+}
+
+/// Looks at what still runs until it has stopped or its time is up, and says so on the screen meanwhile.
+fn looks(machine: Patient<Real>, number: u64, cx: &mut App) -> Task<()> {
     let began = Instant::now();
     cx.spawn(async move |cx: &mut AsyncApp| {
         let mut seen = (machine, None::<Turns>);
         let mut shown = None;
         loop {
-            // It reads files: not on the main thread.
-            let look = cx.background_executor().spawn(async move {
+            // It asks files and processes: not on the main thread.
+            let look = cx.background_executor().aside(move || {
                 let (machine, turns) = seen;
                 let mut turns = turns.unwrap_or_else(|| Turns::of(&machine));
                 let since = began.elapsed();
@@ -60,7 +107,7 @@ fn begin(cx: &mut App) {
                 eprintln!(
                     "doze-app: the system powers off; stopped in {secs:.1} s, left: {left:?}"
                 );
-                cx.update(|cx| cx.let_power_off());
+                cx.update(|cx| over(number, cx));
                 return;
             }
             if let Some(notice) = notice {
@@ -69,7 +116,6 @@ fn begin(cx: &mut App) {
             cx.background_executor().timer(LOOK_EVERY).await;
         }
     })
-    .detach();
 }
 
 /// What it waits for, on the screen.
@@ -147,5 +193,35 @@ impl Render for Waiting {
                     .probe("power-off", words),
             )
             .child(div().text_color(t.dim).child(foot))
+    }
+}
+
+#[cfg(all(test, feature = "capture"))]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use gpui::{Task, TestAppContext};
+
+    use super::*;
+
+    /// Somebody stopped the logout, and began another: the first one's limit must not let the second go on.
+    #[gpui::test]
+    fn the_limit_of_an_attempt_that_is_over_lets_no_other_go_on(cx: &mut TestAppContext) {
+        let left = |cx: &mut TestAppContext| {
+            cx.update(|cx| cx.default_global::<Attempt>().under_way.len())
+        };
+        let limit = Duration::from_secs(41);
+        let (first, second) = cx.update(|cx| {
+            let now = cx.default_global::<Attempt>();
+            (now.number, now.under_way) = (2, vec![Task::ready(())]);
+            (goes_on(limit, 1, cx), goes_on(2 * limit, 2, cx))
+        });
+        cx.executor().advance_clock(limit);
+        cx.run_until_parked();
+        assert_eq!(left(cx), 1, "the second still waits");
+        cx.executor().advance_clock(limit);
+        cx.run_until_parked();
+        assert_eq!(left(cx), 0, "its own limit ends it");
+        drop((first, second));
     }
 }

@@ -205,6 +205,10 @@ impl Run<'_, '_> {
             }
         }
         down::clear(&down::leftovers(&p.key));
+        // Asked for by a person: a doze that is installed again does not bring it back.
+        if matches!(doze_projects::load(p.key.dir()), Ok(Some(_))) {
+            let _ = doze_projects::update(p.key.dir(), doze_projects::Project::ended_by_person);
+        }
         Ok(())
     }
 
@@ -364,17 +368,30 @@ impl Run<'_, '_> {
     }
 
     fn login(&mut self, found: &Found, steps: &Steps) -> Result<(), Stop> {
-        let Some(item) = found.login.as_ref().filter(|_| steps.has(Step::Login)) else {
+        if !steps.has(Step::Login) {
             return Ok(());
-        };
+        }
         self.go_on()?;
-        match std::fs::remove_file(item) {
-            Ok(()) => self.say("doze no longer starts at login"),
-            Err(e) => self.fail(
-                Step::Login,
-                format!("{}: {e}", shown(item)),
-                format!("delete {}", shown(item)),
-            ),
+        let app = found.login.app.iter();
+        let app = app.map(|at| (at.as_path(), std::fs::remove_file(at)));
+        let after = found
+            .login
+            .after_restart
+            .iter()
+            .map(|i| (i.file(), i.remove()));
+        let mut all = true;
+        for (at, gone) in app.chain(after) {
+            if let Err(e) = gone {
+                all = false;
+                self.fail(
+                    Step::Login,
+                    format!("{}: {e}", shown(at)),
+                    format!("delete {}", shown(at)),
+                );
+            }
+        }
+        if all {
+            self.say("doze no longer starts at login");
         }
         Ok(())
     }

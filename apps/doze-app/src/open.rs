@@ -8,10 +8,14 @@
 //! from its bundle and the system's notifications work); else, for a build in a target folder, the Doze.app
 //! `cargo xtask app-bundle` made beside it (`target/bundle`); else this one. Nothing looks in /Applications: until the
 //! Rust app ships there, the Doze.app in /Applications is the Go app.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "`doze-app open`, which draws nothing"
+)]
 
 use std::io::IsTerminal as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::cli;
@@ -82,7 +86,7 @@ pub(crate) fn run(mut a: cli::App) -> ExitCode {
             Ok(true) => return said_open(),
             Ok(false) => {}
             Err(e) => {
-                eprintln!("doze-app open: the running app did not answer: {e}");
+                eprintln!("doze-app open: {e}");
                 return ExitCode::FAILURE;
             }
         }
@@ -165,7 +169,7 @@ fn detach(home: &Path, args: &[String]) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", path.display()))?;
     let from = log.metadata().map(|m| m.len()).unwrap_or(0);
     let err = log.try_clone().map_err(|e| e.to_string())?;
-    let mut c = Command::new(&exe);
+    let mut c = doze_os::start::program(&exe);
     c.args(args)
         .env(CHILD, "1")
         .stdin(Stdio::null())

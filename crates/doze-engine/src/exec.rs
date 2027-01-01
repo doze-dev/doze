@@ -6,9 +6,12 @@
 use crate::cut_short::CutShort;
 use crate::elsewhere::Pace;
 use crate::logs::RunLog;
+use crate::lost_ports::LostPorts;
 use crate::pidfile::Pids;
 use crate::ready::{self, NotReady, Readiness};
+use crate::stranger::{Answer, Other};
 use doze_module_proto::msg::run::{Plan, Process, StopHow};
+use doze_os::listener::Started;
 use doze_os::tree::Tree;
 use std::future::Future;
 use std::pin::Pin;
@@ -30,6 +33,8 @@ pub struct Unit {
     notify: Vec<crate::health::Channel>,
     /// It runs, but its owner says it was not ready in its time, and what was missing.
     late: Option<String>,
+    /// It is ready, and another program is who answers at its port.
+    answered_by: Option<Other>,
 }
 
 /// The start order: each process after the ones it names; an unknown name or a cycle is an error (Go's `orderSpecs`,
@@ -74,7 +79,7 @@ fn spawn_one(
     log: &RunLog,
     several: bool,
 ) -> Result<(Tree, Option<crate::health::Channel>), String> {
-    let mut cmd = tokio::process::Command::new(crate::short::program_in(&p.program, Some(&p.env)));
+    let mut cmd = doze_os::start::async_program(crate::short::program_in(&p.program, Some(&p.env)));
     cmd.args(&p.args)
         .envs(&p.env)
         .stdin(Stdio::null())
@@ -187,6 +192,8 @@ pub struct Of<'o, 'a> {
     pub left: Option<&'a GivenUp>,
     /// Where it leaves a hook that ran then.
     pub cut: Option<&'a CutShort>,
+    /// The ports that earlier tries of this start lost.
+    pub lost: Option<&'o LostPorts>,
 }
 
 impl std::fmt::Debug for Of<'_, '_> {
@@ -196,6 +203,7 @@ impl std::fmt::Debug for Of<'_, '_> {
             .field("owned", &self.owner.is_some())
             .field("left", &self.left)
             .field("cut", &self.cut)
+            .field("lost", &self.lost)
             .finish()
     }
 }
@@ -213,7 +221,9 @@ pub async fn start_granted<'a>(
         owner,
         left,
         cut,
+        lost,
     } = of;
+    let lost = (lost, std::time::Instant::now());
     let ordered = order(plan)?;
     if ordered.is_empty() {
         return Err(StartError::from("spawn plan has no specs".to_string()));
@@ -244,8 +254,17 @@ pub async fn start_granted<'a>(
                 return Err(why.into());
             }
         }
-        match gate(&mut unit, p, log, budget, (pids, cut), owner).await {
-            Ok(()) => {}
+        match gate(
+            &mut unit,
+            p,
+            log,
+            budget,
+            (pids, cut),
+            (owner, granted, lost),
+        )
+        .await
+        {
+            Ok(by) => unit.answered_by = by.or(unit.answered_by.take()),
             Err(Gate::Failed(e)) => {
                 unit.stop(Grace::Declared).await;
                 return Err(e);
@@ -263,13 +282,18 @@ pub async fn start_granted<'a>(
                 return Err(StartError {
                     message: not_ready(&p.name, &e, &hint, log),
                     timeout: e.timed_out(),
-                    lost_port: lost_port(p, &e, granted),
+                    // Of one whose readiness another engine owns, that engine has the port, and another start is given the
+                    // same: a container that is still up would be "started again" for nothing.
+                    lost_port: owner.is_none().then(|| lost_port(p, &e, granted)).flatten(),
                 });
             }
         }
     }
     Ok(unit)
 }
+
+/// The ports lost before, and when this try began.
+type Lost<'a> = (Option<&'a LostPorts>, std::time::Instant);
 
 /// Why a process did not pass its gate.
 enum Gate {
@@ -284,18 +308,41 @@ async fn gate(
     log: &RunLog,
     budget: Duration,
     (pids, cut): (Option<&Pids>, Option<&CutShort>),
-    owner: Option<&dyn Readiness>,
-) -> Result<(), Gate> {
+    (owner, granted, lost): (Option<&dyn Readiness>, Option<u16>, Lost<'_>),
+) -> Result<Option<Other>, Gate> {
+    // One of its processes may answer for another.
+    let trees: Vec<Started> = unit.procs.iter().filter_map(|(_, t)| started(t)).collect();
     let Some((_, tree)) = unit.procs.last_mut() else {
         return Err(Gate::Failed(StartError::from(
             "nothing started".to_string(),
         )));
     };
     let elsewhere = says_elsewhere(p, tree.pid());
-    let alive = || matches!(tree.running(), Ok(true));
-    let ready = ready::wait_owned(owner, p.ready.as_ref(), budget, Some(log), pids, alive);
+    // Whose readiness something else owns has its port from there.
+    let at = crate::stranger::asked_at(p.ready.as_ref(), given_ports(p, granted));
+    let at = at.filter(|_| owner.is_none());
+    let mut alive = || matches!(tree.running(), Ok(true));
+    let ready = async {
+        let until = std::time::Instant::now() + budget;
+        loop {
+            let left = until.saturating_duration_since(std::time::Instant::now());
+            let check = p.ready.as_ref();
+            match ready::wait_owned(owner, check, left, Some(log), pids, &mut alive).await {
+                Err(NotReady::Timeout(_)) => return Err(NotReady::Timeout(budget)),
+                said => said?,
+            }
+            let Some(port) = at else {
+                return Ok(None);
+            };
+            match crate::stranger::answered(port, p, &trees, lost, &mut alive).await? {
+                Answer::Its => return Ok(None),
+                Answer::Other(by) => return Ok(Some(by)),
+                Answer::Gone => {}
+            }
+        }
+    };
     tokio::pin!(ready);
-    tokio::select! {
+    let by = tokio::select! {
         biased;
         ready = &mut ready => ready,
         () = elsewhere => ready.await,
@@ -306,7 +353,14 @@ async fn gate(
             .await
             .map_err(|e| Gate::Failed(e.into()))?;
     }
-    Ok(())
+    Ok(by)
+}
+
+fn started(tree: &Tree) -> Option<Started> {
+    Some(Started {
+        pid: tree.pid()?,
+        token: tree.token().to_owned(),
+    })
 }
 
 /// Says once that `p`, which is waited for at the port doze gave it, listens on others. It never comes back for one that does
@@ -363,7 +417,7 @@ async fn trap_hint(unit: &mut Unit, p: &Process, e: &NotReady) -> String {
     }
 }
 
-/// The port a process that died while starting was given, when something else holds it now (asked once its tree
+/// The port a process that died while starting (or in whose place another program answered) was given, when something else holds it now (asked once its tree
 /// is stopped, so the holder is not the process): it lost the race between the engine's probe and its own bind.
 /// An app is given `$PORT`; a module's engine is given its granted address in its arguments (echo's
 /// `--listen tcp:127.0.0.1:N`), which went unchecked: an engine whose port was taken failed its start instead of
@@ -372,7 +426,7 @@ async fn trap_hint(unit: &mut Unit, p: &Process, e: &NotReady) -> String {
 fn lost_port(p: &Process, e: &NotReady, granted: Option<u16>) -> Option<u16> {
     if !matches!(
         e,
-        NotReady::ExitedDuringStartup | NotReady::ExitedImmediately
+        NotReady::ExitedDuringStartup | NotReady::ExitedImmediately | NotReady::Taken(_)
     ) {
         return None;
     }
@@ -427,6 +481,11 @@ impl Unit {
     /// What was missing, when it runs but was not ready in its time.
     pub fn late(&self) -> Option<&str> {
         self.late.as_deref()
+    }
+
+    /// The program that answers at its port, when that is another and may do so for it.
+    pub fn answered_by(&self) -> Option<&Other> {
+        self.answered_by.as_ref()
     }
 
     /// The pids of every process, for the pidfile sweep.

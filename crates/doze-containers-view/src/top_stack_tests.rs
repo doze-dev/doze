@@ -148,7 +148,7 @@ fn a_merged_line_keeps_its_time_in_front_and_a_long_service_is_cut() {
     assert_eq!(log_state(true, 1204, None), "following · 1,204 lines kept");
     assert_eq!(
         log_state(false, 2000, Some(12)),
-        "not following · 12 of 2,000 lines"
+        "paused · 12 of 2,000 lines"
     );
 }
 

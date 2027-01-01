@@ -14,6 +14,7 @@ use doze_containers_view::problem::Problem;
 use doze_containers_view::stack::{Routed, StackVerb, route};
 use doze_containers_view::verbs::Did;
 use doze_containers_view::{Invocation, Line};
+use std::io::Write;
 
 /// What was done to a stack's container, and the lines that say its stack did it.
 pub(crate) type Turned = (Acted, Vec<Line>);
@@ -26,6 +27,15 @@ pub(crate) fn ask(host: &dyn Host, r: &Routed, inv: &Invocation) -> Result<(), P
         Err(StackRefused::Unreached) => Err(r.unreached(inv)),
         Err(StackRefused::Said(p)) => Err(p),
     }
+}
+
+/// Says so before a stack's daemon stops a container in its first start, which that cuts; whether it is one.
+pub(crate) fn warned(host: &dyn Host, err: &mut dyn Write, (stack, block): (&str, &str)) -> bool {
+    let said = host.cuts_first_start(stack, block);
+    if let Some(said) = &said {
+        let _ = writeln!(err, "{said}");
+    }
+    said.is_some()
 }
 
 /// The container as the engine keeps it once its stack said it did `r` (what it was when the read fails): refused
@@ -54,11 +64,12 @@ pub(crate) fn said(r: &Routed) -> Line {
 /// `stop` of a stack's container: turned off. `None`: no stack owns it, and the engine stops it.
 pub(crate) fn off(
     conn: &mut Conn,
-    host: &dyn Host,
+    (host, err): (&dyn Host, &mut dyn Write),
     before: Container,
     inv: &Invocation,
 ) -> Option<Result<Turned, Problem>> {
     let r = route(&before, StackVerb::Off)?;
+    warned(host, err, (&r.stack, &r.block));
     Some(ask(host, &r, inv).and_then(|()| {
         let view = checked(conn, host, &r, before, inv)?;
         let acted = Acted {

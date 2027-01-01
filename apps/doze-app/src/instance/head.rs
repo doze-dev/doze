@@ -21,6 +21,10 @@ pub(crate) fn chip(label: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The least width for the name and what is beside it: with less, the buttons go into a row of their own and not out of
+/// the window.
+const NAME_W: f32 = 400.;
+
 pub(crate) fn head(
     t: &Tokens,
     v: &InstanceView,
@@ -34,15 +38,12 @@ pub(crate) fn head(
     } else {
         state_mark(t, p.look, trouble, 10.)
     };
-    div()
+    let who = div()
         .flex()
-        .flex_none()
+        .flex_1()
+        .min_w(px(NAME_W))
         .items_center()
         .gap(px(12.))
-        .px(px(28.))
-        .pt(px(22.))
-        .pb(px(18.))
-        .min_h(px(58.))
         .child(mark)
         .child(
             div()
@@ -73,9 +74,25 @@ pub(crate) fn head(
                 .whitespace_nowrap()
                 .text_color(t.dim)
                 .child(text(&p.path)),
-        )
-        .child(div().flex_1())
-        .children(verbs(t, v, cx))
+        );
+    let verbs = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(12.))
+        .children(verbs(t, v, cx));
+    div()
+        .flex()
+        .flex_none()
+        .flex_wrap()
+        .items_center()
+        .gap(px(12.))
+        .px(px(28.))
+        .pt(px(22.))
+        .pb(px(18.))
+        .min_h(px(58.))
+        .child(who)
+        .child(verbs)
 }
 
 /// The star of a service that has a page to open, or that was starred while it had one.
@@ -112,6 +129,7 @@ fn titled(
     cx: &mut Context<InstanceView>,
 ) -> AnyElement {
     button(t, id, label, key, primary)
+        .debug_selector(move || id.to_owned())
         .when(!title.is_empty(), |b| b.tooltip(tip(title)))
         .on_click(cx.listener(move |v, _, w, cx| f(v, w, cx)))
         .into_any_element()
@@ -120,6 +138,9 @@ fn titled(
 /// The switch and the buttons, as the state allows.
 fn verbs(t: &Tokens, v: &InstanceView, cx: &mut Context<InstanceView>) -> Vec<AnyElement> {
     let p = &v.page;
+    if p.is_task() && v.lost() {
+        return Vec::new();
+    }
     if p.is_task() {
         let ran = !p.runs.is_empty();
         let first = if ran {
@@ -155,6 +176,10 @@ fn verbs(t: &Tokens, v: &InstanceView, cx: &mut Context<InstanceView>) -> Vec<An
         ];
     }
     let mut out = vec![switch_el(t, v, cx)];
+    if v.lost() {
+        // Nobody takes them: the banner has the way out.
+        return out;
+    }
     if p.paused {
         out.push(act(
             t,
@@ -164,22 +189,27 @@ fn verbs(t: &Tokens, v: &InstanceView, cx: &mut Context<InstanceView>) -> Vec<An
             |v, _, cx| v.edit_config(cx),
             cx,
         ));
-    } else if p.crash.is_some() {
-        out.extend(crash_verbs(t, cx));
+    } else if let Some(c) = &p.crash {
+        out.extend(crash_verbs(t, c.gave_up, cx));
     } else {
         out.extend(service_verbs(t, v, cx));
     }
     out
 }
 
-/// A crashing one, retrying or given up: Stop trying (turns it off for this run) and Try now, as Go's head keeps both.
-fn crash_verbs(t: &Tokens, cx: &mut Context<InstanceView>) -> Vec<AnyElement> {
+/// What turns a crashing one off for this run is called: once doze stopped trying (`gave_up`), there is nothing to stop.
+pub(super) fn stop_word(gave_up: bool) -> &'static str {
+    if gave_up { "Turn off" } else { "Stop trying" }
+}
+
+/// A crashing one, retrying or given up: Stop trying or Turn off (for this run), and Try now.
+fn crash_verbs(t: &Tokens, gave_up: bool, cx: &mut Context<InstanceView>) -> Vec<AnyElement> {
     vec![
         titled(
             t,
             "stop",
             (
-                "Stop trying",
+                stop_word(gave_up),
                 &chip("Sleep / stop trying"),
                 titles::STOP_TRYING,
             ),
@@ -218,13 +248,26 @@ fn switch_el(t: &Tokens, v: &InstanceView, cx: &mut Context<InstanceView>) -> An
             .child(crate::overview::lock(t, "lock", "⊘"))
             .into_any_element();
     }
+    let lost = v.lost();
     sw.child(
         div()
             .id("switch")
-            .tooltip(tip(stitles::flip(p.on, p.off)))
-            .cursor_pointer()
-            .on_click(cx.listener(|v, _, w, cx| v.flip(w, cx)))
-            .child(switch(t, &format!("inst/{}", p.name), p.on, false, p.off)),
+            .tooltip(tip(if lost {
+                stitles::FROZEN
+            } else {
+                stitles::flip(p.on, p.off)
+            }))
+            .when(!lost, |d| {
+                d.cursor_pointer()
+                    .on_click(cx.listener(|v, _, w, cx| v.flip(w, cx)))
+            })
+            .child(switch(
+                t,
+                &format!("inst/{}", p.name),
+                p.on,
+                false,
+                p.off || lost,
+            )),
     )
     .into_any_element()
 }
@@ -359,9 +402,10 @@ pub(crate) fn keys(t: &Tokens, v: &InstanceView) -> impl IntoElement {
         if p.url().is_some() && p.serving() {
             keys.push((chip("Open in browser"), "open in browser"));
         }
-        if p.crash.is_some() {
+        if let Some(c) = &p.crash {
+            let off = if c.gave_up { "turn off" } else { "stop trying" };
             keys.push((chip("Restart / try now"), "try now"));
-            keys.push((chip("Sleep / stop trying"), "stop trying"));
+            keys.push((chip("Sleep / stop trying"), off));
         } else if p.serving() {
             keys.push((chip("Sleep / stop trying"), "sleep"));
             keys.push((chip("Restart / try now"), "restart"));

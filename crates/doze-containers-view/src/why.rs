@@ -196,12 +196,13 @@ pub(crate) fn plain(cause: Cause, title: String, quote: Vec<String>, from: &'sta
 
 fn out_of_memory(c: &Container, lines: &[&str]) -> Why {
     let (quote, _) = why_read::last_lines(lines);
-    let mut w = plain(
-        Cause::OutOfMemory,
-        format!("{} ran out of memory", c.name),
-        quote,
-        "the last lines in its log",
-    );
+    let from = if quote.is_empty() {
+        NOTHING
+    } else {
+        "the last lines in its log"
+    };
+    let title = format!("{} ran out of memory", c.name);
+    let mut w = plain(Cause::OutOfMemory, title, quote, from);
     let limit = c.request.resources.memory;
     if limit > 0 {
         let more = crate::why_fix::memory_words(limit.saturating_mul(2));
@@ -224,19 +225,42 @@ fn out_of_memory(c: &Container, lines: &[&str]) -> Why {
 /// has not been looked at.
 pub const READING: &str = "reading its log…";
 
+/// Said in place of where the lines are from when the log was read to its end and held none.
+const NOTHING: &str = "it wrote nothing to its log";
+
+/// Said in place of where the lines are from when the log could not be read: that is not an empty log.
+pub const UNREAD: &str = "its log could not be read";
+
 /// `w` as it is said before the container's log has been read: a cause the log would show is not guessed at.
 #[must_use]
 pub fn before_the_log(mut w: Why) -> Why {
-    if w.cause == Cause::Unknown && w.quote.is_empty() {
+    if w.from == NOTHING {
         w.from = READING;
     }
     w
 }
 
+/// `w` as it is said when reading the container's log failed with `why`.
+#[must_use]
+pub fn unread(mut w: Why, why: &str) -> Why {
+    if w.from == NOTHING {
+        w.from = UNREAD;
+        w.then
+            .get_or_insert_with(|| format!("Reading it failed: {why}"));
+    }
+    w
+}
+
+/// The same in one line, where a container's last lines would be: `its log could not be read: <why>`.
+#[must_use]
+pub fn unread_line(why: &str) -> String {
+    format!("{UNREAD}: {why}")
+}
+
 fn unknown(c: &Container, lines: &[&str], keeps: bool) -> Why {
     let (quote, errors) = why_read::last_lines(lines);
     let from = match (quote.is_empty(), errors) {
-        (true, _) => "it wrote nothing to its log",
+        (true, _) => NOTHING,
         (false, true) => "the last error lines in its log",
         (false, false) => "the last lines in its log",
     };

@@ -5,6 +5,7 @@
 //! read as the loader reads them; it never fails, and where it gives up on a broken file (the rest of the file as one
 //! invalid token) a small line lexer paints what is left. This does not load or check the file: whether it loads is
 //! the CLI's to say, and its words are shown beside these lines.
+#![allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 
 mod files;
 mod lines;
@@ -12,7 +13,7 @@ mod paint;
 #[cfg(test)]
 mod tests;
 
-pub use files::{DOTENV, Stamp, config_files, reads_dotenv, stamp};
+pub use files::{DOTENV, Stamp, calls_env, config_files, stamp};
 pub use paint::{Header, Ink, Line, paint};
 
 use std::path::{Path, PathBuf};

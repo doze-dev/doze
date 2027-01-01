@@ -103,7 +103,7 @@ impl ContainersView {
         let find = self.find_text(cx);
         let who = self.open.clone().unwrap_or_default();
         let lines: &[String] = match &self.log {
-            Some((w, Ok(l))) if *w == who => l,
+            Some((w, l)) if *w == who => &l.lines,
             _ => &[],
         };
         let level = self.logs.level;
@@ -213,12 +213,13 @@ fn lines(t: &Tokens, v: &ContainersView, name: &str) -> gpui::AnyElement {
             .into_any_element()
     };
     match &v.log {
-        Some((who, Err(why))) if who == name => said(s(why)),
-        Some((who, Ok(all))) if who == name && v.logs.shown.is_empty() => said(if all.is_empty() {
-            "Nothing written yet.".into()
-        } else {
-            "No line matches.".into()
-        }),
+        Some((who, read)) if who == name && v.logs.shown.is_empty() => {
+            said(if read.lines.is_empty() {
+                s(read.nothing())
+            } else {
+                "No line matches.".into()
+            })
+        }
         Some((who, _)) if who == name => {
             let (t, zone, rows) = (*t, crate::instance::ui::zone().0, v.logs.shown.clone());
             list(v.logs.list.clone(), move |ix, _, _| match rows.get(ix) {
@@ -234,6 +235,22 @@ fn lines(t: &Tokens, v: &ContainersView, name: &str) -> gpui::AnyElement {
         }
         _ => said("reading…".into()),
     }
+}
+
+/// Said over the lines when they are not all: the rest could not be read.
+fn not_all(t: &Tokens, v: &ContainersView, name: &str) -> Option<gpui::Div> {
+    let (who, read) = v.log.as_ref()?;
+    let why = read
+        .unread
+        .as_ref()
+        .filter(|_| who == name && !read.lines.is_empty())?;
+    Some(
+        div()
+            .flex_none()
+            .text_size(px(ty::SM))
+            .text_color(t.warn)
+            .child(s(why)),
+    )
 }
 
 /// The tab: a card filling the page's height, its heading and toolbar fixed, the lines scrolling under them.
@@ -266,6 +283,7 @@ pub(super) fn tab(
             .flex_none(),
         )
         .child(bar(t, v, cx))
+        .children(not_all(t, v, name))
         .child(lines(t, v, name))
         .child(cap)
 }

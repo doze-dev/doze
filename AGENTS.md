@@ -36,7 +36,7 @@ does not do.
   Mac; then say in the pull request that nothing checked macOS.
 - CI runs on Linux, for both processors, and on Windows. A test may not assume the machine's architecture, path
   separator or line endings. Run `cargo clippy --workspace --exclude doze-app --all-targets -- -D warnings` on Linux
-  too when you can.
+  too when you can, and the same [for Windows](docs/development.md#for-windows) with `cargo xwin`.
 
 ## Where a change needs a second change
 
@@ -62,6 +62,11 @@ does not do.
 
 - Sort with `doze-order`, start tasks with `doze_os::task`, read JSON from bytes
   ([why](docs/size.md#what-keeps-it-small)).
+- In the daemon, wait for another program, the container engine or a lock with `doze_os::task::apart`, never on the threads
+  that serve commands. Take a lock file with `doze_os::fs::lock`, which does not wait for ever, and a program's output with
+  `doze_os::process::output_within`.
+- Make a program to start with `doze_os::start::program` (`async_program` for tokio's), never `Command::new`: it gets none of
+  doze's open files ([why](crates/doze-start/src/lib.rs)). `cargo xtask lint-start` looks.
 - Open connections with `doze-dial`, which has the one pin of ureq. Read a blocking Unix socket through `doze-local`:
   macOS now and then loses the end of one otherwise.
 - `tools/release-mac` is the same, word for word, in doze's other repositories, apart from `recipe.ts` and its test.

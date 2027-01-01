@@ -28,24 +28,51 @@ fn stack(tag: &str) -> (Daemon, Engine, PathBuf) {
     (d, e, dir)
 }
 
-/// Takes every heavy place, so a reset waits before its wipe; dropping the sender gives them back.
-async fn fill_heavy_places(d: &Daemon) -> mpsc::Sender<()> {
-    let (free, held) = mpsc::channel::<()>();
-    let held = std::sync::Arc::new(std::sync::Mutex::new(held));
-    for _ in 0..crate::HEAVY {
-        let (d, held) = (d.clone(), std::sync::Arc::clone(&held));
-        tokio::spawn(async move {
-            let _ = d
-                .heavy(move || {
-                    let _ = held.lock().unwrap().recv();
-                })
-                .await;
-        });
-    }
-    while d.inner.heavy.available_permits() > 0 {
+/// Waits until `is`, on a machine with much to do for a long time; that it never came is said, not taken for granted.
+async fn until(what: &str, is: impl Fn() -> bool) {
+    let from = std::time::Instant::now();
+    while !is() {
+        assert!(
+            from.elapsed() < Duration::from_secs(120),
+            "{what} never came"
+        );
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    free
+}
+
+/// The refusals before a person's word do not hold the next start back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_a_person_calls_good_is_tried_at_once() {
+    let (_, _, dir) = stack("as-is");
+    let e = Engine::builder("t", &dir)
+        .state_file(dir.join("project/.doze/state.json"))
+        .service(Service::process(
+            "db",
+            ProcessSpec::new(["/bin/sh", "-c", "exit 3"], &dir),
+        ))
+        .build()
+        .unwrap();
+    let sock = dir.join("run/doze.admin.sock");
+    let d = Daemon::at(
+        e.clone(),
+        BTreeMap::new(),
+        crate::StackInfo::default(),
+        sock,
+    );
+    let woke = |e: Engine| async move {
+        let woke = e.wake("db", Cause::Connection).await;
+        woke.unwrap_err().to_string()
+    };
+    for _ in 0..3 {
+        let _ = e.wake("db", Cause::Command).await;
+    }
+    assert!(woke(e.clone()).await.contains("the next try is in"));
+    assert!(!is_good(&d, "db", Err("a full disk".into())).ok);
+    assert!(woke(e.clone()).await.contains("the next try is in"));
+    assert!(is_good(&d, "db", Ok(true)).ok);
+    let why = woke(e).await;
+    assert!(!why.contains("the next try is in"), "{why}");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A reset waiting for its wipe refuses every wake of the instance (a pooled client reconnecting must not start the
@@ -59,21 +86,16 @@ async fn a_reset_keeps_the_instance_from_waking_until_its_data_is_gone() {
     std::fs::write(data.join("row"), "kept until reset").unwrap();
     e.wake("db", Cause::Command).await.unwrap();
 
-    let free = fill_heavy_places(&d).await;
+    let held = d.inner.wipes.clone().lock_owned().await;
     let resetting = {
         let d = d.clone();
         tokio::spawn(async move { reset(&d, "db", None).await })
     };
-    for _ in 0..2000 {
-        if e.get("db").is_some_and(|i| i.off) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    until("the reset", || e.get("db").is_some_and(|i| i.off)).await;
     let woke = e.wake("db", Cause::Command).await;
     assert!(
-        woke.is_err(),
-        "a wake during a reset started the instance on the data being deleted"
+        matches!(woke, Err(doze_engine::Error::Off(_))),
+        "a wake during a reset started the instance on the data being deleted: {woke:?}"
     );
     let second = reset(&d, "db", None).await;
     assert!(
@@ -82,7 +104,7 @@ async fn a_reset_keeps_the_instance_from_waking_until_its_data_is_gone() {
     );
     assert!(data.join("row").exists(), "the wipe ran before its turn");
 
-    drop(free);
+    drop(held);
     let done = resetting.await.unwrap();
     assert!(done.ok, "{done:?}");
     assert!(!data.exists(), "the data folder is still there");
@@ -90,6 +112,81 @@ async fn a_reset_keeps_the_instance_from_waking_until_its_data_is_gone() {
     assert!(!after.off, "a reset left the instance turned off");
     assert!(!after.state.running());
     e.wake("db", Cause::Command).await.unwrap();
+    e.stop("db", Cause::Command).await.unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Clients that connect all the while a reset runs: none of them ever has it started on the data that goes, and what
+/// they start afterwards is not deleted. In which moment a wake comes is up to chance here; the test above holds the reset at one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_wake_starts_it_on_data_that_a_reset_deletes() {
+    let dir = std::env::temp_dir().join(format!("dzd-admin-storm-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let state = dir.join("project/.doze/state.json");
+    // Each start says whether it found the old row, and leaves one of its own.
+    let script = r#"d=$(cat data); if [ -e "$d/row" ]; then echo old >> starts; else echo new >> starts; fi
+mkdir -p "$d"; echo mine > "$d/mine"; exec sleep 600"#;
+    let e = Engine::builder("t", &dir)
+        .state_file(state)
+        .service(Service::process(
+            "db",
+            ProcessSpec::new(["/bin/sh", "-c", script], &dir),
+        ))
+        .build()
+        .unwrap();
+    let sock = dir.join("run/doze.admin.sock");
+    let d = Daemon::at(
+        e.clone(),
+        BTreeMap::new(),
+        crate::StackInfo::default(),
+        sock,
+    );
+    let data = e.stack().cluster_dir("db");
+    std::fs::write(dir.join("data"), data.to_str().unwrap()).unwrap();
+    let starts = || std::fs::read_to_string(dir.join("starts")).unwrap_or_default();
+    for round in 0..5 {
+        e.stop("db", Cause::Command).await.unwrap();
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("row"), "old").unwrap();
+        let _ = std::fs::remove_file(dir.join("starts"));
+        e.wake("db", Cause::Command).await.unwrap();
+        until("its first start", || {
+            !starts().is_empty() && data.join("mine").exists()
+        })
+        .await;
+        let mut clients = tokio::task::JoinSet::new();
+        for _ in 0..4 {
+            let e = e.clone();
+            clients.spawn(async move {
+                loop {
+                    let _ = e.wake("db", Cause::Connection).await;
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+            });
+        }
+        let done = reset(&d, "db", None).await;
+        assert!(done.ok, "round {round}: {done:?}");
+        assert!(
+            !data.join("row").exists(),
+            "round {round}: the old row is there"
+        );
+        until("a start after the reset", || {
+            starts().contains("new") && data.join("mine").exists()
+        })
+        .await;
+        clients.shutdown().await;
+        assert_eq!(
+            starts().matches("old").count(),
+            1,
+            "round {round}: {}",
+            starts()
+        );
+        assert!(
+            data.join("mine").exists(),
+            "round {round}: a new start's data went"
+        );
+    }
     e.stop("db", Cause::Command).await.unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -362,7 +459,13 @@ async fn a_container_that_became_something_else_keeps_what_its_reset_owes() {
 async fn a_stop_waits_for_work_under_way_up_to_its_bound() {
     let (d, _e, dir) = stack("stopwait");
     let mut said = Vec::new();
-    let_work_end(&d, Duration::from_secs(5), &mut |line| said.push(line)).await;
+    let_work_end(
+        &d,
+        Duration::from_secs(5),
+        std::future::pending(),
+        &mut |line| said.push(line),
+    )
+    .await;
     assert!(said.is_empty(), "{said:?}");
     let held = d.claim("db", "reset").unwrap();
     let ending = tokio::spawn(async move {
@@ -370,7 +473,13 @@ async fn a_stop_waits_for_work_under_way_up_to_its_bound() {
         drop(held);
     });
     let from = std::time::Instant::now();
-    let_work_end(&d, Duration::from_secs(5), &mut |line| said.push(line)).await;
+    let_work_end(
+        &d,
+        Duration::from_secs(5),
+        std::future::pending(),
+        &mut |line| said.push(line),
+    )
+    .await;
     let waited = from.elapsed();
     ending.await.unwrap();
     assert!(waited >= Duration::from_millis(250) && waited < Duration::from_secs(4));
@@ -380,7 +489,13 @@ async fn a_stop_waits_for_work_under_way_up_to_its_bound() {
     );
     let _held = d.claim("db", "changed").unwrap();
     let from = std::time::Instant::now();
-    let_work_end(&d, Duration::from_millis(200), &mut |line| said.push(line)).await;
+    let_work_end(
+        &d,
+        Duration::from_millis(200),
+        std::future::pending(),
+        &mut |line| said.push(line),
+    )
+    .await;
     assert!(from.elapsed() < Duration::from_secs(2));
     assert!(
         said[2].starts_with("stopping all the same: \"db\" is being changed"),

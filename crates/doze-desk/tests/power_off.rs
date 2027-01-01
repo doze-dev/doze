@@ -1,5 +1,6 @@
 //! The containers engine before the machine powers off, against the scripted engine: nothing of a person's is stopped for
 //! good, and an engine that does not run is not started.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![cfg(unix)]
 #![allow(clippy::unwrap_used)]
 
@@ -75,7 +76,13 @@ fn the_engine_sleeps_after_the_containers_that_no_stack_owns() {
     drop(engine);
     let mut o = Options::new(run.join("home"));
     o.engine = EngineSource::Socket(run.join("engine.sock"));
-    assert!(Real::new(Hub::start(o), None).ended(&Part::Engine));
+    let real = Real::new(Hub::start(o), None);
+    // A program that the other test starts at this instant has the engine's lock too, until it runs.
+    let from = Instant::now();
+    while !real.ended(&Part::Engine) {
+        assert!(from.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let _ = std::fs::remove_dir_all(&run);
 }
 
@@ -98,7 +105,12 @@ fn one_that_still_boots_is_asked_itself() {
     })
     .unwrap();
     let waits = dir.join("doze");
-    std::fs::write(&waits, "#!/bin/sh\nexec sleep 8\n").unwrap();
+    let asked = dir.join("asked");
+    let script = format!(
+        "#!/bin/sh\necho \"$@\" > {}\nexec sleep 8\n",
+        asked.display()
+    );
+    std::fs::write(&waits, script).unwrap();
     std::fs::set_permissions(&waits, std::fs::Permissions::from_mode(0o700)).unwrap();
     let mut daemon = std::process::Command::new("sleep")
         .arg("60")
@@ -116,13 +128,20 @@ fn one_that_still_boots_is_asked_itself() {
         home: dir.join("home"),
     };
     let real = Real::new(Hub::start(o), Some(cli));
-    let stacks = real.stacks();
+    let stacks = real.stacks().unwrap();
     assert_eq!(stacks.iter().map(|s| &s.key).collect::<Vec<_>>(), [&key]);
     let began = Instant::now();
     stacks.into_iter().for_each(|s| real.ask(&Part::Stack(s)));
     daemon.wait().unwrap();
     let took = began.elapsed();
     drop(lock);
+    // It says for what, so that the stack comes back after the restart.
+    let asked = std::fs::read_to_string(asked).unwrap();
+    let of = config.display();
+    assert_eq!(
+        asked.trim(),
+        format!("--json -y down --for-shutdown -c {of}")
+    );
     let _ = std::fs::remove_dir_all(&dir);
     assert!(
         took > Duration::from_secs(2) && took < Duration::from_secs(7),

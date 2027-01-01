@@ -112,6 +112,7 @@ fn steps(jobs: u32) -> Vec<Step> {
             false,
         ),
         step("lint-size", "cargo", &["xtask", "lint-size"], false),
+        step("lint-start", "cargo", &["xtask", "lint-start"], false),
         step("fuzz-check", "cargo", &["xtask", "fuzz-check"], false),
         step(
             "test",
@@ -140,7 +141,17 @@ mod tests {
     fn the_cheap_checks_come_before_the_tests() {
         let all = steps(4);
         let names: Vec<_> = all.iter().map(|s| s.name).collect();
-        assert_eq!(names, ["fmt", "clippy", "lint-size", "fuzz-check", "test"]);
+        assert_eq!(
+            names,
+            [
+                "fmt",
+                "clippy",
+                "lint-size",
+                "lint-start",
+                "fuzz-check",
+                "test"
+            ]
+        );
         assert!(all.iter().filter(|s| s.slow).all(|s| s.name == "test"));
     }
 

@@ -5,8 +5,8 @@
 
 use doze_desk::library::parse_doctor;
 use doze_desk::overview::{config_error, parse_status};
+use doze_desk::{StackKey, StackView};
 use libfuzzer_sys::fuzz_target;
-use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 fuzz_target!(|data: &[u8]| {
@@ -15,17 +15,24 @@ fuzz_target!(|data: &[u8]| {
     };
     let _ = parse_status(text);
     let _ = parse_doctor(text);
-    let ce = config_error(Path::new("/nonexistent/doze.hcl"), text, None, UNIX_EPOCH);
+    let stack = StackView::new(StackKey::new("/nonexistent"));
+    let ce = config_error(&stack, text, None, UNIX_EPOCH);
     assert!(ce.excerpt.is_empty());
     let (lines, heads) = doze_desk::setup::paint(text);
-    assert_eq!(lines.len(), text.split('\n').count() - usize::from(text.ends_with('\n')));
+    assert_eq!(
+        lines.len(),
+        text.split('\n').count() - usize::from(text.ends_with('\n'))
+    );
     for l in &lines {
         for (r, _) in &l.spans {
             assert!(l.text.get(r.clone()).is_some(), "{r:?} in {:?}", l.text);
         }
     }
     for h in &heads {
-        let line = lines.get(h.line).map(|l| l.text.as_str()).unwrap_or_default();
+        let line = lines
+            .get(h.line)
+            .map(|l| l.text.as_str())
+            .unwrap_or_default();
         assert!(line.get(h.at.clone()).is_some(), "{h:?}");
     }
 });

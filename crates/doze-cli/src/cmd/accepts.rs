@@ -9,7 +9,6 @@
 
 use serde::Deserialize;
 use std::path::Path;
-use std::process::Command;
 use std::time::Duration;
 
 /// How long the other doze may take: it reads files, and nothing else.
@@ -73,7 +72,7 @@ pub(crate) fn ask(exe: &Path, home: &Path, config: &Path, limit: Duration) -> Re
 
 /// What the doze at `exe` prints, the environment the new daemon would have besides `home`; it is ended at `limit`.
 fn run(exe: &Path, home: &Path, config: &Path, limit: Duration) -> Result<String, String> {
-    let mut cmd = Command::new(exe);
+    let mut cmd = doze_os::start::program(exe);
     cmd.args(["--json", "-c"])
         .arg(config)
         .args(["lint", "--to-start"])

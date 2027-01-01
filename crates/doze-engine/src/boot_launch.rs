@@ -8,6 +8,7 @@ use crate::error::Error;
 use crate::exec::{GivenUp, Grace, Of, Starting, Unit};
 use crate::lifecycle::Now;
 use crate::logs::RunLog;
+use crate::lost_ports::LostPorts;
 use crate::stack::{Kind, PlanCtx, Planned, Service};
 use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -15,12 +16,18 @@ use std::time::{Duration, Instant};
 
 /// Start `boot` of `svc`, of any kind, that the engine's host bars ([`crate::bar`]) or its planner says cannot begin
 /// ([`crate::Planner::blocked`]): failed with the reason, not counted toward its brakes. `None`: it may start.
-pub(super) fn blocked(e: &Engine, svc: &Service, boot: u64) -> Option<Error> {
-    let planner = || match &svc.kind {
-        Kind::Planned(p) => p.blocked(),
-        _ => None,
+pub(super) async fn blocked(e: &Engine, svc: &Service, boot: u64) -> Option<Error> {
+    let why = match (e.barred(&svc.name), &svc.kind) {
+        (None, Kind::Planned(p)) => {
+            let p = p.clone();
+            // It may ask another program.
+            doze_os::task::apart("look", move || p.blocked())
+                .await
+                .ok()?
+        }
+        (why, _) => why,
     };
-    let why = svc.shown.text(e.barred(&svc.name).or_else(planner)?);
+    let why = svc.shown.text(why?);
     tracing::info!("\"{}\" cannot start: {why}", svc.name);
     let why = Error::Failed(why);
     let fx = e.update(|c| c.m.boot_blocked(&svc.name, boot, &why, Now::current()));
@@ -122,6 +129,7 @@ pub(super) async fn launch<'a>(
     left: &'a Left,
 ) -> Result<(Planned, RunLog, crate::pidfile::Pids, Starting<'a>), Error> {
     let mut lost = 0;
+    let ports = Arc::new(LostPorts::default());
     let owner = match &svc.kind {
         Kind::Planned(p) => p.readiness(),
         _ => None,
@@ -136,6 +144,7 @@ pub(super) async fn launch<'a>(
             .backend
             .strip_prefix("127.0.0.1:")
             .and_then(|p| p.parse::<u16>().ok());
+        let began = Instant::now();
         let started = crate::exec::start_granted(
             &planned.plan,
             &log,
@@ -146,13 +155,24 @@ pub(super) async fn launch<'a>(
                 owner,
                 left: Some(&left.unit),
                 cut: Some(&left.cut),
+                lost: Some(&ports),
             },
         );
         match started.await {
-            Ok(u) => return Ok((planned, log, pids, u)),
+            Ok(u) => {
+                if lost > 0 {
+                    let at = u.answered_by().map(|by| by.port);
+                    see_who_has(&ports, svc, &planned, (at, began), true).await;
+                    ports.say_left(&svc.name, at);
+                }
+                return Ok((planned, log, pids, u));
+            }
             Err(err) => {
                 pids.remove();
                 log.close().await;
+                if let Some(port) = err.lost_port {
+                    see_who_has(&ports, svc, &planned, (Some(port), began), false).await;
+                }
                 if let Some(port) = err.lost_port.filter(|_| lost < LOST_PORT_RETRIES) {
                     lost += 1;
                     tracing::warn!(
@@ -161,6 +181,7 @@ pub(super) async fn launch<'a>(
                     );
                     continue;
                 }
+                ports.say_left(&svc.name, None);
                 let kind = if err.timeout {
                     Error::Timeout
                 } else {
@@ -170,6 +191,22 @@ pub(super) async fn launch<'a>(
             }
         }
     }
+}
+
+/// Keeps who has the port `at` of the try of `svc` that `began` then and is `ready` or over, and ends what the tries before it left.
+async fn see_who_has(
+    ports: &Arc<LostPorts>,
+    svc: &Service,
+    planned: &Planned,
+    (at, began): (Option<u16>, Instant),
+    ready: bool,
+) {
+    if let Some(port) = at {
+        let (ports, plan) = (ports.clone(), planned.plan.clone());
+        let look = move || ports.look(port, &plan.processes, began);
+        let _ = doze_os::task::blocking(look).await;
+    }
+    ports.end_left(&svc.name, &planned.plan.processes, at.filter(|_| ready));
 }
 
 /// How many times one start is made again because the port the engine chose was taken before its process could bind

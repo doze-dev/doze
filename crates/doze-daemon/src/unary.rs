@@ -21,16 +21,16 @@ pub(crate) async fn answer(d: &Daemon, req: &doze_control::Request) -> Response 
         return failed(&format!("unknown op: {}", req.op), "");
     };
     // A read changes nothing, and is answered also while the daemon ends.
-    if reads(op) || op == Op::ShareStop {
+    if reads(op) || matches!(op, Op::ShareStop | Op::GiveWay) {
         return act(d, op, req).await;
     }
     let Some(_inside) = d.inner.door.enter() else {
-        return failed(crate::share::LEAVING, fault::LEAVING);
+        return failed(crate::share::leaving(d), fault::LEAVING);
     };
     let done = asked(d, op, req).await;
     // It was told to stop meanwhile, and that is why, or may be: the next daemon says how it is.
     if !done.ok && twice(op) && d.inner.door.is_shut() {
-        return failed(crate::share::LEAVING, fault::LEAVING);
+        return failed(crate::share::leaving(d), fault::LEAVING);
     }
     done
 }
@@ -66,6 +66,8 @@ async fn act(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
         Op::Data => return crate::data::answer(d, &req.names).await,
         Op::Holding => return crate::hold::holding(d, &req.input),
         Op::Release => return crate::hold::release(d, &req.input).await,
+        Op::AsItIs => return crate::admin::as_it_is(d, &req.db).await,
+        Op::Judge => return crate::judge::judge(d, &req.db).await,
         Op::Restored => return crate::restores::restored(d).await,
         Op::Resources => return crate::admin::resources(d, &req.db).await,
         Op::Admin => return crate::admin::admin(d, req).await,
@@ -79,6 +81,7 @@ async fn act(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
             return crate::share::answer(d, op, req.share.as_ref()).await;
         }
         Op::ShareStop => return crate::share::stop(d, req.build.as_ref()),
+        Op::GiveWay => return crate::came_back::give_way(d),
         Op::Remove => return crate::share::remove(d, req).await,
         // Streams and cancel are the session's.
         Op::Subscribe | Op::Events | Op::Cancel | Op::Hold => {
@@ -175,7 +178,7 @@ pub(crate) async fn status(d: &Daemon) -> Response {
         Ok(v) => v,
         // It never began: this daemon was told to stop. Whoever asks for shared containers asks the next one.
         Err(e) if e.is_cancelled() && d.inner.host.is_some() => {
-            return failed(crate::share::LEAVING, fault::LEAVING);
+            return failed(crate::share::leaving(d), fault::LEAVING);
         }
         Err(e) => return failed(&format!("reading the instances failed: {e}"), ""),
     };
@@ -286,10 +289,16 @@ async fn up(d: &Daemon, name: &str) -> Result<(), Error> {
 }
 
 async fn down(d: &Daemon, name: &str) -> Result<(), Error> {
+    if let Some(kept) = &d.inner.kept {
+        kept.put_to_sleep(d.engine(), name).await;
+    }
     let waiting = &d.inner.waiting;
     waiting.put_to_sleep(name).await;
     let done = stopped(d, name).await;
     waiting.put_to_sleep(name).await;
+    if let Some(kept) = &d.inner.kept {
+        kept.slept(d.engine(), name);
+    }
     done
 }
 
@@ -326,7 +335,11 @@ fn pin(d: &Daemon, name: &str) -> Result<(), Error> {
     if name.is_empty() {
         return Err(Error::Failed("keepawake needs an instance name".into()));
     }
-    d.engine().toggle_pin(name).map(|_| ())
+    let pinned = d.engine().toggle_pin(name)?;
+    if let Some(kept) = &d.inner.kept {
+        kept.pinned(name, pinned);
+    }
+    Ok(())
 }
 
 /// `doze off` and `doze on`. Each holds the name while it runs, as a reset does: an on during work on
@@ -350,6 +363,9 @@ pub(crate) async fn off(d: &Daemon, name: &str, off: bool) -> Result<(), Error> 
         return Err(Error::Failed(format!("{name} is not turned on: {why}")));
     }
     d.engine().set_off(name, off).await?;
+    if let Some(kept) = &d.inner.kept {
+        kept.off(name, off);
+    }
     if let Some(shares) = &d.inner.shares {
         shares.keep_off(name, off).await.map_err(Error::Failed)?;
     }

@@ -13,6 +13,12 @@ use doze_containers_proto::control::ContainerPhase;
 /// How many lines the live view keeps of one log.
 pub const KEPT: usize = 2000;
 
+/// Said when the reading of a log that was open failed: it did not end by itself.
+#[must_use]
+pub fn broke_off(why: &str) -> String {
+    format!("the log broke off here, there may be more of it: {why}")
+}
+
 /// `2,000`: a count with its thousands apart.
 #[must_use]
 pub fn thousands(n: usize) -> String {
@@ -67,9 +73,58 @@ pub fn state(c: &Container, s: &Showing) -> Line {
         (true, false, ContainerPhase::Asleep) => "new lines appear when it wakes",
         (true, false, ContainerPhase::Exited | ContainerPhase::Created) => "it is not running",
         (true, _, _) => "following",
-        (false, _, _) => "not following",
+        (false, _, _) => "paused",
     };
     l.text(format!(" · {follow} · {kept}"))
+}
+
+/// In place of [`state`], of a container that is no more: ` removed · these are its last lines · 120 lines kept`.
+#[must_use]
+pub fn removed(kept: usize) -> Line {
+    Line::new().text(format!(
+        "removed · its log ends here · {} kept",
+        count_lines(kept)
+    ))
+}
+
+/// Said when the container whose log is open was made anew under its name.
+#[must_use]
+pub fn made_anew(following: bool) -> &'static str {
+    match following {
+        true => "it was made anew: this is the new one's log now",
+        false => "it was made anew: f reads the new one's log",
+    }
+}
+
+/// After [`state`], of a container that writes faster than its log can be drawn: ` · 1,204,331 too fast to show`.
+#[must_use]
+pub fn too_fast(skipped: usize) -> String {
+    format!(" · {} too fast to show", thousands(skipped))
+}
+
+/// How a log stands that is not followed while lines came all the same, the fullest way to say it first, for the
+/// window to take the first that fits: `paused · 12,431 new lines, the first 2,000 kept below`. `below` is how many of
+/// the `came` are kept under what is read; with a search, `found` of the `kept` lines are shown.
+#[must_use]
+pub fn paused(came: usize, below: usize, kept: usize, found: Option<usize>) -> Vec<String> {
+    let new = format!("paused · {} new", thousands(came));
+    let lines = format!("{new} {}", if came == 1 { "line" } else { "lines" });
+    let first = (below < came).then(|| {
+        let below = thousands(below);
+        format!("{lines}, the first {below} kept below")
+    });
+    let of = found.map(|n| format!("{new} · {} of {}", thousands(n), count_lines(kept)));
+    [of, first, Some(lines), Some(new)]
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+/// Said when a log is followed again after more lines came than are kept: those between are gone from here.
+#[must_use]
+pub fn caught_up(came: usize) -> String {
+    let (came, kept) = (count_lines(came), thousands(KEPT));
+    format!("{came} came meanwhile: the newest {kept} are kept, older ones were let go")
 }
 
 fn count_lines(n: usize) -> String {
@@ -135,6 +190,29 @@ pub fn stamped(raw: &str, offset_secs: Option<i32>) -> (Option<String>, &str) {
     let Some((stamp, rest)) = raw.split_once(' ') else {
         return (None, raw);
     };
+    let Some(utc) = second_of_day(stamp) else {
+        return (None, raw);
+    };
+    let local = (utc + i64::from(offset_secs.unwrap_or(0))).rem_euclid(86_400);
+    let time = format!(
+        "{:02}:{:02}:{:02}{}",
+        local / 3600,
+        local / 60 % 60,
+        local % 60,
+        if offset_secs.is_some() { "" } else { "Z" }
+    );
+    (Some(time), rest)
+}
+
+/// The engine's stamp in front of `raw`, as it was sent; `None` when there is none. In UTC, so stamps order as text.
+#[must_use]
+pub fn stamp(raw: &str) -> Option<&str> {
+    let (stamp, _) = raw.split_once(' ')?;
+    second_of_day(stamp).map(|_| stamp)
+}
+
+/// The second of the day in UTC that `stamp` names, when it is one of the engine's.
+fn second_of_day(stamp: &str) -> Option<i64> {
     let b = stamp.as_bytes();
     let two = |at: usize| -> Option<i64> {
         let d = stamp.get(at..at + 2)?;
@@ -148,28 +226,21 @@ pub fn stamped(raw: &str, offset_secs: Option<i32>) -> (Option<String>, &str) {
         && b.get(13) == Some(&b':')
         && b.get(16) == Some(&b':')
         && b.last() == Some(&b'Z');
-    match (shaped, two(11), two(14), two(17)) {
-        (true, Some(h), Some(m), Some(sec)) if h < 24 && m < 60 && sec < 61 => {
-            let offset = i64::from(offset_secs.unwrap_or(0));
-            let local = (h * 3600 + m * 60 + sec.min(59) + offset).rem_euclid(86_400);
-            let time = format!(
-                "{:02}:{:02}:{:02}{}",
-                local / 3600,
-                local / 60 % 60,
-                local % 60,
-                if offset_secs.is_some() { "" } else { "Z" }
-            );
-            (Some(time), rest)
-        }
-        _ => (None, raw),
+    if !shaped {
+        return None;
     }
+    let (h, m, sec) = (two(11)?, two(14)?, two(17)?);
+    (h < 24 && m < 60 && sec < 61).then_some(h * 3600 + m * 60 + sec.min(59))
 }
 
 /// A line of a container's output as it can be drawn: escape sequences (colours, cursor moves) and control
 /// characters are taken out, a tab is four spaces. What a program wrote for its own terminal must not move this
-/// one's cursor.
+/// one's cursor. A line that was written over itself (`10%`, a carriage return, `20%`) is what it was in the end.
 #[must_use]
 pub fn clean(raw: &str) -> String {
+    // The engine's time before the line is not the program's to write over.
+    let stamp = raw.len() - stamped(raw, None).1.len();
+    let mut again = false;
     let mut out = String::with_capacity(raw.len());
     let mut chars = raw.chars().peekable();
     while let Some(c) = chars.next() {
@@ -196,9 +267,16 @@ pub fn clean(raw: &str) -> String {
                     chars.next();
                 }
             },
+            // What follows is written over the line, when anything does: before a line feed it only ends it.
+            '\r' => again = true,
             '\t' => out.push_str("    "),
             c if c.is_control() => {}
-            c => out.push(c),
+            c => {
+                if std::mem::take(&mut again) {
+                    out.truncate(stamp);
+                }
+                out.push(c);
+            }
         }
     }
     out
@@ -263,6 +341,36 @@ mod tests {
         assert_eq!(clean("\x1bMup ünï"), "up ünï");
     }
 
+    #[test]
+    fn a_line_written_over_itself_is_what_it_was_in_the_end() {
+        assert_eq!(clean("progress 10%\rprogress 20%\r"), "progress 20%");
+        assert_eq!(clean("\rdone\r\r"), "done");
+        assert_eq!(
+            clean("2026-12-07T11:50:01.535296000Z 10%\r\x1b[2K20%"),
+            "2026-12-07T11:50:01.535296000Z 20%"
+        );
+    }
+
+    #[test]
+    fn a_paused_log_says_what_came_and_how_much_of_it_is_there() {
+        assert_eq!(
+            paused(1, 1, 31, None),
+            ["paused · 1 new line", "paused · 1 new"]
+        );
+        assert_eq!(
+            paused(12_431, 2000, 4000, None),
+            [
+                "paused · 12,431 new lines, the first 2,000 kept below",
+                "paused · 12,431 new lines",
+                "paused · 12,431 new"
+            ]
+        );
+        assert_eq!(
+            paused(3, 3, 2003, Some(12))[0],
+            "paused · 3 new · 12 of 2,003 lines"
+        );
+    }
+
     /// Board tui-05's first line and keys.
     #[test]
     fn the_first_line_says_the_state_and_what_is_kept() {
@@ -286,7 +394,7 @@ mod tests {
         s.following = false;
         assert_eq!(
             state(&c, &s).plain(),
-            "● awake · not following · 12 of 2,000 lines"
+            "● awake · paused · 12 of 2,000 lines"
         );
         c.phase = ContainerPhase::Asleep;
         let s = Showing {

@@ -6,6 +6,7 @@
 //!
 //! The model is plain data, written out as Go's JSON writes it, so it is held to Go's goldens field for field.
 
+pub(crate) mod clients;
 mod commands;
 mod find;
 mod instance;

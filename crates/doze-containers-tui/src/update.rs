@@ -23,40 +23,36 @@ const REFUSAL_SHOWN_MS: u64 = 5000;
 pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
     m.now_ms = now_ms;
     let mut cmds = Vec::new();
+    let sizes = screens::sizes(&m);
+    let filter = m.filter.text.clone();
+    heard(&mut m, &msg);
     match msg {
+        Msg::Key(key) if m.leaving => crate::leave::on_key(&mut m, key),
         Msg::Key(key) if matches!(m.link, Link::Down(_)) => {
             on_key_while_down(&mut m, key, &mut cmds)
         }
-        Msg::Key(key) => on_key(&mut m, key, &mut cmds),
+        Msg::Key(key) => on_key_while_up(&mut m, key, &mut cmds),
         // Only ever text: pasted anywhere else it would run as keys.
-        Msg::Pasted(text) if typing_text(&m) => {
+        Msg::Pasted(text) if typing_text(&m) && !m.leaving => {
             for c in text.chars().filter(|c| !c.is_control()) {
                 on_key(&mut m, Key::Char(c), &mut cmds);
             }
         }
-        Msg::Pasted(_) | Msg::Resize => {}
+        Msg::Pasted(_) | Msg::Resize | Msg::Asked | Msg::Answered => {}
         Msg::Tick => on_tick(&mut m, &mut cmds),
-        Msg::Snapshot(_) | Msg::Resumed | Msg::Lost(_) => on_link(&mut m, msg, &mut cmds),
+        Msg::Snapshot(_) | Msg::Lost(_) => on_link(&mut m, msg, &mut cmds),
         Msg::Status(engine) => set_engine(&mut m, engine),
         Msg::Event(event) => on_event(&mut m, event, &mut cmds),
-        Msg::Told(told) => {
-            for (id, told) in told {
-                if let Some(c) = m.containers.iter_mut().find(|c| c.id == id) {
-                    c.told = told;
-                }
-            }
-        }
+        Msg::Told(told) => take_told(&mut m, told),
         Msg::Stats(sample) => sampled(&mut m, sample, now_ms),
         Msg::Sampled { at_ms, sample } => sampled(&mut m, sample, at_ms),
-        Msg::LogLines { id, lines } => log_lines(&mut m, &id, lines),
-        // Lines read for a container the person has since moved off answer nothing on screen: kept, they would
-        // stand in for the selected one's, which would then read as having written nothing.
-        Msg::WhyLines { id, lines } => {
-            let shown = m.detailed().or(m.selected()).map(|c| c.id.as_str());
-            if shown == Some(id.as_str()) {
-                m.why = Some((id, lines));
+        Msg::LogBegins { id } => {
+            if let Some(logs) = m.logs.as_mut().filter(|l| l.id == id) {
+                logs.read_again();
             }
         }
+        Msg::LogLines { id, lines, skipped } => log_lines(&mut m, &id, lines, skipped),
+        Msg::WhyLines { id, lines } => why_lines(&mut m, id, lines),
         Msg::LogEnded { id } => log_ended(&mut m, &id),
         Msg::FileRead { path, answer } => crate::stack::file_read(&mut m, &path, answer),
         Msg::Settings(view) => m.prefs.view = Some(view),
@@ -75,6 +71,9 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
             }
         },
         Msg::StopAnswered { id } => m.stopping.retain(|s| *s != id),
+        Msg::Done(cmd) => crate::leave::done(&mut m, &cmd),
+        Msg::NothingToStop { id } => crate::actions::nothing_to_stop(&mut m, &id),
+        Msg::Volumes(all) => screens::measured(&mut m, &all),
         Msg::Cleaned(went) => m.shelf.cleaned = Some((went, m.cleaning_from.take())),
         Msg::Refused(why) => {
             // What was refused may have been a stop: no row goes on saying that it stops.
@@ -84,14 +83,55 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
             drop_the_headers_own(&mut m);
         }
     }
-    keep_selection(&mut m);
+    crate::selection::keep(&mut m, &filter, &mut cmds);
     keep_shelf_row(&mut m);
     history::noted(&mut m);
     logs::beside(&mut m, &mut cmds);
     crate::files::beside(&mut m, &mut cmds);
     crate::stack::beside(&mut m, &mut cmds);
     crate::prefs::beside(&mut m, &mut cmds);
+    screens::measure(&m, &sizes, &mut cmds);
+    crate::leave::noted(&mut m, &cmds);
     (m, cmds)
+}
+
+/// Lines read for a container the person has since moved off answer nothing on screen: kept, they would stand in for
+/// the selected one's, which would then read as having written nothing.
+fn why_lines(m: &mut Model, id: String, lines: Result<Vec<String>, String>) {
+    let shown = m.detailed().or(m.selected()).map(|c| c.id.as_str());
+    if shown == Some(id.as_str()) {
+        m.why = Some((id, lines));
+    }
+}
+
+/// Keeps since when the engine owes an answer, and when it last said anything.
+fn heard(m: &mut Model, msg: &Msg) {
+    match msg {
+        Msg::Asked => m.waiting = m.waiting.or(Some(m.now_ms)),
+        Msg::Lost(_) => m.waiting = None,
+        // The first reading is still owed, whatever else is answered.
+        Msg::Status(_) | Msg::Answered | Msg::Event(_) | Msg::Stats(_) | Msg::Sampled { .. }
+            if m.engine.is_none() => {}
+        Msg::Snapshot(_)
+        | Msg::Status(_)
+        | Msg::Answered
+        | Msg::Event(_)
+        | Msg::Stats(_)
+        | Msg::Sampled { .. } => {
+            m.waiting = None;
+            m.heard_ms = m.now_ms;
+        }
+        _ => {}
+    }
+}
+
+/// What the projects' daemons say of their containers, laid over what the engine says.
+fn take_told(m: &mut Model, told: Vec<(String, doze_containers_view::Told)>) {
+    for (id, told) in told {
+        if let Some(c) = m.containers.iter_mut().find(|c| c.id == id) {
+            c.told = told;
+        }
+    }
 }
 
 /// The selected row of the table on screen stays in it as rows come and go; once a key has moved to an item, it
@@ -149,7 +189,11 @@ fn drop_the_headers_own(m: &mut Model) {
 fn on_link(m: &mut Model, msg: Msg, cmds: &mut Vec<Cmd>) {
     match msg {
         Msg::Snapshot(s) => {
-            m.link = Link::Up;
+            // What answers after a loss may be another engine: a question and a pull were the other's.
+            if std::mem::replace(&mut m.link, Link::Up) != Link::Up {
+                m.ask = None;
+                m.known.pull = None;
+            }
             m.retried = (0, 0);
             m.stats.clear();
             let now = m.now_ms;
@@ -162,11 +206,6 @@ fn on_link(m: &mut Model, msg: Msg, cmds: &mut Vec<Cmd>) {
             }
             settled(m, false);
             keep_shelf_row(m);
-            crate::stack::reconnected(m);
-        }
-        Msg::Resumed => {
-            m.link = Link::Up;
-            m.retried = (0, 0);
             crate::stack::reconnected(m);
         }
         Msg::Lost(why) => {
@@ -187,13 +226,25 @@ fn retry_after_ms(tries: u32) -> u64 {
     (1000_u64 << tries.min(4)).min(15_000)
 }
 
+/// A key while the engine answers. A refusal is about the screen it was said on: it goes when that is left, and when a
+/// key is answered with something else.
+fn on_key_while_up(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
+    let on = |m: &Model| (std::mem::discriminant(&m.screen), m.logs.is_some());
+    let (before, refused, said) = (on(m), m.refused.clone(), m.said.clone());
+    on_key(m, key, cmds);
+    let answered = m.said.is_some() && m.said != said;
+    if (on(m) != before || answered) && m.refused == refused {
+        m.refused = None;
+    }
+}
+
 /// A key while nothing answers. One that changed nothing and asked for nothing is answered with why: no key is
 /// ever met with silence.
 fn on_key_while_down(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     // On every screen, not only the list.
-    if key == Key::Char('r') && !typing_text(m) && !m.sheet && m.ask.is_none() {
+    if key == Key::Char('r') && !typing_text(m) && m.sheet.is_none() && m.ask.is_none() {
         m.retried.1 = m.now_ms;
-        cmds.push(Cmd::Reconnect(m.next));
+        cmds.push(Cmd::Reconnect);
         return;
     }
     let before = m.clone();
@@ -220,7 +271,7 @@ fn on_tick(m: &mut Model, cmds: &mut Vec<Cmd>) {
     let (tries, last) = m.retried;
     if matches!(m.link, Link::Down(_)) && now.saturating_sub(last) >= retry_after_ms(tries) {
         m.retried = (tries.saturating_add(1), now);
-        cmds.push(Cmd::Reconnect(m.next));
+        cmds.push(Cmd::Reconnect);
     }
     if m.woke
         .as_ref()
@@ -244,6 +295,15 @@ fn on_tick(m: &mut Model, cmds: &mut Vec<Cmd>) {
     {
         m.refused = None;
     }
+    let owed =
+        m.waiting.is_some() || (m.hears() && now.saturating_sub(m.heard_ms) >= top::MISSED_MS);
+    if owed && m.link == Link::Up {
+        m.waiting = m.waiting.or(Some(now));
+        if now.saturating_sub(m.knocked_ms) >= top::MISSED_MS {
+            m.knocked_ms = now;
+            cmds.push(Cmd::Knock);
+        }
+    }
     // While the engine wakes, and only then, its step is read with `engine.status` (which wakes nothing): the
     // stream says `boot` and not the steps after it. Once an event has told a later step, the stream is enough.
     let waking = m.vm() == Some(VmPhase::Waking);
@@ -256,28 +316,34 @@ fn on_tick(m: &mut Model, cmds: &mut Vec<Cmd>) {
 /// A log that is followed and whose stream ended is read again when its container runs again: the engine ends the
 /// stream when a container sleeps. Reading wakes nothing; this only follows a wake that happened.
 fn follow_again(m: &mut Model, c: &ContainerView, cmds: &mut Vec<Cmd>) {
-    let again = m.logs.as_ref().is_some_and(|l| {
-        l.id == c.id && l.following && !l.open && c.phase == ContainerPhase::Running
-    });
-    if again {
-        cmds.push(logs::read(m, &c.id));
-        if let Some(l) = &mut m.logs {
-            l.lines.clear();
-            l.mark = None;
-            l.open = true;
-            l.up = 0;
-        }
+    let ended = |l: &&mut logs::Logs| l.id == c.id && !l.open;
+    if c.phase != ContainerPhase::Running {
+        return;
     }
+    let Some(l) = m.logs.as_mut().filter(ended) else {
+        return;
+    };
+    if !l.following {
+        // What is being read stays; the rest is read when the person asks for it.
+        l.behind = true;
+        return;
+    }
+    l.forget();
+    l.open = true;
+    cmds.push(logs::read(m, &c.id));
 }
 
 /// An event: folded by the one fold every surface shares (`doze_containers_view::fold`), then what this screen
 /// keeps of it beside the model (a wake's line, the rows that say they stop, a log followed again).
 fn on_event(m: &mut Model, event: Event, cmds: &mut Vec<Cmd>) {
+    let mut ended = false;
     if let EventKind::Container(c) = &event.kind {
         let had = m.containers.iter().find(|x| x.id == c.id);
-        if c.owner.stack().is_some() && had.is_none_or(|had| had.phase != c.phase) {
+        let moved = had.is_none_or(|had| had.phase != c.phase);
+        if c.owner.stack().is_some() && moved {
             cmds.push(Cmd::Tell);
         }
+        ended = moved && c.phase == ContainerPhase::Exited;
     }
     m.known.apply(&event);
     match &event.kind {
@@ -307,10 +373,17 @@ fn on_event(m: &mut Model, event: Event, cmds: &mut Vec<Cmd>) {
             }
             follow_again(m, c, cmds);
             crate::stack::runs_again(m, c, cmds);
+            if ended {
+                logs::why_again(m, &c.id, cmds);
+            }
         }
+        EventKind::NeedsYou(n) if !n.cleared => logs::why_again(m, &n.subject, cmds),
         EventKind::ContainerRemoved { id } => {
             m.stopping.retain(|s| s != id);
             m.stats.retain(|s| s.id != *id);
+            if let Some((_, stays)) = m.leaves.take_if(|(of, _)| of == id) {
+                m.said = Some((stays, m.now_ms));
+            }
         }
         _ => {}
     }
@@ -321,11 +394,12 @@ fn on_event(m: &mut Model, event: Event, cmds: &mut Vec<Cmd>) {
 
 /// Lines of container `id`'s log: into the log on screen when it is that container's, else into the log of the
 /// group whose screen reads it.
-fn log_lines(m: &mut Model, id: &str, lines: Vec<String>) {
+fn log_lines(m: &mut Model, id: &str, lines: Vec<String>, skipped: usize) {
     if let Some(logs) = m.logs.as_mut().filter(|l| l.id == id) {
+        logs.skip(skipped);
         logs.add(lines);
     } else {
-        crate::stack::log_lines(m, id, lines);
+        crate::stack::log_lines(m, id, lines, skipped);
     }
 }
 
@@ -335,27 +409,6 @@ fn log_ended(m: &mut Model, id: &str) {
         logs.open = false;
     }
     crate::stack::log_ended(m, id);
-}
-
-/// The selection stays on its container while that is shown; when it goes, the one now in its place is selected,
-/// so a key pressed next does not act at the far end of the list. A heading stays selected while its group is shown.
-fn keep_selection(m: &mut Model) {
-    if let Some(kind) = &m.on_group
-        && !m.groups().iter().any(|g| g.kind == *kind)
-    {
-        m.on_group = None;
-    }
-    let shown = m.shown();
-    let at = m
-        .selected
-        .as_ref()
-        .and_then(|id| shown.iter().position(|s| s == id));
-    if let Some(at) = at {
-        m.selected_at = at;
-    } else {
-        let at = m.selected_at.min(shown.len().saturating_sub(1));
-        m.selected = shown.get(at).cloned();
-    }
 }
 
 /// Where the selection can stand in the list: on the heading of a project or a stack, or on a container.
@@ -368,6 +421,7 @@ enum Stand {
 /// Moves the selection `by` places. A single step stops on a group's heading on its way; a longer move (a page,
 /// the first, the last) lands on a container.
 fn step(m: &mut Model, by: isize) {
+    m.gone = None;
     let mut stands = Vec::new();
     for group in m.groups() {
         if group.kind != GroupKind::OnTheirOwn {
@@ -478,7 +532,7 @@ pub(crate) fn typing(filter: &mut Filter, key: Key) {
     }
 }
 
-fn on_enter(m: &Model, cmds: &mut Vec<Cmd>) {
+fn on_enter(m: &mut Model, cmds: &mut Vec<Cmd>) {
     let (Some(c), Some(_)) = (m.selected(), m.vm()) else {
         return;
     };
@@ -497,7 +551,12 @@ fn on_enter(m: &Model, cmds: &mut Vec<Cmd>) {
             });
         }
         ContainerPhase::Running | ContainerPhase::Dozing => {
-            cmds.extend(crate::actions::address(c, m.here).map(Cmd::Open));
+            if let Some(a) = crate::actions::address(c, m.here) {
+                cmds.push(Cmd::Open(a));
+            } else {
+                let why = doze_containers_view::names::nothing_to_open(c, m.here, &m.inv);
+                m.said = Some((why, m.now_ms));
+            }
         }
         _ => {}
     }
@@ -505,12 +564,11 @@ fn on_enter(m: &Model, cmds: &mut Vec<Cmd>) {
 
 pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     if key == Key::Interrupt {
-        m.quit = true;
+        crate::leave::leave(m);
         return;
     }
-    if m.sheet {
-        // Any key closes the sheet of keys, and does nothing else.
-        m.sheet = false;
+    if m.sheet.is_some() {
+        crate::sheet::on_key(m, key);
         return;
     }
     if m.palette.is_some() {
@@ -567,7 +625,7 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     if crate::stack::on_heading(m, key, cmds) {
         return;
     }
-    if !crate::actions::on_key(m, key, cmds) {
+    if !crate::selection::missed(m, key) && !crate::actions::on_key(m, key, cmds) {
         on_table_key(m, key, cmds);
     }
 }
@@ -575,7 +633,7 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
 /// A key of the table of containers that moves in it, opens something or wakes.
 fn on_table_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     match key {
-        Key::Char('q') => m.quit = true,
+        Key::Char('q') => crate::leave::leave(m),
         Key::Char('/') => m.filter.typing = true,
         Key::Char(':') => m.go_to = Some(String::new()),
         Key::Char('d') => {
@@ -601,8 +659,8 @@ fn on_table_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         Key::Enter => on_enter(m, cmds),
         // A shell is the person's choice, and the legend says when it wakes: never offered for a stopped one.
         Key::Char('s') if m.link == Link::Up => {
-            if let Some(c) = m.selected().filter(|c| top::shell_key(c, m.vm()).is_some()) {
-                cmds.push(Cmd::Shell(c.id.clone()));
+            if let Some(c) = m.selected().cloned() {
+                crate::actions::shell(m, &c, cmds);
             }
         }
         Key::Char('l') if m.link == Link::Up => {
@@ -614,10 +672,13 @@ fn on_table_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         // Waking is a person's choice: `w` while it sleeps, `r` after a wake failed. Nothing wakes by itself.
         Key::Char('w') if m.vm() == Some(VmPhase::Asleep) => cmds.push(Cmd::WakeEngine),
         Key::Char('r') if m.vm() == Some(VmPhase::Failed) => cmds.push(Cmd::WakeEngine),
-        Key::Char('r') if matches!(m.link, Link::Down(_)) => cmds.push(Cmd::Reconnect(m.next)),
+        Key::Char('r') if matches!(m.link, Link::Down(_)) => cmds.push(Cmd::Reconnect),
         Key::Char(d) => {
             if let Some(column) = Column::of_key(d) {
                 m.sort = m.sort.pressed(column);
+                if !crate::draw::titled(m, column) {
+                    m.said = Some((m.sort.said(), m.now_ms));
+                }
             }
         }
         _ => {}

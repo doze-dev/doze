@@ -41,17 +41,35 @@ fn found_in(rows: &[Row<'_>]) -> usize {
     rows.iter().filter(|r| matches!(r, Row::Found(..))).count()
 }
 
+/// Where the box stands in a window of `w` by `h` with `rows` rows to show; `None`: there is no room for it.
+fn place((w, h): (u16, u16), rows: usize) -> Option<Rect> {
+    let width = w.saturating_sub(4).min(72);
+    let tall = u16::try_from(rows.max(1)).unwrap_or(u16::MAX);
+    let height = tall.saturating_add(4).min(h.saturating_sub(2)).min(20);
+    (width >= 30 && height >= 5)
+        .then(|| Rect::new((w - width) / 2, (h - height) / 3, width, height))
+}
+
+/// The columns a row's words have at most in a box as wide as `r`.
+fn words_room(r: Rect) -> usize {
+    usize::from(r.width - 4).saturating_sub(INDENT + 2)
+}
+
+/// Whether the row of `title`, among `found`, shows all of it in a window of `size` (`None`: the window's owner has
+/// not said, as in a test).
+pub(crate) fn shows_whole(size: Option<(u16, u16)>, found: &[Item], title: &str) -> bool {
+    size.is_none_or(|size| {
+        place(size, rows(found).len()).is_some_and(|r| title.chars().count() <= words_room(r))
+    })
+}
+
 pub(crate) fn draw(m: &Model, open: &Palette, pen: &mut Pen<'_>) {
     let (w, h) = (pen.area.width, pen.area.height);
     let found = items(m, &open.typed);
     let listed = rows(&found);
-    let width = w.saturating_sub(4).min(72);
-    let tall = u16::try_from(listed.len().max(1)).unwrap_or(u16::MAX);
-    let height = tall.saturating_add(4).min(h.saturating_sub(2)).min(20);
-    if width < 30 || height < 5 {
+    let Some(r) = place((w, h), listed.len()) else {
         return;
-    }
-    let r = Rect::new((w - width) / 2, (h - height) / 3, width, height);
+    };
     let quiet = pen.paint.ink(Ink::Line);
     if pen.paint.color {
         pen.tint(Rect::new(0, 0, w, h), quiet.bg(Color::Reset));
@@ -111,10 +129,7 @@ fn row(item: &Item, chosen: bool, r: Rect, y: u16, pen: &mut Pen<'_>) {
     } else {
         String::new()
     };
-    let title = middle(
-        &item.title,
-        inner.saturating_sub(detail.chars().count() + 2),
-    );
+    let title = middle(&item.title, words_room(r) - detail.chars().count());
     let pad = inner.saturating_sub(title.chars().count() + detail.chars().count());
     let line = Line::of(" ".repeat(INDENT))
         .text(title)

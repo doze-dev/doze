@@ -24,10 +24,10 @@ pub(crate) enum Ended {
 
 /// Hands each frame of `stream` to `on`, and `None` now and then while none comes (what else is followed is looked at
 /// then), until the stream ends, the connection goes, or an interrupt comes. A frame `on` cannot write (a reader that
-/// went away, `| head`) ends the follow too.
+/// went away, `| head`) ends the follow too; while there is nothing to write, `gone` says whether the reader went.
 pub(crate) fn follow(
     stream: &Stream,
-    interrupt: &Interrupt,
+    (interrupt, gone): (&Interrupt, &dyn Fn() -> bool),
     mut on: impl FnMut(Option<Frame>) -> io::Result<()>,
 ) -> Ended {
     loop {
@@ -36,7 +36,7 @@ pub(crate) fn follow(
         }
         match stream.next_timeout(TICK) {
             None => {
-                if on(None).is_err() {
+                if gone() || on(None).is_err() {
                     return Ended::Done;
                 }
             }

@@ -15,7 +15,7 @@ impl Facts {
     /// while they all are (or it has none), and while doctor's first answer is coming.
     pub(crate) fn setup(&mut self, st: &StackView, cx: &mut Context<Self>) -> Option<Setup> {
         let doctor = self.doctor(std::slice::from_ref(st), cx)?;
-        names::setup_of(&st.dir, &doctor)
+        names::setup_of(st, &doctor)
     }
 }
 

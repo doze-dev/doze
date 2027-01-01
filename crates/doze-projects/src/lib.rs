@@ -7,7 +7,10 @@
 //! are the Go code's (`internal/projects`, `internal/config/paths.go`, `internal/daemon`, `internal/desk/hub`);
 //! tests/fixtures holds records the Go code wrote.
 
+pub mod after_restart;
 pub mod app;
+mod at;
+pub mod at_login;
 pub mod away;
 pub mod deleted;
 mod discover;
@@ -20,13 +23,17 @@ pub mod names_told;
 mod paths;
 mod rawscan;
 mod record;
+pub mod settings;
 pub mod shared;
 pub mod start;
 mod write;
 
+pub use at::file_of;
 pub use discover::{DaemonPid, Running, daemon_pid, running};
 pub use paths::{StackKey, slug};
-pub use record::{Error, FILE_NAME, Project, Raw, SCHEMA, decode, decode_bytes, list, load};
+pub use record::{
+    Error, FILE_NAME, Project, Raw, SCHEMA, decode, decode_bytes, ever_ran, is_among, list, load,
+};
 pub use write::{encode, save, update};
 
 /// The doze home every program shares: `$DOZE_HOME`, else the platform's place (`~/.doze` on macOS and Linux).

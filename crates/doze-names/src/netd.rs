@@ -89,7 +89,7 @@ pub fn run_translating(registry: &Path, uid: u32, gid: u32) -> Result<(), Error>
         .build_sync()
         .map_err(|e| fail("open the interface", e))?;
     let ifname = dev.name().map_err(|e| fail("name the interface", e))?;
-    let out = std::process::Command::new("/sbin/route")
+    let out = doze_os::start::program("/sbin/route")
         .args(["-n", "add", "-net", &net.cidr(), "-interface", &ifname])
         .output()?;
     if !out.status.success() {
@@ -303,7 +303,7 @@ fn client_port(p: &[u8]) -> Option<u16> {
 }
 
 fn run_route(args: &[&str]) -> String {
-    std::process::Command::new("/sbin/route")
+    doze_os::start::program("/sbin/route")
         .args(args)
         .output()
         .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())

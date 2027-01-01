@@ -41,7 +41,7 @@ pub(super) fn begin(engine: &doze_engine::Engine, p: &ContainerPlanner, given: D
             // The engine looks at the ports with the figures, when its last look is old.
             let socket = p.socket.clone();
             let look = move || drop(super::engine::usage(&socket));
-            let _ = super::pulling::on_its_own("look", look).await;
+            let _ = doze_os::task::apart("look", look).await;
             super::truth_run::hear(&engine, &p).await;
         }
         if p.unopened.ends(up) && !p.unopened().is_empty() {

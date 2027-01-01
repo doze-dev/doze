@@ -177,6 +177,23 @@ impl Tokens {
         })
     }
 
+    /// These with no state in them, for what is only the last word of a daemon that does not answer: no colour says that
+    /// it is so now.
+    pub(crate) fn muted(&self) -> Tokens {
+        let dim = self.dim;
+        let shade = |pct| mix(dim, self.panel, pct);
+        Tokens {
+            text: dim,
+            accent: dim,
+            good: dim,
+            warn: dim,
+            cool: dim,
+            bad: dim,
+            cat: [shade(80.), shade(60.), shade(45.), shade(30.)],
+            ..*self
+        }
+    }
+
     /// The scrim under ⌘K and the bell: Go's ink, rgba(9, 8, 14), at the theme's `scrim` (Go's `.scrim.top` was .35;
     /// Graphite's is .5 dark, .3 light, so a popover parts from what is behind it).
     pub(crate) fn scrim(&self) -> Hsla {
@@ -372,6 +389,54 @@ mod tests {
                     assert!(
                         ratio >= 3.0,
                         "{dark}: a category at {ratio:.2} on a surface"
+                    );
+                }
+            }
+        }
+    }
+
+    /// What is only the last word is in no colour that says how something is now.
+    #[test]
+    fn muted_tokens_have_no_colour_of_a_state() {
+        for dark in [true, false] {
+            let (_, t) = load(dark).unwrap();
+            let m = t.muted();
+            assert!(
+                [m.good, m.warn, m.cool, m.bad, m.accent]
+                    .iter()
+                    .all(|c| *c == t.dim)
+            );
+            assert_eq!((m.bright, m.panel), (t.bright, t.panel));
+        }
+    }
+
+    /// Small words can be read on every ground they are on: 4.5 to 1, in both themes.
+    #[test]
+    fn small_words_can_be_read() {
+        fn light(c: gpui::Hsla) -> f32 {
+            let c = gpui::Rgba::from(c);
+            let lin = |v: f32| match v <= 0.04045 {
+                true => v / 12.92,
+                false => ((v + 0.055) / 1.055).powf(2.4),
+            };
+            0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+        }
+        let both = [true, false].map(|dark| load(dark).unwrap().1);
+        for t in both.iter().flat_map(|t| [*t, t.muted()]) {
+            for (ground, on) in [("bg", t.bg), ("side", t.side), ("panel", t.panel)] {
+                for (ink, c) in [
+                    ("dim", t.dim),
+                    ("text", t.text),
+                    ("bad", t.bad),
+                    ("warn", t.warn),
+                    ("good", t.good),
+                ] {
+                    let (a, b) = (light(c), light(on));
+                    let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                    assert!(
+                        ratio >= 4.5,
+                        "{ink} on {ground}, dark {}: {ratio:.2}",
+                        t.dark
                     );
                 }
             }

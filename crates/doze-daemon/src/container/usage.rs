@@ -109,7 +109,7 @@ impl Meters {
 
     async fn ask(&self, socket: &Path) -> Option<Arc<Reading>> {
         let socket = socket.to_owned();
-        let raw = doze_os::task::blocking(move || super::engine::usage(&socket))
+        let raw = doze_os::task::apart("sample", move || super::engine::usage(&socket))
             .await
             .ok()??;
         let read = Arc::new(Reading::after(self.last().as_deref(), raw, Instant::now()));

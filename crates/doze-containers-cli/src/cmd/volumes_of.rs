@@ -58,7 +58,7 @@ pub(super) fn all(x: &Run<'_, '_>, asks: bool, data: &Path) -> Option<Volumes> {
 }
 
 fn asked(x: &Run<'_, '_>) -> Option<Vec<Volume>> {
-    let mut conn = Conn::open(x, &place::of(x.io)).ok()?;
+    let mut conn = Conn::open_as(x, &place::of(x.io), "cli").ok()?;
     let Ok(Answer::Volumes(all)) = conn.try_call(Op::VolumeList) else {
         return None;
     };

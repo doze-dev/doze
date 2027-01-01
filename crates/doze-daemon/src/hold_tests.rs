@@ -309,17 +309,6 @@ async fn old_data_that_is_put_back_after_a_start_is_said_of_its_block() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn a_later_process_with_the_number_of_one_that_held_is_not_it() {
-    let mine = format!("doze restore, pid {}", std::process::id());
-    let mut who = Who::of(&mine);
-    assert!(who.mark.is_some() && !who.gone());
-    who.mark = Some("another".into());
-    assert!(who.gone());
-    // It says nothing to go by: it is taken to be there.
-    assert!(!Who::of("somebody").gone());
-}
-
 /// The old data cannot be put back: its file is on a disk that is not there. The person gives it up.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_reset_is_a_way_out_of_a_restore_cut_short() {
@@ -608,4 +597,17 @@ async fn a_shared_container_that_is_held_says_whose_it_is_and_who_holds_it() {
     assert!(s.running("db"));
     s.told(Op::ShareReady, "db", "shop").await;
     s.end().await;
+}
+
+/// A project's daemon that makes room for another is not the one of the shared containers, and does not say so.
+#[tokio::test]
+async fn a_hold_that_comes_after_the_door_is_shut_hears_which_daemon_goes() {
+    let (d, _e, dir) = stack("shut");
+    d.inner.door.close();
+    let (w, _says) = crate::outbox::Writer::new(1 << 20);
+    let ask = Request::hold(&names(&["db"]), false, WHO);
+    let no = hold(&d, &w, &ask).await.unwrap_err();
+    assert_eq!(no, crate::share::leaving(&d));
+    assert!(!no.contains("shared containers"), "{no}");
+    let _ = std::fs::remove_dir_all(&dir);
 }

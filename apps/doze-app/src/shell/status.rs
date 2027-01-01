@@ -18,6 +18,7 @@ use doze_os::usage::{Usage, cpu_percent, self_usage};
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
 
 use super::{Root, attention};
+use crate::aside::Aside as _;
 use crate::kit::s;
 use crate::library::ink;
 use crate::theme::{tokens, ty};
@@ -118,6 +119,7 @@ impl Root {
             &self.status.line,
             (&self.library.read(cx).lib.machine, &self.attn.machine),
             &self.attn.list,
+            self.hub.now(),
         );
         if bar != self.status.bar {
             self.status.bar = bar;
@@ -167,7 +169,7 @@ impl Root {
         cx.spawn(async move |this, cx| {
             let d = cx
                 .background_executor()
-                .spawn(async move { hub.docker_pointing() })
+                .aside(move || hub.docker_pointing())
                 .await;
             let _ = this.update(cx, |r, cx| {
                 r.status.docker = d;

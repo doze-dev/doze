@@ -133,6 +133,8 @@ $ doze containers clean
 exit 9
 stderr:
 | error[DZ0705]: removing 2 images, 141 MB needs a yes
+|   node:20-alpine                   135 MB
+|   sha256:ffffffffffff (untagged)   5.6 MB
 |   fix: doze containers clean -y
 tty exit 1
 tty stderr:

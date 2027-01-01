@@ -189,10 +189,10 @@ pub(crate) fn named_after(key: &StackKey, root: &Path) -> bool {
         || parent.is_some_and(|p| slug_of_root(p) == slug || slug_of_root(&real(p)) == slug)
 }
 
-/// The project folder whose current folder `key` is, from its record: the record's config exists and slugs to it.
-fn owned_by_record(key: &StackKey) -> Option<PathBuf> {
-    let p = crate::load(key.dir()).ok().flatten()?;
-    let config = Path::new(&p.config);
+/// The project folder whose current folder `key` is, from its record: what it starts with exists and slugs to it. That may
+/// be a folder without a doze.hcl, with other files that `-c` of the folder reads.
+pub(crate) fn owned_by_record(key: &StackKey) -> Option<PathBuf> {
+    let config = &crate::load(key.dir()).ok().flatten()?.starts_with();
     (config.is_absolute() && config.exists() && Some(crate::slug(config)) == Some(key.slug()))
         .then(|| real(&config_root(config)))
 }

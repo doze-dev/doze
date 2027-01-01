@@ -211,16 +211,19 @@ pub fn tally<'a>(vs: impl IntoIterator<Item = &'a Instance>) -> Tally {
             t.shared += 1;
             continue;
         }
-        let count = match look(v) {
+        let count = match look(v).itself() {
             Look::Awake => &mut t.awake,
             Look::Dozing => &mut t.dozing,
             Look::Waking | Look::Restarting | Look::Waiting => &mut t.waking,
             Look::Off | Look::Stopped | Look::Stopping => &mut t.off,
             Look::Paused => &mut t.paused,
             Look::Crashing | Look::Failed | Look::Tainted | Look::Refused => &mut t.trouble,
-            Look::Asleep | Look::Running | Look::Done | Look::NotRun | Look::Unknown => {
-                &mut t.asleep
-            }
+            Look::Asleep
+            | Look::Running
+            | Look::Done
+            | Look::NotRun
+            | Look::Unknown
+            | Look::Was(_) => &mut t.asleep,
         };
         *count += 1;
         if awake_now(v) {

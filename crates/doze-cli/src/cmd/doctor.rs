@@ -10,7 +10,7 @@ use crate::output::{Done, Mode, Outcome};
 use crate::paint::{Paint, pad};
 use crate::registry::{FetchError, signed};
 use crate::view::View;
-use crate::{lock, machine, platform, project};
+use crate::{after_restart, lock, machine, platform, project};
 use doze_doctor::{Check, State};
 use serde::Serialize;
 
@@ -97,9 +97,12 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool, repair: bool) -
         ctx.unix_now(),
         made,
     ));
+    checks.extend(shared_daemon(&ctx.home));
     checks.extend(crate::cmd::clashes::checks(&ctx.home));
     checks.extend(doze_doctor::leftovers::checks(m.home()));
     checks.extend(orphaned_state(&ctx.home));
+    checks.extend(after_restart::item::check(ctx));
+    checks.extend(after_restart::not_back(ctx));
     checks.extend(set_aside(&ctx.home));
     if verbose {
         checks.extend(history(m.home()));
@@ -251,11 +254,31 @@ fn engine(_ctx: &Ctx<'_>, _mode: &Mode, _p: &project::Project) -> Option<Check> 
     None
 }
 
-/// Whether this stack's daemon answers on its socket (stopped is fine: it starts on first use), and while it runs what
-/// its services say is wrong ([`services`]).
+/// The containers whose first start was not finished, in the words a start of them is refused with.
+fn first_starts(cfg: &doze_config::Config) -> Option<Check> {
+    let all = doze_daemon::container::unfinished_noted(cfg);
+    let names: Vec<String> = all.iter().map(|u| u.block().to_owned()).collect();
+    let more = all.iter().flat_map(|u| [u.happened(), u.there(), u.ways()]);
+    let what = format!("not finished: {}", names.join(", "));
+    (!all.is_empty()).then(|| Check::new("first starts", State::Warn, what).more(more.collect()))
+}
+
+/// Whether this stack's daemon answers ([`daemon_runs`]), and which first starts were not finished.
 fn daemon(ctx: &Ctx<'_>, mode: &Mode, p: &project::Project) -> Vec<Check> {
     let shape = crate::config::shape_of(ctx, mode, p).ok();
-    let key = crate::stack::key_of(ctx, p, shape.as_ref());
+    let mut all = daemon_runs(ctx, p, shape.as_ref());
+    all.extend(shape.as_ref().and_then(first_starts));
+    all
+}
+
+/// Whether this stack's daemon answers on its socket (stopped is fine: it starts on first use), and while it runs what
+/// its services say is wrong ([`services`]).
+fn daemon_runs(
+    ctx: &Ctx<'_>,
+    p: &project::Project,
+    shape: Option<&doze_config::Config>,
+) -> Vec<Check> {
+    let key = crate::stack::key_of(ctx, p, shape);
     let client = doze_control::Client::socket(key.socket())
         .named("cli")
         .with_timeout(Some(std::time::Duration::from_secs(2)));
@@ -276,6 +299,12 @@ fn daemon(ctx: &Ctx<'_>, mode: &Mode, p: &project::Project) -> Vec<Check> {
             format!("something answers on its socket and cannot be talked to: {e}"),
         )],
     }
+}
+
+/// The daemon of the containers projects share, when it is an older doze's: what was mended since is not in it.
+fn shared_daemon(home: &std::path::Path) -> Option<Check> {
+    let old = crate::shared::older(home)?;
+    Some(Check::new("shared containers", State::Warn, old.text).more(vec![old.detail]))
 }
 
 /// What the stack's running services say is wrong (module health, from the daemon's snapshot): read-only, one line for

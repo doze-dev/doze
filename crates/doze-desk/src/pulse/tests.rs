@@ -97,6 +97,11 @@ fn the_calm_head_counts_services_and_says_the_last_wake() {
         h.line,
         "Nothing needs you. Last wake 2m ago: catalog, in 38 ms, for a connection."
     );
+    // One at work on its first start serves nobody yet.
+    let mut first = market();
+    Arc::make_mut(&mut first.instances)[0].first_start = "at_work".into();
+    let h = head::head(&Attention::default(), (&[first], (0, 0)), None, t0());
+    assert_eq!(h.title, "All quiet. 1 stack up, 0 of 2 services awake.");
     let mut stopped = market();
     stopped.running = false;
     let h = head::head(&Attention::default(), (&[stopped], (0, 0)), None, t0());
@@ -240,7 +245,7 @@ fn the_containers_tile_by_engine_state() {
     for (reach, sub) in [
         (Reach::NoEngine, "the engine is not set up"),
         (Reach::Stopped, "the engine is not running"),
-        (Reach::Lost, "the engine is not answering"),
+        (Reach::Lost, "the engine does not answer"),
         (Reach::Unknown, "looking for the engine"),
     ] {
         let e = EngineState {
@@ -279,6 +284,7 @@ fn the_bars_dots_follow_needs_you() {
         &line,
         (&checks, &[]),
         &Attention::default(),
+        at(0),
     );
     let tones: Vec<(&str, Tone)> = calm.segs.iter().map(|s| (s.label, s.tone)).collect();
     assert_eq!(
@@ -306,7 +312,7 @@ fn the_bars_dots_follow_needs_you() {
         ],
         ..Attention::default()
     };
-    let called = bar((&[market()], 0), &line, (&checks, &[]), &a);
+    let called = bar((&[market()], 0), &line, (&checks, &[]), &a, at(0));
     assert_eq!(called.segs[0].tone, Tone::Bad);
     assert_eq!(called.segs[2].tone, Tone::Warn);
 }
@@ -330,7 +336,7 @@ fn the_names_part_names_what_needs_you_counts() {
     let items = machine_items(&parts, true, 0, 0);
     assert_eq!(items[0].title, "Doze needs to fix 3 things on this Mac");
     let line = StatusLine::default();
-    let names = bar((&[], 0), &line, (&[], &parts), &Attention::default());
+    let names = bar((&[], 0), &line, (&[], &parts), &Attention::default(), at(0));
     assert_eq!(names.segs[2].value, "network and https to fix");
 }
 
@@ -364,7 +370,6 @@ fn this_macs_checklist_is_only_what_is_real() {
         step("Find Doze's command line", State::Done),
         step("Find the containers engine", State::Done),
         step("See where docker points", State::Failed),
-        step("Install and update the engine", State::NotBuilt),
     ];
     let checks = vec![Check {
         name: "https".into(),
@@ -558,6 +563,18 @@ fn recent_says_a_modules_condition_coming_and_going() {
     );
 }
 
+/// Saved code restarts its app: it was not put to sleep.
+#[test]
+fn recent_says_a_stop_for_a_saved_file_is_a_restart() {
+    let mut st = market();
+    let mut stop = ev(at(5), "sleep", "db", "watch", 0);
+    stop.cause.by = "server.ts".into();
+    st.events = Arc::new(vec![stop].into());
+    let r = wakes::recent(&[st], Vec::new(), (t0(), Zone::UTC), 7);
+    assert_eq!(r[0].what, "db restarted");
+    assert_eq!(r[0].why, "market · server.ts changed");
+}
+
 /// A stack of the shared-containers fixture, its journal too.
 fn sharing(script: &str) -> StackView {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -649,4 +666,71 @@ fn a_home_that_shares_nothing_says_nothing_of_it() {
     once.say_containers(&mut c);
     assert_eq!((a, c), before);
     assert_eq!(once.awake(), (0, 0));
+}
+
+/// What a stack that does not answer had is said as what it was, and counted nowhere as what is.
+#[test]
+fn a_stack_that_does_not_answer_is_in_no_figure() {
+    let mut lost = market();
+    lost.link.conn = Conn::Down;
+    lost.link.down_since = Some(at(1));
+    let shown = |stacks: &[StackView]| {
+        let engine = EngineState::default();
+        let line = StatusLine::default();
+        let none = Attention::default();
+        let bar = bar((stacks, 0), &line, (&[], &[]), &none, at(0));
+        let mut tiles = Tiles {
+            running: tiles::running(&[], Own::default(), &engine),
+            asleep: tiles::asleep(&[], &engine),
+            ..Tiles::default()
+        };
+        tiles.say_silent(stacks);
+        (tiles, bar.segs[0].tone)
+    };
+    let (tiles, tone) = shown(&[lost]);
+    assert_eq!(tiles.running.was, "market had 38 MB");
+    assert_eq!(tiles.asleep.count, "None");
+    assert_eq!(tiles.asleep.sub, "1 in market was asleep");
+    assert_eq!(tone, Tone::Bad, "also when it was put aside");
+}
+
+/// Also with what is wrong put aside, Home does not call it quiet.
+#[test]
+fn a_home_with_a_stack_in_trouble_is_not_quiet() {
+    let title =
+        |st: StackView| head::head(&Attention::default(), (&[st], (0, 0)), None, at(0)).title;
+    assert!(title(market()).starts_with("All quiet."));
+    let mut lost = market();
+    lost.link.conn = Conn::Down;
+    lost.link.down_since = Some(at(1));
+    assert_eq!(title(lost), "1 stack up, 1 does not answer.");
+    let mut left = market();
+    left.running = false;
+    left.still_runs = Some(Arc::default());
+    assert_eq!(title(left), "market is not all stopped.");
+}
+
+#[test]
+fn the_bar_has_a_word_beside_its_red_dot() {
+    let said = |st: StackView, a: &Attention| {
+        let line = StatusLine::default();
+        let b = bar((&[st], 0), &line, (&[], &[]), a, at(0));
+        (b.segs[0].value.clone(), b.segs[0].tone)
+    };
+    let a = Attention {
+        items: vec![Item {
+            red: true,
+            key: "/h/projects/market".into(),
+            ..Item::default()
+        }],
+        ..Attention::default()
+    };
+    let needs = "1 up · 1 awake · 1 needs you".to_owned();
+    assert_eq!(said(market(), &a), (needs, Tone::Bad));
+    let mut st = market();
+    st.running = false;
+    st.still_runs = Some(Arc::default());
+    let (value, tone) = said(st, &Attention::default());
+    assert!(value.ends_with("market not all stopped"), "{value}");
+    assert_eq!(tone, Tone::Bad);
 }

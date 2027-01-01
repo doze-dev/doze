@@ -41,6 +41,8 @@ pub enum NotReady {
     /// Who owns the fact ([`Readiness`]) says it ran out of time, and what was missing: `not ready within 60 s: port 5432
     /// does not listen`.
     Late(String),
+    /// Another program has the port the process was given, and answered in its place ([`crate::stranger`]).
+    Taken(crate::stranger::Other),
     /// The check itself is broken (a bad regular expression, a socket check where there are none).
     Broken(String),
 }
@@ -82,6 +84,17 @@ pub trait Readiness: Send + Sync + std::fmt::Debug {
     /// Answers what is said now of an instance that was late ([`NotReady::Late`]), once that is not `known`; `None`: it
     /// is ready after all. It was not stopped for being late. Dropped when its processes end.
     fn late_now(&self, known: Option<Late>) -> crate::stack::BoxFuture<'_, Option<Late>>;
+
+    /// What one that is ready may be at work on still (its first start), so that what needs it is not started yet: in a
+    /// sentence, which is shown. `None`: nothing.
+    fn at_work(&self) -> Option<String> {
+        None
+    }
+
+    /// Answers once [`Readiness::at_work`] says nothing.
+    fn no_more_at_work(&self) -> crate::stack::BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
 }
 
 /// [`wait_ready`], asking `owner` when there is one.
@@ -130,6 +143,13 @@ impl std::fmt::Display for NotReady {
                     f,
                     "did not become ready within {}",
                     crate::spoken::duration(*d)
+                )
+            }
+            NotReady::Taken(by) => {
+                write!(
+                    f,
+                    "port {}, where it is to listen, is taken by {by}",
+                    by.port
                 )
             }
             NotReady::Late(m) | NotReady::Broken(m) => f.write_str(m),

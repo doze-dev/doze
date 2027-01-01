@@ -46,6 +46,58 @@ fn engine(
     })
 }
 
+/// What answers and never ends its line is not held whole: not in the hello, not in an answer, not where a stream opens.
+#[test]
+fn a_line_without_an_end_is_refused() {
+    let hello: &[u8] = b"{\"hello\":{\"proto\":1,\"version\":\"0.9.1\"}}\n";
+    // Before the flood: nothing, and the hello.
+    let path = socket("endless");
+    let listener = UnixListener::bind(&path).unwrap();
+    std::thread::spawn(move || {
+        for first in [&b""[..], hello] {
+            let (mut c, _) = listener.accept().unwrap();
+            std::thread::spawn(move || {
+                let _ = c.write_all(first);
+                // More than is taken; a reader that holds it all sees the end and says something else.
+                for _ in 0..80 * 16 {
+                    if c.write_all(&[b'x'; 64 << 10]).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    let connect = || Client::connect_as(&path, "test", "0");
+    let err = connect().unwrap_err().to_string();
+    assert!(err.contains("a line longer than 1 MB"), "{err}");
+    let mut client = connect().unwrap();
+    let fault = client.call(Op::VolumeList).unwrap_err();
+    let too_long = "a line longer than 64 MB";
+    assert!(fault.message.contains(too_long), "{fault:?}");
+    assert!(client.is_lost());
+}
+
+/// A list of many containers, or of a few with very long variables.
+#[test]
+fn an_answer_of_five_megabytes_arrives_whole() {
+    let path = socket("long");
+    let hello = "{\"hello\":{\"proto\":1,\"version\":\"0.9.1\"}}\n";
+    let engine = engine(&path, hello, |_| {
+        let name = "v".repeat(5 << 20);
+        let volume =
+            serde_json::json!({"name": name, "bytes": 1, "used_by": [], "anonymous": false});
+        let said = serde_json::json!({"id": 1, "ok": {"volumes": [volume]}});
+        vec![format!("{said}\n")]
+    });
+    let mut client = Client::connect_as(&path, "test", "0").unwrap();
+    let Answer::Volumes(got) = client.call(Op::VolumeList).unwrap() else {
+        panic!("no volumes");
+    };
+    assert_eq!(got[0].name.len(), 5 << 20);
+    drop(client);
+    engine.join().unwrap();
+}
+
 #[test]
 fn nothing_listening_is_no_engine() {
     let path = socket("none");
@@ -241,6 +293,21 @@ fn an_engine_that_says_nothing_fails_the_call_in_time() {
     assert!(from.elapsed().as_secs() < 5, "{:?}", from.elapsed());
 }
 
+/// One that is given a minute for a request is not given that for its hello, which takes no work.
+#[test]
+fn a_long_limit_is_not_the_hellos() {
+    let path = socket("long");
+    let _listener = UnixListener::bind(&path).unwrap();
+    let from = std::time::Instant::now();
+    let limit = std::time::Duration::from_secs(60);
+    // One whose lock is held runs.
+    let lock = std::fs::File::create(path.with_file_name("daemon.lock")).unwrap();
+    lock.lock().unwrap();
+    let err = Client::connect_within(&path, "test", "0", limit).unwrap_err();
+    assert!(err.to_string().contains("it said nothing for 10s"), "{err}");
+    assert!(from.elapsed().as_secs() < 20, "{:?}", from.elapsed());
+}
+
 /// The limit is for the hello alone. A database that takes longer than that to stop is waited for.
 #[test]
 fn a_limit_on_the_hello_does_not_reach_what_is_asked_after_it() {
@@ -262,4 +329,35 @@ fn a_limit_on_the_hello_does_not_reach_what_is_asked_after_it() {
     let mut client = Client::greeted_within(&path, "test", "0", limit).unwrap();
     client.call(Op::VolumeList).unwrap();
     let _open = engine.join().unwrap();
+}
+
+/// Who says no limit waits a few seconds for the hello of an engine that runs, and is told which process it is.
+#[test]
+fn an_engine_that_hangs_is_named_by_its_process() {
+    let path = socket("hangs");
+    let _listener = UnixListener::bind(&path).unwrap();
+    let lock = std::fs::File::create(path.with_file_name("daemon.lock")).unwrap();
+    lock.lock().unwrap();
+    let from = std::time::Instant::now();
+    let err = Client::connect(&path).unwrap_err();
+    assert!(from.elapsed().as_secs() < 9, "{:?}", from.elapsed());
+    let ConnectError::Silent(silent) = &err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(silent.pid, Some(std::process::id()), "it has the lock");
+    assert!(err.to_string().contains("but does not answer"), "{err}");
+}
+
+/// An engine that greets everybody and then says nothing: what it only has to look up is not waited for longer than ten
+/// seconds, by who set no limit at all.
+#[test]
+fn a_look_that_is_never_answered_ends() {
+    let path = socket("deaf");
+    let _server = engine(&path, "{\"hello\":{\"proto\":1}}\n", |_| Vec::new());
+    let mut client = Client::connect(&path).unwrap();
+    let from = std::time::Instant::now();
+    let fault = client.call(Op::EngineStatus).unwrap_err();
+    assert!(fault.message.contains("does not answer"), "{fault:?}");
+    assert!(fault.hint.is_some() && client.is_lost());
+    assert!((9..15).contains(&from.elapsed().as_secs()));
 }

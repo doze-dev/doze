@@ -44,6 +44,7 @@ const CASES: &[(&str, Option<&str>, &str, u8)] = &[
         "containers engine stop -o json",
         9,
     ),
+    ("error-command-line", None, "containers ps --al -o json", 2),
     ("disk", Some("awake"), "containers disk -o json", 0),
     (
         "reclaim-dry-run",

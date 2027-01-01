@@ -6,6 +6,7 @@
 use doze_display::{self as words, Instance, Kind, Snapshot};
 use serde::Serialize;
 
+use super::first_start;
 use crate::view::StackView;
 
 /// A confirmation.
@@ -38,6 +39,9 @@ pub struct Dialog {
     /// The data that a start was said to leave behind: its yes covers this and no more.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub left: Vec<String>,
+    /// The services whose first start it said it cuts: its yes covers these and no other ([`super::first_start`]).
+    #[serde(skip)]
+    pub cuts: Vec<String>,
     /// How a script does it without being asked.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub command: String,
@@ -94,14 +98,53 @@ pub struct Kv {
     pub k: String,
     pub v: String,
     pub mono: bool,
+    #[serde(skip)]
+    pub mark: Mark,
+}
+
+/// The dot before a row: whether it is good or bad news.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Mark {
+    /// A fact, neither.
+    #[default]
+    None,
+    /// What stays as it is.
+    Kept,
+    /// What ends, or may be lost.
+    Ends,
+}
+
+impl Kv {
+    pub(crate) fn marked(self, mark: Mark) -> Kv {
+        Kv { mark, ..self }
+    }
 }
 
 pub(crate) fn kv(k: &str, v: impl Into<String>) -> Kv {
     Kv {
         k: k.to_owned(),
         v: v.into(),
-        mono: false,
+        ..Kv::default()
     }
+}
+
+/// What happens when things that are in use end.
+pub(crate) fn ends(v: impl Into<String>) -> Kv {
+    kv("What happens", v).marked(Mark::Ends)
+}
+
+/// The row of `names`, whose first start a stop cuts.
+pub(crate) fn first_start_cut(names: &[&str]) -> Kv {
+    let what = format!(
+        "{} may still be setting itself up. Stopped now, doze asks what becomes of its data before it starts again.",
+        and_words(names)
+    );
+    kv("First start", what).marked(Mark::Ends)
+}
+
+/// The row that says the data stays.
+pub(crate) fn data_kept() -> Kv {
+    kv("Data", "Kept. Nothing is deleted.").marked(Mark::Kept)
 }
 
 /// One row of a reset dialog.
@@ -161,6 +204,11 @@ pub fn dialog_of(st: &StackView, name: &str, verb: &str, home: Option<&str>) -> 
     if name.is_empty() && (verb == "forget" || verb == "remove") {
         return super::asks::forget_dialog(st);
     }
+    if name.is_empty()
+        && let Some(verb) = doze_control::Verb::parse(verb)
+    {
+        return first_start::services(st, verb, &[String::new()]);
+    }
     let snap = st.words();
     let Some(v) = snap.find(name) else {
         return Dialog {
@@ -169,15 +217,27 @@ pub fn dialog_of(st: &StackView, name: &str, verb: &str, home: Option<&str>) -> 
         };
     };
     match verb {
-        "off" => off_dialog(v),
-        "sleep" => sleep_dialog(v, &snap),
-        "restart" => restart_dialog(v),
+        "off" => with_first_start(st, off_dialog(v), v),
+        "sleep" => with_first_start(st, sleep_dialog(v, &snap), v),
+        "restart" => with_first_start(st, restart_dialog(v), v),
         "reset" => reset_dialog(v, home),
         _ => Dialog {
             kind: verb.to_owned(),
             ..Dialog::default()
         },
     }
+}
+
+/// `d`, asked also of one that nothing uses while it is in its first start.
+fn with_first_start(st: &StackView, d: Dialog, v: &Instance) -> Dialog {
+    if d.needed {
+        return first_start::tell(st, d);
+    }
+    let target = [v.name.clone()];
+    let verb = doze_control::Verb::parse(&d.kind);
+    let doing = verb.map(|verb| first_start::Doing::Services(verb, &target));
+    let cut = doing.map(|doing| first_start::cuts(st, doing));
+    first_start::asked_for(d, cut.unwrap_or_default(), &target)
 }
 
 fn spans(sentence: Vec<words::Span>) -> Vec<Span> {
@@ -191,8 +251,6 @@ fn spans(sentence: Vec<words::Span>) -> Vec<Span> {
         .collect()
 }
 
-const KEPT: &str = "Kept. Nothing is deleted.";
-
 fn sleep_dialog(v: &Instance, snap: &Snapshot) -> Dialog {
     let mut d = Dialog {
         kind: "sleep".into(),
@@ -205,11 +263,10 @@ fn sleep_dialog(v: &Instance, snap: &Snapshot) -> Dialog {
     d.needed = true;
     d.sentence = spans(words::held_sentence(v));
     d.rows = vec![
-        kv(
-            "What happens",
+        ends(
             "Connections drop. The next connection wakes it again, so it is back within seconds unless what uses it sleeps too.",
         ),
-        kv("Data", KEPT),
+        data_kept(),
     ];
     // What uses it, and what uses those, to the end of the chain (left awake, the last link wakes it all again), less
     // what is pinned awake: a pin is the person's word that it stays up.
@@ -267,11 +324,10 @@ fn restart_dialog(v: &Instance) -> Dialog {
     d.needed = true;
     d.sentence = spans(words::held_sentence(v));
     d.rows = vec![
-        kv(
-            "What happens",
+        ends(
             "It stops and starts again. Every connection drops; clients that reconnect find it back in a few seconds, those that do not stay down.",
         ),
-        kv("Data", KEPT),
+        data_kept(),
     ];
     // The choices come in their order, Restart then Cancel: which one a button is hangs on its place, never on
     // what it reads, so a reworded Cancel can not become a second button that restarts.
@@ -390,11 +446,10 @@ fn off_dialog(v: &Instance) -> Dialog {
     d.needed = true;
     d.sentence = spans(words::held_sentence(v));
     d.rows = vec![
-        kv(
-            "What happens",
+        ends(
             "It stops, and nothing wakes it: what uses it fails to connect until you switch it on.",
         ),
-        kv("Data", KEPT),
+        data_kept(),
     ];
     d.buttons = vec![
         Button::run(format!("Turn {n} off"), "off", &[n]),

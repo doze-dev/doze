@@ -54,10 +54,12 @@ pub(crate) async fn of(d: &Daemon, name: &str) -> Plan {
         return folder_only(&data).into();
     };
     let (e, its) = (d.engine().clone(), name.to_owned());
-    // The engine is asked over its socket, and files are read: on a blocking thread.
-    d.heavy(move || of_container(&block, block.place(), &Tasks::of(&e, &its)))
-        .await
-        .unwrap_or_else(|why| refused(why).into())
+    // The engine is asked over its socket, and files are read.
+    doze_os::task::apart("look", move || {
+        of_container(&block, block.place(), &Tasks::of(&e, &its))
+    })
+    .await
+    .unwrap_or_else(|why| refused(why).into())
 }
 
 /// The same of `name` in `cfg`, for a caller with no daemon to ask. `None`: no such instance.

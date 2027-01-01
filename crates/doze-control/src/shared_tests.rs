@@ -87,7 +87,13 @@ fn a_stack_says_what_the_owner_knows() {
         name: "market".into(),
         dir: "/code/market".into(),
     }];
+    let mut cut = container("reaped");
+    cut.first_start_cut = true;
     let table = [
+        (
+            cut,
+            "asleep · no connection wakes it: its first start was cut off, and `doze up` says what can be done",
+        ),
         (waits, "waiting · for market to stop its apps"),
         (container("reaped"), "asleep · wakes on a connection"),
         (container("booting"), "waking · 5432 does not listen yet"),
@@ -152,12 +158,13 @@ fn a_stacks_own_error_stands_before_the_containers() {
     }
 }
 
-fn all_stands() -> [Stands; 5] {
+fn all_stands() -> [Stands; 6] {
     [
         Stands::Answers,
         Stands::Stopped,
         Stands::Crashed,
         Stands::Unread("no permission".into()),
+        Stands::Silent("it runs but does not answer\nkill it".into()),
         Stands::Away,
     ]
 }
@@ -177,6 +184,10 @@ fn restarting_is_said_only_while_something_brings_it_back() {
         (Stands::Crashed, [BACK, BACK, ITS, STOPPED]),
         (Stands::Stopped, [STOPPED, STOPPED, ITS, STOPPED]),
         (Stands::Unread("no permission".into()), [WHY; 4]),
+        (
+            Stands::Silent("it runs but does not answer\nkill it".into()),
+            ["unknown · it runs but does not answer"; 4],
+        ),
     ];
     assert_eq!(table.clone().map(|(s, _)| s).len(), all_stands().len());
     let mut other = container("active");
@@ -193,6 +204,17 @@ fn restarting_is_said_only_while_something_brings_it_back() {
             assert_eq!(read, want, "{stands:?}, runs {runs}, known {known}");
         }
     }
+}
+
+/// The way out is its pid: `doze down` does not end it.
+#[test]
+fn a_silent_daemon_is_said_with_what_ends_it() {
+    let said = super::silence(Some(std::process::id()), "it said nothing for 5s");
+    assert!(
+        said.contains("does not answer: it said") && said.contains("kill -9"),
+        "{said}"
+    );
+    assert!(!said.contains("doze down"), "{said}");
 }
 
 /// Two of one image are two containers: each stack is told of the one it names.

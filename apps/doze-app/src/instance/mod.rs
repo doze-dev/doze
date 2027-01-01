@@ -6,6 +6,8 @@
 mod asleep;
 mod clash;
 pub(crate) mod head;
+#[cfg(all(test, feature = "capture"))]
+mod head_tests;
 mod overview;
 pub(crate) mod side;
 mod snippets;
@@ -70,8 +72,9 @@ pub(crate) struct InstanceView {
     /// Which copy link says "Copied", and since when.
     pub(crate) copied: Option<(String, Instant)>,
     ticking: bool,
-    /// The stack's daemon is not answering, or has gone quiet: the banner's words.
-    stale: Option<String>,
+    /// The stack's daemon is not answering, or has gone quiet: the banner's words, whether it hangs, and whether it is
+    /// time to offer to end it.
+    stale: Option<(String, bool, bool)>,
     /// Its stack's doze.hcl does not load: `doze.hcl does not load (line 9)` (set by the window, from the facts).
     pub(crate) broken: Option<String>,
     /// Its meters are watched, so a frame is due every second: the page reads the hub again each second.
@@ -153,7 +156,13 @@ impl InstanceView {
         let now = self.hub.now();
         // The daemon not answering, or gone quiet: said over the page, the head faded (Go `app.tsx`, `.head.faded`).
         let b = doze_desk::overview::banner(&st, now);
-        let stale = (!b.ok && !b.text.is_empty()).then_some(b.text);
+        let stale = (!b.ok && !b.text.is_empty()).then(|| {
+            (
+                crate::overview::stale_words(&b, &st.name),
+                b.since.is_some(),
+                b.ends,
+            )
+        });
         if stale != self.stale {
             self.stale = stale;
             cx.notify();
@@ -369,16 +378,15 @@ impl Render for InstanceView {
             .on_action(cx.listener(|v, _: &ShowLogs, w, cx| v.set_tab(words::TAB_LOGS, w, cx)))
             .on_action(cx.listener(|v, _: &NextTab, w, cx| v.step_tab(1, w, cx)))
             .on_action(cx.listener(|v, _: &PrevTab, w, cx| v.step_tab(-1, w, cx)))
-            .children(
-                self.stale
-                    .as_deref()
-                    .map(|s| crate::overview::stale_banner(&t, s)),
-            )
-            .child(
-                div()
-                    .when(self.stale.is_some(), |d| d.opacity(0.55))
-                    .child(head::head(&t, self, cx)),
-            )
+            .children(self.stale.as_ref().map(|(words, hangs, ends)| {
+                let key = ends.then(|| self.key.clone());
+                crate::overview::stale_banner(&t, &self.page.stack, words, (*hangs, key))
+            }))
+            .child(div().child(head::head(
+                &if self.lost() { t.muted() } else { t },
+                self,
+                cx,
+            )))
             .children(self.broken.as_deref().map(|b| {
                 let home = cx.listener(|_, _, _, cx| cx.emit(InstanceEvent::Home));
                 crate::overview::broken_banner(&t, (b, &self.page.stack), Box::new(home))
@@ -393,8 +401,16 @@ impl Render for InstanceView {
 }
 
 impl InstanceView {
+    /// The stack's daemon does not answer: what the page shows is its last word.
+    pub(super) fn lost(&self) -> bool {
+        self.stale.as_ref().is_some_and(|(_, hangs, _)| *hangs)
+    }
+
     fn body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let t = tokens(cx);
+        let mut t = tokens(cx);
+        if self.lost() {
+            t = t.muted();
+        }
         match self.tab.as_str() {
             words::TAB_LOGS => self
                 .logs
@@ -404,7 +420,9 @@ impl InstanceView {
             words::TAB_LAST_RUN => task::task(&t, self, cx),
             words::TAB_WEB => overview::web_console(&t, self, cx),
             words::TAB_OVERVIEW if self.page.is_task() => task::task(&t, self, cx),
-            words::TAB_OVERVIEW if self.page.look == Some(words::Look::Asleep) => {
+            words::TAB_OVERVIEW
+                if self.page.look.map(words::Look::itself) == Some(words::Look::Asleep) =>
+            {
                 overview::asleep(&t, self, cx)
             }
             words::TAB_OVERVIEW => overview::overview(&t, self, window, cx),

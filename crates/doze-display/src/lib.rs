@@ -12,11 +12,13 @@
 pub mod addr;
 mod ansi;
 mod banner;
+mod brief;
 mod cells;
 mod clean;
 mod console;
 mod dialog;
 mod empty;
+mod first_start;
 mod format;
 mod fuzzy;
 mod gonum;
@@ -44,6 +46,7 @@ mod usage;
 mod words;
 
 pub use banner::{STALE_AFTER, banner, humanise, running_note, task_result, task_started};
+pub use brief::{brief, without_command};
 pub use cells::{RateSample, action_key, cell, detail_rows, magnitude, rates};
 pub use clean::{clean, clean_bytes, clean_event, clean_instance, clean_lines};
 pub use console::{
@@ -55,6 +58,7 @@ pub use dialog::{
     sleep_buttons, sleep_chain,
 };
 pub use empty::{Choice, EMPTY_CHOICES, EMPTY_NOTHING_FOUND, STARTER_FILE};
+pub use first_start::{FIRST_START, FirstStart, SETS_UP, in_first_start, is_left_awake, sets_up};
 pub use format::{
     ago, bytes_label, clock, count, countdown, home, mb, pct, plural, seconds_to_go, size,
     thousands, tilde,
@@ -62,7 +66,7 @@ pub use format::{
 pub use fuzzy::{fuzzy_match, fuzzy_score};
 pub use gonum::parse_float;
 pub use grain::{coarse, is_coarse, ring_gone};
-pub use health::{Check, Unwell, unwell, worst};
+pub use health::{Check, Unwell, besides, unwell, worst};
 pub use journal::{Cause, Event, EventKind, cause_words, sentence};
 pub use level::{LogLevel, level, rank};
 pub use look::{Look, Tone, awake_now, in_use, look, state_rank, switch_on, troubled};
@@ -82,11 +86,11 @@ pub use series::{
     squeeze, squeeze_timed, stats,
 };
 pub use shared::{REFUSED, SHARED_MARK, STOPPED, UNKNOWN, shared_as, shared_error};
-pub use stays::{RUNS_ON, Stays, left_asleep, stays_up, wake_by_hand};
+pub use stays::{RUNS_ON, Stays, at_first_use, by_hand, left_asleep, stays_up, wake_by_hand};
 pub use streak::{STEADY_AFTER, cause, gave_up, in_streak, tries};
 pub use tabs::{
     TAB_LAST_RUN, TAB_LOGS, TAB_OVERVIEW, TAB_WEB, Tab, console_body, console_tabs, has_web, tabs,
     web_url,
 };
-pub use usage::usage_said;
+pub use usage::{usage_said, usage_tips};
 pub use words::{because, hint, what};

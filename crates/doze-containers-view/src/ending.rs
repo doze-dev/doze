@@ -140,15 +140,18 @@ pub fn sentence(c: &Container, inv: &Invocation) -> Option<String> {
 #[must_use]
 pub fn word(c: &Container) -> &'static str {
     match (crate::container::phase(c), c.exit_code) {
+        _ if crate::restarting::is(c) => crate::container::state(c),
         (ContainerPhase::Exited, Some(code)) => Ending::of_container(c, code).word(),
         (phase, _) => crate::container::state_word(phase),
     }
 }
 
-/// The state word of `c` where an exit is said by how it ended: [`ending`], else [`crate::container::state_word`].
+/// The state word of `c` where an exit is said by how it ended: `restarting (1)` between two tries, [`ending`], else [`crate::container::state_word`].
 #[must_use]
 pub fn state(c: &Container) -> String {
-    ending(c).unwrap_or_else(|| crate::container::state(c).to_owned())
+    crate::restarting::state(c)
+        .or_else(|| ending(c))
+        .unwrap_or_else(|| crate::container::state(c).to_owned())
 }
 
 #[cfg(test)]

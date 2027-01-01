@@ -1,12 +1,11 @@
 //! What a person does to a container or the engine from the live view: stopping
 //! and removing a container, with the question before a removal; the line under a failed engine; sleeping the
-//! engine; the engine's own log; and the sheet of keys.
+//! engine; and the engine's own log.
 
-use super::Key;
 use crate::Container;
 use crate::container;
 use crate::engine::them;
-use crate::format::{bytes, count};
+use crate::format::count;
 use crate::invocation::Invocation;
 use crate::text::{Line, middle};
 use crate::verbs::stack_of;
@@ -20,6 +19,19 @@ pub const STOPPING: &str = "stopping…";
 #[must_use]
 pub fn can_stop(c: &Container) -> bool {
     !matches!(c.phase, ContainerPhase::Created | ContainerPhase::Exited)
+}
+
+/// Whether `x` ends `c`: it can be stopped, or is down only until it is started again.
+#[must_use]
+pub fn can_end(c: &Container) -> bool {
+    can_stop(c) || crate::restarting::is(c)
+}
+
+/// Said when the engine found nothing to stop in `c`, which it is about to start again all the same.
+#[must_use]
+pub fn ends_too_soon(c: &Container, inv: &Invocation) -> String {
+    let p = crate::verbs::ends_too_soon(&c.name, inv);
+    format!("{}: ⌫ removes it", p.message)
 }
 
 /// What `x` does to `c`: a doze stack's container is turned off (its stack does it), another is stopped.
@@ -45,29 +57,29 @@ pub fn stop_first(c: &Container) -> String {
     format!("{} is {}: stop it first (x)", c.name, container::state(c))
 }
 
-/// The unnamed volumes that only `c` mounts, with what they hold: what `v` would remove with it. The engine says
-/// who mounts a volume by id (a fixture by name): either is `c`.
+/// The unnamed volumes that only `c` mounts: what `v` would remove with it. The engine says who mounts a volume by id
+/// (a fixture by name): either is `c`.
 #[must_use]
-pub fn own_volumes(c: &Container, volumes: &[VolumeView]) -> (usize, u64) {
-    let own: Vec<&VolumeView> = volumes
+pub fn own_volumes<'a>(c: &Container, volumes: &'a [VolumeView]) -> Vec<&'a VolumeView> {
+    volumes
         .iter()
         .filter(|v| {
             v.anonymous && matches!(v.used_by.as_slice(), [one] if *one == c.id || *one == c.name)
         })
-        .collect();
-    (own.len(), own.iter().map(|v| v.bytes).sum())
+        .collect()
 }
 
 /// The question before a container is removed, `Remove happy_kare? It has an unnamed volume (12 MB).`, and under
 /// it its keys. A Compose service says that compose brings it back.
 #[must_use]
 pub fn remove_question(c: &Container, volumes: &[VolumeView]) -> (Line, Line) {
-    let (n, held) = own_volumes(c, volumes);
+    let own = own_volumes(c, volumes);
+    let (n, held) = (own.len(), crate::volumes::held(own.iter().map(|v| v.bytes)));
     let mut said = format!(" Remove {}?", c.name);
     match n {
         0 => {}
-        1 => said.push_str(&format!(" It has an unnamed volume ({}).", bytes(held))),
-        n => said.push_str(&format!(" It has {n} unnamed volumes ({}).", bytes(held))),
+        1 => said.push_str(&format!(" It has an unnamed volume ({held}).")),
+        n => said.push_str(&format!(" It has {n} unnamed volumes ({held}).")),
     }
     if matches!(
         c.owner,
@@ -96,12 +108,18 @@ pub fn remove_question(c: &Container, volumes: &[VolumeView]) -> (Line, Line) {
     (Line::of(said), keys)
 }
 
-/// The containers that exited, by name in the order given: what `x clear` removes, all of them after one question.
+/// Whether `X` clears `c` away: it exited, and is not about to be started again.
+#[must_use]
+pub fn can_clear(c: &Container) -> bool {
+    c.phase == ContainerPhase::Exited && !crate::restarting::is(c)
+}
+
+/// The containers that `X` removes, by name in the order given, all of them after one question.
 #[must_use]
 pub fn exited(containers: &[Container]) -> Vec<String> {
     containers
         .iter()
-        .filter(|c| c.phase == ContainerPhase::Exited)
+        .filter(|c| can_clear(c))
         .map(|c| c.name.clone())
         .collect()
 }
@@ -110,7 +128,7 @@ pub fn exited(containers: &[Container]) -> Vec<String> {
 const LISTED: usize = 4;
 
 /// The question before the exited containers are removed, naming them: `Remove 3 stopped containers: build-tmp,
-/// job, old-web? Their volumes are kept.`, and under it its keys.
+/// job, old-web? Their volumes are kept, other files go.`, and under it its keys.
 #[must_use]
 pub fn clear_question(names: &[String]) -> (Line, Line) {
     let mut listed = names
@@ -123,8 +141,12 @@ pub fn clear_question(names: &[String]) -> (Line, Line) {
         listed.push_str(&format!(" and {} more", names.len() - LISTED));
     }
     let said = match names.len() {
-        1 => format!(" Remove 1 stopped container: {listed}? Its volumes are kept."),
-        n => format!(" Remove {n} stopped containers: {listed}? Their volumes are kept."),
+        1 => {
+            format!(" Remove 1 stopped container: {listed}? Its volumes are kept, other files go.")
+        }
+        n => format!(
+            " Remove {n} stopped containers: {listed}? Their volumes are kept, other files go."
+        ),
     };
     let keys = Line::of("   ")
         .bright("y")
@@ -176,6 +198,55 @@ pub fn sleep_question(awake: &[String]) -> (Line, Line) {
     )
 }
 
+/// Said when a key was meant for the container `gone`, in whose place `now` is selected.
+#[must_use]
+pub fn has_gone(gone: &str, now: &str) -> String {
+    format!("{gone} is gone, nothing was done: {now} is selected now")
+}
+
+/// Said when a key was meant for the container `hidden`, which the filter no longer shows, and `now` is selected.
+#[must_use]
+pub fn is_hidden(hidden: &str, now: &str) -> String {
+    format!("{hidden} no longer matches the filter, nothing was done: {now} is selected now")
+}
+
+/// Said when a key was meant for the container `back`, which went and is there again, and `now` was selected meanwhile.
+#[must_use]
+pub fn is_back(back: &str, now: &str) -> String {
+    format!("{back} went and came back, nothing was done: {now} is selected now")
+}
+
+/// What becomes of a restart that is left between its two halves.
+#[must_use]
+pub fn half_restarted(name: &str) -> String {
+    format!("{name} is being restarted, and would stay stopped")
+}
+
+/// What becomes of a group's start that is left before its last member.
+#[must_use]
+pub fn half_started(group: &str) -> String {
+    format!("{group} is being started, and the rest of it would not be")
+}
+
+/// What becomes of a file's copy that is left before its end.
+#[must_use]
+pub fn half_saved(file: &str) -> String {
+    format!("{file} is being saved, and would not be whole")
+}
+
+/// Asked when the person leaves while `under_way` is: what it is, and the keys.
+#[must_use]
+pub fn leave_question(under_way: &[&str]) -> Vec<Line> {
+    let mut said: Vec<Line> = under_way
+        .iter()
+        .map(|s| Line::of(format!(" {s}.")))
+        .collect();
+    let keys = Line::of("   ").bright("q");
+    let keys = keys.text(" leave now    ").bright("esc").text(" stay    ");
+    said.push(keys.text("or wait: it closes when this is done"));
+    said
+}
+
 /// The first line of the engine's own log: where the person is, and the engine's state at the right.
 #[must_use]
 pub fn engine_log_steps() -> [&'static str; 2] {
@@ -186,99 +257,6 @@ pub fn engine_log_steps() -> [&'static str; 2] {
 #[must_use]
 pub fn no_engine_log(path: &str, why: &str) -> String {
     format!("the engine's log could not be read ({path}): {why}")
-}
-
-fn row(keys: &[(&str, &str)]) -> Line {
-    let mut l = Line::of("  ");
-    let last = keys.len().saturating_sub(1);
-    for (n, (key, does)) in keys.iter().enumerate() {
-        l = l.bright(format!("{key:<9}")).text(if n == last {
-            (*does).to_owned()
-        } else {
-            format!("{does:<20}")
-        });
-    }
-    l
-}
-
-/// Every key of the live view, three to a row.
-const KEYS: [&[(&str, &str)]; 12] = [
-    &[("↑ ↓ j k", "move"), ("/", "filter"), (":", "go to a view")],
-    &[("⏎", "open, wake, start"), ("esc", "back"), ("?", "this")],
-    &[
-        ("^k", super::search::DOES),
-        ("q", "back, or quit"),
-        ("g G", "first, last"),
-    ],
-    &[("l", "logs"), ("s", "shell"), ("d", "details")],
-    &[("x", "stop"), ("X", "clear stopped"), ("⌫", "remove")],
-    &[
-        ("c", "copy address"),
-        ("C", "copy connect line"),
-        ("[ ]", "other containers"),
-    ],
-    &[
-        ("e", "environment"),
-        ("i", "inspect"),
-        ("v", "show secrets"),
-    ],
-    &[
-        ("f", "files"),
-        ("⏎ ⌫", "in files: open, up"),
-        ("s", "in files: save a copy"),
-    ],
-    &[
-        ("⏎", "on a group: open"),
-        ("f l", "in it: file, logs"),
-        ("a z x", "in it: start, sleep, stop all"),
-    ],
-    &[
-        ("w r", "wake it, try again"),
-        ("Z", "sleep the engine"),
-        ("p", "a pull's layers"),
-    ],
-    &[
-        ("1…8", "sort by column"),
-        ("L", "the engine's log"),
-        ("c v", "on disk: clean, volumes"),
-    ],
-    &[
-        ("R", "restart"),
-        ("z", "sleep one"),
-        ("n N", "match in a log"),
-    ],
-];
-
-/// The sheet of keys (`?`): every key of the live view, the same in every view, in a window `width` wide.
-#[must_use]
-pub fn keys_sheet(inv: &Invocation, width: usize) -> Vec<Line> {
-    let mut out = vec![Line::of(" Keys").dim("     the same in every view")];
-    if width >= 84 {
-        out.extend(KEYS.iter().map(|k| row(k)));
-    } else {
-        let each = if width >= 58 { 2 } else { 1 };
-        // The one long phrase is what would be cut in a narrow window.
-        let short = |&(key, does): &(&'static str, &'static str)| {
-            (key, does.split(" (").next().unwrap_or(does))
-        };
-        let keys: Vec<(&str, &str)> = KEYS.concat().iter().map(short).collect();
-        out.extend(keys.chunks(each).map(row));
-    }
-    out.push(Line::new());
-    out.push(Line::new().dim(format!(
-        " Looking wakes nothing. In a pipe: {}",
-        inv.cmd("status -w")
-    )));
-    out
-}
-
-/// The keys under the sheet.
-#[must_use]
-pub fn sheet_legend() -> Vec<Key> {
-    vec![Key {
-        key: "esc",
-        does: "back".to_owned(),
-    }]
 }
 
 /// The tone of a row that was asked to stop: on its way.

@@ -1,4 +1,5 @@
 //! The Go hub's tests (`internal/desk/hub/hub_test.go`), against fixture daemons on real sockets.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 mod common;
@@ -353,4 +354,35 @@ fn a_new_daemon_the_follower_found_is_not_followed_afresh() {
         s.link.conn,
         s.instances.len()
     );
+}
+
+/// A stop left something running; somebody then started the stack elsewhere, and stopped it: what that first stop left is
+/// no matter any more.
+#[test]
+fn a_stack_that_ran_again_is_not_said_to_be_not_all_stopped() {
+    let script = Script {
+        status: shop_status(),
+        hold: true,
+        ..Script::default()
+    };
+    let Some(d) = daemon("again", script) else {
+        return;
+    };
+    let home = Home::new();
+    let key = home.record(
+        "shop-1",
+        r#"{"schema":1,"config":"/code/shop/doze.hcl","name":"shop"}"#,
+    );
+    let hub = Hub::new(home.options());
+    let left = || hub.stack(&key).unwrap().still_runs.is_some();
+    hub.refresh();
+    hub.set_still_runs(&key, doze_desk::still_runs::StillRuns::default());
+    hub.refresh();
+    assert!(left(), "nobody started it");
+    home.stack("shop-1", &d);
+    hub.refresh();
+    assert!(hub.stack(&key).unwrap().running);
+    home.remove_socket(&key);
+    hub.refresh();
+    assert!(!left());
 }

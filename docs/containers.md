@@ -4,7 +4,7 @@ How a `container` block becomes a running container, and what doze promises abou
 the block is on the website, in [Run a container](https://doze-dev.com/docs/reference/doze-hcl/) and the `doze.hcl`
 reference; the words of the block are in `crates/doze-config/src/container.rs`. Containers that several projects use
 together have a page of their own: [shared-containers.md](shared-containers.md). What the docker CLI can do with the
-engine: [docker.md](docker.md).
+engine: [docker.md](docker.md). The commands `doze containers …`: [container-commands.md](container-commands.md).
 
 The engine is another program, from [doze-containers](https://github.com/doze-dev/doze-containers). doze speaks to it
 over its protocol (`doze-containers-client`) and never links it. There is one engine for a machine.
@@ -25,7 +25,9 @@ MB for each container that is awake, and does not wake the processor.
 
 - **Ready** is the engine's answer, never a look at the published port: that port accepts connections before the
   program in the container does. A database that is slow to set itself up on its first start is not stopped. It runs,
-  says `not-ready` with what is missing, and does not fall asleep meanwhile.
+  says `not-ready` with what is missing, and does not fall asleep meanwhile. On that first start its port has to be open
+  beside what its `ready` check says ([lifecycle.md](lifecycle.md#a-first-start-that-was-not-finished)).
+- **A `ready` command is not repeated** in a log, a status or a bug report: a password can be in it.
 - **Two clocks.** The project says when a container has been idle long enough. The engine says whether it is in use:
   it refuses to put to sleep one with somebody's terminal, command or connection in it. The engine's own idle rule is
   off for a project's containers.
@@ -35,9 +37,30 @@ MB for each container that is awake, and does not wake the processor.
 - **Off is the project's fact.** Only the daemon of the project knows it, and the app lays it over what the engine
   says.
 
+**The app reads the engine anew on every connection**, since another engine may answer there after an update. Until it has
+read, it shows the last word and does not say that the engine answers. It asks the engine for a container by its id, so a
+click or an Undo bar from before never reaches another engine's container of the same name. The yes to a question that was
+open meanwhile is not sent, and the app says so.
+
 From inside a container, `127.0.0.1` is the container itself. So where a block's `env` reads another block's address,
 doze writes `host.docker.internal` for a loopback address and leaves a `.doze` name as it is. On Linux neither leads
 back to the project yet, and `doze lint` and `doze up` say so.
+
+**An engine that does not answer** is named with its process and with how to end it, and holds up nothing that is no
+container. The limits are in `doze-containers-client` (`patience.rs`), so every caller has them: 5 seconds for the hello
+of an engine that runs, 30 for one that is just being started, 10 for a question that only looks. A request that acts has
+no limit, since a stop or a pull takes what it takes. While it says nothing, the engine is greeted beside it every 15
+seconds, and given up when two greetings in a row stay without an answer.
+
+Who only looks may give up sooner, and decides nothing by that. The daemon gives the engine 10 seconds for every start and
+stop, whoever waited in vain a moment ago. Its looks at one container after the other have 3 seconds, wait for a silence
+once, and the first greeting that succeeds ends that too (`container/engine.rs`). A container that a look did not learn is
+`unknown`, and is looked at again after 2, 4, 8 and at most 30 seconds until it is known (`container/look_again.rs`). When
+all are known nothing polls.
+
+The way out that is named is one that works for that engine: first to try again in a moment, then `kill -9` of its process.
+The virtual machine is a process of its own, so the containers run on. On Linux it is the same with `sudo`, and systemd
+starts the service again; `systemctl restart` would wait 90 seconds for a process that hangs.
 
 What the block does not take: `build`, resource limits, networks and aliases. An image's `HEALTHCHECK` is not used.
 

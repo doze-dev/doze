@@ -76,6 +76,7 @@ async fn the_reaper_wakes_for_deadlines_and_changes_only() {
 async fn an_on_ready_longer_than_the_idle_time_still_finishes() {
     let d = Dir::new("idle-onready");
     let idle = Duration::from_millis(300);
+    let step = Duration::from_millis(1500);
     let mut spec = listener(&d, 0);
     spec.on_ready = vec![Step::argv(run(&["exit", "0", "1500"]))];
     let e = Engine::builder("t", d.path())
@@ -84,9 +85,10 @@ async fn an_on_ready_longer_than_the_idle_time_still_finishes() {
         .build()
         .unwrap();
     let bg = e.background();
+    // From before the start: this task may hear a while after the engine that it is ready, and the idle time runs by then.
+    let began = std::time::Instant::now();
     let woke = e.wake("api", Cause::Command).await;
     assert!(woke.is_ok(), "stopped while its on_ready ran: {woke:?}");
-    let ready = std::time::Instant::now();
     assert!(e.get("api").unwrap().state.running());
     let asleep = || e.get("api").is_some_and(|i| i.state == State::Reaped);
     assert!(
@@ -94,8 +96,8 @@ async fn an_on_ready_longer_than_the_idle_time_still_finishes() {
         "it sleeps afterwards"
     );
     assert!(
-        ready.elapsed() >= idle,
-        "slept before a whole idle time had passed since it was ready"
+        began.elapsed() >= step + idle,
+        "slept before a whole idle time had passed since its step ended"
     );
     drop(bg);
 }

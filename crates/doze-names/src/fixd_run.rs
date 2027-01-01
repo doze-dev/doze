@@ -46,7 +46,7 @@ impl Running {
     /// Runs `program` with `args` (empty environment, no input, its output dropped, its errors read) and waits at most
     /// `bound` for it.
     pub(super) fn run_within(&mut self, program: &str, args: &[&str], bound: Duration) -> Waited {
-        let mut cmd = Command::new(program);
+        let mut cmd = doze_os::start::program(program);
         cmd.args(args);
         let what = if args.is_empty() {
             program.to_owned()

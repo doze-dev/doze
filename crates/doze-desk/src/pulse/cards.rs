@@ -7,7 +7,7 @@ use std::time::SystemTime;
 use doze_display::{self as words, EventKind, Look};
 
 use super::kept;
-use crate::library::{Bit, LibStack};
+use crate::library::{Bit, FOLDER_SILENT, LibStack};
 use crate::view::StackView;
 
 /// One service's cell.
@@ -19,7 +19,7 @@ pub enum Cell {
     Failed,
     Asleep,
     Off,
-    /// The stack is not up.
+    /// The stack is not up, or nobody can say now how it is.
     Stopped,
 }
 
@@ -43,6 +43,8 @@ pub struct Card {
     pub up: String,
     /// Something in it needs the person.
     pub trouble: bool,
+    /// Its figures are the last word of a daemon that does not answer now.
+    pub last_word: bool,
 }
 
 fn cell(l: Look) -> Cell {
@@ -53,6 +55,7 @@ fn cell(l: Look) -> Cell {
         Look::Failed | Look::Crashing | Look::Tainted | Look::Refused => Cell::Failed,
         Look::Asleep | Look::NotRun | Look::Unknown => Cell::Asleep,
         Look::Off | Look::Paused | Look::Stopped | Look::Stopping => Cell::Off,
+        Look::Was(_) => Cell::Stopped,
     }
 }
 
@@ -148,10 +151,19 @@ pub fn card(row: &LibStack, st: &StackView, now: SystemTime) -> Card {
         trouble: !row.need.is_empty() || !row.broken.is_empty() || !row.missing.is_empty(),
         ..Card::default()
     };
+    if c.made.is_empty() {
+        // Its doze.hcl could not be read: where it is, in place of what it is made of.
+        c.made = words::tilde(&st.dir, words::home().as_deref()).into_owned();
+    }
     c.state = if !row.missing.is_empty() {
         vec![bad(&row.missing)]
     } else if !row.broken.is_empty() {
         vec![bad(&row.broken)]
+    } else if row.need == FOLDER_SILENT {
+        vec![Bit {
+            text: row.need.clone(),
+            tone: "warn",
+        }]
     } else if !row.need.is_empty() {
         vec![bad(&row.need)]
     } else if st.running {
@@ -160,7 +172,8 @@ pub fn card(row: &LibStack, st: &StackView, now: SystemTime) -> Card {
         row.fig.clone()
     };
     if st.running {
-        let snap = st.words();
+        let snap = st.words_at(now);
+        c.last_word = st.daemon_lost(now);
         c.cells = snap
             .instances
             .iter()

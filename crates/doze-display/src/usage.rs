@@ -28,9 +28,37 @@ pub fn usage_said(parser: &str) -> String {
     parser.to_owned()
 }
 
+/// The parser's tips in `paragraph` (one line, each after `tip: `), a sentence each. When it knows a word spelt like the
+/// one typed, that alone: how to pass the misspelt one as a value helps nobody.
+#[must_use]
+pub fn usage_tips(paragraph: &str) -> Vec<String> {
+    let Some(tips) = paragraph.trim().strip_prefix("tip: ") else {
+        return Vec::new();
+    };
+    let near = tips.split(" tip: ").find_map(|tip| {
+        let (what, words) = tip.split_once(": ")?;
+        what.contains("similar")
+            .then(|| format!("did you mean {}?", words.trim().replace('\'', "`")))
+    });
+    match near {
+        Some(near) => vec![near],
+        None => tips.split(" tip: ").map(|t| t.trim().to_owned()).collect(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::usage_said;
+    use super::{usage_said, usage_tips};
+
+    #[test]
+    fn a_word_spelt_alike_is_the_one_tip() {
+        let both = "tip: a similar argument exists: '--name' tip: to pass '--nam' as a value, use '-- --nam'";
+        assert_eq!(usage_tips(both), ["did you mean `--name`?"]);
+        let several = "tip: some similar arguments exist: '--all', '--alt'";
+        assert_eq!(usage_tips(several), ["did you mean `--all`, `--alt`?"]);
+        assert_eq!(usage_tips("tip: read the page"), ["read the page"]);
+        assert!(usage_tips("Usage: dzc ps").is_empty());
+    }
 
     #[test]
     fn the_parser_is_reworded_and_the_rest_is_kept() {

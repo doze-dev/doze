@@ -62,7 +62,13 @@ pub(crate) fn copy(
     interrupted_said(ctx, mode, &blocks);
     let mut notes = held.notes.clone();
     let back = held.release();
-    notes.extend(blocks.all.iter().filter_map(Block::unknown_writer));
+    let half = blocks.all.iter().filter(|b| !b.data.unfinished.is_empty());
+    notes.extend(half.map(|b| {
+        let how = &b.data.unfinished;
+        format!("{how}. This is a copy of what it left, and a restore puts it back as that")
+    }));
+    let whole = blocks.all.iter().filter(|b| b.data.unfinished.is_empty());
+    notes.extend(whole.filter_map(Block::unknown_writer));
     let (manifest, file) = written.map_err(|d| match back.trouble.is_empty() {
         true => d,
         false => d.note(back.trouble.clone()),
@@ -80,6 +86,7 @@ pub(crate) fn copy(
             })
             .collect(),
         left_out: manifest.left_out,
+        unfinished: blocks.unfinished.iter().map(|l| l.block.clone()).collect(),
         notes,
         file,
         elsewhere: false,
@@ -257,6 +264,7 @@ fn entry(b: &Block, before: bool) -> manifest::Block {
         parts,
         tasks: b.data.tasks.clone(),
         first_start: first,
+        unfinished: b.data.unfinished.clone(),
     }
 }
 

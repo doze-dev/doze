@@ -4,7 +4,7 @@
 
 use doze_containers_client::control::{DiskReclaimView, Event, EventKind, VmPhase};
 use doze_containers_view::Here;
-use doze_containers_view::fold::EngineModel;
+use doze_containers_view::fold::{EngineModel, Snapshot};
 
 /// Whether the engine answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -31,6 +31,13 @@ pub struct EngineState {
     pub known: EngineModel,
     /// Whether it answers.
     pub reach: Reach,
+    /// How many times an engine was read whole, once on each connection. Another number is maybe another engine: a
+    /// container's name, a volume's and a setting asked about before may be of the one that went.
+    pub readings: u64,
+    /// When it last said anything, in milliseconds.
+    pub heard_ms: u64,
+    /// It runs and answers nothing ([`Reach::Lost`] with its connection open): since when, in milliseconds.
+    pub hangs_since: Option<u64>,
     /// Each container's last meters sample (CPU, processes, memory), kept after it sleeps: its last figures.
     pub meters: Vec<doze_containers_client::control::ContainerStatsView>,
     /// The VM's memory and its containers' CPU over the last minutes, for the side list's corner.
@@ -70,6 +77,34 @@ impl std::ops::DerefMut for EngineState {
 }
 
 impl EngineState {
+    /// An engine read whole on a new connection, at `at_ms`: what an engine before it held goes, in one step, and it
+    /// answers. What is kept beside the fold stays for the containers it still holds. A pull is forgotten: no list says
+    /// one, and one that goes on tells its next step.
+    pub fn read_anew(&mut self, s: Snapshot, at_ms: u64) {
+        self.known.pull = None;
+        self.known.load(s, at_ms);
+        let held = &self.known.containers;
+        self.meters.retain(|m| held.iter().any(|c| c.id == m.id));
+        self.history.keep(|id| held.iter().any(|c| c.id == id));
+        self.readings += 1;
+        (self.heard_ms, self.hangs_since) = (at_ms, None);
+        self.reach = Reach::Connected;
+    }
+
+    /// Whether the yes to a question put at reading `readings` may be sent.
+    ///
+    /// # Errors
+    /// Why not, in a sentence: the engine does not answer, or was read again since and may be another.
+    pub fn still(&self, readings: u64) -> Result<(), &'static str> {
+        if self.readings != readings {
+            return Err(super::last_word::READ_AGAIN);
+        }
+        match self.reach {
+            Reach::Lost => Err(super::last_word::NOT_SENT),
+            _ => Ok(()),
+        }
+    }
+
     /// Folds one event in: the shared fold, then what the app keeps beside it (a sample's history, a removed
     /// container's charts). Says whether anything a page shows changed.
     pub fn apply(&mut self, event: &Event) -> bool {
@@ -145,9 +180,44 @@ impl EngineState {
 
     /// The connection went away: what was known stays on the page, marked lost.
     pub fn lost(&mut self) {
+        self.hangs_since = None;
         if self.reach == Reach::Connected {
             self.reach = Reach::Lost;
         }
+    }
+
+    /// `has not answered for 3m`, while it runs and answers nothing.
+    #[must_use]
+    pub fn silence(&self, now_ms: u64) -> Option<String> {
+        let quiet = now_ms.saturating_sub(self.hangs_since?);
+        let quiet = std::time::Duration::from_millis(quiet);
+        Some(format!("has not answered for {}", doze_display::ago(quiet)))
+    }
+
+    /// It answers: whether that is news.
+    #[cfg_attr(
+        not(unix),
+        allow(dead_code, reason = "the hub follows no engine there yet")
+    )]
+    pub(crate) fn answers(&mut self) -> bool {
+        let hung = self.hangs_since.take().is_some();
+        if hung && self.reach == Reach::Lost {
+            self.reach = Reach::Connected;
+        }
+        hung
+    }
+
+    /// It was asked and does not answer, with its connection open: whether that is news.
+    #[cfg_attr(
+        not(unix),
+        allow(dead_code, reason = "the hub follows no engine there yet")
+    )]
+    pub(crate) fn hangs(&mut self) -> bool {
+        if self.reach != Reach::Connected {
+            return false;
+        }
+        (self.reach, self.hangs_since) = (Reach::Lost, Some(self.heard_ms));
+        true
     }
 
     /// What the Images page's clean-up removes: every image no container uses, every volume kept (the engine's dry

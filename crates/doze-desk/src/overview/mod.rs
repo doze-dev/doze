@@ -15,8 +15,8 @@ mod stopped;
 pub mod titles;
 mod vitals;
 
-pub(crate) use config::on_file;
 pub use config::{ConfigChanged, ConfigError, SrcLine, config_changed, config_error};
+pub(crate) use config::{config_error_in, on_file, read_text};
 pub use grid::{
     GridCell, GridCol, GridEmpty, GridHead, GridRow, GridTip, GridView, grid, map_instance,
 };
@@ -76,6 +76,12 @@ pub struct Banner {
     pub ok: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub text: String,
+    /// The daemon does not answer: since when. The page says the clock time.
+    #[serde(skip)]
+    pub since: Option<std::time::SystemTime>,
+    /// It has lasted so long that ending it is offered ([`crate::OFFER_AFTER`]).
+    #[serde(skip)]
+    pub ends: bool,
 }
 
 /// Names joined as a sentence does: "api", "api and web", "api, web and db" (Go `andList`).

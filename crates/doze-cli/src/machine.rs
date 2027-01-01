@@ -93,7 +93,7 @@ pub(crate) fn run_as_root(plan: &Plan, prompt: bool) -> Result<(), Refused> {
     run_parts(
         plan,
         |part, script| {
-            eprintln!("{}", part.asking());
+            doze_containers_cli::to_stderr(&format!("{}\n", part.asking()));
             run_as_user(script, part)
         },
         |plan| root_part(plan, prompt, Path::new("sudo")),
@@ -120,10 +120,10 @@ pub fn root_part(plan: &Plan, prompt: bool, sudo: &Path) -> Result<(), Refused> 
         let to_root = if root {
             Path::new("/usr/bin/env")
         } else {
-            eprintln!("doze needs sudo once: {}", plan.what);
+            doze_containers_cli::to_stderr(&format!("doze needs sudo once: {}\n", plan.what));
             sudo
         };
-        return match begun::run(std::process::Command::new(to_root), &plan.script) {
+        return match begun::run(doze_os::start::program(to_root), &plan.script) {
             Ok((s, _)) if s.success() => Ok(()),
             Ok((s, true)) => Err(Refused::Failed(format!("the script exited with {s}"))),
             Ok((s, false)) => Err(Refused::NotBegun(format!("sudo did not run it ({s})"))),

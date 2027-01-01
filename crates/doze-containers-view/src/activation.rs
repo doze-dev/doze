@@ -19,6 +19,28 @@ pub enum Kept {
     Unknown,
 }
 
+/// What follows once the virtual machine has ended, for what ran in it. Its next start is the first container's, and no
+/// restart policy brings that about; the containers of doze's projects are doze's to wake.
+#[must_use]
+pub fn start_again(inv: &Invocation) -> String {
+    format!(
+        "{} for each container that ran, also one with --restart always (doze starts those of its projects itself, when \
+         they are used)",
+        inv.cmd("start NAME")
+    )
+}
+
+/// The way to another engine while containers run, `install` being the command that brings it. The virtual machine ends
+/// first: it is the old engine's, and the new one would take it over as it is.
+fn change_now(install: &str, inv: &Invocation) -> String {
+    format!(
+        "{}, then {}, then {}",
+        inv.cmd("sleep --force"),
+        inv.cmd(install),
+        start_again(inv)
+    )
+}
+
 fn shell(inv: &Invocation) -> String {
     format!("eval \"$({})\"", inv.cmd("shell-init"))
 }
@@ -100,10 +122,10 @@ pub fn pending(engine: &str, running: usize, inv: &Invocation) -> String {
         format!("{running} containers are running")
     };
     format!(
-        "the containers engine {engine} is ready: {them}, so the engine in use stays until none is (or until `{}`); \
-         {} then switches",
-        inv.cmd("engine stop"),
-        inv.cmd("install")
+        "the containers engine {engine} is ready: {them}, so the engine in use stays until none is; {} then switches. \
+         To switch now: {}",
+        inv.cmd("install"),
+        change_now("install", inv)
     )
 }
 
@@ -168,10 +190,11 @@ pub fn busy(running: usize, inv: &Invocation) -> Problem {
         codes::CONTAINERS_RUNNING,
         format!("{them}: the engine is changed only when none is"),
     )
-    .fix(format!("{}   then try again", inv.cmd("engine stop")))
+    .fix(change_now("install --previous", inv))
 }
 
-/// An engine started by hand answers on the socket the job would hold.
+/// An engine started by hand answers on the socket the job would hold. Asleep it would go on answering there, so here it is
+/// stopped, which ends its virtual machine too.
 #[must_use]
 pub fn started_by_hand(socket: &str, inv: &Invocation) -> Problem {
     Problem::new(
@@ -180,9 +203,10 @@ pub fn started_by_hand(socket: &str, inv: &Invocation) -> Problem {
     )
     .note("the launchd job starts the engine itself from now on")
     .fix(format!(
-        "{}   then {}",
+        "{}, then {}, then {}",
         inv.cmd("engine stop"),
-        inv.cmd("install")
+        inv.cmd("install"),
+        start_again(inv)
     ))
 }
 
@@ -303,11 +327,8 @@ pub fn doctor_row(job: &Job, inv: &Invocation) -> crate::doctor::Check {
             State::Warn,
             format!("engine {engine}; {waiting} waits until no container runs"),
         )
-        .fix(format!(
-            "{}   then {}",
-            inv.cmd("engine stop"),
-            inv.cmd("install")
-        )),
+        .more(format!("to switch now: {}", change_now("install", inv)))
+        .fix(change_now("install", inv)),
         Job::Missing => Check::new(
             "launchd job",
             State::Warn,
@@ -338,10 +359,36 @@ mod tests {
             let p = started_by_hand("/s", &inv);
             assert_eq!(
                 p.fix.as_deref(),
-                Some(format!("{}   then {}", inv.cmd("engine stop"), inv.cmd("install")).as_str())
+                Some(
+                    format!(
+                        "{}, then {}, then {}",
+                        inv.cmd("engine stop"),
+                        inv.cmd("install"),
+                        start_again(&inv)
+                    )
+                    .as_str()
+                )
             );
         }
         assert!(no_set(&Invocation::dzc()).message.contains("this dzc"));
+    }
+
+    /// To stop the engine alone left people with the old virtual machine, and with containers that did not run.
+    #[test]
+    fn an_update_ends_the_machine_first_and_starts_what_ran_last() {
+        let dzc = Invocation::dzc();
+        let way = "dzc sleep --force, then dzc install, then dzc start NAME for each container that ran, also one with \
+                   --restart always (doze starts those of its projects itself, when they are used)";
+        assert!(pending("0.4.0", 2, &dzc).ends_with(&format!("To switch now: {way}")));
+        assert_eq!(
+            busy(1, &dzc).fix,
+            Some(way.replace("dzc install", "dzc install --previous"))
+        );
+        let doze = pending("0.4.0", 2, &Invocation::doze());
+        assert!(
+            doze.ends_with(&way.replace("dzc", "doze containers")),
+            "{doze}"
+        );
     }
 
     #[test]
@@ -388,10 +435,13 @@ mod doctor_tests {
             &inv,
         );
         assert_eq!(waiting.state, State::Warn);
-        assert_eq!(
-            waiting.fix.as_deref(),
-            Some("dzc engine stop   then dzc install")
+        let way = waiting.fix.unwrap();
+        assert!(
+            way.starts_with("dzc sleep --force, then dzc install, then dzc start NAME"),
+            "{way}"
         );
+        // A person reads the second line; the fix alone is a document's.
+        assert_eq!(waiting.more, Some(format!("to switch now: {way}")));
         for job in [Job::Missing, Job::Stale] {
             let row = doctor_row(&job, &Invocation::doze());
             // A warning: the engine row fails on its own when nothing answers.

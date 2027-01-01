@@ -11,6 +11,7 @@ use doze_desk::containers::{EnginePage, Pane};
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
 
 use super::{ContainersEvent, ContainersView};
+use crate::aside::Aside as _;
 use crate::instance::ui::{button, card, heading};
 use crate::kit::{mono, s};
 use crate::slider::{Slid, Slider, slider};
@@ -54,7 +55,7 @@ impl ContainersView {
         let hub = self.hub.clone();
         cx.spawn(async move |this, cx| {
             cx.background_executor()
-                .spawn(async move { hub.engine_settings() })
+                .aside(move || hub.engine_settings())
                 .await;
             let _ = this.update(cx, |v, cx| {
                 let again = v.reading_settings.take() == Some(true);
@@ -100,7 +101,7 @@ impl ContainersView {
         cx.spawn(async move |this, cx| {
             let asked = cx
                 .background_executor()
-                .spawn(async move { hub.engine_change(change) })
+                .aside(move || hub.engine_change(change))
                 .await;
             let _ = this.update(cx, |v, cx| {
                 if v.sliding.is_some_and(|s| !s.held) {

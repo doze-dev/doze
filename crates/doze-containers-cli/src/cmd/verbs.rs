@@ -11,26 +11,43 @@ use crate::out::{Done, Outcome};
 use crate::place::{self, Conn, Place};
 use crate::render::verbs::{Acted, Images, Inspected, Pulled, Verbed};
 use doze_containers_client::control::{
-    Answer, ContainerPhase, EventKind, ImageView, Op, Platform, PullProgress, VmPhase,
+    Answer, ContainerPhase, EventKind, ImageView, Op, Platform, PullProgress, VmPhase, VolumeView,
 };
 use doze_containers_client::{ErrorCode, Fault};
 use doze_containers_view::Container;
 use doze_containers_view::Here;
+use doze_containers_view::left_volumes;
 use doze_containers_view::problem::{self, Problem};
 use doze_containers_view::pull::Pull;
+use doze_containers_view::registry_said;
 use doze_containers_view::shared::SharedAct;
 use doze_containers_view::verbs::{self, Did};
 use doze_containers_view::{Invocation, Line};
 
-/// The engine's refusal of something done to `name`, said with what to do about it.
-pub(crate) fn refused(f: &Fault, name: &str, inv: &Invocation) -> Problem {
+/// The engine's refusal of something done to a container. What to do about it goes by its code, never by a word in its
+/// message: "running" is in the refusal of a removal and in that of a command in a stopped container.
+pub(crate) fn refused(f: &Fault, inv: &Invocation) -> Problem {
     match f.code {
         ErrorCode::NotFound => verbs::no_such(&f.message, inv),
-        ErrorCode::Conflict if f.message.contains("running") => {
-            verbs::rm_running(&f.message, name, inv)
-        }
         _ => problem::fault(f),
     }
+}
+
+/// The refusal of something that only a running container does, its state looked at again: one that is stopped is said to
+/// be, with how it is started.
+pub(crate) fn needs_running(conn: &mut Conn, (f, id): (&Fault, &str), inv: &Invocation) -> Problem {
+    if f.code == ErrorCode::Conflict
+        && let Ok(c) = find(conn, id, inv)
+    {
+        if let Some(stopped) = verbs::not_running(&c, inv) {
+            return stopped;
+        }
+        // Only the refusal knows: to the control protocol a paused container is a running one.
+        if f.message.contains("is paused") {
+            return verbs::paused(&c.name, inv);
+        }
+    }
+    refused(f, inv)
 }
 
 pub(crate) fn container_of(a: Answer, op: &str) -> Result<Container, Problem> {
@@ -47,30 +64,33 @@ pub(crate) fn find(conn: &mut Conn, name: &str, inv: &Invocation) -> Result<Cont
     };
     match conn.try_call(op) {
         Ok(a) => container_of(a, "container.inspect"),
-        Err(f) => Err(refused(&f, name, inv)),
+        Err(f) => Err(refused(&f, inv)),
     }
 }
 
 /// Each name in turn: what was done, the notes, and the first refusal.
-struct Each {
+pub(crate) struct Each {
     acted: Vec<Acted>,
     notes: Vec<Line>,
     problem: Option<Problem>,
     /// Whether the front door is held, read with the first answer.
     here: Here,
+    /// The unnamed volumes that `rm` left, with their container's id.
+    left: Vec<(String, VolumeView)>,
 }
 
 impl Each {
-    fn new() -> Each {
+    pub(crate) fn new() -> Each {
         Each {
             acted: Vec::new(),
             notes: Vec::new(),
             problem: None,
             here: Here::Ports,
+            left: Vec::new(),
         }
     }
 
-    fn take(&mut self, x: &mut Run<'_, '_>, r: Result<Turned, Problem>) {
+    pub(crate) fn take(&mut self, x: &mut Run<'_, '_>, r: Result<Turned, Problem>) {
         if self.acted.is_empty() {
             self.here = super::open::here(x);
         }
@@ -88,7 +108,19 @@ impl Each {
         }
     }
 
-    fn done(self) -> Outcome {
+    /// Says and writes down which of `all`, the volumes before `c` was removed, stay without it and without a name.
+    fn leaves(&mut self, x: &Run<'_, '_>, c: &Container, all: &[VolumeView]) {
+        let left = left_volumes::of(c, all);
+        let Some(line) = left_volumes::stays(&c.name, &left, x.inv) else {
+            return;
+        };
+        self.notes.push(line);
+        super::left_volumes::note(&x.io.home, c, &left, all);
+        self.left
+            .extend(left.into_iter().map(|v| (c.id.clone(), v.clone())));
+    }
+
+    pub(crate) fn done(self) -> Outcome {
         if self.acted.is_empty() {
             return Err(self
                 .problem
@@ -100,6 +132,7 @@ impl Each {
                 notes: self.notes,
                 here: self.here,
                 refused: Vec::new(),
+                left: self.left,
             }),
             problem: self.problem,
         })
@@ -119,14 +152,23 @@ fn start_one(x: &mut Run<'_, '_>, place: &Place, name: &str) -> Result<Turned, P
     let op = Op::ContainerStart {
         container: before.id.clone(),
     };
-    let (answer, took) = wait::said(x, wakes, engine.wakes_in_ms, move || conn.try_call(op))?;
+    let to = format!("to start {}", before.name);
+    let (answer, took) = wait::said(
+        x,
+        wait::Wait {
+            to: &to,
+            wakes,
+            usually: engine.wakes_in_ms,
+        },
+        move || conn.try_call(op),
+    )?;
     let (view, did) = match answer {
         Ok(a) => (
             container_of(a, "container.start")?,
             if asleep { Did::Woke } else { Did::Started },
         ),
         Err(f) if f.code == ErrorCode::Unchanged => (before, Did::WasRunning),
-        Err(f) => return Err(refused(&f, name, x.inv)),
+        Err(f) => return Err(refused(&f, x.inv)),
     };
     let took_ms = (wakes && took >= NOTICEABLE).then_some(millis(took));
     Ok((Acted { view, did, took_ms }, Vec::new()))
@@ -150,13 +192,15 @@ pub(crate) fn start(x: &mut Run<'_, '_>, n: &Names) -> Outcome {
 }
 
 fn stop_one(
-    conn: &mut Conn,
-    host: &dyn crate::Host,
+    x: &mut Run<'_, '_>,
+    (place, conn): (&Place, &mut Conn),
     name: &str,
-    (time, inv): (Option<u32>, &Invocation),
+    time: Option<u32>,
 ) -> Result<Turned, Problem> {
+    let inv = x.inv;
+    let told = (x.io.host, &mut *x.io.err as &mut dyn std::io::Write);
     let before = find(conn, name, inv)?;
-    if let Some(turned) = stacked::off(conn, host, before.clone(), inv) {
+    if let Some(turned) = stacked::off(conn, told, before.clone(), inv) {
         return turned;
     }
     let op = Op::ContainerStop {
@@ -165,8 +209,12 @@ fn stop_one(
     };
     let (view, did) = match conn.try_call(op) {
         Ok(a) => (container_of(a, "container.stop")?, Did::Stopped),
+        Err(f) if f.code == ErrorCode::Unchanged && super::between_tries::is(place, &before) => (
+            super::between_tries::stop(conn, &before, inv)?,
+            Did::Stopped,
+        ),
         Err(f) if f.code == ErrorCode::Unchanged => (before, Did::WasStopped),
-        Err(f) => return Err(refused(&f, name, inv)),
+        Err(f) => return Err(refused(&f, inv)),
     };
     let acted = Acted {
         view,
@@ -199,7 +247,7 @@ pub(crate) fn stop(x: &mut Run<'_, '_>, s: &StopArgs) -> Outcome {
     let mut conn = Conn::open(x, &place)?;
     let mut each = Each::new();
     for name in names {
-        let r = stop_one(&mut conn, x.io.host, name, (s.time, x.inv));
+        let r = stop_one(x, (&place, &mut conn), name, s.time);
         each.take(x, r);
     }
     each.done()
@@ -214,9 +262,8 @@ pub(crate) fn restart(x: &mut Run<'_, '_>, s: &StopArgs) -> Outcome {
     let place = place::of(x.io);
     let mut each = Each::new();
     for name in names {
-        let host = x.io.host;
         let r = Conn::open(x, &place)
-            .and_then(|mut conn| stop_one(&mut conn, host, name, (s.time, x.inv)))
+            .and_then(|mut conn| stop_one(x, (&place, &mut conn), name, s.time))
             .and_then(|(_, mut said)| {
                 let (mut a, more) = start_one(x, &place, name)?;
                 a.did = Did::Restarted;
@@ -242,19 +289,33 @@ pub(crate) fn rm(x: &mut Run<'_, '_>, r: &RmArgs) -> Outcome {
     let mut conn = Conn::open(x, &place)?;
     let mut each = Each::new();
     for name in &r.names {
+        let mut volumes = Vec::new();
         let gone = find(&mut conn, name, x.inv).and_then(|view| {
+            if !r.volumes
+                && let Ok(Answer::Volumes(all)) = conn.try_call(Op::VolumeList)
+            {
+                volumes = all;
+            }
             let op = Op::ContainerRemove {
                 container: view.id.clone(),
                 force: r.force,
                 volumes: r.volumes,
             };
-            conn.try_call(op).map_err(|f| refused(&f, name, x.inv))?;
+            conn.try_call(op).map_err(|f| match f.code {
+                ErrorCode::Conflict if !r.force && verbs::not_running(&view, x.inv).is_none() => {
+                    verbs::rm_running(&f.message, name, x.inv)
+                }
+                _ => refused(&f, x.inv),
+            })?;
             Ok(view)
         });
         if let Ok(view) = &gone
             && let Some(lines) = doze_containers_view::stack_remove::rm_note(view)
         {
             each.notes.extend(lines);
+        }
+        if let Ok(view) = &gone {
+            each.leaves(x, view, &volumes);
         }
         let acted = gone.map(|view| {
             let a = Acted {
@@ -305,7 +366,9 @@ pub(crate) fn pull_image(
                     let pull = format!("pull --platform {p} {image}");
                     problem::fault(&f).fix(x.inv.cmd(&pull))
                 }
-                None => problem::fault(&f),
+                None => {
+                    registry_said::refused(image, &f.message).unwrap_or_else(|| problem::fault(&f))
+                }
             },
         )?;
     if tty {

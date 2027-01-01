@@ -25,6 +25,9 @@ pub(crate) struct Outcome {
     /// Whether this run changed anything, for a verb that can know (pin).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) changed: Option<bool>,
+    /// What is wrong with it all the same, a line each (another program answers at its port).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) warnings: Vec<String>,
     /// What the verb did, in a sentence, where the state does not say it (what a container's reset deleted and left).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub(crate) detail: String,
@@ -44,6 +47,9 @@ fn is_zero(n: &u64) -> bool {
 #[derive(Debug, Default, Serialize)]
 pub struct Report {
     pub(crate) results: Vec<Outcome>,
+    /// What was not started, for its first start was not finished.
+    #[serde(skip)]
+    pub(crate) refused: crate::cmd::unfinished::Refused,
     #[serde(skip)]
     print: bool,
     #[serde(skip)]
@@ -55,6 +61,7 @@ impl Report {
     pub(crate) fn new(mode: &Mode) -> Report {
         Report {
             results: Vec::new(),
+            refused: Default::default(),
             print: !mode.json && !mode.quiet,
             paint: Some(mode.out()),
         }
@@ -85,6 +92,16 @@ impl Report {
             self.p().dim(&format!(" in {}", round(took))).into_owned()
         };
         self.say(out, &format!("{} {name} {line}{suffix}", self.p().ok("✓")));
+    }
+
+    /// Says what is wrong with the one that was said last, below its line.
+    pub(crate) fn but(&mut self, out: &mut dyn Write, wrong: Vec<String>) {
+        for line in &wrong {
+            self.say(out, &format!("  {} {line}", self.p().warn("!")));
+        }
+        if let Some(last) = self.results.last_mut() {
+            last.warnings = wrong;
+        }
     }
 
     /// Records a pin state and whether this run changed it.

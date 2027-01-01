@@ -108,18 +108,18 @@ fn a_name_finds_every_kind_under_its_heading_in_a_wide_window() {
  │ ● shop-api-1         │ Stacks                                                               │                      │
  │   acme/api:1 · api.sh│   shop                                        compose · 2 of 3 awake │                      │
  │                      │ Containers                                                           │                      │
- │ · shop-db-1          │   shop-web-1                                                   awake │                      │
- │   postgres:17 · db.sh│   shop-api-1                                                   awake │0                     │
+ │ · shop-db-1          │   shop-api-1                                                   awake │                      │
+ │   postgres:17 · db.sh│   shop-web-1                                                   awake │0                     │
  │                      │   shop-db-1                                                   asleep │                      │
  │ ● shop-web-1         │ Volumes                                                              │                      │
  │   node:22-alpine · we│   shop_pgdata                                                 2.0 GB │                      │
  │                      │ Actions                                                              │ze:8080               │
- │ on their own         │   Connect to shop-api-1                              its address · ⏎ │this Mac's port →     │
+ │ on their own         │   Connect to shop-api-1                              its address · ⏎ │· this Mac's port →   │
  │ ✗ build-tmp          │   Logs of shop-api-1                       reading wakes nothing · l │                      │
- │   nginx              │   Shell in shop-api-1                                              s │                      │
+ │   nginx              │   Shell in shop-api-1                                              s │l                     │
  │                      │   Details of shop-api-1                                            d │s> gives it a rule    │
  │ ● happy_kare         │   Files of shop-api-1                    looking wakes nothing · d f │                      │
- │   nginx · localhost:8│   Environment of shop-api-1         secrets hidden until asked · d e │ · 192 MB             │
+ │   nginx · localhost:8│   Environment of shop-api-1         secrets hidden until asked · d e │64 · 192 MB           │
  │                      │   Inspect shop-api-1                       everything, as JSON · d i │                      │
  │                      ╰─ ↓ 27 more ──────────────────────────────────────────────────────────╯                      │
  │                                                     │ │                                                            │
@@ -313,7 +313,9 @@ fn a_name_comes_before_the_actions_on_it_and_a_beginning_before_a_middle() {
     assert!(at("  web  ") < at("  shop-web-1  "), "{screen}");
     assert!(at("  shop-web-1  ") < at("  cobweb  "), "{screen}");
     assert!(at("  cobweb  ") < at("Actions"), "{screen}");
-    assert!(at("Actions") < at("Logs of shop-web-1"), "{screen}");
+    // The actions on the one named whole come first.
+    assert!(at("Actions") < at("Logs of web"), "{screen}");
+    assert!(at("Logs of web") < at("Logs of cobweb"), "{screen}");
     // Enter goes to the best match; it does nothing to it.
     run.keys("\n");
     assert!(matches!(&run.model.screen, Screen::Details { id: on, .. } if *on == id("web")));
@@ -412,4 +414,123 @@ fn two_kinds_of_one_name_are_two_rows_and_each_keeps_its_own_highlight() {
     assert_eq!(run.model.screen, Screen::Volumes);
     let volumes = run.model.volume_lines();
     assert_eq!(volumes[run.model.shelf.row].full, "cache");
+}
+
+fn numbered_id(name: &str) -> String {
+    id(&format!("{name}x"))
+}
+
+/// `c1`, `c2`, `c10`, `c11`, `c12` and `c19`, the newest first as the engine lists them, the search open.
+fn numbered() -> Run {
+    let names = ["c19", "c12", "c11", "c10", "c2", "c1"];
+    // An id made of `c1` and zeros would be that of `c10` too.
+    let all = names.map(|n| {
+        let own = serde_json::json!({"id": numbered_id(n)});
+        container(n, "running", &[], own)
+    });
+    let mut run = Run::opened(awake(), all.into());
+    run.model.selected = Some(numbered_id("c19"));
+    run.model.size = Some((80, 24));
+    run.send(Msg::Key(Key::Jump));
+    run
+}
+
+/// The names in a row's words, top to bottom.
+fn rows_with(screen: &str, before: &str) -> Vec<String> {
+    let of = |l: &str| {
+        Some(
+            l.split_once(before)?
+                .1
+                .split_whitespace()
+                .next()?
+                .to_owned(),
+        )
+    };
+    screen.lines().filter_map(of).collect()
+}
+
+#[test]
+fn a_name_typed_whole_comes_first_and_the_rest_as_people_count() {
+    for (w, h) in [(60, 20), (80, 24), (120, 40)] {
+        let mut run = numbered();
+        typed(&mut run, "stop c1");
+        let screen = run.text(w, h);
+        assert_eq!(
+            rows_with(&screen, "│   Stop "),
+            ["c1", "c19", "c10", "c11", "c12"],
+            "{screen}"
+        );
+        run.keys("\n");
+        assert_eq!(run.asked, [Cmd::Stop(numbered_id("c1"))]);
+        // The names alone, too.
+        let mut run = numbered();
+        typed(&mut run, "c1");
+        let screen = run.text(w, h);
+        let names = rows_with(&screen, "│   c");
+        assert_eq!(names, ["1", "10", "11", "12", "19"], "{screen}");
+    }
+}
+
+/// `stop c` fits six of them: the first one found is not taken for the one that was meant.
+#[test]
+fn enter_asks_before_it_ends_the_first_of_several() {
+    let mut run = numbered();
+    typed(&mut run, "stop c");
+    run.keys("\n");
+    assert_eq!(run.asked, []);
+    let screen = run.text(80, 24);
+    assert!(screen.contains(" Stop c19?\n   y yes    n no"), "{screen}");
+    run.keys("n");
+    assert_eq!((run.asked.len(), run.model.ask.is_none()), (0, true));
+    // Asked and answered, it is done to the one named, whatever is selected by then.
+    run.send(Msg::Key(Key::Jump));
+    typed(&mut run, "restart c");
+    run.keys("\n");
+    run.model.selected = Some(numbered_id("c2"));
+    run.keys("y");
+    let [Cmd::Restart { id: on, .. }] = run.asked.as_slice() else {
+        panic!("{:?}", run.asked);
+    };
+    assert_eq!(*on, numbered_id("c19"));
+    // Moved to, it was chosen: nothing is asked.
+    let mut run = numbered();
+    typed(&mut run, "stop c");
+    run.send(Msg::Key(Key::Down));
+    run.keys("\n");
+    assert_eq!(run.asked, [Cmd::Stop(numbered_id("c1"))]);
+}
+
+/// A name cut in its row, or a window too small for the box, does not say what would be stopped.
+#[test]
+fn enter_asks_with_the_whole_name_when_its_row_was_cut() {
+    let long = "zz-payments-reconciliation-nightly-settlement-service-replica-02";
+    let short = "payments-reconciliation-replica-02";
+    let cases = [
+        (long, (120, 40), true),
+        (long, (40, 12), true),
+        (long, (24, 8), true),
+        (short, (80, 24), false),
+        (short, (60, 20), false),
+        (short, (40, 12), true),
+    ];
+    for (long, size, asks) in cases {
+        let one = container(long, "running", &[], serde_json::json!({}));
+        let mut run = Run::opened(awake(), vec![one.clone()]);
+        run.model.size = Some((120, 40));
+        run.send(Msg::Key(Key::Jump));
+        run.model.size = Some(size);
+        typed(&mut run, "stop recon");
+        // The panel beside the list reads its last lines, which is not of interest here.
+        run.asked.clear();
+        run.keys("\n");
+        assert_eq!(run.model.ask.is_some(), asks, "{size:?}");
+        if asks {
+            assert_eq!(run.asked, []);
+            // Wrapped where the window is narrow, and all of it there.
+            let said = run.text(size.0, size.1).replace([' ', '\n'], "");
+            assert!(said.contains(&format!("Stop{long}?")), "{said}");
+            run.keys("y");
+        }
+        assert_eq!(run.asked, [Cmd::Stop(id(long))]);
+    }
 }

@@ -31,6 +31,25 @@ app can run projects: `doze-app` answers to every word `doze` does, and the daem
 program. Its logic, without any drawing, is `crates/doze-desk`; the drawing is `apps/doze-app`. Quitting the app
 leaves the projects running.
 
+The app's window, its menu-bar item and its part in a power-off all run on one thread, so that thread waits for no
+disk, no socket and no program: a project on a network disk that hangs would freeze all of them. `Hub` has threads of
+its own that read; a page takes the last answer from it. What a project's folder holds is `StackView::folder`, read
+again every two seconds while the window shows and every thirty while it does not, each folder on its own when one is
+slow (`hub/folders.rs`); a folder that has not answered for ten seconds says so on its card. What a click starts runs
+with `aside`, on a thread of its own. Two things find a mistake: clippy refuses such calls in both crates, but where a
+written reason says which thread it is (`clippy.toml` in each), and in a debug build the functions of `doze-desk` that
+read, dial or run a program panic when the thread that draws calls them (`drawing.rs`). A lock can hold it up as well:
+one that the window takes too is held for memory alone, and those same functions panic when they are called with it
+(`apart::lock`); clippy refuses `Mutex::lock` itself, so that a new lock has to be argued for.
+
+A daemon speaks when something happens, so silence does not tell one that hangs from one with nothing to say. While the
+window shows, a daemon or an engine that has been silent for ten seconds is asked, and its answer counts for a minute, or
+until the window shows again (`hub/quiet.rs`): one that freezes later is found by the next question. One that does not answer within ten seconds is said not to, with the time of
+its last word, and is asked again after 10, 20, 40 and then every 60 seconds. What is asked of a daemon is something it
+knows by itself, so a containers engine that hangs does not make its projects look dead. What is on the screen then is
+the last word, and says so: "was awake", in no colour, with no countdown and no switch that would be sent to nobody. One
+that speaks is never asked, a silent one with one short question a minute, and nobody while no window shows.
+
 **A daemon** belongs to one project, runs as the user, and is started detached: closing the terminal does not end it.
 It has one main thread and a pool for work that blocks. It keeps running when everything in the project sleeps,
 because it has the addresses. Its parts:
@@ -100,6 +119,10 @@ doze programs, picks the block by the name in the request.
 A client opens `run/doze.admin.sock`, says hello with its protocol number (2), and sends JSON objects, one on a line.
 Each request has an id, so many can be open at once. A subscription goes on until it is cancelled: `instances`,
 `journal`, `logs`, `stats`, `console`. On Windows it is a named pipe.
+
+The daemon serves everybody with two async threads and four for blocking work. So whatever may not answer (the container
+engine, another program, a lock) is waited for on a thread of its own, with `doze_os::task::apart`. In a debug build
+`may_wait_for` stops a question to the engine that is asked anywhere else.
 
 The first message of `instances` is everything, and then come changes with rising numbers. A reader folds them into
 its own picture. So a fact about a running block has one owner, the daemon, and the command and the app show what it

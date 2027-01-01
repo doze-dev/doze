@@ -92,6 +92,7 @@ impl InstIn {
             })
             .collect();
         Instance {
+            last_word: false,
             kind: Kind::parse(&self.kind),
             state: State::parse(&self.state),
             task: self.task.as_ref().map(TaskIn::record),
@@ -102,11 +103,14 @@ impl InstIn {
             held_by: None,
             checks: Vec::new(),
             shared: None,
+            first_start: doze_display::FirstStart::None,
+            first_start_cut: false,
             waits_for: Vec::new(),
             kept_asleep_by: String::new(),
             kept_asleep_while: String::new(),
             unserved: false,
             pulling: None,
+            doing: None,
             absent: false,
             idle_after: Duration::from_nanos(self.idle_after),
             name: self.name,

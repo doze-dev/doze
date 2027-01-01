@@ -17,8 +17,28 @@ pub enum Stands {
     Crashed,
     /// It does not run, and its record cannot be read: why.
     Unread(String),
-    /// It starts, stops, or does not answer now.
+    /// It runs and does not answer: [`silence`].
+    Silent(String),
+    /// It starts or stops.
     Away,
+}
+
+/// What is said of that daemon, the process `pid`, when it does not answer, `why` in the client's words. The way out is its
+/// pid: `doze down` ends a project's own daemon and never this one. The first line is enough beside a container.
+#[must_use]
+pub fn silence(pid: Option<u32>, why: &str) -> String {
+    let who = pid.map(|pid| format!(" (pid {pid})")).unwrap_or_default();
+    let who = format!("doze's daemon for shared containers{who} runs but does not answer");
+    let Some(pid) = pid else {
+        return format!("{who}: {why}\nTry again in a moment");
+    };
+    let first = match doze_os::identity::stopped(pid) {
+        true => format!("It is suspended: kill -CONT {pid} lets it go on. Or else"),
+        false => "Try again in a moment; if it stays so,".to_owned(),
+    };
+    format!(
+        "{who}: {why}\n{first} kill -9 {pid} ends it: its containers run on, and it starts again when a project needs it"
+    )
 }
 
 /// The daemon that runs the shared containers, as last read, or the record it left.
@@ -55,7 +75,7 @@ impl<'a> Owner<'a> {
             Stands::Crashed if runs => Some(away),
             Stands::Stopped if runs => Some(stopped),
             Stands::Crashed | Stands::Stopped => (!known).then_some(stopped),
-            Stands::Unread(why) => Some((doze_display::UNKNOWN, why)),
+            Stands::Unread(why) | Stands::Silent(why) => Some((doze_display::UNKNOWN, why)),
         }
     }
 }
@@ -118,6 +138,8 @@ fn take(out: &mut InstanceView, c: &InstanceView, idle_timeout: GoDuration) {
     (out.restart_count, out.restart_max) = (c.restart_count, c.restart_max);
     out.next_restart = c.next_restart.clone();
     out.checks.clone_from(&c.checks);
+    out.first_start.clone_from(&c.first_start);
+    out.first_start_cut = c.first_start_cut;
     out.pulling.clone_from(&c.pulling);
     out.container.clone_from(&c.container);
     out.waits_for.clone_from(&c.waits_for);

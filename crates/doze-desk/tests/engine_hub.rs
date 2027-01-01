@@ -1,6 +1,7 @@
 //! The engine hub against an engine on a real socket (the scripted one every client is tested against): what it
 //! reads when it connects, that looking wakes nothing, the one hint, an event folded as it arrives, and an engine
 //! that goes.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -60,10 +61,47 @@ fn hub(engine: &FakeEngine, run: &std::path::Path) -> Hub {
     Hub::start(o)
 }
 
+/// An engine that hangs keeps the connection it has open and greets nobody: it is said to not answer, since its last word,
+/// until it answers again. One that is well and silent is asked once.
+#[test]
+fn an_engine_that_hangs_is_said_to_and_a_quiet_one_is_asked_once() {
+    let run = run_dir("hang");
+    let engine = FakeEngine::start(&run, &script(&day())).unwrap();
+    let mut o = Options::new(run.join("home"));
+    o.engine = EngineSource::Socket(engine.socket().to_owned());
+    (o.every, o.ask_after) = (Duration::from_millis(20), Duration::from_millis(300));
+    let hub = Hub::start(o);
+    until("connected", || hub.engine().reach == Reach::Connected);
+    let asked = || {
+        engine
+            .ops()
+            .iter()
+            .filter(|o| *o == "engine.status")
+            .count()
+    };
+    until("asked", || asked() == 2);
+    std::thread::sleep(Duration::from_millis(1_500));
+    assert_eq!((asked(), hub.engine().reach), (2, Reach::Connected));
+
+    engine.hold("hello");
+    hub.set_visible(false);
+    hub.set_visible(true);
+    until("not answering", || hub.engine().hangs_since.is_some());
+    let e = hub.engine();
+    assert_eq!((e.reach, e.hangs_since), (Reach::Lost, Some(e.heard_ms)));
+    engine.let_go("hello");
+    hub.set_visible(false);
+    hub.set_visible(true);
+    until("back", || {
+        let e = hub.engine();
+        e.reach == Reach::Connected && e.hangs_since.is_none()
+    });
+}
+
 fn until(what: &str, mut ok: impl FnMut() -> bool) {
     let start = Instant::now();
     while !ok() {
-        assert!(start.elapsed() < Duration::from_secs(10), "never: {what}");
+        assert!(start.elapsed() < Duration::from_secs(20), "never: {what}");
         std::thread::sleep(Duration::from_millis(10));
     }
 }

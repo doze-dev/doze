@@ -2,7 +2,7 @@
 //! a stack the Go doze and this one both use keeps one file whichever wrote it last.
 //!
 //! Go's bytes are `json.Marshal`'s: the fields in the struct's order (`schema`, `config`, then `name`, `last_up`,
-//! `last_down`, `last_set` when set), strings with `<`, `>`, `&`, U+2028 and U+2029 escaped, times as RFC 3339 with
+//! `last_down`, `last_set` when set, then doze's own for a restart, which Go keeps as it keeps a newer doze's), strings with `<`, `>`, `&`, U+2028 and U+2029 escaped, times as RFC 3339 with
 //! the nanoseconds trimmed and the offset they were read with. When the record has fields a newer doze wrote, Go
 //! re-marshals through a map, so every key, ours and theirs, comes out sorted, and their values compacted. Then a
 //! newline. The file is written beside the record and renamed over it, so a reader never sees half of one, and it is
@@ -17,18 +17,17 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-/// Loads the record in `dir`, applies `change`, and saves it (Go's `projects.Update`). A record that cannot be read
-/// is set aside as `project.json.bad` and a fresh one written, so one broken file does not warn on every run; when it
-/// cannot even be set aside, the read's error is given and nothing is written.
+/// Loads the record in `dir`, applies `change`, and saves it (Go's `projects.Update`). One that cannot be read (another
+/// user's, a disk that fails) is an error and stays as it is: it may say where taken-over data came from. One that is no
+/// record is set aside as `project.json.bad` and a fresh one written, so one broken file does not warn on every run; when
+/// it cannot even be set aside, the read's error is given and nothing is written.
 pub fn update(dir: &Path, change: impl FnOnce(&mut Project)) -> Result<(), crate::Error> {
     let mut p = match load(dir) {
         Ok(Some(p)) => p,
         Ok(None) => Project::fresh(dir),
+        Err(e @ crate::Error::Io(_)) => return Err(e),
         Err(e) => {
-            let file = dir.join(FILE_NAME);
-            let mut bad = file.clone().into_os_string();
-            bad.push(".bad");
-            if std::fs::rename(&file, &bad).is_err() {
+            if set_aside(&dir.join(FILE_NAME)).is_err() {
                 return Err(e);
             }
             Project::fresh(dir)
@@ -36,6 +35,19 @@ pub fn update(dir: &Path, change: impl FnOnce(&mut Project)) -> Result<(), crate
     };
     change(&mut p);
     save(dir, &p).map_err(crate::Error::Io)
+}
+
+/// Moves the broken record `file` out of the way: to `project.json.bad`, or beside the ones that are there, the first of
+/// which is likely to hold the most.
+fn set_aside(file: &Path) -> io::Result<()> {
+    let name = |n: u32| match n {
+        1 => file.with_file_name(format!("{FILE_NAME}.bad")),
+        n => file.with_file_name(format!("{FILE_NAME}.bad-{n}")),
+    };
+    // A link that leads nowhere is there too.
+    let free = |at: &std::path::PathBuf| std::fs::symlink_metadata(at).is_err();
+    let to = (1..=99).map(name).find(free);
+    std::fs::rename(file, to.ok_or(io::ErrorKind::AlreadyExists)?)
 }
 
 /// Writes `p` as the record in `dir`, atomically (Go's `projects.Save`). A newer doze's record keeps its version.
@@ -97,7 +109,12 @@ pub fn encode(p: &Project) -> io::Result<Vec<u8>> {
     if !p.name.is_empty() {
         ours.push(("name", string(&p.name)));
     }
-    for (key, t) in [("last_up", p.last_up), ("last_down", p.last_down)] {
+    let times = [
+        ("last_up", p.last_up),
+        ("last_down", p.last_down),
+        ("shutdown_at", p.shutdown_at),
+    ];
+    for (key, t) in times {
         if let Some(t) = t {
             ours.push((key, time(t)?));
         }
@@ -106,6 +123,9 @@ pub fn encode(p: &Project) -> io::Result<Vec<u8>> {
         let items: Vec<String> = p.last_set.iter().map(|s| string(s)).collect();
         ours.push(("last_set", format!("[{}]", items.join(","))));
     }
+    let own = [("up_in", &p.up_in), ("not_back", &p.not_back)];
+    let set = own.into_iter().filter(|(_, v)| !v.is_empty());
+    ours.extend(set.map(|(k, v)| (k, string(v))));
     let ours = ours
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v.into_bytes()));
@@ -211,6 +231,33 @@ mod tests {
         assert_eq!(
             compact(b" { \"a b\" : [ 1 , \"x\\\" y\xff\" ] }\n"),
             b"{\"a b\":[1,\"x\\\" y\xff\"]}"
+        );
+    }
+
+    #[test]
+    fn what_is_kept_for_a_restart_is_read_as_it_was_written() {
+        let dir = tempfile::tempdir().unwrap();
+        update(dir.path(), |p| {
+            p.came_up(OffsetDateTime::UNIX_EPOCH, Some("b-1".into()));
+            p.last_up = None;
+            p.last_down = Some(OffsetDateTime::UNIX_EPOCH);
+            p.ended_by_computer();
+        })
+        .unwrap();
+        let text = std::fs::read_to_string(dir.path().join(FILE_NAME)).unwrap();
+        assert_eq!(
+            text,
+            "{\"schema\":1,\"config\":\"\",\"last_down\":\"1970-01-01T00:00:00Z\",\"shutdown_at\":\"1970-01-01T00:00:00Z\",\"up_in\":\"b-1\"}\n"
+        );
+        update(dir.path(), |p| p.left_down("b-2".into(), "why <not>")).unwrap();
+        let p = load(dir.path()).unwrap().unwrap();
+        assert_eq!((p.up_in.as_str(), p.not_back()), ("b-2", Some("why <not>")));
+        assert!(p.is_ended_by_computer() && p.extra.is_empty());
+        update(dir.path(), Project::ended_by_person).unwrap();
+        let text = std::fs::read_to_string(dir.path().join(FILE_NAME)).unwrap();
+        assert_eq!(
+            text,
+            "{\"schema\":1,\"config\":\"\",\"last_down\":\"1970-01-01T00:00:00Z\"}\n"
         );
     }
 

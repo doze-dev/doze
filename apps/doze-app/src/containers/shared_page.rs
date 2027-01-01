@@ -77,7 +77,12 @@ pub(super) fn side(
                 .children(groups),
         )
         .child(div().h(px(1.)).mx(px(8.)).my(px(6.)).bg(t.line))
-        .child(super::corner::corner(t, &v.vitals, cx))
+        .child(super::corner::corner(
+            t,
+            &v.vitals,
+            v.state.is_last_word(),
+            cx,
+        ))
 }
 
 fn side_group(

@@ -43,12 +43,16 @@ pub fn what(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
         }
     } else if let Some(image) = crate::pulling::pulling(v, now) {
         extra = image;
+    } else if let Some(text) = crate::first_start::said(v) {
+        extra = text;
     } else if v.state == State::Booting {
         if let Some(n) = first_unmet(v, snap) {
             base = format!("waiting on {n}");
         } else if let Some(by) = holder_named(v) {
             extra = format!("woken by {by}");
         }
+    } else if let Some(by) = v.holders.iter().find_map(crate::note::work) {
+        by.clone_into(&mut extra);
     } else if v.state == State::Idle
         && v.idle_since.is_some()
         && !v.always_on
@@ -64,7 +68,11 @@ pub fn what(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
 }
 
 /// How long until a dozing instance sleeps, when it has not passed.
+/// Never of one in its first start, which no idle rule cuts.
 fn sleeps_in(v: &Instance, snap: &Snapshot, now: SystemTime) -> Option<i64> {
+    if crate::is_left_awake(v) {
+        return None;
+    }
     let after = gotime::nanos(if v.idle_after.is_zero() {
         snap.idle_timeout
     } else {
@@ -89,6 +97,9 @@ pub(crate) fn took(t: &TaskRecord, to: i64) -> String {
 pub fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
     if v.paused {
         "enabled = false in doze.hcl".to_owned()
+    } else if v.last_word && !v.disabled && (v.kind != Kind::Task || v.state == State::Booting) {
+        // What it was down to then may be over, and what was to come has or has not.
+        String::new()
     } else if let Some(who) = kept_asleep(v) {
         who
     } else if v.shared.is_some() {
@@ -101,6 +112,8 @@ pub fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
         task_because(v, now)
     } else if troubled(v) {
         trouble_because(v, now)
+    } else if let Some(text) = crate::first_start::said(v) {
+        text
     } else if v.state == State::Booting {
         hint(v, snap, now).unwrap_or_else(|| "starting".to_owned())
     } else if awake_now(v) {
@@ -111,6 +124,8 @@ pub fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
             (None, None) if v.state == State::Idle => "quiet; sleeps soon".to_owned(),
             (None, None) => "no connection right now".to_owned(),
         }
+    } else if let Some(text) = crate::first_start::cut_off(v) {
+        text.to_owned()
     } else if v.kind == Kind::Module {
         "wakes on a connection".to_owned()
     } else if crate::stays::left_asleep(snap).contains(&v.name.as_str()) {
@@ -172,7 +187,7 @@ fn held_by(v: &Instance, snap: &Snapshot, now: SystemTime) -> Option<String> {
             Holder::Dependant(name) => Some(format!("{name} needs it")),
             Holder::Connections(n) => Some(format!("{n} connection{}", plural(u64::from(*n)))),
             Holder::Pin => Some("pinned awake".to_owned()),
-            Holder::Session(by) => Some(by.clone()),
+            Holder::Session(by) | Holder::Work(by) => Some(by.clone()),
             Holder::Other => None,
         })
         .collect();
@@ -224,6 +239,46 @@ mod tests {
 
     use super::*;
 
+    /// One in its first start is not put to sleep for being idle, so nobody is told when it will.
+    #[test]
+    fn one_in_its_first_start_is_not_counted_down() {
+        let now = UNIX_EPOCH + Duration::from_secs(1_791_727_480);
+        let snap = Snapshot {
+            idle_timeout: Duration::from_secs(300),
+            instances: Vec::new(),
+        };
+        let mut v = Instance {
+            name: "db".into(),
+            kind: Kind::Container,
+            state: State::Idle,
+            idle_since: Some(now),
+            ..Instance::default()
+        };
+        let says = |v: &Instance| {
+            let note = crate::note(v, snap.idle_timeout, now).text;
+            [
+                note,
+                because(v, &snap, now),
+                hint(v, &snap, now).unwrap_or_default(),
+            ]
+        };
+        assert!(
+            says(&v).iter().all(|s| s.contains("sleeps in")),
+            "{:?}",
+            says(&v)
+        );
+        v.checks.push(crate::Check {
+            id: crate::FIRST_START.into(),
+            title: "nothing listens on its port 5432 yet".into(),
+            ..crate::Check::default()
+        });
+        assert!(
+            !says(&v).iter().any(|s| s.contains("sleeps in")),
+            "{:?}",
+            says(&v)
+        );
+    }
+
     /// Who holds it is said while that one is there; once it is gone, what doze does.
     #[test]
     fn one_that_is_held_says_what_goes_on() {
@@ -242,6 +297,35 @@ mod tests {
             says(&v),
             "kept asleep: putting back what a stopped restore left"
         );
+    }
+
+    /// One that works by itself is awake, for that and nothing else, on every surface; it does not say when it sleeps,
+    /// for it may not.
+    #[test]
+    fn one_that_works_by_itself_says_so() {
+        let now = UNIX_EPOCH + Duration::from_secs(1_791_727_480);
+        let snap = Snapshot {
+            idle_timeout: Duration::from_secs(120),
+            instances: Vec::new(),
+        };
+        let by = "working (23% CPU) with nobody connected";
+        let v = Instance {
+            name: "api".into(),
+            kind: Kind::App,
+            run: "bun server.ts".into(),
+            state: State::Idle,
+            idle_since: Some(now),
+            holders: vec![Holder::Work(by.into())],
+            ..Instance::default()
+        };
+        assert_eq!(crate::look::look(&v), crate::look::Look::Awake);
+        assert_eq!(because(&v, &snap, now), by);
+        assert_eq!(what(&v, &snap, now), format!("bun server.ts · {by}"));
+        let asked: String = crate::dialog::held_sentence(&v)
+            .iter()
+            .map(|s| s.text.as_ref())
+            .collect();
+        assert_eq!(asked, format!("It is {by}."));
     }
 
     // Go: TestAlwaysOnRowsSayTheyRunUntilStopped. An instance that never sleeps says so, and is never counted

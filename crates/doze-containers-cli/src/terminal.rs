@@ -1,5 +1,5 @@
-//! The terminal handed to a container (`run -it`, `exec -it`): raw mode for as long as the session lasts, and its
-//! size. Through crossterm, which the live view already brings, so it adds nothing.
+//! The terminal handed to a container (`run -it`, `exec -it`): raw mode for as long as the session lasts. Through crossterm,
+//! which the live view already brings, so it adds nothing. Its size is `doze_os::terminal`'s to say.
 
 use ratatui_crossterm::crossterm::terminal;
 
@@ -17,10 +17,4 @@ impl Drop for Raw {
 #[must_use]
 pub fn raw() -> Option<Raw> {
     terminal::enable_raw_mode().ok().map(|()| Raw(()))
-}
-
-/// This process's terminal's size: columns, then rows.
-#[must_use]
-pub fn size() -> Option<(u16, u16)> {
-    terminal::size().ok()
 }

@@ -61,3 +61,24 @@ fn an_older_daemon_is_named_in_the_table_and_the_json() {
     let json: serde_json::Value = serde_json::from_str(&status("shop", true)).unwrap();
     assert!(json["data"]["daemon"].get("skew").is_none(), "{json}");
 }
+
+/// The one that runs the shared containers may be older than the project's own: no restart of the project ends it.
+#[test]
+fn an_older_daemon_of_the_shared_containers_is_named_with_what_ends_it() {
+    if !setup::sockets() {
+        return;
+    }
+    for (owner, older) in [("shared-owner", false), ("shared-owner-older", true)] {
+        let lines = ["project bare".to_owned(), "daemon shared-user".to_owned()];
+        let shared = format!("shared {owner}");
+        let (sb, host, _daemon) = setup::prepare(&[&lines[..], &[shared]].concat());
+        for args in [&["status"][..], &["doctor", "--look"]] {
+            let ran = fixture::run(&sb, &host, Terminals::default(), false, args);
+            let said = format!("{}{}", ran.stdout, ran.stderr).replace("\n", " ");
+            let text =
+                "doze's daemon for shared containers runs doze v0.1.0, older than this doze's";
+            assert_eq!(said.contains(text), older, "{owner} {args:?}: {said}");
+            assert_eq!(said.contains("It makes room for doze"), older, "{said}");
+        }
+    }
+}

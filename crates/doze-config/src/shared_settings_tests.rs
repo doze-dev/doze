@@ -56,11 +56,27 @@ fn with(edit: impl FnOnce(&mut Instance, &mut Container)) -> SharedSettings {
     let mut c = i.container().unwrap().clone();
     edit(&mut i, &mut c);
     i.spec = Spec::Container(Box::new(c));
-    SharedSettings::of(&i).unwrap()
+    SharedSettings::of(&i).unwrap().0
 }
 
 fn plain() -> SharedSettings {
     with(|_, _| ())
+}
+
+/// A line of an env file that is no variable may be a secret.
+#[test]
+fn a_name_that_may_be_a_secret_is_not_said() {
+    let bare = "postgres://admin:hunter2@db/app?sslmode";
+    let other = with(|_, c| {
+        c.env.insert(bare.into(), "require".into());
+        c.env.insert("hUnter2Zz".into(), "=".into());
+        c.env.insert("MORE".into(), "1".into());
+    });
+    let said = plain().differs(&other);
+    assert_eq!(said, ["MORE", doze_os::dotenv::UNSAID]);
+    assert!(!format!("{other:?}").to_lowercase().contains("hunter"));
+    let broken = with(|_, c| drop(c.env.insert("hunter\0".into(), String::new())));
+    assert!(!broken.check().unwrap_err().contains("hunter"));
 }
 
 /// Every setting, an edit to it, and what the edit is called.
@@ -171,7 +187,7 @@ fn they_come_back_from_json_and_make_the_container_they_were() {
         (Kind::Container, "postgres-18", 6000, Transport::Both, true)
     );
     assert_eq!(i.sleep.after, Duration::from_secs(60));
-    assert_eq!(SharedSettings::of(&i).unwrap(), s);
+    assert_eq!(SharedSettings::of(&i).unwrap().0, s);
     assert!(back.instance("Postgres").is_err());
     // A record from before a setting was there.
     let old: SharedSettings = serde_json::from_str("{\"container\":{\"image\":\"a\"}}").unwrap();

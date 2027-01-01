@@ -432,6 +432,9 @@ impl Machine {
         if let Some(by) = self.table.used(name) {
             out.push(Holder::Session(by.to_owned()));
         }
+        if let Some(by) = self.table.working(name) {
+            out.push(Holder::Work(by.to_owned()));
+        }
         out
     }
 

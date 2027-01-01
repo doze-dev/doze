@@ -9,6 +9,7 @@
 //!   `$WORK`; `map` and `side` (another step's) were dropped when they were captured.
 //!
 //! Go writes `null` for an empty list and leaves empty fields out; both sides are read with those as the same.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::expect_used)]
 
 #[path = "../common/mod.rs"]

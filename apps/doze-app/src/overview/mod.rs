@@ -35,7 +35,7 @@ use gpui::{
 };
 use gpui_component::input::{InputEvent, InputState};
 
-pub(crate) use banners::{broken_banner, stale_banner};
+pub(crate) use banners::{broken_banner, engine_banner, stale_banner, stale_words};
 pub(crate) use tiles::lock;
 pub(crate) use views::View;
 
@@ -221,13 +221,13 @@ impl OverviewView {
             let mut h = home(&st, now);
             h.changed = banners::changed(&st, now);
             // The Grid's quotes: the file's words, as the loader read them (`doze --json status`, asked once per change).
-            let shape = self.facts.update(cx, |f, cx| f.shape(&st.dir, cx));
+            let shape = self.facts.update(cx, |f, cx| f.shape(&st, cx));
             h.grid.refer(&shape.unwrap_or_default().refs());
             (h, st.clone())
         } else {
             let shape = self
                 .facts
-                .update(cx, |f, cx| f.shape(&st.dir, cx))
+                .update(cx, |f, cx| f.shape(&st, cx))
                 .unwrap_or_default();
             let mut as_up = st.clone();
             as_up.instances = Arc::new(shape.instances());
@@ -298,6 +298,11 @@ impl OverviewView {
             .collect()
     }
 
+    /// The stack's daemon does not answer: what the page shows is its last word.
+    pub(super) fn lost(&self) -> bool {
+        self.home.banner.since.is_some()
+    }
+
     pub(super) fn say(&mut self, words: &str, cx: &mut Context<Self>) {
         cx.emit(OverviewEvent::Say(words.to_owned()));
     }
@@ -355,6 +360,30 @@ pub(crate) fn all_rows(h: &Home) -> Vec<&Row> {
     h.groups.iter().flat_map(|g| g.rows.iter()).collect()
 }
 
+impl OverviewView {
+    /// The view that is chosen, in `said`'s colours: muted for a stack that does not answer.
+    fn body(
+        &mut self,
+        (t, said): (&crate::theme::Tokens, &crate::theme::Tokens),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        match self.view {
+            View::Tiles => tiles::view(said, self, cx).into_any_element(),
+            View::List => list::view(said, self, cx).into_any_element(),
+            View::Map => div()
+                .flex_1()
+                .min_h_0()
+                .mx(px(28.))
+                .mb(px(14.))
+                .child(self.map.clone())
+                .into_any_element(),
+            View::Grid => grid::view(said, self, window, cx).into_any_element(),
+            View::Setup => setup::view(t, self, cx),
+        }
+    }
+}
+
 impl Render for OverviewView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = tokens(cx);
@@ -363,19 +392,9 @@ impl Render for OverviewView {
         self.filter_on = self.filter.read(cx).focus_handle(cx).is_focused(window);
         self.keep_names(window, cx);
         self.turning = self.busy_shown(cx).1;
-        let body = match self.view {
-            View::Tiles => tiles::view(&t, self, cx).into_any_element(),
-            View::List => list::view(&t, self, cx).into_any_element(),
-            View::Map => div()
-                .flex_1()
-                .min_h_0()
-                .mx(px(28.))
-                .mb(px(14.))
-                .child(self.map.clone())
-                .into_any_element(),
-            View::Grid => grid::view(&t, self, window, cx).into_any_element(),
-            View::Setup => setup::view(&t, self, cx),
-        };
+        let said = if self.lost() { t.muted() } else { t };
+        let body = self.body((&t, &said), window, cx);
+        let failed = self.busy(cx).1.is_some();
         let lit = self.map.read(cx).lit.is_some();
         let lens = self.map.read(cx).lens.is_some();
         let small = self.map.read(cx).small();
@@ -420,10 +439,17 @@ impl Render for OverviewView {
             .child(head::head(&t, self, cx))
             .children(act::banners(&t, self, cx))
             .children(banners::banners(&t, self, cx))
-            .when(self.view != View::Setup, |d| {
-                d.child(strip::strip(&t, self, width))
-            })
+            // The banner of a stop that left something running says how the stack is, until it is put away.
+            .when(
+                self.view != View::Setup && !(self.still_runs() && failed),
+                |d| d.child(strip::strip(&said, self, width, cx)),
+            )
             .child(body)
-            .child(keys::keys(&t, self, (lit, lens, small)))
+            .child(keys::keys(
+                &t,
+                self,
+                (lit, lens, small),
+                self.starting(cx).is_some(),
+            ))
     }
 }

@@ -13,7 +13,6 @@
 mod view;
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use doze_desk::Hub;
 use doze_desk::settings::machine::parts;
@@ -21,6 +20,7 @@ use doze_desk::settings::plan::{self, Ended};
 use doze_desk::settings::{Asks, Cli, Job, Outcome, Planned, Said, SystemHands};
 use gpui::{App, Context, Entity, EventEmitter, FocusHandle, Focusable, ScrollHandle, Window};
 
+use crate::aside::Aside as _;
 use crate::facts::Facts;
 
 /// Where the sheet is.
@@ -96,9 +96,10 @@ fn admin_runner() -> Option<PathBuf> {
 
 /// What `doze <args> --print` says it would run as root, run in `dir` as the person (it changes nothing that needs
 /// root). Empty when it says nothing.
+#[allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 fn printed(cli: &Cli, dir: &Path, args: &[String]) -> Option<String> {
     let print = cli.print_args(args)?;
-    let out = Command::new(&cli.program)
+    let out = doze_os::start::program(&cli.program)
         .args(&print)
         .current_dir(dir)
         .env("NO_COLOR", "1")
@@ -160,7 +161,7 @@ impl AdminView {
             self.fixture,
         );
         let admin = fixture || doze_os::privilege::admin_supported();
-        let work = cx.background_executor().spawn(async move {
+        let work = cx.background_executor().aside(move || {
             let (planned, seen) = job.plan(&cli, &home, admin);
             let shown = planned
                 .into_iter()
@@ -241,7 +242,7 @@ impl AdminView {
         let admin = doze_os::privilege::admin_supported() || hands.admin_runner.is_some();
         let work = cx
             .background_executor()
-            .spawn(async move { plan::run(&job, &cli, &mut hands, (&home, admin), &seen) });
+            .aside(move || plan::run(&job, &cli, &mut hands, (&home, admin), &seen));
         cx.spawn(async move |this, cx| {
             while let Ok(line) = rx.recv().await {
                 crate::outward::note_line(&line);

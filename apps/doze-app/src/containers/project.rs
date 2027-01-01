@@ -4,6 +4,7 @@
 //! What each asks, in what order, is doze-desk's (`containers::project`); a doze stack's group has none of it.
 
 use doze_containers_view::container::GroupKind;
+use doze_desk::containers::last_word::NOT_ANSWERED;
 use doze_desk::containers::project::{
     self as words, Project, ProjectAct, REMOVE_PROJECT, RESTART_ALL, START_ALL, STOP_ALL,
 };
@@ -11,10 +12,13 @@ use doze_desk::containers::{Ask, ListGroup};
 use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 
 use super::ContainersView;
+use super::fetch::named;
 use super::row_menu::Pop;
+use crate::aside::Aside as _;
 use crate::kit::{Btn, btn, btn_led, s};
 use crate::library::menu::{Entry, entry, more, pop};
 use crate::theme::{Tokens, ty};
+use crate::widgets::tip;
 
 impl ContainersView {
     /// Start all, Stop all or Restart all on the Compose project `name`: each member pressed, then the engine asked
@@ -29,16 +33,17 @@ impl ContainersView {
             return;
         }
         let ours = |n: &String| pressed.contains(n);
-        let asks: Vec<(Ask, String)> = run
+        let asks: Vec<(Ask, String, String)> = run
             .stop
             .into_iter()
             .filter(ours)
             .map(|n| (Ask::Stop, n))
             .chain(run.start.into_iter().filter(ours).map(|n| (Ask::Start, n)))
+            .map(|(ask, n)| (ask, self.id_of(ask, &n), n))
             .collect();
         self.refresh(cx);
         cx.spawn(async move |this, cx| {
-            for (i, (ask, name)) in asks.iter().enumerate() {
+            for (i, (ask, id, name)) in asks.iter().enumerate() {
                 let clock = ask == &Ask::Start || act != ProjectAct::RestartAll;
                 let Ok(hub) = this.update(cx, |v, cx| {
                     if clock {
@@ -49,14 +54,15 @@ impl ContainersView {
                 }) else {
                     return;
                 };
-                let (ask, n) = (*ask, name.clone());
+                let (ask, who) = (*ask, id.clone());
                 let asked = cx
                     .background_executor()
-                    .spawn(async move { hub.engine_ask(ask, &n, false) })
+                    .aside(move || hub.engine_ask(ask, &who, false))
                     .await;
                 if let Err(why) = asked {
                     let rest: Vec<String> =
-                        asks.iter().skip(i + 1).map(|(_, n)| n.clone()).collect();
+                        asks.iter().skip(i + 1).map(|(_, _, n)| n.clone()).collect();
+                    let why = named(&why, id, name);
                     let _ = this.update(cx, |v, cx| v.halt(act, name, why, &rest, cx));
                     return;
                 }
@@ -191,6 +197,7 @@ fn buttons(
             )
             .into_any_element();
     }
+    let silent = p.silent;
     let act = |label: &'static str, id: &'static str, act: ProjectAct, on: bool| {
         let (e, name) = (cx.entity(), p.name.clone());
         let click: crate::kit::Click = Box::new(move |_, _, cx| {
@@ -209,6 +216,7 @@ fn buttons(
             click,
         )
         .when(!on, |b| b.cursor_default())
+        .when(silent, |b| b.tooltip(tip(NOT_ANSWERED)))
     };
     let start = act(
         START_ALL,

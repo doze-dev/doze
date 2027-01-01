@@ -63,6 +63,10 @@ struct Starts {
 
 impl Starts {
     /// `up`, or `yes` to the question before it, as the stack's page does them.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "`doze-app say`, which draws nothing"
+    )]
     fn act(&self, hub: &Hub, yes: bool, name: &str) -> Result<Value, String> {
         let cli = self.cli.as_ref().ok_or("no --doze to start it with")?;
         let stacks = hub.stacks();
@@ -81,7 +85,7 @@ impl Starts {
         };
         let mut without = Vec::new();
         let dir = std::path::Path::new(&st.dir);
-        let Err(f) = cli.stack(&action, (name, dir), &mut without) else {
+        let Err(f) = cli.stack(&action, (name, dir, &st.key), &mut without) else {
             return Ok(json!({ "without": without }));
         };
         let d = if let Some(old) = f.old_folder {
@@ -181,7 +185,7 @@ fn of_stack(st: &doze_desk::StackView, now: std::time::SystemTime) -> Value {
             let w = snap.find(&v.name)?;
             Some(
                 json!({ "name": v.name, "shared": v.shared, "word": words::look(w).word(),
-                "why": words::because(w, &snap, now) }),
+                "why": words::brief(w, &snap, now) }),
             )
         })
         .collect();

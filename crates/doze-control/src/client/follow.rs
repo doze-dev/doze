@@ -6,7 +6,7 @@
 use super::Client;
 use super::stream::{Stream, StreamEvent};
 use super::wait::block_on;
-use crate::{Frame, Subscription, Topic};
+use crate::{Error, Frame, Subscription, Topic};
 use async_channel::{Receiver, RecvError, Sender};
 use std::future::{Future, poll_fn};
 use std::pin::pin;
@@ -51,7 +51,12 @@ pub enum FollowEvent {
     /// A topic frame.
     Frame(Box<Frame>),
     /// Not connected, and why; the next attempt is in `retry_in`.
-    Down { error: String, retry_in: Duration },
+    Down {
+        error: String,
+        /// It takes connections and says no hello: it hangs.
+        silent: bool,
+        retry_in: Duration,
+    },
 }
 
 #[derive(Debug)]
@@ -122,6 +127,20 @@ enum Flow {
     Resubscribe(Subscription),
 }
 
+/// Why a connection ended, or did not come about.
+struct Ended {
+    why: String,
+    silent: bool,
+}
+
+impl From<Error> for Ended {
+    fn from(e: Error) -> Ended {
+        let silent = matches!(e, Error::NoHello(_));
+        let why = e.to_string();
+        Ended { why, silent }
+    }
+}
+
 struct Follower {
     client: Client,
     sub: Subscription,
@@ -137,22 +156,24 @@ struct Follower {
 impl Follower {
     fn run(&mut self) {
         loop {
-            let Some(error) = self.session() else { return };
+            let Some(Ended { why, silent }) = self.session() else {
+                return;
+            };
             self.failures = self.failures.saturating_add(1);
             let retry_in = self.backoff.delay(self.failures);
-            if self
-                .out
-                .send_blocking(FollowEvent::Down { error, retry_in })
-                .is_err()
-                || !self.wait(retry_in)
-            {
+            let down = FollowEvent::Down {
+                error: why,
+                silent,
+                retry_in,
+            };
+            if self.out.send_blocking(down).is_err() || !self.wait(retry_in) {
                 return;
             }
         }
     }
 
     /// One connection's life. `None` when the follower is to stop; otherwise why the connection ended.
-    fn session(&mut self) -> Option<String> {
+    fn session(&mut self) -> Option<Ended> {
         self.attempts = self.attempts.saturating_add(1);
         let attempt = self.attempts;
         self.out
@@ -160,13 +181,13 @@ impl Follower {
             .ok()?;
         let conn = match self.client.dial() {
             Ok(c) => c,
-            Err(e) => return Some(e.to_string()),
+            Err(e) => return Some(e.into()),
         };
         let mut live = false;
         loop {
             let stream = match conn.subscribe(&self.resumed()) {
                 Ok(s) => s,
-                Err(e) => return Some(e.to_string()),
+                Err(e) => return Some(e.into()),
             };
             if !live {
                 live = true;
@@ -175,7 +196,10 @@ impl Follower {
             }
             match self.pump(&stream) {
                 Flow::Stop => return None,
-                Flow::Lost(why) => return Some(why),
+                Flow::Lost(why) => {
+                    let silent = false;
+                    return Some(Ended { why, silent });
+                }
                 Flow::Resubscribe(sub) => self.sub = sub,
             }
         }

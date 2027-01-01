@@ -1,6 +1,7 @@
 //! The engine hub's socket side (Unix: the engine's control socket is a Unix socket): following its events,
 //! sampling its meters, and one ask on a connection of its own.
 
+use std::io::{ErrorKind, Read};
 use std::path::Path;
 use std::sync::{Arc, Weak};
 use std::thread;
@@ -10,10 +11,11 @@ use doze_containers_client::control::{Answer, EventKind, Op};
 use doze_containers_client::{Client, Fault};
 use doze_containers_view::fold::Snapshot;
 
-use super::now_ms;
+use super::{dial, now_ms};
 use crate::changed::{Changed, Parts};
 use crate::coalesce::Input;
 use crate::containers::Reach;
+use crate::containers::logs::LogRead;
 use crate::hub::Shared;
 use crate::stack::lock;
 
@@ -24,35 +26,14 @@ const REDIAL_MAX: Duration = Duration::from_secs(30);
 /// How often the meters are sampled while a window shows, in milliseconds.
 const STATS_EVERY_MS: u32 = 2000;
 
-fn who() -> (&'static str, &'static str) {
-    ("app", env!("CARGO_PKG_VERSION"))
-}
-
-fn connect(socket: &Path) -> Option<Client> {
-    let (name, version) = who();
-    Client::connect_as(socket, name, version).ok()
-}
-
-/// One connection's life: from where the app's model left (`next`), or from the engine read whole when it has
-/// nothing yet or the engine no longer holds that far back, then every event until the engine goes or the hub does.
-/// A list is read on a new connection only, and only when resuming cannot be exact (`Client::follow`).
+/// One connection's life: the engine read whole, then every event from that reading on, until the engine goes or the hub
+/// does. Each new connection reads anew: who answers on the socket now may be another engine (an update, another home),
+/// whose numbers say nothing of the one before. Until it has been read, the last word stays on the pages and the engine
+/// is not said to answer. A shell whose end was told meanwhile ends with its own stream (`shell_socket`).
+#[allow(clippy::disallowed_methods, reason = "the engine's own thread")]
 fn follow(weak: &Weak<Shared>, socket: &Path) -> bool {
-    let Some(mut c) = connect(socket) else {
+    let Ok(mut c) = dial::follow(socket) else {
         return false;
-    };
-    let next = {
-        let Some(shared) = weak.upgrade() else {
-            return true;
-        };
-        let mut state = lock(&shared.engine);
-        let next = state.next;
-        // Resuming, it answers now; a read says so once it has been read.
-        if next.is_some() && state.reach != Reach::Connected {
-            state.reach = Reach::Connected;
-            drop(state);
-            tell(&shared);
-        }
-        next
     };
     let read = |c: &mut Client| -> Result<Option<u64>, Fault> {
         let s = Snapshot::read(|op| c.call(op))?;
@@ -60,15 +41,16 @@ fn follow(weak: &Weak<Shared>, socket: &Path) -> bool {
         let Some(shared) = weak.upgrade() else {
             return Ok(seq);
         };
-        let at = now_ms(&shared);
+        // With the names' addresses, or a page would show them without until the hub looks next. Read before the lock.
+        let names = doze_names::peek(&shared.o.home);
         let mut state = lock(&shared.engine);
-        state.load(s, at);
-        state.reach = Reach::Connected;
+        state.read_anew(s, now_ms(&shared));
+        state.name_addresses(&names, doze_names::Net::native());
         drop(state);
         tell(&shared);
         Ok(seq)
     };
-    let _ = c.follow(next, read, |event| {
+    let _ = c.follow(read, |event| {
         let Some(shared) = weak.upgrade() else {
             return false;
         };
@@ -82,7 +64,9 @@ fn follow(weak: &Weak<Shared>, socket: &Path) -> bool {
             }
         }
         let mut state = lock(&shared.engine);
-        let changed = state.apply(&event);
+        state.heard_ms = now_ms(&shared);
+        let back = state.answers();
+        let changed = state.apply(&event) || back;
         drop(state);
         if changed {
             tell(&shared);
@@ -98,6 +82,7 @@ pub(super) use doze_containers_client::daemon_runs;
 /// answers. The hub never starts the daemon: where launchd holds the engine's socket a `connect` would start
 /// it, so the hub dials only while a daemon already runs ([`daemon_runs`]) and otherwise looks again later. A
 /// connection held keeps a running daemon up (a few megabytes: what "the engine asleep" costs); it starts no VM.
+#[allow(clippy::disallowed_methods, reason = "the engine's own thread")]
 fn run(weak: &Weak<Shared>, socket: &Path) {
     let mut wait = REDIAL;
     loop {
@@ -108,6 +93,11 @@ fn run(weak: &Weak<Shared>, socket: &Path) {
         if note_uninstalled(&shared, connected) {
             tell(&shared);
         }
+        // Looked at before the lock is taken, which the window takes too.
+        let stopped = match socket.exists() {
+            true => Reach::Stopped,
+            false => Reach::NoEngine,
+        };
         {
             let mut state = lock(&shared.engine);
             let before = state.reach;
@@ -115,11 +105,7 @@ fn run(weak: &Weak<Shared>, socket: &Path) {
                 state.lost();
                 wait = REDIAL;
             } else if state.reach != Reach::Lost {
-                state.reach = if socket.exists() {
-                    Reach::Stopped
-                } else {
-                    Reach::NoEngine
-                };
+                state.reach = stopped;
             }
             if state.reach != before {
                 tell(&shared);
@@ -160,7 +146,7 @@ fn meter(weak: &Weak<Shared>, socket: &Path) {
         let watching =
             !lock(&shared.inner).hidden && lock(&shared.engine).reach == Reach::Connected;
         drop(shared);
-        if watching && let Some(mut c) = connect(socket) {
+        if watching && let Ok(mut c) = dial::follow(socket) {
             // The VM's footprint comes in each sample (a sample comes only while the VM is awake).
             let _ = c.stats(Some(STATS_EVERY_MS), |_, sample| {
                 let Some(shared) = weak.upgrade() else {
@@ -168,8 +154,13 @@ fn meter(weak: &Weak<Shared>, socket: &Path) {
                 };
                 let at = now_ms(&shared);
                 let mut state = lock(&shared.engine);
+                state.heard_ms = at;
+                let back = state.answers();
                 let changed = state.measured(&sample, at);
                 drop(state);
+                if back {
+                    tell(&shared);
+                }
                 if changed {
                     tell_meters(&shared);
                 }
@@ -183,7 +174,7 @@ fn meter(weak: &Weak<Shared>, socket: &Path) {
 }
 
 /// Tells the hub's loop that the engine's state changed.
-pub(super) fn tell(shared: &Shared) {
+pub(in crate::hub) fn tell(shared: &Shared) {
     let _ = shared.input.try_send(Input::Changed(Changed {
         key: None,
         parts: Parts::ENGINE,
@@ -214,19 +205,27 @@ pub(super) fn start(shared: &Arc<Shared>, socket: &Path) {
 /// One operation on a connection of its own, and the engine's answer. What it changes comes back as the engine's
 /// events (a volume removed, a clean-up's images): nothing is read again here.
 pub(super) fn ask(socket: &Path, op: Op) -> Result<Answer, String> {
-    let (name, version) = who();
-    let mut c = Client::connect_as(socket, name, version).map_err(|e| e.to_string())?;
+    crate::drawing::not_here("the engine is asked");
+    let mut c = dial::act(socket)?;
     c.call(op).map_err(|f| f.message)
+}
+
+/// Whether it answers what it only has to look up.
+pub(in crate::hub) fn answers(socket: &Path) -> bool {
+    let Ok(mut c) = dial::ask(socket) else {
+        return false;
+    };
+    c.call(Op::EngineStatus).is_ok() || !c.is_lost()
 }
 
 /// The container `name` as the engine has it now, on a connection of its own; `None` when no daemon runs (one is
 /// never started for it), nothing answers, or it has none by that name.
 pub(super) fn inspect(socket: &Path, name: &str) -> Option<doze_containers_view::Container> {
+    crate::drawing::not_here("the engine is asked");
     if !daemon_runs(socket) {
         return None;
     }
-    let (who, version) = who();
-    let mut c = Client::connect_as(socket, who, version).ok()?;
+    let mut c = dial::look(socket).ok()?;
     match c.call(Op::ContainerInspect {
         container: name.to_owned(),
     }) {
@@ -243,13 +242,11 @@ pub(super) fn log(
     container: &str,
     tail: u64,
     framed: bool,
-) -> Result<Vec<String>, String> {
-    use std::io::Read as _;
+) -> Result<LogRead, String> {
     if !daemon_runs(socket) {
         return Err("the containers engine is not running".to_owned());
     }
-    let (name, version) = who();
-    let mut c = Client::connect_as(socket, name, version).map_err(|e| e.to_string())?;
+    let mut c = dial::look(socket)?;
     let op = Op::ContainerLogs {
         container: container.to_owned(),
         follow: false,
@@ -260,23 +257,88 @@ pub(super) fn log(
         return Err("container.logs answered something else".to_owned());
     };
     let mut stream = c.open(&ticket).map_err(|e| e.to_string())?;
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    // macOS refuses a limit once the other side has closed, with what it wrote still to be read: such a read waits for
+    // nobody, so it needs none.
+    match stream.set_read_timeout(Some(Duration::from_secs(5))) {
+        Err(e) if e.kind() != ErrorKind::InvalidInput => Err(not_read(&e)),
+        _ => Ok(read_log(&mut stream, framed)),
+    }
+}
+
+/// The lines of a log to its end. What came before a read that failed, or one that took too long, stays, and says that it
+/// is not all.
+fn read_log(from: &mut impl Read, framed: bool) -> LogRead {
     let mut feed = doze_containers_tui::Feed::new(framed);
     let (mut lines, mut buf) = (Vec::new(), vec![0u8; 16 << 10]);
-    while let Ok(n) = stream.read(&mut buf) {
-        if n == 0 {
-            break;
+    let unread = loop {
+        match from.read(&mut buf) {
+            Ok(0) => break None,
+            Ok(n) => lines.extend(feed.push(buf.get(..n).unwrap_or_default())),
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(e) => break Some(not_read(&e)),
         }
-        lines.extend(feed.push(buf.get(..n).unwrap_or_default()));
+    };
+    LogRead { lines, unread }
+}
+
+fn not_read(e: &std::io::Error) -> String {
+    match e.kind() {
+        ErrorKind::WouldBlock | ErrorKind::TimedOut => {
+            "the log could not be read to its end: the containers engine sent no more of it"
+                .to_owned()
+        }
+        _ => format!("the log could not be read to its end: {e}"),
     }
-    Ok(lines)
 }
 
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
+    use super::read_log;
+    use std::io::{self, Read, Write as _};
+    use std::os::unix::net::UnixStream;
+    use std::time::Duration;
+
     use crate::containers::Reach;
     use crate::hub::{EngineSource, Hub, Options};
+
+    /// The engine wrote the log and closed before the first read: on macOS the limit is refused then, and the log is there.
+    #[test]
+    fn a_log_whose_writer_has_gone_is_read_whole() {
+        let (mut theirs, mut ours) = UnixStream::pair().unwrap();
+        theirs.write_all(b"one\ntwo\n").unwrap();
+        drop(theirs);
+        let _ = ours.set_read_timeout(Some(Duration::from_secs(5)));
+        let read = read_log(&mut ours, false);
+        assert_eq!((read.lines.len(), read.unread), (2, None));
+    }
+
+    /// Neither a limit that passed nor an error is the end of the log.
+    #[test]
+    fn a_log_that_stops_coming_is_not_taken_for_all_of_it() {
+        let (mut theirs, mut ours) = UnixStream::pair().unwrap();
+        ours.set_read_timeout(Some(Duration::from_millis(50)))
+            .unwrap();
+        theirs.write_all(b"one\n").unwrap();
+        let read = read_log(&mut ours, false);
+        assert_eq!(read.lines.len(), 1);
+        assert!(read.unread.unwrap().contains("sent no more"));
+
+        struct Breaks(u8);
+        impl Read for Breaks {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                self.0 += 1;
+                Err(match self.0 {
+                    1 => io::ErrorKind::Interrupted,
+                    _ => io::ErrorKind::ConnectionReset,
+                }
+                .into())
+            }
+        }
+        let read = read_log(&mut Breaks(0), false);
+        assert!(read.lines.is_empty());
+        assert!(read.unread.unwrap().contains("could not be read"));
+    }
 
     /// With nothing answering, the hub reads the note that the engine was uninstalled on purpose (what tells "you
     /// removed it" from "not set up"); a fresh home has none.

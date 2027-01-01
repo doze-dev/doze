@@ -1,6 +1,7 @@
 //! `doze-app shot --act …`: something done before the shot, through the same calls a key or a click makes, so
 //! the shot shows the real dialog, sheet, toast, banner or page: a verb that asks, a stack action in flight or failed
 //! (the fixture's stand-in doze takes two seconds, then fails as Go's fixture server does), a folder with no doze.hcl.
+#![allow(clippy::disallowed_methods, reason = "a capture's set-up")]
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -49,7 +50,9 @@ fn star_five(root: &Root, cx: &mut Context<Root>) {
 /// stack's Sleep all and Wake all in flight; how long to wait for it.
 fn others(root: &Root, act: &str, window: &mut Window, cx: &mut Context<Root>) -> u64 {
     match act {
-        "toast-not-done" => say_not_done(root, cx),
+        "toast-not-done" | "toast-goes-on" => say_not_done(root, act == "toast-not-done", cx),
+        "still-runs" | "still-runs-aside" => still_runs(root, act == "still-runs", cx),
+        "stops-long" | "stop-now" => stop_long(root, act == "stop-now", cx),
         "clean" => {
             root.containers.update(cx, |c, cx| c.clean(cx));
             1500
@@ -115,7 +118,7 @@ fn folder(found: bool) -> PathBuf {
 fn hold_port(port: u16) {
     // The shell stops its own `nc` (by the pid it started) after a few seconds, even when the shot has exited first.
     let script = format!("nc -l 127.0.0.1 {port} & p=$!; sleep 6; kill $p");
-    if std::process::Command::new("sh")
+    if doze_os::start::program("sh")
         .args(["-c", &script])
         .spawn()
         .is_ok()
@@ -152,9 +155,46 @@ fn lib_act(root: &mut Root, name: &str, action: StackAction, cx: &mut Context<Ro
     }
 }
 
+/// A stop of the stack shown that has taken long, or the question before one is ended (`ask`).
+fn stop_long(root: &Root, ask: bool, cx: &mut Context<Root>) -> u64 {
+    if let Some(k) = shown(root) {
+        root.acts.update(cx, |a, cx| {
+            if ask {
+                return a.stack(&k, StackAction::DownNow, cx);
+            }
+            a.run_stack(&k, StackAction::Down, cx);
+            a.age(&k, crate::act::LONG_STOP, cx);
+        });
+    }
+    300
+}
+
+/// A stop that left something running, `told` or put aside: `DOZE_SHOT_SAY` is what doze said of it, `DOZE_SHOT_STATUS` its status after it.
+fn still_runs(root: &Root, told: bool, cx: &mut Context<Root>) -> u64 {
+    if let Some(k) = key(root, "acme") {
+        let f = doze_desk::act::Failure {
+            what: StackAction::Down.failed("acme"),
+            problem: std::env::var("DOZE_SHOT_SAY").unwrap_or_default(),
+            ..doze_desk::act::Failure::default()
+        }
+        .not_all_stopped("acme");
+        let status = std::env::var("DOZE_SHOT_STATUS").ok();
+        let known = doze_desk::still_runs::StillRuns::read(status.as_deref());
+        root.acts.update(cx, |a, cx| {
+            a.hub.set_still_runs(&k, known);
+            if told {
+                a.failed.insert(k, f);
+            }
+            cx.notify();
+        });
+    }
+    500
+}
+
 /// A stack's sleep the engine did not follow, from a daemon from before doze followed the engine: the toast the app
-/// says, whole. `DOZE_SHOT_SAY` says other words in its place (a before shot).
-fn say_not_done(root: &Root, cx: &mut Context<Root>) -> u64 {
+/// says, whole. `DOZE_SHOT_SAY` says other words in its place, not as a failure for
+/// `toast-goes-on`.
+fn say_not_done(root: &Root, bad: bool, cx: &mut Context<Root>) -> u64 {
     let said = std::env::var("DOZE_SHOT_SAY").ok().or_else(|| {
         let c = doze_desk::containers::fixtures::stack::post_mail(false)?;
         let r =
@@ -162,7 +202,12 @@ fn say_not_done(root: &Root, cx: &mut Context<Root>) -> u64 {
         r.not_done_said(&c, true)
     });
     if let Some(said) = said {
-        root.acts.update(cx, |a, cx| a.say(said, true, cx));
+        root.acts.update(cx, |a, cx| match bad {
+            true => a.say(said, true, cx),
+            false => {
+                a.say_going(said, cx);
+            }
+        });
     }
     300
 }

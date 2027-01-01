@@ -58,8 +58,20 @@ pub(crate) fn answer(state: &State, req: &Request) -> Response {
             ..Response::default()
         },
         // Unscripted: as a daemon from before the op.
-        Op::ResetPlan | Op::Data | Op::Hold | Op::Holding | Op::Release | Op::Restored => {
-            unknown(req)
+        Op::ResetPlan
+        | Op::Data
+        | Op::Judge
+        | Op::Hold
+        | Op::Holding
+        | Op::Release
+        | Op::Restored => unknown(req),
+        // Said of a block whose start the script lets fail: from here on it does not.
+        Op::AsItIs => {
+            starts(state, &req.db);
+            Response {
+                ok: true,
+                ..Response::default()
+            }
         }
         _ => {
             pause(state);
@@ -70,6 +82,12 @@ pub(crate) fn answer(state: &State, req: &Request) -> Response {
             outcome(fail.as_ref(), Response::default())
         }
     }
+}
+
+/// No start of `name` fails any more.
+fn starts(state: &State, name: &str) {
+    let key = format!("up {name}");
+    lock(&state.script).fail.retain(|f| f.key != key);
 }
 
 fn unknown(req: &Request) -> Response {
@@ -102,6 +120,7 @@ fn canned(state: &State, req: &Request, op: Op) -> Option<Response> {
             | Op::ShareReady
             | Op::Data
             | Op::Holding
+            | Op::Judge
     ) {
         return None;
     }
@@ -110,6 +129,9 @@ fn canned(state: &State, req: &Request, op: Op) -> Option<Response> {
         .map(|a| a.response.clone())?;
     if op == Op::Admin {
         pause(state);
+    }
+    if op == Op::Reset {
+        starts(state, &req.db);
     }
     Some(Response {
         ok: r.error.is_empty(),

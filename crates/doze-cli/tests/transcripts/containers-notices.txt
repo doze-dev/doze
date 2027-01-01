@@ -1,0 +1,86 @@
+# What the engine says needs a person (tests/fixtures/engine/notices.ndjson), in status and doctor: each with the way on in
+# this program's own commands. The last is of a kind this doze does not know, and is said in the engine's words.
+@ unix
+@ engine notices
+@ now 2026-12-04T09:00:00Z
+@ env PATH={sandbox}/bin
+@ exe bin/docker
+@ no-json
+
+$ doze containers status
+exit 0
+stdout:
+|   engine   ● awake 1m · 1 running
+|   notice   The virtual machine is still that of 0.1.11, and the engine is 0.1.13
+|            what 0.1.13 repairs in it holds once it has started anew
+|            doze containers sleep --force, then doze containers start NAME for each container that ran, also one with --restart always (doze starts those of its projects itself, when they are used)
+|   notice   api keeps exiting
+|            exit code 1, 3 times in 40 s
+|            read its log, then fix what it needs or stop it · doze containers logs api
+|   notice   pg is kept on another disk
+|            connect the disk
+|   wakes    no wake measured yet
+|   disk     0 B in use · 0 B reclaimable
+|   docker   not pointed here yet · default socket free
+|   version  0.1.13
+
+$ doze containers status -o json
+exit 0
+stdout:
+| {
+|   "disk": {
+|     "reclaimableBytes": 0,
+|     "totalBytes": 0
+|   },
+|   "docker": {
+|     "cli": "{sandbox}/bin/docker",
+|     "context": "absent",
+|     "defaultSocket": {
+|       "holder": "none",
+|       "live": false,
+|       "path": "{sandbox}/system/var/run/docker.sock"
+|     },
+|     "host": "unix://{sandbox}/run/docker.sock"
+|   },
+|   "footprintBytes": 0,
+|   "kind": "Engine",
+|   "needsYou": [
+|     {
+|       "fix": "doze containers sleep --force, then doze containers start NAME for each container that ran, also one with --restart always (doze starts those of its projects itself, when they are used)",
+|       "message": "The virtual machine is still that of 0.1.11, and the engine is 0.1.13: what 0.1.13 repairs in it holds once it has started anew",
+|       "since": "2026-12-04T08:58:20Z"
+|     },
+|     {
+|       "fix": "read its log, then fix what it needs or stop it · doze containers logs api",
+|       "message": "api keeps exiting: exit code 1, 3 times in 40 s",
+|       "since": "2026-12-04T08:58:30Z"
+|     },
+|     {
+|       "fix": "connect the disk",
+|       "message": "pg is kept on another disk",
+|       "since": "2026-12-04T08:58:40Z"
+|     }
+|   ],
+|   "running": 1,
+|   "schema": "doze/v2",
+|   "state": "awake",
+|   "stateSince": "2026-12-04T08:58:20Z",
+|   "version": "0.1.13"
+| }
+
+$ doze containers doctor --quick
+exit 0
+stdout:
+|   ✓  engine          answers at {sandbox}/run/engine.sock · awake · 1 running
+|   !  notice          The virtual machine is still that of 0.1.11, and the engine is 0.1.13: what 0.1.13 repairs in it holds once it has started anew
+|                      doze containers sleep --force, then doze containers start NAME for each container that ran, also one with --restart always (doze starts those of its projects itself, when they are used)
+|   !  notice          api keeps exiting: exit code 1, 3 times in 40 s
+|                      read its log, then fix what it needs or stop it · doze containers logs api
+|   !  notice          pg is kept on another disk
+|                      connect the disk
+|   !  program         doze-containerd is not beside this program (Doze.app's Resources, or libexec/doze-containers)
+|                      the host's checks were not made
+|   ✓  socket path     {n} characters (the limit is 103)
+|   ✓  docker          {sandbox}/bin/docker · not pointed here yet
+|   !  default socket  {sandbox}/system/var/run/docker.sock is free
+|                      IDEs and test libraries look there · doze containers default

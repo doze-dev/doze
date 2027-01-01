@@ -48,8 +48,13 @@ pub(crate) fn beside(m: &mut Model, cmds: &mut Vec<Cmd>) {
         m.prefs.edit = None;
         return;
     }
+    if m.link != Link::Up {
+        // What answers next may be another engine, with settings of its own.
+        m.prefs.asked = false;
+        return;
+    }
     let vm = m.vm();
-    if m.link == Link::Up && (!m.prefs.asked || m.prefs.vm != vm) {
+    if !m.prefs.asked || m.prefs.vm != vm {
         m.prefs.asked = true;
         m.prefs.vm = vm;
         cmds.push(Cmd::ReadSettings);

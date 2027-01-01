@@ -26,7 +26,12 @@ fn item(stack: &str, key: &str, v: &Instance, c: &Check) -> Item {
         key: key.to_owned(),
         stack: stack.to_owned(),
         instance: v.name.clone(),
-        title: format!("{}: {}", v.name, c.title),
+        // A button stands beside it.
+        title: format!(
+            "{}: {}",
+            v.name,
+            doze_display::without_command(&c.title, &v.name)
+        ),
         detail: c.detail.clone(),
         fixes: fixes(c),
         show: Some(Place {

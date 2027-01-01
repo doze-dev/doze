@@ -302,6 +302,10 @@ impl Planner for ModuleInstance {
         Box::pin(self.plan_inner(ctx))
     }
 
+    fn supervised(&self) -> bool {
+        self.supervised
+    }
+
     fn structure(&self) -> Option<&dyn Structure> {
         self.structured.then_some(self as &dyn Structure)
     }

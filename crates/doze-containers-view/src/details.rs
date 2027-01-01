@@ -1,9 +1,10 @@
 //! A container's page says plainly what was asked for when it was made (the app's Overview, beside Reach it): its
 //! command, its environment, its mounts, its networks and its restart rule; each only when there is something to
-//! say. Before this they were only in Inspect's whole view. The value of a name that looks secret (a password, a
-//! token, a key) and the password in an address (`postgres://app:…@db`) are hidden until the person asks to see them.
+//! say. Before this they were only in Inspect's whole view. What looks secret in its environment ([`crate::secrets`]) is
+//! hidden until the person asks to see it.
 
-use crate::Container;
+use crate::{Container, secrets};
+use doze_os::dotenv::UNSAID;
 use doze_runspec::{Mount, NetworkMode, RestartPolicy};
 
 /// One variable of its environment.
@@ -41,67 +42,18 @@ pub struct Details {
     pub restart: Option<String>,
 }
 
-/// The mask written in place of what is hidden.
-pub const MASK: &str = "••••••••";
-
-/// The parts of a variable's name that say it holds a secret.
-const SECRET_PARTS: [&str; 10] = [
-    "PASSWORD",
-    "PASSWD",
-    "PASS",
-    "SECRET",
-    "TOKEN",
-    "KEY",
-    "APIKEY",
-    "CREDENTIALS",
-    "PRIVATE",
-    "AUTH",
-];
-
-/// Whether the variable named `name` looks like it holds a secret: one of its `_`-parts is a secret's word
-/// (`DB_PASSWORD`, `GITHUB_TOKEN`, `AWS_SECRET_ACCESS_KEY`), never by a word inside another (`MONKEY`, `PASSAGE`).
-#[must_use]
-pub fn secret_name(name: &str) -> bool {
-    name.to_ascii_uppercase()
-        .split(['_', '-', '.'])
-        .any(|part| SECRET_PARTS.contains(&part))
-}
-
-/// `value` with the password of an address in it masked (`postgres://app:s3cret@db/app` →
-/// `postgres://app:••••••••@db/app`); unchanged when it holds none.
-fn mask_userinfo(value: &str) -> String {
-    let Some(scheme) = value.find("://") else {
-        return value.to_owned();
-    };
-    let rest = value.get(scheme + 3..).unwrap_or_default();
-    let auth_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let auth = rest.get(..auth_end).unwrap_or_default();
-    let Some(at) = auth.rfind('@') else {
-        return value.to_owned();
-    };
-    let user = auth.get(..at).unwrap_or_default();
-    let Some(colon) = user.find(':') else {
-        return value.to_owned();
-    };
-    let head = value.get(..scheme + 3 + colon + 1).unwrap_or_default();
-    let tail = value.get(scheme + 3 + at..).unwrap_or_default();
-    format!("{head}{MASK}{tail}")
-}
-
 fn env(line: &str) -> Env {
     match line.split_once('=') {
-        Some((name, value)) => {
-            let masked = if secret_name(name) && !value.is_empty() {
-                MASK.to_owned()
-            } else {
-                mask_userinfo(value)
-            };
-            Env {
-                name: name.to_owned(),
-                value: value.to_owned(),
-                masked,
-            }
-        }
+        Some((name, value)) if !secrets::is_setting(name, value) => Env {
+            name: UNSAID.to_owned(),
+            value: line.to_owned(),
+            masked: secrets::MASK.to_owned(),
+        },
+        Some((name, value)) => Env {
+            name: name.to_owned(),
+            value: value.to_owned(),
+            masked: secrets::masked(name, value),
+        },
         None => {
             let said = "taken from the shell that made it".to_owned();
             Env {

@@ -1,6 +1,6 @@
 //! What a change of a shared container costs those who use it, with the containers engine a scripted one: the image is
 //! there before anything is stopped, and nobody loses sight of data they were not told of.
-#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use super::fake::{Seen, Shared, daemon, daemon_of, folder, settings};
 use crate::container::reset_tests::{
@@ -46,6 +46,15 @@ fn lines(pull: &str) -> Vec<String> {
 
 /// db, used by shop and blog, with a client connected, and the engine it is in.
 async fn used(tag: &str, pull: &str) -> (Shared, FakeEngine, TcpStream) {
+    let (s, fake) = in_engine(&folder(tag), &lines(pull).join("\n")).await;
+    let at = s.told(Op::ShareReady, "db", "shop").await.address;
+    s.told(Op::ShareReady, "db", "blog").await;
+    let client = TcpStream::connect(at).await.unwrap();
+    (s, fake, client)
+}
+
+/// The daemon in `dir`, with the engine that answers with `lines`.
+async fn in_engine(dir: &std::path::Path, lines: &str) -> (Shared, FakeEngine) {
     let seen = Arc::<Seen>::default();
     seen.contained.store(true, Ordering::SeqCst);
     let limits = Limits {
@@ -54,14 +63,9 @@ async fn used(tag: &str, pull: &str) -> (Shared, FakeEngine, TcpStream) {
         again: Duration::from_millis(20),
         ..Limits::default()
     };
-    let dir = folder(tag);
     let at = crate::container::engine_socket(&dir.join("home"));
-    let fake = FakeEngine::start(at.parent().unwrap(), &lines(pull).join("\n")).unwrap();
-    let s = daemon_of(&dir, Addressing::Off, limits, seen).await;
-    let at = s.told(Op::ShareReady, "db", "shop").await.address;
-    s.told(Op::ShareReady, "db", "blog").await;
-    let client = TcpStream::connect(at).await.unwrap();
-    (s, fake, client)
+    let fake = FakeEngine::start(at.parent().unwrap(), lines).unwrap();
+    (daemon_of(dir, Addressing::Off, limits, seen).await, fake)
 }
 
 async fn served(client: &mut TcpStream) -> bool {
@@ -74,6 +78,26 @@ fn wants(s: &Shared, image: &str) -> ShareAsk {
         settings: settings(image, s.port),
         change: true,
         ..s.ask("db", "blog")
+    }
+}
+
+/// How far its first start came on its volume, as doze has it written down.
+fn notes(s: &Shared, volume: &serde_json::Value) {
+    let state = super::fake::host(&s.dir.join("home")).cluster_dir("db");
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(
+        std::path::Path::new(&state).join("first-start.json"),
+        json!({DATA: volume}).to_string(),
+    )
+    .unwrap();
+}
+
+/// The same image with other settings.
+fn another_password(s: &Shared) -> ShareAsk {
+    ShareAsk {
+        settings: json!({"port": s.port, "container": {"image": "echo:1", "port": s.port, "env": {"PASSWORD": "another"},
+            "volumes": [{"name": "data", "path": "/data", "read_only": false}]}}),
+        ..wants(s, "echo:1")
     }
 }
 
@@ -98,6 +122,138 @@ async fn an_image_that_cannot_be_had_changes_nothing_for_anybody() {
     // The other project's next start is not refused.
     assert!(s.call(Op::ShareJoin, s.ask("db", "shop")).await.ok);
     assert_eq!(asked(&fake, "image.pull").len(), 1);
+    s.end().await;
+}
+
+/// Every project that uses it is told, so that what needs it is not started on a part of a database.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn who_uses_one_at_work_on_its_first_start_is_told() {
+    let (s, fake, _client) = used("told", "").await;
+    let mut ask = another_password(&s);
+    ask.settings["container"]["ready"] = json!({"kind": "exec", "arg": "pg_isready"});
+    let r = change(&s, &ask).await;
+    assert!(r.ok, "{}", r.error);
+    let ready = async || {
+        let as_it_is = ShareAsk {
+            settings: serde_json::Value::Null,
+            ..s.ask("db", "shop")
+        };
+        let r = s.call(Op::ShareReady, as_it_is).await;
+        r.share.unwrap_or_else(|| panic!("{}", r.error)).at_work
+    };
+    assert_eq!(ready().await, "");
+    let db = s.d.container("db").unwrap();
+    assert_eq!(asked(&fake, "container.exec").len(), 0);
+    db.is_shut_on_its_first_start();
+    let port = s.port;
+    assert_eq!(
+        ready().await,
+        format!("nothing listens on its port {port} yet")
+    );
+    let looks = asked(&fake, "container.exec").len();
+    assert_eq!(looks, 1, "it is looked at for who waits");
+    s.end().await;
+}
+
+/// A `doze up` that would cut it asks for its data until that is over.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_at_work_is_looked_at_for_an_up_that_waits() {
+    let (s, fake, _client) = used("data", "").await;
+    let mut ask = another_password(&s);
+    ask.settings["container"]["ready"] = json!({"kind": "exec", "arg": "pg_isready"});
+    assert!(change(&s, &ask).await.ok);
+    for looks in [0, 1] {
+        let data = crate::data::answer(&s.d, &["db".to_owned()]).await;
+        assert!(data.ok, "{}", data.error);
+        assert_eq!(asked(&fake, "container.exec").len(), looks);
+        s.d.container("db").unwrap().is_shut_on_its_first_start();
+    }
+    s.end().await;
+}
+
+/// It is made again for other settings, which would cut that: nobody who asks for them asked for a half made database.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_at_work_on_its_first_start_is_not_changed() {
+    let (s, fake, mut client) = used("first", "").await;
+    notes(
+        &s,
+        &json!({"id": DATA, "settled": false, "first": "begun", "keeps": "sets-up", "run": format!("{OURS}/2")}),
+    );
+    let (record, stops) = (s.record(), asked(&fake, "container.stop").len());
+    let r = tokio::time::timeout(Duration::from_secs(10), change(&s, &another_password(&s)))
+        .await
+        .expect("it is refused at once");
+    assert!(!r.ok);
+    for said in ["runs on as it was", "it has not finished its first start"] {
+        assert!(r.error.contains(said), "{said:?} in {}", r.error);
+    }
+    assert_eq!(s.record(), record);
+    assert!(served(&mut client).await, "nobody is cut off");
+    assert_eq!(asked(&fake, "container.stop").len(), stops);
+    s.end().await;
+}
+
+/// What its first start left is in question: each start is told that and the ways out, not when the next try is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_that_was_cut_off_says_so_each_time_it_is_asked_for() {
+    let lines = lines("").join("\n").replace("\"running\"", "\"asleep\"");
+    let dir = folder("half");
+    let (s, _fake) = in_engine(&dir, &lines).await;
+    s.told(Op::ShareJoin, "db", "shop").await;
+    let cut = json!({"half": {"how": "it was stopped before it was ready"}});
+    notes(
+        &s,
+        &json!({"id": DATA, "settled": false, "first": cut, "keeps": "sets-up"}),
+    );
+    for asked in 0..3 {
+        let r = s.call(Op::ShareReady, s.ask("db", "shop")).await;
+        assert!(
+            !r.ok && !r.error.contains("the next try"),
+            "{asked}: {}",
+            r.error
+        );
+        for said in [
+            "was not finished",
+            "doze up --as-is",
+            "doze containers reset db",
+        ] {
+            assert!(r.error.contains(said), "{asked}: {said:?} in {}", r.error);
+        }
+    }
+    s.end().await;
+}
+
+/// A newer doze would take this daemon's place, whose stop puts the container to sleep: nobody is connected, and its first
+/// start goes on all the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_newer_doze_does_not_take_over_in_a_first_start() {
+    let (s, _fake, client) = used("newer", "").await;
+    drop(client);
+    for _ in 0..200 {
+        if s.d.engine().get("db").unwrap().conns == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let begun = |settled: bool| json!({"id": DATA, "settled": settled, "first": "begun", "keeps": "sets-up", "run": format!("{OURS}/2")});
+    notes(&s, &begun(false));
+    s.d.container("db").unwrap().is_shut_on_its_first_start();
+    let build = doze_control::Build {
+        version: "v9.0.0".into(),
+        protocol: 2,
+        ..Default::default()
+    };
+    let ask = doze_control::Request::share_stop(&build);
+    let r = crate::unary::answer(&s.d, &ask).await;
+    assert_eq!(r.code, code::IN_USE, "{}", r.error);
+    assert!(
+        r.error.contains("db has not finished its first start"),
+        "{}",
+        r.error
+    );
+    notes(&s, &begun(true));
+    let r = crate::unary::answer(&s.d, &ask).await;
+    assert!(r.ok, "{}", r.error);
     s.end().await;
 }
 
@@ -191,15 +347,13 @@ async fn a_stop_of_the_container_as_it_was_is_over_before_the_next_runs() {
     }
     let had = asked(&fake, "container.stop").len();
     fake.hold("container.stop");
-    let stops = tokio::spawn(async move { crate::container::stop_all_left(&[before]).await });
+    let stops = tokio::spawn(async move {
+        crate::container::stop_all_left(&[before], &Default::default()).await
+    });
     while asked(&fake, "container.stop").len() == had {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    let ask = ShareAsk {
-        settings: json!({"port": s.port, "container": {"image": "echo:1", "port": s.port, "env": {"PASSWORD": "another"},
-            "volumes": [{"name": "data", "path": "/data", "read_only": false}]}}),
-        ..wants(&s, "echo:1")
-    };
+    let ask = another_password(&s);
     let changes = {
         let (d, ask) = (
             s.d.clone(),

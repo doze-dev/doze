@@ -9,11 +9,12 @@
 //! doze.hcl, the daemon's start first, and starts nothing. `sleep`, `off` and `on` do not start it (Go's did not).
 
 use crate::cli::args::{Names, SomeNames};
-use crate::cmd::ask::Asker;
-use crate::cmd::dry;
+use crate::cmd::ask::{Asker, Stop};
+use crate::cmd::crossed::{self, Before};
 use crate::cmd::progress::Boot;
 use crate::cmd::ready::Ready;
 use crate::cmd::report::Report;
+use crate::cmd::{down, dry, runs_on, stopped};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
@@ -87,6 +88,7 @@ pub(crate) fn restart(ctx: &mut Ctx<'_>, mode: &Mode, a: &SomeNames) -> Outcome 
         let plan = dry::restart(&looked.snap, &names);
         return Ok(Done::ok(View::Plan(looked.planned(plan))));
     }
+    looked.says_what_is_cut(ctx, &names);
     let (stack, ask) = looked.connect(ctx, mode, "doze restart")?;
     let what = |_: &str| ("restarted", "restarted");
     timed(ctx, mode, (&stack, &ask), Verb::Restart, &names, &what)
@@ -116,10 +118,14 @@ pub(crate) fn timed_under(
     label: &dyn Fn(&str) -> (&'static str, &'static str),
 ) -> Outcome {
     let mut r = Report::new(mode);
+    let mut stack_is = None;
     let mut ready = Ready::watch(stack);
     // `up` says each boot as it goes (Go `bootOne`); the others say only the result.
     let log = (verb == Verb::Up).then(|| (stack.run_dir().log_file(), ctx.term.stderr));
     for (at, name) in targets.iter().enumerate() {
+        if r.refused.keeps(name, ask, &mut stack_is) {
+            continue;
+        }
         let start = Instant::now();
         let asked = match &log {
             Some(log) => {
@@ -136,9 +142,16 @@ pub(crate) fn timed_under(
                 boot.end(ctx.err);
                 asked
             }
-            None => ask.verb(verb, name),
+            None => ask.verb_told(ctx.err, verb, name),
         };
         if let Err(stop) = asked {
+            // Only a person can say what becomes of that one; the others do not wait for it.
+            if let (Verb::Up, Stop::Failed(e)) = (verb, &stop)
+                && r.refused.takes(name, e)
+            {
+                r.stopped(name, &stop);
+                continue;
+            }
             ready.stop();
             let d = r.stopped(name, &stop);
             let rest = targets.get(at + 1..).unwrap_or_default();
@@ -150,17 +163,23 @@ pub(crate) fn timed_under(
                 Some(rest) => d.note(rest),
                 None => d,
             };
+            let problem = Some(r.refused.noted(d));
             return Ok(Done {
                 view: View::Verbs(r),
-                problem: Some(d),
+                problem,
             });
         }
         let took = ready.of(name, start.elapsed());
         let (state, line) = label(name);
         r.ok(ctx.out, name, state, line, took);
+        r.but(ctx.out, ready.wrong(name));
     }
     ready.stop();
-    Ok(Done::ok(View::Verbs(r)))
+    let problem = r.refused.said();
+    Ok(Done {
+        view: View::Verbs(r),
+        problem,
+    })
 }
 
 /// `d` with each of `rest` whose address something else has too, so that all are mended at once; and the others.
@@ -191,9 +210,17 @@ fn not_tried(rest: &[String]) -> Option<String> {
 /// `doze sleep [name…]`: with no name, everything awake; the daemon keeps running.
 pub(crate) fn sleep(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
     let names = stack::unique(&a.names);
-    let Looked { conn, snap, .. } = Looked::new(ctx, mode, &names)?;
-    shared::not_for_one(&snap.instances, &names, SharedAct::Sleep)?;
+    let looked = Looked::new(ctx, mode, &names)?;
+    shared::not_for_one(&looked.snap.instances, &names, SharedAct::Sleep)?;
+    if !a.dry.dry_run {
+        looked.says_what_is_cut(ctx, &names);
+    }
+    let Looked { stack, conn, snap } = looked;
     let Some(conn) = conn else {
+        let cfg = stack.loader.shape(&stack.project)?;
+        if let Some(why) = runs_on::why(&stopped::left(&stack, &cfg), &names) {
+            return Err(why);
+        }
         // Nothing of the project runs, so nothing of it is awake: done, with no results.
         let r = Report::new(mode);
         r.say(
@@ -212,7 +239,7 @@ pub(crate) fn sleep(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
     if !names.is_empty() {
         return each(ctx, &ask, r, Verb::Sleep, &names, ("asleep", "asleep"));
     }
-    if let Err(stop) = ask.verb(Verb::Sleep, "") {
+    if let Err(stop) = ask.verb_told(ctx.err, Verb::Sleep, "") {
         let d = r.stopped("everything", &stop);
         return Ok(Done {
             view: View::Verbs(r),
@@ -232,7 +259,7 @@ pub(crate) fn sleep(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
         .collect();
     // What was awake and does not come back with the others.
     let words = doze_control::words::snapshot(Duration::ZERO, &snap.instances);
-    let hand: Vec<&str> = (doze_display::left_asleep(&words).into_iter())
+    let hand: Vec<&str> = (doze_display::by_hand(&words).into_iter())
         .filter(|n| dry::find(&snap, n).is_some_and(|v| crate::cmd::status::awake(&v.state)))
         .collect();
     if let Some(line) = doze_display::wake_by_hand(&hand) {
@@ -248,7 +275,11 @@ pub(crate) fn sleep(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
 pub(crate) fn on_off(ctx: &mut Ctx<'_>, mode: &Mode, a: &SomeNames, off: bool) -> Outcome {
     let what = if off { "doze off" } else { "doze on" };
     let names = stack::unique(&a.names);
-    let Looked { conn, snap, .. } = Looked::new(ctx, mode, &names)?;
+    let looked = Looked::new(ctx, mode, &names)?;
+    if off && !a.dry.dry_run {
+        looked.says_what_is_cut(ctx, &names);
+    }
+    let Looked { conn, snap, .. } = looked;
     let act = if off { SharedAct::Off } else { SharedAct::On };
     shared::not_for_one(&snap.instances, &names, act)?;
     let ask = Asker::new(conn.ok_or_else(|| stack::down(what))?, ctx, mode);
@@ -274,7 +305,7 @@ fn each(
     (state, line): (&str, &str),
 ) -> Outcome {
     for name in names {
-        if let Err(stop) = ask.verb(verb, name) {
+        if let Err(stop) = ask.verb_told(ctx.err, verb, name) {
             let d = r.stopped(name, &stop);
             return Ok(Done {
                 view: View::Verbs(r),
@@ -298,9 +329,22 @@ pub(crate) struct Looked {
 }
 
 impl Looked {
+    /// [`crate::cmd::unfinished::says_what_is_cut`], when a daemon runs the stack.
+    fn says_what_is_cut(&self, ctx: &mut Ctx<'_>, names: &[String]) {
+        if self.conn.is_some()
+            && let Ok(cfg) = self.stack.loader.shape(&self.stack.project)
+        {
+            crate::cmd::unfinished::says_what_is_cut(ctx, Some(&cfg), Some(&self.snap), names);
+        }
+    }
+
     pub(crate) fn new(ctx: &Ctx<'_>, mode: &Mode, names: &[String]) -> Result<Looked, Diagnostic> {
         let stack = Stack::find(ctx, mode)?;
-        let conn = stack.open(mode.timeout)?;
+        let before = Before::of(&stack.key);
+        let conn = down::open_unless_stopping(&stack, mode.timeout)?;
+        if conn.is_none() && before.was_stopped() {
+            return Err(crossed::stopped());
+        }
         let snap = match &conn {
             Some(c) => {
                 let snap = stack::snapshot(c)?;
@@ -341,6 +385,10 @@ impl Looked {
         what: &str,
     ) -> Result<(Stack, Asker), Diagnostic> {
         let conn = match self.conn {
+            // It may still answer, and does nothing for anybody any more.
+            Some(_) if down::is_stopping(&self.stack.key).is_some() => {
+                return Err(crossed::stopped());
+            }
             Some(c) => c,
             None => crate::cmd::up::start_for(ctx, mode, &self.stack, what)?,
         };

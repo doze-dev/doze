@@ -41,7 +41,7 @@ export const INERT: RegExp[] = [
   /^\.gitignore$/,
   /^justfile$/, // a person's shortcuts; CI never runs `just`
   /^\.github\/ISSUE_TEMPLATE\//,
-  /^tools\/release-mac\//, // the macOS release's scripts: check.sh runs their tests on every change
+  /^tools\/release(-mac)?\//, // the release's scripts: check.sh runs their tests on every change
   // tools CI does not run (Go oracles and one-off generators); the ones crates read are in EXTRA below
   /^tools\/(display-oracle|map-oracle|tray-icons|engine-pin)\//,
   // Shell scripts a person runs on a real machine (the privileged and names end-to-end checks), and install.sh, which
@@ -62,6 +62,7 @@ export const EXTRA: { path: RegExp; members: string[]; why: string }[] = [
   { path: /^crates\/doze-control\/testdata\//, members: ["doze-desk", "doze-daemon", "doze-app"], why: "doze-control's Go scripts and live frames, replayed by doze-desk's and doze-daemon's tests and the app's fixture daemon" },
   { path: /^crates\/doze-desk\/testdata\//, members: ["doze-app"], why: "the app's fixture daemon copies doze-desk's market.hcl" },
   { path: /^crates\/doze-detect\/tests\/fixtures\//, members: ["doze-cli"], why: "doze-cli's init_projects replays doze-detect's fixtures" },
+  { path: /^apps\/doze-app\/clippy\.toml$/, members: ["doze-desk"], why: "doze-desk's drawing test holds the lints of the two crates that draw together" },
   { path: /^apps\/doze-app\/src\//, members: ["doze-desk"], why: "doze-desk's states test scans the app's sources for hand-typed state words" },
   { path: /^Cargo\.lock$/, members: ["doze-names"], why: "doze-names's build script reads Cargo.lock" },
   { path: /^apps\/doze-app\/themes\//, members: ["xtask"], why: "`xtask themes --check` reads the app's tokens (the app itself is their crate)" },

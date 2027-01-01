@@ -24,10 +24,13 @@ const CONTAINERS: [(&str, &str); 8] = [
         "asleep now: a connection wakes it (a stopped one stays off)",
     ),
     (
-        "rm · inspect",
-        "remove one (-f if it runs), or see it as JSON",
+        "rm · kill · inspect",
+        "remove one (-f if it runs), end one at once, or see it as JSON",
     ),
-    ("pull · images", "fetch an image, and what is here"),
+    (
+        "pull · images · rmi",
+        "fetch an image, what is here, and remove one",
+    ),
     (
         "volume ls|create|rm|cp",
         "volumes: the list, a new one, remove, copy out to a folder",
@@ -128,8 +131,8 @@ mod tests {
   ps · logs · exec           the list, a container's output, a command in it
   start · stop · restart     containers, by name
   sleep NAME                 asleep now: a connection wakes it (a stopped one stays off)
-  rm · inspect               remove one (-f if it runs), or see it as JSON
-  pull · images              fetch an image, and what is here
+  rm · kill · inspect        remove one (-f if it runs), end one at once, or see it as JSON
+  pull · images · rmi        fetch an image, what is here, and remove one
   volume ls|create|rm|cp     volumes: the list, a new one, remove, copy out to a folder
   open NAME · names          one in the browser, and every address they answer at
 

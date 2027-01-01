@@ -30,7 +30,7 @@ use std::time::SystemTime;
 
 #[path = "leftovers_sweep.rs"]
 mod sweeping;
-pub use sweeping::{SAY_EVERY, Sweep, sweep};
+pub use sweeping::{SAY_EVERY, Sweep, kill, sweep};
 
 /// A leftover the sweep stopped: the pid that was signalled, and whether it had to be killed because its grace ran
 /// out. `killed` is said only of a kill that was delivered.
@@ -198,11 +198,17 @@ fn look(rec: &Read, written: Option<u64>, boot: Option<u64>) -> Seen {
 /// The pids a [`sweep`] of `run_dir` would ask to stop now, each with the instance it is of. It signals nothing and
 /// removes no record.
 pub fn would_stop(run_dir: &Path) -> Vec<(String, u32)> {
-    let mut out = Vec::new();
     // Elsewhere the system ended them with their daemon.
-    if !doze_os::process::sweep_needed() {
-        return out;
+    match doze_os::process::sweep_needed() {
+        true => running(run_dir),
+        false => Vec::new(),
     }
+}
+
+/// The processes that the records in `run_dir` name and that run, proven to be those, each with the instance it is of: of a
+/// daemon that lives, too. It signals nothing and removes no record.
+pub fn running(run_dir: &Path) -> Vec<(String, u32)> {
+    let mut out = Vec::new();
     for found in records_in(run_dir).found {
         let pids = match found.verdict() {
             Verdict::Leader => vec![found.rec.pid],
@@ -212,6 +218,15 @@ pub fn would_stop(run_dir: &Path) -> Vec<(String, u32)> {
         out.extend(pids.into_iter().map(|pid| (found.instance.clone(), pid)));
     }
     out
+}
+
+/// The instances that the records in `run_dir` name, whether they run or not: a daemon that ends in order leaves none.
+#[must_use]
+pub fn recorded(run_dir: &Path) -> std::collections::BTreeSet<String> {
+    let all = records_in(run_dir);
+    let read = all.found.into_iter().map(|f| f.instance);
+    read.chain(all.unread.into_iter().map(|(_, instance)| instance))
+        .collect()
 }
 
 /// The pids that the records in `run_dir` name and that are not proven gone, those that cannot be proven ours too, each with

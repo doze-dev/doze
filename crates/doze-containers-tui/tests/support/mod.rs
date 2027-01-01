@@ -173,6 +173,8 @@ pub(crate) fn event(kind: EventKind) -> Msg {
 pub(crate) struct Run {
     pub(crate) model: Model,
     pub(crate) asked: Vec<Cmd>,
+    /// What the view looks up by itself beside that: whether the engine is there, how much the volumes hold.
+    pub(crate) looked: Vec<Cmd>,
     pub(crate) now: u64,
 }
 
@@ -187,6 +189,7 @@ impl Run {
         Run {
             model,
             asked: Vec::new(),
+            looked: Vec::new(),
             now: NOW,
         }
     }
@@ -194,15 +197,20 @@ impl Run {
     /// Opened on `engine` holding `containers`.
     pub(crate) fn opened(engine: EngineView, containers: Vec<ContainerView>) -> Run {
         let mut run = Run::new();
-        run.send(Msg::Snapshot(Box::new(Snapshot {
+        run.send(Self::snapshot(engine, containers));
+        run
+    }
+
+    /// The engine read whole.
+    pub(crate) fn snapshot(engine: EngineView, containers: Vec<ContainerView>) -> Msg {
+        Msg::Snapshot(Box::new(Snapshot {
             engine,
             containers,
             images: Vec::new(),
             volumes: Vec::new(),
             disk: Some(disk()),
             reclaimable: None,
-        })));
-        run
+        }))
     }
 
     pub(crate) fn send(&mut self, msg: Msg) -> &mut Run {
@@ -212,7 +220,12 @@ impl Run {
         );
         let (model, cmds) = update(model, msg, self.now);
         self.model = model;
-        self.asked.extend(cmds);
+        for cmd in cmds {
+            match cmd {
+                Cmd::Knock | Cmd::Volumes => self.looked.push(cmd),
+                cmd => self.asked.push(cmd),
+            }
+        }
         self
     }
 

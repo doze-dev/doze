@@ -10,10 +10,16 @@
 //! under 70 lines and files under 450. Two workspace-level differences: it is not a default member (GPUI is a few
 //! hundred crates and needs Metal), and the vendored gpui-pre-apple patch is the root manifest's `[patch]`.
 
+#![cfg_attr(
+    test,
+    allow(clippy::disallowed_methods, reason = "a test draws for nobody")
+)]
+
 mod act;
 mod actions;
 mod app;
 mod around;
+mod aside;
 mod assets;
 mod bench;
 mod cli;

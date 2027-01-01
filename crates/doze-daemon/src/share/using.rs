@@ -101,6 +101,7 @@ impl Joins {
             told: said.told,
             given: AtomicBool::new(said.refused.is_empty()),
             own: said.own,
+            unread: i.shared()?.unread.clone(),
             refused: Mutex::new(said.refused),
             known: Known::new(),
             news: watch::Sender::new(News::default()),
@@ -132,7 +133,11 @@ impl Shares for Joins {
             };
             (at, true, String::new(), why)
         };
-        let (told, second, data, refused) = match self.hidden.join(&ask) {
+        let asked = match &shared.unread {
+            Some(why) => Err(why.clone()),
+            None => self.hidden.join(&ask),
+        };
+        let (told, second, data, refused) = match asked {
             Ok(ShareAnswer::Given(v)) => (at(&v), v.second, v.data, String::new()),
             Ok(ShareAnswer::Differs(d, _)) => not(differs_said(&shared.name, &d, who.stack)),
             Err(why) => not(why),
@@ -236,6 +241,8 @@ pub(crate) struct Wants<'a> {
     pub(crate) block: String,
     pub(crate) ask: ShareAsk,
     pub(crate) settings: &'a SharedSettings,
+    /// Why it cannot even be asked for.
+    pub(crate) unread: Option<&'a str>,
 }
 
 /// Everything `cfg` shares.
@@ -254,6 +261,7 @@ pub(crate) fn asks(cfg: &Config) -> Result<Vec<Wants<'_>>, String> {
                 block,
                 ask: asked_for(who, shared)?,
                 settings: &shared.settings,
+                unread: shared.unread.as_deref(),
             })
         })
         .collect()
@@ -274,6 +282,8 @@ pub(crate) struct Share {
     own: Own,
     /// And its other ports there, by name.
     ports: BTreeMap<String, String>,
+    /// Why its `env_file` could not be read then: without what is in it, it is never asked for.
+    unread: Option<String>,
     /// Why it was not to be had when doze.hcl was read, until it is.
     refused: Mutex<String>,
     pub(super) known: Known,
@@ -284,7 +294,7 @@ impl Outside for Share {
     fn ready(&self) -> BoxFuture<'_, Result<Ready, Unready>> {
         Box::pin(async {
             let unready = |why: &str, lasts| Unready {
-                why: format!("the shared {}: {why}", self.ask.name),
+                why: super::words::wanting(&self.ask.name, why),
                 lasts,
             };
             let ready = unless_it_comes(READY_LIMIT, self.readied(), || self.is_pulled()).await;
@@ -390,9 +400,11 @@ impl Share {
                 return Err(Refused::Lasting(self.moved()));
             }
             if self.known.admits(&told.data) {
+                let why = Some(told.at_work).filter(|why| !why.is_empty());
                 return Ok(Ready {
                     endpoint: self.endpoint(),
                     data: told.data,
+                    at_work: why.map(|why| crate::container::at_work_said(&self.block, &why)),
                 });
             }
             // What ran on the other data is being stopped (`super::renewed`); or this answer is from before.
@@ -427,6 +439,9 @@ impl Share {
 
     /// Asked for as at the start of the project's daemon.
     async fn joined(&self) -> Result<(), Refused> {
+        if let Some(why) = &self.unread {
+            return Err(Refused::Lasting(why.clone()));
+        }
         let hidden = self.hidden.clone();
         let mut ask = self.ask.clone();
         // What doze.hcl puts there is no reason for that daemon to have it there: it would be taken for its own word.

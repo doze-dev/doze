@@ -23,10 +23,10 @@ container "mail" {
 }
 "#;
 
-struct Scratch(PathBuf);
+pub(super) struct Scratch(pub(super) PathBuf);
 
 impl Scratch {
-    fn new(tag: &str) -> Scratch {
+    pub(super) fn new(tag: &str) -> Scratch {
         let d = std::env::temp_dir().join(format!("dzs3-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
@@ -106,7 +106,7 @@ fn a_sleep_or_an_off_is_what_the_engine_then_says() {
             "running",
             Some("asleep"),
             ok,
-            &["container.inspect", "container.sleep", "container.inspect"],
+            &told("container.sleep"),
         ),
         (
             "asleep already",
@@ -131,7 +131,7 @@ fn a_sleep_or_an_off_is_what_the_engine_then_says() {
             "running",
             Some("running"),
             still_awake,
-            &["container.inspect", "container.sleep", "container.inspect"],
+            &told("container.sleep"),
         ),
         // Off: asleep is not enough, a connection would wake it.
         (
@@ -140,12 +140,7 @@ fn a_sleep_or_an_off_is_what_the_engine_then_says() {
             "asleep",
             Some("exited"),
             ok,
-            &[
-                "container.inspect",
-                "container.inspect",
-                "container.stop",
-                "container.inspect",
-            ],
+            &told("container.stop"),
         ),
         (
             "off, awake",
@@ -153,17 +148,22 @@ fn a_sleep_or_an_off_is_what_the_engine_then_says() {
             "running",
             Some("exited"),
             ok,
-            &[
-                "container.inspect",
-                "container.inspect",
-                "container.stop",
-                "container.inspect",
-            ],
+            &told("container.stop"),
         ),
     ];
     for row in rows {
         check(row);
     }
+}
+
+/// What is asked of an engine that is told to end it: what it says first, when the container began, and what it says then.
+const fn told(op: &'static str) -> [&'static str; 4] {
+    [
+        "container.inspect",
+        "container.inspect",
+        op,
+        "container.inspect",
+    ]
 }
 
 /// One row of [`a_sleep_or_an_off_is_what_the_engine_then_says`]: the case, the verb, the engine's phase before
@@ -181,8 +181,8 @@ fn check((case, asked, before, after, want, ops): Row) {
     let s = Scratch::new("after");
     let mut lines = vec![answer("container.inspect", &view(before))];
     if let Some(after) = after {
+        lines.push(answer("container.inspect", &view(before)));
         if asked == Asked::Off {
-            lines.push(answer("container.inspect", &view(before)));
             lines.push(answer("container.stop", &view(after)));
         } else {
             lines.push(answer("container.sleep", &view(after)));
@@ -241,6 +241,7 @@ fn a_refused_sleep_is_said() {
     let fake = engine(
         &s,
         &[
+            answer("container.inspect", &view("running")),
             answer("container.inspect", &view("running")),
             answer("container.sleep", &refused),
             answer("container.inspect", &view("running")),
@@ -352,6 +353,43 @@ fn one_added_later_is_looked_at_and_starts_no_engine() {
     });
 }
 
+/// An engine that hangs, or fails, says nothing by itself of what a look missed: it is looked at again, and not any more
+/// once all is known. Whoever looked: the follower, or a verb.
+#[test]
+fn one_that_a_look_did_not_learn_is_looked_at_again() {
+    use super::truth::Seen;
+    for by_a_verb in [false, true] {
+        let s = Scratch::new("again");
+        let (fake, all) = two(&s);
+        let fails = json!({"err": {"code": "internal", "message": "the disk is full"}});
+        let says = |frame| {
+            let line = always("container.inspect", "post-push", &[frame]);
+            fake.answer(&line).unwrap();
+        };
+        says(fails);
+        runtime().block_on(async {
+            let e = stack(&s, &all[1..]);
+            all[1].heard(Seen::Asleep);
+            let listed = Containers::new(vec![all[1].clone()]);
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            let added = added_to(&listed, true);
+            let task = tokio::spawn(super::truth_run::settle_all(e.clone(), listed, rx, added));
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            match by_a_verb {
+                true => super::truth_run::hear(&e, &all[1]).await,
+                false => tx.send("post-push".into()).unwrap(),
+            }
+            until("nobody knows", || all[1].seen() == Seen::Unknown).await;
+            says(named("post-push", "asleep", "ready"));
+            until("it is heard again", || all[1].seen() == Seen::Asleep).await;
+            let looks = fake.ops().len();
+            tokio::time::sleep(Duration::from_millis(4500)).await;
+            assert_eq!(fake.ops().len(), looks, "nothing polls when all is well");
+            task.abort();
+        });
+    }
+}
+
 /// The stack's engine over `all`.
 fn stack(s: &Scratch, all: &[Arc<ContainerPlanner>]) -> doze_engine::Engine {
     let mut b = doze_engine::Engine::builder("post", s.0.join("data"));
@@ -425,12 +463,12 @@ fn named(name: &str, phase: &str, ready: &str) -> serde_json::Value {
 }
 
 /// What the engine answers `op` on `name` with, each time.
-fn always(op: &str, name: &str, frames: &[serde_json::Value]) -> String {
+pub(super) fn always(op: &str, name: &str, frames: &[serde_json::Value]) -> String {
     json!({"on": op, "when": {"container": name}, "repeat": true, "frames": frames}).to_string()
 }
 
 /// An engine with a `mail` that is starting, whose wait is never answered, and a `push` asleep; and their planners.
-fn two(s: &Scratch) -> (FakeEngine, [Arc<ContainerPlanner>; 2]) {
+pub(super) fn two(s: &Scratch) -> (FakeEngine, [Arc<ContainerPlanner>; 2]) {
     // The slow one is starting, and its wait is never answered.
     let slow = named(NAME, "running", "starting");
     let quick = named("post-push", "asleep", "ready");
@@ -634,6 +672,7 @@ fn the_check_asks_only_an_engine_that_runs() {
         &s,
         &[
             answer("container.inspect", &view("running")),
+            answer("container.inspect", &view("running")),
             answer("container.sleep", &view("asleep")),
             answer("container.inspect", &view("asleep")),
         ],
@@ -644,6 +683,11 @@ fn the_check_asks_only_an_engine_that_runs() {
     block_on(after_verb(&e, &all, "mail", Asked::Sleep)).unwrap();
     assert_eq!(
         fake.ops(),
-        ["container.inspect", "container.sleep", "container.inspect"]
+        [
+            "container.inspect",
+            "container.inspect",
+            "container.sleep",
+            "container.inspect"
+        ]
     );
 }

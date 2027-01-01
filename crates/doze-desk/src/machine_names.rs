@@ -5,9 +5,8 @@
 //! doze-names' `Peek`, which the daemon puts in each instance's view; nothing here builds one.) Setting up is `doze
 //! trust`, which the page offers to copy.
 
-use std::path::Path;
-
 use crate::library::{Check, Doctor};
+use crate::view::StackView;
 
 /// The stack page's setup banner (Go `view.Setup`): what is not reachable here yet, what is missing, and the command.
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize)]
@@ -20,12 +19,12 @@ pub struct Setup {
     pub prompt: bool,
 }
 
-/// The banner for the stack in `dir` when doctor says its domains are not all set up here: the domain lines doctor
+/// The banner for the stack `st` when doctor says its domains are not all set up here: the domain lines doctor
 /// wrote about this stack (`Check::stacks` names its folder) that are not in place, and the fix doctor named. `None`
 /// when doctor named none failing. The verdict and the command are doctor's (Go `setupFor`).
 #[must_use]
-pub fn setup_of(dir: &str, doctor: &Doctor) -> Option<Setup> {
-    let mine = |c: &&Check| c.section == "domains" && c.stacks.iter().any(|s| same_dir(s, dir));
+pub fn setup_of(st: &StackView, doctor: &Doctor) -> Option<Setup> {
+    let mine = |c: &&Check| c.section == "domains" && c.stacks.iter().any(|s| same_dir(s, st));
     let lines: Vec<&Check> = doctor.checks.iter().filter(mine).collect();
     // Missing is what doctor gave a fix for; a line it could not check yet (the authority before the stack is up) is not.
     let missing: Vec<&Check> = lines
@@ -53,13 +52,14 @@ pub fn setup_of(dir: &str, doctor: &Doctor) -> Option<Setup> {
 }
 
 /// The same project folder: doctor keys a stack by its folder with links resolved, the app may not.
-fn same_dir(doctors: &str, dir: &str) -> bool {
-    doctors == dir || std::fs::canonicalize(dir).is_ok_and(|c| c == Path::new(doctors))
+fn same_dir(doctors: &str, st: &StackView) -> bool {
+    doctors == st.dir || st.folder.is_at(doctors)
 }
 
 #[cfg(test)]
 mod tests {
     use super::setup_of;
+    use crate::StackView;
     use crate::library::{Check, Doctor};
 
     fn line(name: &str, ok: bool, stacks: &[&str]) -> Check {
@@ -87,11 +87,16 @@ mod tests {
                 line("stale route old.test", false, &[]),
             ],
         };
-        let s = setup_of("/p/acme", &d).unwrap_or_default();
+        let at = |dir: &str| {
+            let mut st = StackView::new(doze_projects::StackKey::new("/h/projects/x"));
+            dir.clone_into(&mut st.dir);
+            setup_of(&st, &d)
+        };
+        let s = at("/p/acme").unwrap_or_default();
         assert_eq!(s.text, "dev.acme.com is not reachable here yet");
         assert_eq!(s.detail, "missing: route dev.acme.com · one admin prompt");
         assert_eq!(s.command, "doze trust", "doctor's fix, as doctor named it");
-        assert_eq!(setup_of("/p/shop", &d), None, "its lines are all in place");
-        assert_eq!(setup_of("/p/other", &d), None, "doctor said nothing of it");
+        assert_eq!(at("/p/shop"), None, "its lines are all in place");
+        assert_eq!(at("/p/other"), None, "doctor said nothing of it");
     }
 }

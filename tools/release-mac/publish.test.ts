@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { COMMIT, FakeHub, temp } from "./fake";
 import { put } from "./github";
-import { indexRefusal, release, rolling } from "./publish";
+import { indexRefusal, release, rolling, standing } from "./publish";
 
 const TAG = "engine/v1.2.3";
 const how = { tag: TAG, commit: COMMIT, title: "t", notes: "n", latest: true };
@@ -91,6 +91,12 @@ describe("a tag's release", () => {
     hub.all[0].draft = false;
     expect(put(hub, TAG, r, join(dir, "linux"))).rejects.toThrow("is published: nothing in it is changed");
   });
+});
+
+test("a beta is a prerelease and never the latest; any other version is as the workflow asks", () => {
+  expect(standing("0.4.0-beta.1", true)).toEqual({ prerelease: true, latest: false });
+  expect(standing("0.4.0", true)).toEqual({ prerelease: false, latest: true });
+  expect(standing("0.4.0", false)).toEqual({ prerelease: false, latest: false });
 });
 
 const fixture = (name: string) => readFileSync(join(import.meta.dir, "fixtures", name), "utf8");

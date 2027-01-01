@@ -246,6 +246,9 @@ fn stacks(home: &Path) -> Vec<(Option<u32>, Snapshot)> {
         .collect()
 }
 
+/// How long the system may take to say who listens.
+const SAID_WITHIN: Duration = Duration::from_secs(5);
+
 /// The process listening on TCP `port` of `at` (`127.0.0.1`, `[::1]`), or else of any address: its pid and command. Two
 /// programs may each have the port, at an address of its own.
 fn listener(at: &str, port: u16) -> Option<(u32, String)> {
@@ -257,17 +260,13 @@ fn listeners(
     port: u16,
     picks: impl Fn(Vec<Listens>) -> Option<(u32, String)>,
 ) -> Option<(u32, String)> {
-    let lsof = Command::new("lsof")
-        .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-Fpcn"])
-        .output()
-        .ok()
-        .and_then(|o| picks(parse_lsof(&String::from_utf8_lossy(&o.stdout))));
+    let said = |cmd: &mut Command| doze_os::process::output_within(cmd, SAID_WITHIN).ok();
+    let spec = format!("-iTCP:{port}");
+    let lsof = said(doze_os::start::program("lsof").args(["-nP", &spec, "-sTCP:LISTEN", "-Fpcn"]))
+        .and_then(|out| picks(parse_lsof(&out)));
     lsof.or_else(|| {
-        let out = Command::new("ss")
-            .args(["-ltnpH", &format!("sport = :{port}")])
-            .output()
-            .ok()?;
-        let out = String::from_utf8_lossy(&out.stdout);
+        let out =
+            said(doze_os::start::program("ss").args(["-ltnpH", &format!("sport = :{port}")]))?;
         picks(out.lines().filter_map(parse_ss).collect())
     })
 }

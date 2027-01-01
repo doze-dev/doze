@@ -154,7 +154,10 @@ pub fn look(cfg: &Config, home: &Path, exe: PathBuf, version: &str) -> Look {
         }
     };
     for w in asks {
-        let answer = hidden.check(&w.ask, w.settings);
+        let answer = match w.unread {
+            Some(why) => Err(why.to_owned()),
+            None => hidden.check(&w.ask, w.settings),
+        };
         if let Ok(ShareAnswer::Given(share)) = &answer {
             look.without.extend(without(&w.block, &share.unseen));
         }
@@ -227,6 +230,10 @@ pub fn change(cfg: &Config, home: &Path, exe: PathBuf, version: &str, yes: &Yes)
         }
     };
     for mut w in asks {
+        if let Some(why) = w.unread {
+            did.refused = refusal(w.block, &w.ask, Err(why.to_owned()));
+            break;
+        }
         let differs = hidden.check(&w.ask, w.settings);
         yes.put_in(&mut w.ask);
         let joined = hidden.join(&w.ask);
@@ -294,6 +301,40 @@ fn refusal(block: String, ask: &ShareAsk, answer: Result<ShareAnswer, String>) -
 mod tests {
     use super::{another, another_port, told};
     use doze_control::{InstanceView, ShareView};
+
+    /// One whose `env_file` cannot be read is not asked for: it would be made, for all projects, without its password.
+    #[cfg(unix)]
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn one_whose_env_file_cannot_be_read_is_refused_before_anybody_is_asked() {
+        use super::{Refusal, Yes, change, look};
+        let dir = std::env::temp_dir().join(format!("dz-share-env-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("bytes.env"), b"PASSWORD=\xff\n").unwrap();
+        let hcl = "stack = \"shop\"\ncontainer \"db\" {\n  image = \"postgres:18\"\n  port = 5432\n  env_file = \"bytes.env\"\n  shared = true\n}\n";
+        let env = std::collections::BTreeMap::from([(
+            "DOZE_HOME".to_owned(),
+            dir.join("home").to_string_lossy().into_owned(),
+        )]);
+        let path = dir.join("doze.hcl").to_string_lossy().into_owned();
+        let cfg = crate::entry::with_options("0.0.0", &doze_config::NoModules, env, |o| {
+            doze_config::parse(hcl, &path, o, false)
+        })
+        .unwrap();
+        let (home, exe) = (dir.join("home"), dir.join("no-such-doze"));
+        let looked = look(&cfg, &home, exe.clone(), "dev").refusals;
+        let changed = change(&cfg, &home, exe, "dev", &Yes::Whatever).refused;
+        for refusal in looked.into_iter().map(Some).chain([changed]) {
+            let Some(Refusal::NotAvailable { why, .. }) = refusal else {
+                panic!("{refusal:?}");
+            };
+            assert!(
+                why.contains("bytes.env cannot be read: it is not UTF-8"),
+                "{why}"
+            );
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     /// A stack that has a name of its own for it, one of an older doze or without a name, and one that was told nothing.
     #[test]

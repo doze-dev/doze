@@ -14,7 +14,7 @@ use super::wakes::{Recent, Wake, took};
 use super::{kept, name_of};
 use crate::overview::and_list;
 use crate::page::time::Zone;
-use crate::shared::{Seen, Shared, all, on_disk};
+use crate::shared::{Folder, Seen, Shared, all};
 use crate::view::StackView;
 
 /// The shared containers and the daemon that runs them, as Home reads them.
@@ -25,21 +25,30 @@ pub struct Once<'a> {
 }
 
 impl<'a> Once<'a> {
-    /// From doze's own daemon, the stacks, the engine's containers, and the disk.
+    /// From doze's own daemon, the stacks and the engine's containers. The folder of a project the app knows no stack
+    /// of is with that daemon.
     #[must_use]
     pub fn new(
         owner: Option<&'a StackView>,
         stacks: &'a [StackView],
         engine: &'a [Container],
     ) -> Once<'a> {
-        Once::of(Seen {
+        let folder = |dir: &str| {
+            let known = stacks.iter().find(|s| s.dir == dir);
+            let of = |o: &'a StackView| o.folders.iter().find(|(d, _)| d == dir).map(|(_, f)| f);
+            let read = known.map(|s| &s.folder).or_else(|| of(owner?));
+            read.map_or(Folder::Project, |f| f.left)
+        };
+        let list = all(Seen {
             owner,
             stacks,
             engine,
-            folder: &on_disk,
-        })
+            folder: &folder,
+        });
+        Once { owner, list }
     }
 
+    #[cfg(test)]
     pub(super) fn of(seen: Seen<'a>) -> Once<'a> {
         Once {
             owner: seen.owner,
@@ -53,7 +62,9 @@ impl<'a> Once<'a> {
         // A stopped stack's containers that nobody runs are not up: only those doze runs now are services here.
         let up = self.list.iter().filter(|s| s.known);
         up.fold((0, 0), |(awake, all), s| {
-            (awake + usize::from(words::awake_now(&s.words())), all + 1)
+            let v = s.words();
+            let serves = words::awake_now(&v) && !words::sets_up(&v);
+            (awake + usize::from(serves), all + 1)
         })
     }
 

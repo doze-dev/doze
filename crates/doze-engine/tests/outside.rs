@@ -24,6 +24,8 @@ struct Elsewhere {
     never: AtomicBool,
     /// Which data is there, and what is known of it while it sleeps.
     data: Mutex<(String, String)>,
+    /// It is awake in the middle of its first start.
+    at_work: Mutex<Option<String>>,
 }
 
 impl Elsewhere {
@@ -66,6 +68,11 @@ impl Outside for Elsewhere {
                         data.1 = data.0.clone();
                         data.0.clone()
                     },
+                    at_work: self
+                        .at_work
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .clone(),
                 }),
             }
         })
@@ -126,6 +133,58 @@ async fn it_is_asked_for_at_each_start_and_never_kept() {
     assert!(!e.stack().cluster_dir("db").exists());
     e.shutdown().await;
     assert!(!e.stack().run_dir().join("db").exists());
+}
+
+/// It is awake in the middle of its first start: what needs it, a task too, is started after that, and says meanwhile what it
+/// waits for. What needs it only to have started does not wait.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_at_work_on_its_first_start_is_waited_for() {
+    let d = Dir::new("outsidework");
+    let db = Arc::new(Elsewhere::default());
+    let at_work = |why: Option<&str>| {
+        *db.at_work.lock().unwrap() = why.map(str::to_owned);
+    };
+    at_work(Some("db may be at work"));
+    let e = stack(&d, &db, When::Healthy);
+    let api = {
+        let e = e.clone();
+        tokio::spawn(async move { e.wake("api", Cause::Command).await })
+    };
+    let said = || e.doing("api").map(|d| d.said) == Some("db may be at work".into());
+    assert!(eventually(Duration::from_secs(5), said).await);
+    // Longer than between two looks.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(said(), "it is said for as long as it lasts");
+    assert!(!api.is_finished());
+    assert_eq!((lines(&d.file("ran")), lines(&d.file("starts"))), (0, 0));
+    at_work(None);
+    api.await.unwrap().unwrap();
+    assert_eq!(lines(&d.file("ran")), 1);
+    assert!(e.doing("api").is_none());
+    e.shutdown().await;
+
+    let early = Dir::new("outsideearly");
+    at_work(Some("db may be at work"));
+    let e = Engine::builder("t", early.path())
+        .service(Service::outside("db", db.clone()))
+        .service(svc("api", listener(&early, 0)).needs_when("db", When::Started))
+        .build()
+        .unwrap();
+    let woken = tokio::time::timeout(Duration::from_secs(5), e.wake("api", Cause::Command));
+    woken.await.unwrap().unwrap();
+    // It fails meanwhile: so does the start.
+    e.shutdown().await;
+    let e = stack(&d, &db, When::Healthy);
+    db.has("two", "");
+    let api = {
+        let e = e.clone();
+        tokio::spawn(async move { e.wake("api", Cause::Command).await })
+    };
+    let said = || e.doing("api").is_some();
+    assert!(eventually(Duration::from_secs(5), said).await);
+    db.fail(Some("it ended"));
+    assert!(api.await.unwrap().is_err());
+    e.shutdown().await;
 }
 
 /// Its failure is the start's, with its words, and the next start asks again.
@@ -462,4 +521,31 @@ async fn a_task_behind_a_task_runs_again_when_the_data_is_new() {
         }
         e.shutdown().await;
     }
+}
+
+/// Its first start has no end that is known, so whoever waits for it is let go by a stop, a task as well as an app.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stop_ends_the_wait_for_one_at_work_on_its_first_start() {
+    let d = Dir::new("outsidestop");
+    let db = Arc::new(Elsewhere::default());
+    *db.at_work.lock().unwrap() = Some("db may be at work".into());
+    let e = stack(&d, &db, When::Healthy);
+    for name in ["api", "migrate"] {
+        let start = {
+            let e = e.clone();
+            tokio::spawn(async move { e.wake(name, Cause::Command).await })
+        };
+        let waits = || e.doing(name).is_some();
+        assert!(eventually(Duration::from_secs(5), waits).await, "{name}");
+        let stopped = tokio::time::timeout(Duration::from_secs(5), e.stop(name, Cause::Command));
+        stopped.await.unwrap().unwrap();
+        let start = tokio::time::timeout(Duration::from_secs(5), start);
+        assert!(start.await.unwrap().unwrap().is_err(), "{name}");
+        assert!(e.doing(name).is_none(), "{name}");
+        let asked = db.asked();
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert_eq!(db.asked(), asked, "{name}: it is asked no more");
+    }
+    assert_eq!((lines(&d.file("ran")), lines(&d.file("starts"))), (0, 0));
+    e.shutdown().await;
 }

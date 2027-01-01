@@ -221,6 +221,11 @@ pub trait Planner: Send + Sync + Debug {
         false
     }
 
+    /// Whether what it runs stays up when nobody uses it ([`Planned::supervised`]), said before it ever ran.
+    fn supervised(&self) -> bool {
+        false
+    }
+
     /// Where the instance will be reached, said without starting it (its socket under `ctx.run_dir`, a declared
     /// address): a `Lazy` need is wired with this before it ever ran (Go computed it from the config). `None`: not
     /// known until it runs.

@@ -1,6 +1,6 @@
 //! One blocking connection to the engine.
 
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -11,13 +11,43 @@ use doze_containers_proto::{CONTROL_PROTO, ErrorCode, Fault, StreamTicket, wire}
 use doze_local::LocalStream;
 
 use crate::error::ConnectError;
+use crate::patience::{self, HELLO_WITHIN, LOOKS_WITHIN, Silent};
 use crate::polled::{Polled, Still};
+
+fn too_long(most: usize) -> io::Error {
+    let why = format!("it sent a line longer than {} MB", most >> 20);
+    io::Error::new(io::ErrorKind::InvalidData, why)
+}
+
+/// Reads one line into `line`, and no more than `most` bytes of it: what sends more is no engine. It takes the memory of what
+/// came.
+fn one_line(from: &mut impl BufRead, line: &mut Vec<u8>, most: usize) -> io::Result<usize> {
+    let n = io::Read::take(from, most as u64 + 1).read_until(b'\n', line)?;
+    match n > most && !line.ends_with(b"\n") {
+        true => Err(too_long(most)),
+        false => Ok(n),
+    }
+}
+
+/// The first line of a stream just opened, a byte at a time so that none of the stream goes with it.
+fn first_line(stream: &LocalStream, most: usize) -> io::Result<Vec<u8>> {
+    let (mut line, mut byte) = (Vec::new(), [0u8; 1]);
+    while stream.read_within(&mut byte, Some(HELLO_WITHIN))? == 1 && byte != *b"\n" {
+        line.push(byte[0]);
+        if line.len() > most {
+            return Err(too_long(most));
+        }
+    }
+    Ok(line)
+}
 
 /// One connection, one request at a time. A stream ([`Client::stream`]) holds the connection until it ends; a
 /// program that wants events while it asks other things opens a second client.
 #[derive(Debug)]
 pub struct Client {
     path: PathBuf,
+    /// The last call was given up, for nothing was said to it.
+    silent: Option<Silent>,
     who: String,
     version: String,
     stream: LocalStream,
@@ -86,26 +116,34 @@ impl Client {
     /// Connects to the engine's control socket (`RUN/engine.sock`, or the Docker socket, which speaks both) and
     /// exchanges hellos. `who` names this client in the engine's log (`cli`, `app`, `aws`); `version` is its own.
     ///
+    /// The hello is waited for as [`crate::patience`] says, and so is every answer after it: nobody who
+    /// asks waits for ever on an engine that hangs.
+    ///
     /// # Errors
     /// [`ConnectError::NoEngine`] when nothing answers, [`ConnectError::Protocol`] when what answers is an engine
-    /// of another protocol (or not an engine).
+    /// of another protocol (or not an engine), [`ConnectError::Silent`] when one runs and says nothing.
     pub fn connect_as(socket: &Path, who: &str, version: &str) -> Result<Self, ConnectError> {
-        Self::greet(socket, who, version, None)
+        let limit = patience::hello_within(socket, HELLO_WITHIN);
+        Self::greeted_within(socket, who, version, limit)
     }
 
     /// As [`Client::connect_as`], for a caller that must not wait for ever: an engine that says nothing for `limit`,
-    /// to the hello or to a request, fails that call. What was asked may still be done, and the connection is of no
+    /// to a request, fails that call; to the hello it has no longer than [`crate::patience`] gives it, for that is nothing
+    /// to work on. What was asked may still be done, and the connection is of no
     /// more use: the answer may come yet.
     ///
     /// # Errors
-    /// As [`Client::connect_as`]; [`ConnectError::Broken`] when nothing is said in time.
+    /// As [`Client::connect_as`].
     pub fn connect_within(
         socket: &Path,
         who: &str,
         version: &str,
         limit: Duration,
     ) -> Result<Self, ConnectError> {
-        Self::greet(socket, who, version, Some(limit))
+        let hello = limit.min(patience::hello_within(socket, LOOKS_WITHIN));
+        let mut c = Self::greet(socket, who, version, hello)?;
+        c.reader.get_mut().limited(Some(limit));
+        Ok(c)
     }
 
     /// As [`Client::connect_as`], but an engine that does not answer the hello within `limit` fails. That limit ends with the
@@ -119,8 +157,8 @@ impl Client {
         version: &str,
         limit: Duration,
     ) -> Result<Self, ConnectError> {
-        let mut c = Self::greet(socket, who, version, Some(limit))?;
-        c.reader.get_mut().unlimited();
+        let mut c = Self::greet(socket, who, version, limit)?;
+        c.reader.get_mut().limited(None);
         Ok(c)
     }
 
@@ -128,7 +166,7 @@ impl Client {
         socket: &Path,
         who: &str,
         version: &str,
-        limit: Option<Duration>,
+        limit: Duration,
     ) -> Result<Self, ConnectError> {
         let no_engine = |why| ConnectError::NoEngine {
             socket: socket.to_owned(),
@@ -137,22 +175,28 @@ impl Client {
         let mut stream = LocalStream::connect(socket).map_err(no_engine)?;
         let hello = wire::encode(&Greeting::client(who, version))
             .map_err(|f| ConnectError::Broken(f.message))?;
+        // An engine that hangs takes nothing either, once what the system holds for it is full.
+        let _ = stream.set_write_timeout(Some(limit.max(LOOKS_WITHIN)));
         stream
             .write_all(&hello)
             .map_err(|e| ConnectError::Broken(e.to_string()))?;
         let read_half = stream
             .try_clone()
             .map_err(|e| ConnectError::Broken(e.to_string()))?;
-        let mut reader = BufReader::new(Polled::new(read_half, limit));
+        let mut reader = BufReader::new(Polled::new(read_half, Some(limit)));
         let mut line = Vec::new();
-        match reader.read_until(b'\n', &mut line) {
+        match one_line(&mut reader, &mut line, wire::MAX_LINE) {
             Ok(0) => return Err(ConnectError::Broken("it closed".into())),
             Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::TimedOut => {
+                return Err(ConnectError::Silent(Silent::at(socket, limit)));
+            }
             Err(e) => return Err(ConnectError::Broken(e.to_string())),
         }
         let engine_version = greeted(line.trim_ascii_end(), socket)?;
         Ok(Self {
             path: socket.to_owned(),
+            silent: None,
             who: who.to_owned(),
             version: version.to_owned(),
             stream,
@@ -197,6 +241,12 @@ impl Client {
         &self.engine_version
     }
 
+    /// The engine at this socket said nothing to the last call.
+    #[must_use]
+    pub fn went_silent(&self) -> Option<(&Path, &Silent)> {
+        Some((&self.path, self.silent.as_ref()?))
+    }
+
     /// The engine is not heard any more, so what the last call asked for may have been done all the same.
     #[must_use]
     pub fn is_lost(&self) -> bool {
@@ -215,7 +265,7 @@ impl Client {
 
     fn frame(&mut self) -> Result<Frame, Fault> {
         let mut line = Vec::new();
-        let why = match self.reader.read_until(b'\n', &mut line) {
+        let why = match one_line(&mut self.reader, &mut line, wire::MAX_ANSWER) {
             Ok(n) if n > 0 => return wire::decode(&line),
             Ok(_) => broken("it closed"),
             Err(e) => broken(e),
@@ -229,6 +279,37 @@ impl Client {
     /// # Errors
     /// The engine's fault, or `internal` if the connection fails.
     pub fn call(&mut self, op: Op) -> Result<Answer, Fault> {
+        let before = self.reader.get_ref().patience();
+        self.be_patient(patience::is_a_look(&op));
+        let said = self.answer(op);
+        let silent = self.reader.get_mut().silent.take();
+        self.reader.get_mut().be_again(before);
+        match (said, silent) {
+            // Not the connection's end but the caller's: the engine may answer yet.
+            (Err(_), Some(waited)) => {
+                let silent = Silent::at(&self.path, waited);
+                let fault = silent.fault();
+                self.silent = Some(silent);
+                Err(fault)
+            }
+            (said, _) => said,
+        }
+    }
+
+    /// How long the next answer is waited for, unless the caller said that ([`crate::patience`]).
+    fn be_patient(&mut self, is_a_look: bool) {
+        let (path, reader) = (self.path.clone(), self.reader.get_mut());
+        if reader.is_limited() {
+            return;
+        }
+        if is_a_look {
+            reader.limit = Some(LOOKS_WITHIN);
+            return;
+        }
+        reader.still = Some(Still::greeting(path, patience::WATCH));
+    }
+
+    fn answer(&mut self, op: Op) -> Result<Answer, Fault> {
         let id = self.send(op)?;
         loop {
             let frame = self.frame()?;
@@ -329,12 +410,7 @@ impl Client {
         let mut stream = LocalStream::connect(&self.path)?;
         let hello = Greeting::stream(&self.who, &self.version, ticket.clone());
         stream.write_all(&wire::encode(&hello).map_err(io::Error::other)?)?;
-        // The engine's answer is one line; it is read a byte at a time so that none of the stream goes with it.
-        let mut line = Vec::new();
-        let mut byte = [0u8; 1];
-        while stream.read(&mut byte)? == 1 && byte != *b"\n" {
-            line.push(byte[0]);
-        }
+        let line = first_line(&stream, wire::MAX_ANSWER)?;
         match wire::decode::<Greeting>(&line) {
             Ok(_) => Ok(stream),
             Err(_) => Err(io::Error::other(
@@ -344,5 +420,26 @@ impl Client {
                 },
             )),
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use std::io::Read as _;
+
+    #[test]
+    fn the_first_line_of_a_stream_has_a_limit_and_leaves_the_rest() {
+        let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        let mut ours = LocalStream::from(ours);
+        theirs.write_all(b"12345\nrest").unwrap();
+        assert_eq!(first_line(&ours, 5).unwrap(), b"12345");
+        let mut rest = [0; 4];
+        ours.read_exact(&mut rest).unwrap();
+        assert_eq!(&rest, b"rest");
+        theirs.write_all(b"123456\n").unwrap();
+        let e = first_line(&ours, 5).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::InvalidData);
     }
 }

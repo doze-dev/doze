@@ -196,6 +196,46 @@ pub(crate) fn remember_up(
     });
 }
 
+/// Who has a stack go down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum By {
+    /// The person: it stays down.
+    Person,
+    /// The app, because the computer goes off: it comes back (`doze_projects::after_restart`).
+    Shutdown,
+}
+
+fn went_down(p: &mut Project, now: OffsetDateTime, by: By) {
+    p.last_down = Some(now);
+    match by {
+        By::Person => p.ended_by_person(),
+        By::Shutdown => p.ended_by_computer(),
+    }
+}
+
+/// Records the `down` of the stack whose state folder is `dir` when doze.hcl does not load: who asked for it is known all
+/// the same. A stack with no record was never up.
+pub(crate) fn remember_down_alone(ctx: &Ctx<'_>, notices: &mut Notices, dir: &Path, by: By) {
+    if !matches!(doze_projects::load(dir), Ok(Some(_))) {
+        return;
+    }
+    let now = now(ctx);
+    if let Err(e) = doze_projects::update(dir, |p| went_down(p, now, by)) {
+        notices.add(format!("could not remember this run: {e}"));
+    }
+}
+
+/// Records that the stack whose state folder is `dir` runs, once it does: from now on it comes back after a restart. It
+/// counts only for one that a person brought up: what no `up` was asked for does not start by itself later.
+pub(crate) fn remember_started(ctx: &Ctx<'_>, dir: &Path) {
+    let had = doze_projects::load(dir).ok().flatten();
+    if had.is_some_and(|p| p.last_up.is_some()) {
+        let (now, boot) = (now(ctx), ctx.host.boot_id());
+        // It only decides what comes back after a restart.
+        let _ = doze_projects::update(dir, |p| p.came_up(now, boot));
+    }
+}
+
 /// Adds what was awake when `down` ran to what `up` recorded: a service woken since counts, and one that slept while
 /// idle is not dropped.
 pub(crate) fn remember_down(
@@ -203,11 +243,12 @@ pub(crate) fn remember_down(
     notices: &mut Notices,
     (cfg, dir): (&Config, &Path),
     snap: Option<&Snapshot>,
+    by: By,
 ) {
     let now = now(ctx);
     let awake = awake_names(snap);
     remember(ctx, notices, (cfg, dir), |p| {
-        p.last_down = Some(now);
+        went_down(p, now, by);
         if awake.is_empty() || p.last_set.is_empty() {
             return; // nothing to add, or everything was started: keep what up recorded
         }
@@ -225,9 +266,8 @@ fn remember(
 ) {
     let config = doze_config::paths::clean(&ctx.cwd.join(&cfg.path)); // as Go's `filepath.Abs`
     let written = doze_projects::update(dir, |p| {
-        p.config = config.to_string_lossy().into_owned();
+        p.is_at(&config);
         p.name = cfg.stack();
-        doze_projects::moved::note_folder(p, &config);
         change(p);
     });
     if let Err(e) = written {

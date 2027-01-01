@@ -1,11 +1,14 @@
 //! What is in a volume of the containers engine, or in a folder of this machine, as a tar, and back.
 //!
 //! - [`mounted`]: volumes held open by a container of doze's own while nothing else uses them.
+//! - `as_made`: whether anything was written into a volume, or it is as the image has it.
 //! - [`folder`]: a folder packed, and a tar unpacked into one without following it anywhere else.
 //! - [`walk`]: whether a tar that goes by is a whole one.
 //!
 //! Nothing here stops or starts what uses a volume: the caller has seen to it that nobody writes. It blocks.
 
+#[cfg(unix)]
+pub mod as_made;
 mod engine;
 pub mod folder;
 mod links;

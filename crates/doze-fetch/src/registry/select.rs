@@ -44,10 +44,7 @@ pub fn newest_that_fits(idx: &Index, here: Here<'_>, majors: &[String]) -> Fit {
     if idx.releases.is_empty() {
         return Fit::Empty;
     }
-    let released = version::released(here.doze);
-    let doze = here.doze.strip_prefix('v').unwrap_or(here.doze);
-    let too_new =
-        |r: &Release| released && !r.doze.is_empty() && version::compare(&r.doze, doze).is_gt();
+    let too_new = |r: &Release| version::too_old(here.doze, &r.doze);
     let speaks = |r: &Release| r.protocol == here.protocol;
     let mut fits: Vec<&str> = idx
         .releases

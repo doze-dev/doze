@@ -7,19 +7,20 @@
 //! one field. A stand-in CLI (`DOZE_APP_CLI`) is asked `doze --json version` ([`ask`]): it is a program, not a daemon.
 
 use std::path::Path;
-use std::process::Command;
 use std::time::Duration;
 
-use crate::Build;
+use crate::{Build, InstanceView};
 use serde::Deserialize;
 
-use doze_module_proto::version::older;
+use doze_module_proto::version::{beta, older, without_beta};
 
 /// Whose doze is older.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum Whose {
     /// The stack's daemon.
     Daemon,
+    /// The one that runs the containers projects share.
+    Shared,
     /// The stand-in `doze` a test or check script named (`DOZE_APP_CLI`) in place of the app's own.
     Cli,
 }
@@ -76,7 +77,7 @@ pub fn ask(program: &Path) -> Option<Build> {
 }
 
 fn ask_within(program: &Path, limit: Duration) -> Option<Build> {
-    let mut cmd = Command::new(program);
+    let mut cmd = doze_os::start::program(program);
     cmd.args(["--json", "version"]).env_remove("DOZE_APP_CHILD");
     let said = doze_os::answer::within(&mut cmd, limit)
         .ok()
@@ -100,6 +101,89 @@ pub fn is_older(other: Option<&Build>, own: &Build) -> bool {
 /// most one ever replaces the other.
 pub fn replaces(own: &Build, other: &Build) -> bool {
     is_older(Some(other), own) && !is_older(Some(own), other)
+}
+
+/// `own` as it tells `other`, which it [`replaces`], who asks it to end. The dozes before the first beta take `0.4.0-beta.1` for
+/// no release, and refuse it; they stay as they are. So one that is no beta is told the number alone. That is still
+/// newer than `other`, for a beta replaces no final release of its own number.
+#[must_use]
+pub fn asks_as(own: &Build, other: &Build) -> Build {
+    let version = match beta(&other.version) {
+        true => &own.version,
+        false => without_beta(&own.version),
+    };
+    Build {
+        version: version.to_owned(),
+        ..own.clone()
+    }
+}
+
+/// The verdict on the daemon of the shared containers, the process `pid`, from what it said in its hello. No project's
+/// restart ends that one. `runs`: what it runs; while the first start of one is not finished nobody is told how to end it, for that
+/// would cut it.
+#[must_use]
+pub fn shared_skew(
+    said: Option<&Build>,
+    own: &Build,
+    (pid, runs): (Option<u32>, &[InstanceView]),
+) -> Option<Skew> {
+    if !is_older(said, own) {
+        return None;
+    }
+    let version = said
+        .filter(|o| !o.version.is_empty())
+        .map(|o| o.version.clone());
+    let which = version
+        .as_ref()
+        .map_or_else(|| "an older doze".to_owned(), |v| format!("doze {v}"));
+    let who = pid.map(|pid| format!(" (pid {pid})")).unwrap_or_default();
+    let ours = &own.version;
+    let waits = first_starts(runs);
+    let now = pid.filter(|_| waits.is_none());
+    let now = now.map_or_else(String::new, |pid| {
+        format!(
+            ". kill {pid} ends it now, and puts its containers to sleep: the next doze up wakes them on doze {ours}"
+        )
+    });
+    Some(Skew {
+        whose: Whose::Shared,
+        version,
+        text: format!(
+            "doze's daemon for shared containers{who} runs {which}, older than this doze's {ours}"
+        ),
+        detail: format!(
+            "It makes room for doze {ours} when a project starts while nobody is connected to a shared container{}{now}",
+            waits.unwrap_or_default()
+        ),
+    })
+}
+
+/// What else it waits for before it makes room: the first starts among `runs` that are not finished. `None`: for none.
+fn first_starts(runs: &[InstanceView]) -> Option<String> {
+    // A daemon that does not say it yet has one in its first start on its way, too.
+    let is = |v: &&InstanceView| !v.first_start.is_empty() || v.state == "booting";
+    let (seen, at_work): (Vec<_>, Vec<_>) = runs
+        .iter()
+        .filter(is)
+        .partition(|v| v.first_start == "unfinished");
+    let names = |all: &[&InstanceView]| {
+        let all: Vec<&str> = all.iter().map(|v| v.name.as_str()).collect();
+        all.join(" and ")
+    };
+    let mut out = String::new();
+    if !at_work.is_empty() {
+        out = format!(
+            " and the first start of {} is over (a stop before that would cut it)",
+            names(&at_work)
+        );
+    }
+    if !seen.is_empty() {
+        let its = names(&seen);
+        out.push_str(&format!(
+            ". It stays for {its}, whose first start doze has not seen finish: if `doze logs` shows that it is over, `doze up --as-is` with the block that names {its}, in a project that uses it, says so"
+        ));
+    }
+    (!out.is_empty()).then_some(out)
 }
 
 /// The verdict on a stack's daemon, from what it said in its hello (`None` or an empty version: a daemon that

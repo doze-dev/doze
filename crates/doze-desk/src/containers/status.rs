@@ -88,12 +88,12 @@ fn own(o: Own) -> String {
 fn engine(e: &EngineState, now_ms: u64) -> Option<(&'static str, String)> {
     if let Some(v) = &e.engine {
         let said = machine::pill(v, now_ms);
-        let lost = if e.reach == Reach::Lost {
-            " · not answering"
-        } else {
-            ""
-        };
-        return Some((dot(said.mark.tone), format!("engine {}{lost}", said.text)));
+        let words = format!("engine {}", said.text);
+        return Some(match (e.reach, e.silence(now_ms)) {
+            (_, Some(silent)) => ("y", format!("engine {silent}")),
+            (Reach::Lost, None) => (dot(said.mark.tone), format!("{words} · does not answer")),
+            _ => (dot(said.mark.tone), words),
+        });
     }
     match e.reach {
         Reach::NoEngine | Reach::Stopped | Reach::Lost => {
@@ -151,7 +151,12 @@ pub fn line(o: Own, e: &EngineState, d: Option<&Docker>, now_ms: u64) -> StatusL
     StatusLine {
         own: own(o),
         engine: engine(e, now_ms),
-        running: running(e),
+        // Of one that hangs that is not known now, and the engine's words say so.
+        running: if e.is_last_word() {
+            String::new()
+        } else {
+            running(e)
+        },
         docker: d.filter(|d| answers && docker_matters(d)).map(docker),
     }
 }

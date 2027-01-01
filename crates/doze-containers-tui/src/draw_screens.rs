@@ -8,6 +8,7 @@ use crate::model::Model;
 use crate::paint::Ink;
 use crate::screens::{Ask, Screen};
 use doze_containers_view::Container;
+use doze_containers_view::document;
 use doze_containers_view::logs::crumbs;
 use doze_containers_view::machine;
 use doze_containers_view::page::About;
@@ -28,13 +29,17 @@ pub(crate) fn notice(m: &Model, shown: Option<(usize, usize)>, pen: &mut Pen<'_>
     let filter = &m.shelf.filter;
     // What is said takes the row whole: the line under the head may be a long one.
     let filtering = shown.is_some() && (filter.typing || !filter.text.is_empty());
-    if m.go_to.is_some() || m.refused.is_some() || m.said.is_some() || filtering {
+    let silent = crate::draw::silent(m);
+    let says = m.refused.is_some() || m.said.is_some() || silent.is_some();
+    if m.go_to.is_some() || says || filtering {
         pen.put(1, &Line::of(" ".repeat(usize::from(pen.area.width))));
     }
     let l = if let Some(typed) = &m.go_to {
         shelf_view::go_to(typed)
     } else if let Some((why, _)) = &m.refused {
         Line::of(" ").span(Tone::Bad, why.clone())
+    } else if let Some(silent) = silent {
+        silent
     } else if let Some((what, _)) = &m.said {
         Line::of(" ").good(what.clone())
     } else if let (true, Some((shown, of))) = (filter.typing || !filter.text.is_empty(), shown) {
@@ -58,6 +63,7 @@ pub(crate) fn foot(m: &Model, keys: &[Key], pen: &mut Pen<'_>) {
     let asked = match &m.ask {
         Some(
             Ask::Container { .. }
+            | Ask::Sure { .. }
             | Ask::ClearExited { .. }
             | Ask::SleepEngine
             | Ask::StopAll { .. },
@@ -86,36 +92,21 @@ pub(crate) fn foot(m: &Model, keys: &[Key], pen: &mut Pen<'_>) {
             return;
         }
     };
+    ask(&asked, pen);
+}
+
+/// A question, on the last rows.
+pub(crate) fn ask(asked: &[Line], pen: &mut Pen<'_>) {
     // A question is read whole and what is typed into it stays in sight: it wraps, upwards from the last row.
     let width = usize::from(pen.area.width);
-    let rows: Vec<Line> = asked.iter().flat_map(|l| l.wrap(width)).collect();
+    // A name longer than a row goes on under itself: it says what is about to be done to whom.
+    let rows: Vec<Line> = asked.iter().flat_map(|l| whole(l, width)).collect();
     let above = u16::try_from(rows.len()).unwrap_or(u16::MAX);
     let first = pen.area.height.saturating_sub(above);
     for (y, row) in (first..).zip(&rows) {
         pen.put(y, &Line::of(" ".repeat(width)));
         pen.put(y, row);
     }
-}
-
-/// The sheet of keys, over whatever screen it was opened from.
-pub(crate) fn sheet(m: &Model, pen: &mut Pen<'_>) {
-    let width = usize::from(pen.area.width);
-    let mut lines = top::actions::keys_sheet(&m.inv, width);
-    // A short window loses the blank rows first, then says that it could not hold them all.
-    let room = usize::from(pen.area.height.saturating_sub(1));
-    if lines.len() > room {
-        lines.retain(|l| l.width() > 0);
-    }
-    if lines.len() > room {
-        let gone = lines.len() + 1 - room;
-        lines.truncate(room.saturating_sub(1));
-        lines.push(Line::new().dim(format!(" … {gone} more lines: a taller window shows them")));
-    }
-    for (n, line) in lines.iter().enumerate() {
-        pen.put(u16::try_from(n).unwrap_or(u16::MAX), line);
-    }
-    let keys = keys_line(&top::actions::sheet_legend(), usize::from(pen.area.width));
-    pen.put_keys(pen.area.height.saturating_sub(1), &keys);
 }
 
 /// The first row: the crumbs, and at the right what is there.
@@ -277,7 +268,7 @@ fn disk_body(m: &Model, pen: &mut Pen<'_>) {
         y - 1
     };
     if let Some(d) = &m.disk {
-        for bar in disk_view::bars(d, m.reclaimable.as_ref()) {
+        for bar in disk_view::bars(d, m.reclaimable.as_ref(), &m.volumes) {
             let line = bar.line(usize::from(pen.area.width));
             let said = line.plain();
             let block = |c: char| ('▏'..='▟').contains(&c);
@@ -334,9 +325,15 @@ fn engine_body(m: &Model, pen: &mut Pen<'_>) {
         rows.push(("", Line::new()));
         let warm = machine::warm_rows(e.warm_secs).into_iter().enumerate();
         rows.extend(warm.map(|(n, line)| (if n == 0 { "warm" } else { "" }, line)));
-        for (n, (key, line)) in rows.into_iter().enumerate() {
-            let y = u16::try_from(n).unwrap_or(u16::MAX);
-            pen.put(y, &Line::of(format!(" {key:<9}")).then(line));
+        // What does not fit goes on under itself: a command that is cut cannot be typed.
+        let room = usize::from(pen.area.width).saturating_sub(10).max(20);
+        let mut y = 0;
+        for (key, line) in rows {
+            for (n, part) in line.wrap(room).into_iter().enumerate() {
+                let key = if n == 0 { key } else { "" };
+                pen.put(y, &Line::of(format!(" {key:<9}")).then(part));
+                y += 1;
+            }
         }
     }
 }
@@ -366,7 +363,7 @@ pub(crate) fn folded(text: &str, width: usize) -> Vec<String> {
     out
 }
 
-/// `c` as Inspect shows it: its secrets masked until `v` asks for them.
+/// The environment of `c`: its secrets masked until `v` asks for them.
 fn shown_env(m: &Model, c: &Container) -> Vec<String> {
     if c.request.env.is_empty() {
         return details::env(c);
@@ -381,8 +378,12 @@ fn shown_env(m: &Model, c: &Container) -> Vec<String> {
         .collect()
 }
 
-/// Whether `c` was made with anything that is hidden until asked.
-pub(crate) fn has_secrets(c: &Container) -> bool {
+/// Whether `pane` hides anything of `c` until asked.
+fn has_secrets(m: &Model, c: &Container, pane: Pane) -> bool {
+    if pane == Pane::Inspect {
+        let whole = document::inspected(c, m.here);
+        return doze_containers_view::secrets::hidden(whole.clone()) != whole;
+    }
     doze_containers_view::details::details(c, None)
         .env
         .iter()
@@ -445,11 +446,12 @@ fn pane_lines(m: &Model, c: &Container, pane: Pane, width: usize) -> Vec<Line> {
         Pane::Files => Vec::new(),
         Pane::Env => shown_env(m, c),
         Pane::Inspect => {
-            let mut c = c.clone();
-            if !c.request.env.is_empty() {
-                c.request.env = shown_env(m, &c);
-            }
-            let json = serde_json::to_string_pretty(&c.view).unwrap_or_default();
+            let whole = document::inspected(c, m.here);
+            let shown = match m.reveal {
+                true => whole,
+                false => doze_containers_view::secrets::hidden(whole),
+            };
+            let json = document::text(shown);
             json.lines().map(str::to_owned).collect()
         }
     };
@@ -547,7 +549,7 @@ fn details_screen(m: &Model, pane: Pane, down: usize, pen: &mut Pen<'_>) {
     }
     pane_body(m, c, pane, down, &mut body(pen, title));
     let mut keys = details::legend(c, m.vm(), pane, m.here);
-    if pane != Pane::Facts && has_secrets(c) {
+    if pane != Pane::Facts && has_secrets(m, c, pane) {
         let does = if m.reveal {
             "hide secrets"
         } else {
@@ -582,6 +584,16 @@ fn gone(m: &Model, pen: &mut Pen<'_>) {
     foot(m, &keys, pen);
 }
 
+/// How much of a text is out of sight: ` … 4 above, 105 below · j k scroll`.
+pub(crate) fn out_of_sight(above: usize, below: usize) -> Line {
+    let more: Vec<String> = [(above, "above"), (below, "below")]
+        .iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, way)| format!("{n} {way}"))
+        .collect();
+    Line::new().dim(format!(" … {} · j k scroll", more.join(", ")))
+}
+
 /// One pane of the details screen, from line `down`, saying how much is above and below.
 fn pane_body(m: &Model, c: &Container, pane: Pane, down: usize, pen: &mut Pen<'_>) {
     let lines = pane_lines(m, c, pane, usize::from(pen.area.width));
@@ -594,16 +606,8 @@ fn pane_body(m: &Model, c: &Container, pane: Pane, down: usize, pen: &mut Pen<'_
     }
     let below = lines.len().saturating_sub(down + rows);
     if down + below > 0 {
-        let more: Vec<String> = [(down, "above"), (below, "below")]
-            .iter()
-            .filter(|(n, _)| *n > 0)
-            .map(|(n, way)| format!("{n} {way}"))
-            .collect();
-        let note = format!(" … {} · j k scroll", more.join(", "));
-        pen.put(
-            top + u16::try_from(rows).unwrap_or(0),
-            &Line::new().dim(note),
-        );
+        let note = out_of_sight(down, below);
+        pen.put(top + u16::try_from(rows).unwrap_or(0), &note);
     }
 }
 
@@ -624,7 +628,8 @@ pub(crate) fn draw(m: &Model, pen: &mut Pen<'_>) {
 /// Why the container on the details screen stopped, as lines, when it failed: from the lines read of its log.
 pub(crate) fn why_lines(m: &Model, c: &Container) -> Vec<Line> {
     let read = m.why.as_ref().filter(|(id, _)| *id == c.id);
-    let lines = read.map(|(_, l)| l.as_slice()).unwrap_or_default();
+    let read = read.map(|(_, lines)| lines.as_deref());
+    let lines = read.and_then(Result::ok).unwrap_or_default();
     let facts = doze_containers_view::why::Facts {
         lines,
         notices: &m.notices,
@@ -635,7 +640,8 @@ pub(crate) fn why_lines(m: &Model, c: &Container) -> Vec<Line> {
     };
     doze_containers_view::why::why(c, &facts)
         .map(|w| match read {
-            Some(_) => w,
+            Some(Ok(_)) => w,
+            Some(Err(why)) => doze_containers_view::why::unread(w, why),
             None => doze_containers_view::why::before_the_log(w),
         })
         .map(|w| doze_containers_view::why::lines(&w))

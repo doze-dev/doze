@@ -46,6 +46,18 @@ pub fn differing(then: &BTreeMap<String, String>, now: &BTreeMap<String, String>
         .collect()
 }
 
+/// The stack-wide settings whose print is another one now ([`Config::setting_prints`]), in name order. Every doze writes all
+/// that it knows, so one that is in only one of the two is no edit: the other was written by a doze that knew less.
+#[must_use]
+pub fn changed_settings(
+    then: &BTreeMap<String, String>,
+    now: &BTreeMap<String, String>,
+) -> Vec<String> {
+    let mut names = differing(then, now);
+    names.retain(|n| then.contains_key(n) && now.contains_key(n));
+    names
+}
+
 fn print_of(text: impl AsRef<[u8]>) -> String {
     hex::encode(Sha256::digest(text))
 }

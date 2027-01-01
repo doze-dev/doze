@@ -54,7 +54,8 @@ fn move_1_a_sleeping_container_is_woken_by_a_connection() {
             "waking · a connection is waiting",
             "awake · woken by a connection · 702 ms",
             "awake · 1 connection",
-            "awake · sleeps in 4:59",
+            // Its project's containers sleep together: the other two are in use, so nothing counts down.
+            "awake · kept awake by blog-web-1 and blog-api-1, which are in use",
         ]
     );
     // The wake itself is kept on the container: its page says "a connection to :5432, in 702 ms".

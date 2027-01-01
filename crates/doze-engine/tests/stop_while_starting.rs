@@ -198,11 +198,14 @@ async fn a_step_ends_before_the_instance_is_asleep() {
             let e = e.clone();
             async move { e.stop("app", Cause::Command).await }
         });
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        let shown = e.get("app").unwrap().state;
-        assert_ne!(shown, doze_engine::State::Reaped, "setup {setup}");
+        // The first moment that it is said to be asleep.
+        let asleep = || e.get("app").unwrap().state == doze_engine::State::Reaped;
+        assert!(eventually(Duration::from_secs(30), asleep).await);
+        assert!(
+            d.file("saved").exists(),
+            "setup {setup}: it still saves, or was killed unasked"
+        );
         stopping.await.unwrap().unwrap();
-        assert!(d.file("saved").exists(), "setup {setup}: killed unasked");
         assert_eq!(d.file("order").exists(), !setup, "the app goes last");
         assert_eq!(e.get("app").unwrap().state, doze_engine::State::Reaped);
         wake.await.unwrap();
@@ -244,4 +247,38 @@ async fn a_hurry_cuts_a_step_short() {
 
 fn sh(line: &str) -> Vec<String> {
     vec!["/bin/sh".into(), "-c".into(), line.into()]
+}
+
+/// A stop in the first moment of a step of a migration, while its program is only being started: none of them runs once the
+/// app that they work on was asked to stop.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_step_begins_on_what_is_being_stopped() {
+    let d = Dir::new("step-between");
+    let at = d.path().display();
+    let main = format!(
+        "echo $$ > {at}/up; trap 'echo asked > {at}/asked; sleep 0.3; exit 0' TERM; while :; do sleep 0.02; done"
+    );
+    let line = format!(
+        "echo began >> {at}/steps; sleep 0.05; if test -f {at}/asked; then echo late > {at}/late; fi"
+    );
+    let mut spec = ProcessSpec::new(sh(&main), d.path());
+    spec.on_ready = vec![doze_engine::Step::argv(sh(&line)); 20];
+    let e = Engine::builder("t", d.path())
+        .service(svc("app", spec))
+        .build()
+        .unwrap();
+    for round in 0..6 {
+        let wake = begun(&e, &d).await;
+        let began = || std::fs::read_to_string(d.path().join("steps")).unwrap_or_default();
+        while began().lines().count() <= round % 4 {
+            tokio::time::sleep(Duration::from_micros(200)).await;
+        }
+        e.stop("app", Cause::Command).await.unwrap();
+        wake.await.unwrap();
+        assert!(!d.path().join("late").exists(), "round {round}");
+        for file in ["asked", "up", "steps"] {
+            let _ = std::fs::remove_file(d.path().join(file));
+        }
+    }
+    e.shutdown().await;
 }

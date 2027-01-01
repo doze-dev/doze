@@ -138,10 +138,15 @@ fn why(s: &Shared, look: Word, now: SystemTime) -> Why {
                 None => format!("It started a moment ago and nobody is connected yet. {again}"),
             },
         ),
-        Word::Waking => quiet(
-            "Why it’s waking",
-            format!("Something connected: {}.", words::because(&v, &alone(&v), now)),
-        ),
+        Word::Waking => {
+            let why = words::because(&v, &alone(&v), now);
+            let said = if words::sets_up(&v) {
+                format!("It is {why}.")
+            } else {
+                format!("Something connected: {why}.")
+            };
+            quiet("Why it’s waking", said)
+        }
         Word::Waiting => quiet(
             "Why it’s waiting",
             format!(

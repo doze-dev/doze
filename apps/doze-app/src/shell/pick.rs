@@ -7,6 +7,7 @@ use gpui::{Context, Window};
 
 use super::{Root, Screen};
 use crate::actions::{OpenBell, ShowHelp, StackVerb, Verb};
+use crate::aside::Aside as _;
 use crate::theme::{Choice, Density, Mode};
 
 impl Root {
@@ -106,23 +107,14 @@ impl Root {
 
     /// A terminal in a folder: Terminal on macOS, the desktop's own elsewhere (Go `OpenTerminal`).
     fn terminal(&mut self, dir: &str, cx: &mut Context<Self>) {
-        if !std::path::Path::new(dir).is_dir() {
-            self.say(format!("{dir} is not a folder"), cx);
-            return;
-        }
-        #[cfg(target_os = "macos")]
-        let ok = std::process::Command::new("open")
-            .args(["-a", "Terminal", dir])
-            .spawn()
-            .is_ok();
-        #[cfg(not(target_os = "macos"))]
-        let ok = std::process::Command::new("x-terminal-emulator")
-            .current_dir(dir)
-            .spawn()
-            .is_ok();
-        if !ok {
-            self.say(format!("No terminal could be opened in {dir}."), cx);
-        }
+        let dir = dir.to_owned();
+        let job = cx.background_executor().aside(move || terminal_in(&dir));
+        cx.spawn(async move |this, cx| {
+            if let Err(why) = job.await {
+                let _ = this.update(cx, |r, cx| r.say(why, cx));
+            }
+        })
+        .detach();
     }
 
     /// One of the app's own commands, by Go's id (`home`, `mode:dark`, …). Go's `theme:NAME` is gone with the palettes.
@@ -162,9 +154,7 @@ impl Root {
                 if let Some(s) = self.pages.settings.clone() {
                     let on = arg == "on";
                     s.update(cx, |s, cx| {
-                        if s.login != on {
-                            s.set_login(cx);
-                        }
+                        s.set_login(on, cx);
                     });
                 }
             }
@@ -176,4 +166,23 @@ impl Root {
             other => self.say(format!("doze does not know “{other}”"), cx),
         }
     }
+}
+
+/// Opens a terminal in `dir`; or says why none opened.
+#[allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
+fn terminal_in(dir: &str) -> Result<(), String> {
+    if !std::path::Path::new(dir).is_dir() {
+        return Err(format!("{dir} is not a folder"));
+    }
+    #[cfg(target_os = "macos")]
+    let opened = doze_os::start::program("open")
+        .args(["-a", "Terminal", dir])
+        .spawn();
+    #[cfg(not(target_os = "macos"))]
+    let opened = doze_os::start::program("x-terminal-emulator")
+        .current_dir(dir)
+        .spawn();
+    opened
+        .map(drop)
+        .map_err(|_| format!("No terminal could be opened in {dir}."))
 }

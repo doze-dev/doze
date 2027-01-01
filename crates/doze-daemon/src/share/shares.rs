@@ -241,15 +241,12 @@ impl<F: Fs> Shares<F> {
         }
     }
 
-    /// `work` on a blocking thread: it reads or writes the disk, or asks the containers engine.
+    /// `work` on a thread of its own: it reads or writes the disk, or asks the containers engine.
     pub(super) async fn blocking<R: Send + 'static>(
         &self,
         work: impl FnOnce(&Self) -> Result<R, String> + Send + 'static,
     ) -> Result<R, String> {
         let me = self.clone();
-        match doze_os::task::blocking(move || work(&me)).await {
-            Ok(done) => done,
-            Err(e) => Err(format!("it was cut off: {e}")),
-        }
+        doze_os::task::apart("look", move || work(&me)).await?
     }
 }

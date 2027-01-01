@@ -57,6 +57,7 @@ pub(crate) fn clean(x: &mut Run<'_, '_>, a: &Clean) -> Outcome {
         volumes: a.volumes,
         unused_volumes,
         now_ms: x.now_ms(),
+        origins: super::left_volumes::read(&x.io.home),
     };
     let plan = planned.plan();
     if a.dry_run || plan.nothing() {

@@ -7,6 +7,7 @@ use crate::container::{self, GroupKind, Row};
 use crate::format::{clock, count, held, span, tilde, took};
 use crate::home::COMPOSE_DIR;
 use crate::invocation::Invocation;
+use crate::secrets::masked_text;
 use crate::text::Line;
 use crate::{wake, who};
 use doze_containers_proto::control::{ContainerPhase, EngineView, Sleep, VmPhase};
@@ -36,10 +37,11 @@ pub fn reason(c: &Container, engine: Option<&EngineView>, now_ms: u64) -> Option
         ),
         ContainerPhase::Dozing => Some("frozen · wakes at once".to_owned()),
         ContainerPhase::Running if crate::container::is_starting(c) => {
-            c.ready.as_ref().map(|r| format!("waiting for {}", r.probe))
+            let probe = c.ready.as_ref().map(|r| masked_text(&r.probe));
+            probe.map(|probe| format!("waiting for {probe}"))
         }
         ContainerPhase::Running if crate::container::late(c).is_some() => {
-            crate::container::late(c).map(str::to_owned)
+            crate::container::late(c).map(masked_text)
         }
         ContainerPhase::Running => just_woke(c, now_ms).or_else(|| awake_reason(c, now_ms)),
         ContainerPhase::Exited => {
@@ -82,7 +84,7 @@ fn awake_reason(c: &Container, now_ms: u64) -> Option<String> {
     let rule_ms = u64::from(secs) * 1000;
     Some(match c.idle_since_ms {
         Some(since) => format!(
-            "sleeps in {}",
+            "{SLEEPS_IN}{}",
             clock((since + rule_ms).saturating_sub(now_ms))
         ),
         None => format!("sleeps after {} idle", span(rule_ms)),
@@ -119,10 +121,49 @@ pub struct Group {
     pub rows: Vec<ListRow>,
 }
 
-fn list_row(c: &Container, engine: Option<&EngineView>, now_ms: u64, here: Here) -> ListRow {
+/// [`reason`] of `c` among `all` the containers: when a neighbour keeps it awake past its own idle time, that is said
+/// in place of a countdown that ends in nothing ([`crate::held`]).
+#[must_use]
+pub fn reason_among(
+    c: &Container,
+    all: &[Container],
+    engine: Option<&EngineView>,
+    now_ms: u64,
+) -> Option<String> {
+    let own = reason(c, engine, now_ms);
+    match &own {
+        Some(said) if said.starts_with(SLEEPS_IN) => crate::held::awake_by(c, all, now_ms).or(own),
+        _ => own,
+    }
+}
+
+/// Whether what is said of `c` counts seconds down to its sleep: it changes with time alone until then.
+#[must_use]
+pub fn counts_down(
+    c: &Container,
+    all: &[Container],
+    engine: Option<&EngineView>,
+    now_ms: u64,
+) -> bool {
+    let left = |said: String| Some(said.strip_prefix(SLEEPS_IN)? != "0:00");
+    reason_among(c, all, engine, now_ms)
+        .and_then(left)
+        .unwrap_or(false)
+}
+
+/// How a countdown to sleep begins.
+const SLEEPS_IN: &str = "sleeps in ";
+
+fn list_row(
+    c: &Container,
+    all: &[Container],
+    engine: Option<&EngineView>,
+    now_ms: u64,
+    here: Here,
+) -> ListRow {
     ListRow {
         row: Row::of(c, now_ms, here),
-        reason: reason(c, engine, now_ms),
+        reason: reason_among(c, all, engine, now_ms),
         on: switch_on(c),
     }
 }
@@ -152,7 +193,7 @@ pub fn groups(
     let mut out: Vec<Group> = container::groups(&shown)
         .into_iter()
         .map(|(kind, mut members)| {
-            members.order_by(|a, b| a.name.cmp(&b.name));
+            members.order_by(|a, b| doze_display::natural_cmp(&a.name, &b.name));
             let title = group_title(&kind);
             let sub = match &kind {
                 GroupKind::OnTheirOwn => String::new(),
@@ -171,7 +212,7 @@ pub fn groups(
                 sub,
                 rows: members
                     .iter()
-                    .map(|c| list_row(c, engine, now_ms, at.here))
+                    .map(|c| list_row(c, items, engine, now_ms, at.here))
                     .collect(),
             }
         })

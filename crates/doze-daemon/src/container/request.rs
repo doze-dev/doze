@@ -77,6 +77,8 @@ pub struct Want {
     pub ready: Option<Probe>,
     /// `None`: the engine's own default.
     pub ready_timeout: Option<Duration>,
+    /// Why its `env_file` could not be read, though it is there: then it is not started.
+    pub(super) env_unread: Option<String>,
     /// What its port carries (`protocol`): the port is published for each.
     pub protocol: Transport,
     /// The volumes the stack's other blocks name, each with its block. Two blocks can spell one name (`a-b` with `c`, `a`
@@ -128,11 +130,12 @@ impl Want {
             read_only: m.read_only,
             propagation: None,
         }));
+        let file = doze_config::container_env::from_file(&c.env_file);
         let labels = labels(&stack, &i.name, c.trust_doze_ca, i.port);
         let request = ContainerRequest {
             command: c.command.clone(),
             entrypoint: c.entrypoint.clone(),
-            env: env(c),
+            env: env(c, file.vars),
             user: (!c.user.is_empty()).then(|| c.user.clone()),
             working_dir: (!c.workdir.is_empty()).then(|| c.workdir.clone()),
             labels,
@@ -162,6 +165,7 @@ impl Want {
             volumes,
             ready: c.ready.clone(),
             ready_timeout: c.ready_timeout,
+            env_unread: file.unread,
             protocol: i.protocol,
         }
     }
@@ -350,12 +354,7 @@ fn others(cfg: &Config, stack: &str, i: &Instance) -> BTreeMap<String, String> {
 }
 
 /// `env_file`'s variables, then the block's `env` over them, as `KEY=VALUE`.
-fn env(c: &Container) -> Vec<String> {
-    let mut all: BTreeMap<String, String> = if c.env_file.is_empty() {
-        BTreeMap::new()
-    } else {
-        doze_engine::process::parse_env_file(std::path::Path::new(&c.env_file))
-    };
+fn env(c: &Container, mut all: BTreeMap<String, String>) -> Vec<String> {
     all.extend(c.env.clone());
     all.into_iter().map(|(k, v)| format!("{k}={v}")).collect()
 }

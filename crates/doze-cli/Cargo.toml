@@ -70,6 +70,7 @@ hex = "0.4"
 base64ct = { version = "1", features = ["alloc"] }
 
 [dev-dependencies]
+tempfile = "3"
 # The stand-in keychain the trust state table runs every plan against (never the real one).
 doze-names = { path = "../doze-names", features = ["setup", "fake-store"] }
 # tests/parity.rs holds every op of the engine's control protocol to a `doze containers` command (or a reason it has
@@ -94,4 +95,9 @@ tokio = { version = "1.54", features = ["rt", "macros"] }
 [[test]]
 # Runs itself as `<program> __daemon` and `<program> __fetch` through the embedding entry point, so it has its own main.
 name = "embed"
+harness = false
+
+[[test]]
+# Runs itself as `dzc`, whose program is another repository's, so it has its own main.
+name = "containers_signals"
 harness = false

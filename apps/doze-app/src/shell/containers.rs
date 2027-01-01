@@ -6,6 +6,7 @@ use doze_desk::containers::doors::Door;
 use gpui::{Context, Window};
 
 use super::{Root, Screen};
+use crate::aside::Aside as _;
 
 impl Root {
     /// One of Home's doors.
@@ -165,12 +166,20 @@ impl Root {
         use doze_desk::containers::sheets;
         use gpui::AppContext as _;
         let agreed = dialog.agreed.clone().unwrap_or_default();
+        // The reading its question was put from: the yes goes to that engine, or nowhere.
+        let readings = self.containers.read(cx).state.readings;
         let ask = crate::act::Ask { key: None, dialog };
         let v = cx.new(|cx| DialogView::new(ask, window, cx));
         cx.subscribe_in(&v, window, move |this, _, ev: &DialogEvent, window, cx| {
             this.close(window, cx);
             let DialogEvent::Chose(b, _) = ev else { return };
             let (verb, targets) = (b.verb.clone(), b.targets.clone());
+            if sheets::asks_the_engine(&verb)
+                && let Err(why) = this.hub.engine().still(readings)
+            {
+                this.containers.update(cx, |c, cx| c.fail(why, cx));
+                return;
+            }
             match verb.as_str() {
                 // `doze containers default`, behind the system's password prompt, refused as the command refuses.
                 sheets::VERB_DEFAULT => this.containers.update(cx, |c, cx| {
@@ -236,7 +245,7 @@ impl Root {
         cx.spawn(async move |this, cx| {
             let (doors, docker) = cx
                 .background_executor()
-                .spawn(async move { (hub.engine_doors(), hub.docker_pointing()) })
+                .aside(move || (hub.engine_doors(), hub.docker_pointing()))
                 .await;
             let _ = this.update(cx, |r, cx| {
                 crate::prefs::save_hint(ADOPT_LOOKED);
@@ -324,13 +333,17 @@ impl Root {
         use doze_desk::containers::settings;
         use doze_desk::page::form::Form;
         use gpui::AppContext as _;
-        let Some((about, action)) = settings::sheet(&self.hub.engine().settings, label) else {
+        let engine = self.hub.engine();
+        let Some((about, action)) = settings::sheet(&engine.settings, label) else {
             return;
         };
+        let readings = engine.readings;
         let hub = self.hub.clone();
         let sheet = Sheet {
             form: Form::new(&about, &action),
-            send: std::sync::Arc::new(move |values| Ok(settings::send(&hub, label, &values))),
+            send: std::sync::Arc::new(move |values| {
+                Ok(settings::send(&hub, readings, label, &values))
+            }),
             go: Some("Save"),
             shows: Some(|form, id| {
                 let held = form.fields().iter().zip(&form.values);

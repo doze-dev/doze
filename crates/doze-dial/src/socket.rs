@@ -1,6 +1,7 @@
 //! The raced connection as ureq's transport. ureq's own `TcpTransport` is not exported, so this is the same thing in
 //! a few lines: the socket, ureq's buffers, and each read and write bounded by the time ureq says is left.
 
+use crate::race::{SHORT, short_of_memory};
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
 use std::sync::{Arc, Weak};
@@ -78,6 +79,65 @@ fn said(e: io::Error, timeout: NextTimeout) -> ureq::Error {
     }
 }
 
+/// Sends all of `out` on `stream` by `write`. What the system had no memory for is not sent again, since some of it may have
+/// gone: nothing more goes on this connection then, and whoever asked asks again on another.
+fn send(
+    stream: &TcpStream,
+    write: impl FnOnce(&mut &TcpStream) -> io::Result<()>,
+) -> io::Result<()> {
+    let mut to = stream;
+    let sent = write(&mut to);
+    if sent.as_ref().is_err_and(short_of_memory) {
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+    }
+    sent
+}
+
+/// The longest wait between two tries of a read.
+const LONGEST: Duration = Duration::from_millis(100);
+
+impl Socket {
+    /// Reads once by `read`, and again after what is not the end of a read, with what is left of the time `want`.
+    fn receive(
+        &mut self,
+        want: Option<Duration>,
+        timeout: NextTimeout,
+        mut read: impl FnMut(&mut &TcpStream, &mut [u8]) -> io::Result<usize>,
+    ) -> Result<usize, ureq::Error> {
+        let started = Instant::now();
+        let into = self.buffers.input_append_buf();
+        let mut wait = SHORT;
+        loop {
+            match read(&mut &*self.stream, into) {
+                // The system has no memory for it: a moment, longer each time, and once more.
+                Err(e) if short_of_memory(&e) => {
+                    let left = want.map(|total| total.saturating_sub(started.elapsed()));
+                    std::thread::sleep(left.map_or(wait, |left| left.min(wait)));
+                    wait = (wait * 2).min(LONGEST);
+                }
+                // A signal (EINTR) is not the end of the read (Linux does not restart a socket read with a timeout
+                // set): read again with what is left of the time, as ureq's own read does. Without a timeout the
+                // signal is the caller's own interruption, and is said as it is.
+                Err(e) if e.kind() == io::ErrorKind::Interrupted && want.is_some() => {}
+                r => return r.map_err(|e| said(e, timeout)),
+            }
+            let Some(total) = want else {
+                continue;
+            };
+            let rest = total.saturating_sub(started.elapsed());
+            if rest.is_zero() {
+                return Err(ureq::Error::Timeout(timeout.reason));
+            }
+            set(
+                &self.stream,
+                &mut self.read,
+                Some(rest),
+                TcpStream::set_read_timeout,
+            )?;
+        }
+    }
+}
+
 impl Transport for Socket {
     fn buffers(&mut self) -> &mut dyn Buffers {
         &mut self.buffers
@@ -99,7 +159,7 @@ impl Transport for Socket {
                 "asked to send {amount} bytes from a smaller buffer"
             ))));
         };
-        (&*self.stream).write_all(out).map_err(|e| said(e, timeout))
+        send(&self.stream, |to| to.write_all(out)).map_err(|e| said(e, timeout))
     }
 
     fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, ureq::Error> {
@@ -111,31 +171,7 @@ impl Transport for Socket {
             want,
             TcpStream::set_read_timeout,
         )?;
-        let started = Instant::now();
-        let into = self.buffers.input_append_buf();
-        let n = loop {
-            match (&*self.stream).read(into) {
-                // A signal (EINTR) is not the end of the read (Linux does not restart a socket read with a timeout
-                // set): read again with what is left of the time, as ureq's own read does. Without a timeout the
-                // signal is the caller's own interruption, and is said as it is.
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {
-                    let Some(total) = want else {
-                        return Err(ureq::Error::Io(e));
-                    };
-                    let rest = total.saturating_sub(started.elapsed());
-                    if rest.is_zero() {
-                        return Err(ureq::Error::Timeout(timeout.reason));
-                    }
-                    set(
-                        &self.stream,
-                        &mut self.read,
-                        Some(rest),
-                        TcpStream::set_read_timeout,
-                    )?;
-                }
-                r => break r.map_err(|e| said(e, timeout))?,
-            }
-        };
+        let n = self.receive(want, timeout, |from, into| from.read(into))?;
         self.buffers.input_appended(n);
         Ok(n > 0)
     }
@@ -149,5 +185,70 @@ impl Transport for Socket {
         let mut one = [0u8];
         let open = matches!((&*self.stream).read(&mut one), Err(e) if e.kind() == io::ErrorKind::WouldBlock);
         self.stream.set_nonblocking(false).is_ok() && open
+    }
+}
+
+#[cfg(all(test, unix))]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+    use ureq::Timeout;
+    use ureq::unversioned::transport::time;
+
+    fn no_memory() -> io::Error {
+        io::Error::from_raw_os_error(if cfg!(target_os = "macos") { 55 } else { 105 })
+    }
+
+    fn pair() -> (TcpStream, TcpStream) {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let ours = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        (ours, l.accept().unwrap().0)
+    }
+
+    fn within(limit: Duration) -> NextTimeout {
+        NextTimeout {
+            after: time::Duration::Exact(limit),
+            reason: Timeout::RecvBody,
+            ..NextTimeout::default()
+        }
+    }
+
+    #[test]
+    fn a_read_the_system_has_no_memory_for_is_made_again_in_its_time() {
+        let (ours, mut theirs) = pair();
+        theirs.write_all(b"abc").unwrap();
+        let mut s = Socket::new(ours, LazyBuffers::new(64, 64));
+        let (mut refusals, limit) = (2, Duration::from_secs(5));
+        let read = s.receive(Some(limit), within(limit), |from, into| {
+            if refusals > 0 {
+                refusals -= 1;
+                return Err(no_memory());
+            }
+            from.read(into)
+        });
+        assert_eq!(read.unwrap(), 3);
+        let (limit, mut tries) = (Duration::from_secs(1), 0);
+        let late = s.receive(Some(limit), within(limit), |_, _| {
+            tries += 1;
+            Err(no_memory())
+        });
+        // 5, 10, 20, 40, 80 and then 100 ms apart.
+        assert!(tries <= 15, "{tries}");
+        assert!(matches!(late, Err(ureq::Error::Timeout(_))), "{late:?}");
+    }
+
+    #[test]
+    fn after_a_write_the_system_had_no_memory_for_nothing_more_is_sent() {
+        let (ours, mut theirs) = pair();
+        let refused = send(&ours, |to| {
+            to.write_all(b"ab")?;
+            Err(no_memory())
+        });
+        assert!(short_of_memory(&refused.unwrap_err()));
+        assert!((&ours).write_all(b"abcd").is_err());
+        let mut came = Vec::new();
+        theirs.read_to_end(&mut came).unwrap();
+        assert_eq!(came, b"ab");
     }
 }

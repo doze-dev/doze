@@ -96,13 +96,18 @@ pub struct Model {
     /// This machine's architecture in the engine's names (`arm64`, `amd64`): an image built for another runs
     /// translated.
     pub arch: String,
-    /// The last lines read of the container on the details screen, for why it stopped: its id and the lines.
-    pub why: Option<(String, Vec<String>)>,
+    /// The last lines read of the container on the details screen, for why it stopped: its id and the lines, or why
+    /// they could not be read.
+    pub why: Option<(String, Result<Vec<String>, String>)>,
     /// The window's columns and rows, as its owner says them: how far a pane scrolls, and whether there is a panel
     /// beside the list.
     pub size: Option<(u16, u16)>,
     /// The screen to go back to from a container's details, when they were not opened from the list.
     pub(crate) back: Option<crate::screens::Screen>,
+    /// The names of the containers the person points at, by id: one that is made anew is found again by it.
+    pub(crate) pointed: Vec<(String, String)>,
+    /// The selected container went, and the person has not moved or been told since.
+    pub(crate) gone: Option<crate::selection::Gone>,
     /// Where the selection stood in the list shown.
     pub(crate) selected_at: usize,
     /// Secrets are shown on the details screen (`v`).
@@ -125,16 +130,29 @@ pub struct Model {
     pub cleaning_from: Option<u64>,
     /// The containers asked to stop and not yet said to have, by id: their rows say so, in place.
     pub stopping: Vec<String>,
-    /// The sheet of keys is open (`?`).
-    pub sheet: bool,
+    /// The container asked to be removed that leaves an unnamed volume behind, and what is said of that once it has
+    /// gone.
+    pub(crate) leaves: Option<(String, String)>,
+    /// The sheet of keys is open (`?`), this far down.
+    pub sheet: Option<usize>,
     /// What a key did (something removed), and when, while it is said.
     pub said: Option<(String, u64)>,
     /// What the engine refused, and when, while it is said.
     pub refused: Option<(String, u64)>,
     /// The person asked to leave.
     pub quit: bool,
+    /// The person asked to leave while something was under way, and is told what.
+    pub leaving: bool,
+    /// What leaving would cut in half.
+    pub under_way: Vec<crate::leave::UnderWay>,
     /// The search box, while it is open.
     pub palette: Option<crate::palette::Palette>,
+    /// Since when an answer of the engine is awaited, while one is.
+    pub(crate) waiting: Option<u64>,
+    /// When the engine last said anything.
+    pub(crate) heard_ms: u64,
+    /// When it was last asked whether it is there.
+    pub(crate) knocked_ms: u64,
     /// While nothing answers: how many times the view has tried again by itself, and when it last did.
     pub(crate) retried: (u32, u64),
     /// What has been seen of each container since the view opened, by id.
@@ -184,6 +202,8 @@ impl Model {
             why: None,
             size: None,
             reveal: false,
+            pointed: Vec::new(),
+            gone: None,
             selected_at: 0,
             back: None,
             tailed: None,
@@ -195,11 +215,17 @@ impl Model {
             pull_open: false,
             cleaning_from: None,
             stopping: Vec::new(),
-            sheet: false,
+            leaves: None,
+            sheet: None,
             said: None,
             refused: None,
             quit: false,
+            leaving: false,
+            under_way: Vec::new(),
             palette: None,
+            waiting: Some(now_ms),
+            heard_ms: now_ms,
+            knocked_ms: now_ms,
             retried: (0, 0),
             history: std::collections::BTreeMap::new(),
         }
@@ -251,6 +277,21 @@ impl Model {
         }
     }
 
+    /// For how long the engine has not answered, in milliseconds, once that is worth saying. It takes the connection and
+    /// says nothing: one that is not there at all is [`Link::Down`].
+    #[must_use]
+    pub fn silent_ms(&self) -> Option<u64> {
+        let since = self.waiting.filter(|_| self.link == Link::Up)?;
+        let ms = self.now_ms.saturating_sub(since);
+        (ms >= top::SILENT_MS).then_some(ms)
+    }
+
+    /// Whether the engine should be saying something every few seconds: how much the running ones use.
+    pub(crate) fn hears(&self) -> bool {
+        let running = self.engine.as_ref().is_some_and(|e| e.running > 0);
+        running && self.vm() == Some(VmPhase::Awake)
+    }
+
     /// Whether something on screen is on its way (the ring turns, a row says waking).
     #[must_use]
     pub fn moving(&self) -> bool {
@@ -262,12 +303,34 @@ impl Model {
                 .any(|c| c.phase == ContainerPhase::Waking)
     }
 
-    /// Whether a figure in seconds is on screen: a fresh wake, a refusal that will go, the countdown to sleep, an
+    /// The container whose facts are on screen: on its details, or in the panel beside the list.
+    fn told_of(&self) -> Option<&Container> {
+        use doze_containers_view::top::details::Pane;
+        if self.logs.is_some() {
+            return None;
+        }
+        match &self.screen {
+            Screen::Details { pane, .. } if *pane == Pane::Facts => self.detailed(),
+            Screen::Containers => {
+                let (w, h) = self.size?;
+                let window = ratatui_core::layout::Rect::new(0, 0, w, h);
+                self.selected().filter(|_| crate::draw_home::fits(window))
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether a figure in seconds is on screen: a fresh wake, a refusal that will go, a countdown to sleep, an
     /// age under a minute.
     fn counting(&self) -> bool {
         let young = |at: Option<u64>| at.is_some_and(|at| self.now_ms.saturating_sub(at) < 60_000);
         let engine = self.engine.as_ref();
+        let counts = |c| {
+            let all = &self.containers;
+            doze_containers_view::list::counts_down(c, all, engine, self.now_ms)
+        };
         self.woke.is_some()
+            || self.told_of().is_some_and(counts)
             || self.refused.is_some()
             || self.said.is_some()
             || self.pulling().is_some_and(|p| p.ready_ms.is_some())
@@ -288,10 +351,16 @@ impl Model {
     pub fn tick_after_ms(&self) -> u64 {
         if self.moving() {
             top::RING_MS
-        } else if self.counting() || matches!(self.link, Link::Down(_)) {
+        } else if self.counting() || matches!(self.link, Link::Down(_)) || self.waiting.is_some() {
             1000
         } else {
-            60_000 - self.now_ms % 60_000
+            let minute = 60_000 - self.now_ms % 60_000;
+            // The next sample is there long before, and puts this off.
+            let missed = self.heard_ms + top::MISSED_MS;
+            match self.hears() {
+                true => minute.min(missed.saturating_sub(self.now_ms).max(1)),
+                false => minute,
+            }
         }
     }
 }

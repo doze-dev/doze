@@ -13,6 +13,7 @@ use gpui::{
 
 use crate::act::Acts;
 use crate::actions::{Confirm, MoveLeft, MoveRight, Way1, Way2, Way3};
+use crate::aside::Aside as _;
 use crate::kit::{keys_bar, mono, s};
 use crate::theme::{Tokens, mix, tokens, ty};
 use crate::widgets::{Mono as _, small_heading};
@@ -48,7 +49,7 @@ impl EmptyView {
         cx.spawn(async move |this, cx| {
             let found = cx
                 .background_executor()
-                .spawn(async move { detect(&d, &declared()) })
+                .aside(move || detect(&d, &declared()))
                 .await;
             let _ = this.update(cx, |v, cx| {
                 v.page = empty_of(&v.dir, &found);

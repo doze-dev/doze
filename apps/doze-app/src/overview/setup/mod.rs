@@ -18,6 +18,7 @@ use gpui::{AsyncApp, Context, KeyDownEvent, UniformListScrollHandle, WeakEntity,
 pub(super) use draw::{keys, view};
 
 use super::{OverviewView, View};
+use crate::aside::Aside as _;
 
 /// How often the files are stamped while the tab shows.
 const LOOK: Duration = Duration::from_secs(1);
@@ -66,10 +67,12 @@ impl OverviewView {
             return;
         }
         let dir = self.stack_dir();
-        if self.setup.read.is_none() || self.setup.dir != dir {
+        if self.setup.dir != dir {
             self.setup.picked = None;
             self.setup.went_to = None;
             self.setup.scroll = UniformListScrollHandle::new();
+            (self.setup.read, self.setup.rows) = (None, Rc::default());
+            self.setup.dir = dir;
             self.read_setup(cx);
         }
         self.look_setup(cx);
@@ -84,10 +87,25 @@ impl OverviewView {
             .unwrap_or_default()
     }
 
-    /// Reads the files again.
-    pub(crate) fn read_setup(&mut self, cx: &mut Context<Self>) {
-        let dir = self.stack_dir();
-        let read = doze_desk::setup::read(Path::new(&dir));
+    /// Reads the files, on another thread.
+    fn read_setup(&mut self, cx: &mut Context<Self>) {
+        let dir = self.setup.dir.clone();
+        let of = dir.clone();
+        let job = cx
+            .background_executor()
+            .aside(move || doze_desk::setup::read(Path::new(&of)));
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let read = job.await;
+            let _ = this.update(cx, |v, cx| v.took_setup(&dir, read, cx));
+        })
+        .detach();
+    }
+
+    /// The files of `dir` as read, unless another stack shows by now.
+    fn took_setup(&mut self, dir: &str, read: Setup, cx: &mut Context<Self>) {
+        if self.setup.dir != dir {
+            return;
+        }
         let rows = rows(&read);
         if self
             .setup
@@ -98,7 +116,6 @@ impl OverviewView {
         }
         self.setup.rows = Rc::new(rows);
         self.setup.read = Some(read);
-        self.setup.dir = dir;
         self.go_to_mistake();
         cx.notify();
     }
@@ -112,19 +129,29 @@ impl OverviewView {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             loop {
                 cx.background_executor().timer(LOOK).await;
-                let go_on = this.update(cx, |v, cx| {
+                let looked = this.update(cx, |v, _| {
                     if v.view != View::Setup || v.watch.is_none() {
                         v.setup.looking = false;
-                        return false;
+                        return None;
                     }
-                    let now = doze_desk::setup::stamp(Path::new(&v.setup.dir));
-                    if v.setup.read.as_ref().is_none_or(|r| r.stamp != now) {
-                        v.read_setup(cx);
-                    }
-                    true
+                    let was = v.setup.read.as_ref().map(|r| r.stamp.clone());
+                    was.map(|was| (v.setup.dir.clone(), was))
                 });
-                if !matches!(go_on, Ok(true)) {
-                    break;
+                let (dir, was) = match looked {
+                    Ok(Some(of)) => of,
+                    // It shows, and its first read is not over.
+                    Ok(None) if this.read_with(cx, |v, _| v.setup.looking).is_ok_and(|l| l) => {
+                        continue;
+                    }
+                    _ => break,
+                };
+                let of = dir.clone();
+                let read = cx.background_executor().aside(move || {
+                    let dir = Path::new(&of);
+                    (doze_desk::setup::stamp(dir) != was).then(|| doze_desk::setup::read(dir))
+                });
+                if let Some(read) = read.await {
+                    let _ = this.update(cx, |v, cx| v.took_setup(&dir, read, cx));
                 }
             }
         })

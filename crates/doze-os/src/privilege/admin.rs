@@ -52,7 +52,9 @@ fn quote(s: &str) -> String {
 
 /// Whether this system has a prompt doze can use.
 pub fn admin_supported() -> bool {
-    imp::supported()
+    // Looked for once: on Linux it searches PATH, and the app asks as it draws.
+    static SUPPORTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SUPPORTED.get_or_init(imp::supported)
 }
 
 /// Runs `script` as root after the system's prompt. `what` finishes "doze needs an administrator's password to …".
@@ -78,7 +80,7 @@ pub fn admin(what: &str, script: &str) -> Result<(), AdminError> {
 /// `osascript` asking for the password and running the script as root.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))] // WHY: the macOS prompt; its test runs everywhere
 fn osascript(what: &str, script: &str) -> Command {
-    let mut c = Command::new("/usr/bin/osascript");
+    let mut c = crate::start::program("/usr/bin/osascript");
     c.args([
         "-e",
         "on run argv",
@@ -163,7 +165,7 @@ mod imp {
     }
 
     pub(super) fn command(_what: &str, script: &str) -> Command {
-        let mut c = Command::new("pkexec");
+        let mut c = crate::start::program("pkexec");
         c.args(["/bin/sh", "-c", script]);
         c
     }
@@ -182,7 +184,7 @@ mod imp {
     }
 
     pub(super) fn command(_what: &str, _script: &str) -> Command {
-        Command::new("false")
+        crate::start::program("false")
     }
 
     pub(super) fn classify(_code: Option<i32>, _stderr: &str) -> AdminError {

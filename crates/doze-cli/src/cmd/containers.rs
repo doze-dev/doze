@@ -11,6 +11,8 @@ use crate::output::{Done, Mode, Outcome};
 use crate::shared;
 use crate::stack::READ_TIMEOUT;
 use crate::view::View;
+#[cfg(unix)]
+use doze_containers_cli::Signal;
 use doze_containers_cli::args::Containers;
 use doze_containers_cli::{
     Agreed, ClientInside, ClientRan, Code, Container, Globals, Invocation, Io, Problem, SharedAct,
@@ -50,6 +52,18 @@ pub(crate) fn engine_word(w: &EngineWord) -> Outcome {
         "there is no `doze engine`: the containers engine's commands are `doze containers engine …`",
     )
     .fix(now))
+}
+
+/// A wrong command line of `doze containers … -o json`, as the library says its own errors.
+pub(crate) fn document(d: &Diagnostic) -> String {
+    let mut p = Problem::new(doze_containers_cli::USAGE, d.message.clone());
+    for note in &d.notes {
+        p = p.note(note.clone());
+    }
+    doze_containers_cli::error_document(&match &d.fix {
+        Some(fix) => p.fix(fix.clone()),
+        None => p,
+    })
 }
 
 /// What the library asks of the machine, answered by this CLI's host.
@@ -94,7 +108,17 @@ impl doze_containers_cli::Host for Machine<'_> {
     }
     fn interrupt(&self) -> Box<dyn Fn() -> bool> {
         let interrupt = self.host.watch_interrupt();
-        Box::new(move || interrupt.raised())
+        Box::new(move || interrupt.take())
+    }
+    #[cfg(unix)]
+    fn signals(&self) -> Box<dyn Fn() -> Option<Signal>> {
+        match self.host.hands_terminal() {
+            true => doze_containers_cli::signals(),
+            false => doze_containers_cli::ctrl_c_alone(self.interrupt()),
+        }
+    }
+    fn reader_gone(&self) -> bool {
+        self.host.reader_gone()
     }
     fn privileged(&self, what: &str, script: &str) -> Result<(), Problem> {
         let plan = Plan::root(what, Shell::Sh, script);
@@ -123,6 +147,10 @@ impl doze_containers_cli::Host for Machine<'_> {
             }
             None => Err(doze_containers_cli::unreached(name, act)),
         }
+    }
+    fn cuts_first_start(&self, stack: &str, block: &str) -> Option<String> {
+        let home = self.home.as_deref()?;
+        cuts_first_start(home, stack, block).then(|| doze_daemon::container::cut_said(block))
     }
     fn teller(&self) -> Teller {
         let home = self.home.clone();
@@ -175,7 +203,7 @@ impl doze_containers_cli::Host for Machine<'_> {
     fn terminal_size(&self) -> Option<(u16, u16)> {
         self.host
             .hands_terminal()
-            .then(doze_containers_cli::terminal::size)
+            .then(doze_os::terminal::size)
             .flatten()
     }
 }
@@ -215,6 +243,25 @@ fn problem_of(d: Diagnostic) -> Problem {
         fix: d.fix,
         plain: false,
     }
+}
+
+/// Whether a stop of `block` of the running stack `stack` cuts its first start, as its daemon says; one that does not
+/// answer says nothing.
+fn cuts_first_start(home: &Path, stack: &str, block: &str) -> bool {
+    use crate::cmd::first_start_waits::is_cut_by_a_stop;
+    if stack == doze_projects::shared::NAME {
+        let conn = shared::open(home, STACK_VERB).ok().flatten();
+        return conn.is_some_and(|c| c.snapshot().is_ok_and(|s| is_cut_by_a_stop(&c, &s, block)));
+    }
+    doze_projects::running(home).into_iter().any(|r| {
+        let client = doze_control::Client::socket(r.socket)
+            .named("cli")
+            .with_timeout(Some(STACK_VERB));
+        client.dial().is_ok_and(|c| {
+            let said = c.snapshot().ok().filter(|s| s.stack == stack);
+            said.is_some_and(|s| is_cut_by_a_stop(&c, &s, block))
+        })
+    })
 }
 
 /// Asks the running stack named `stack` (the name its daemon gives) to sleep, wake, turn off or turn on its block

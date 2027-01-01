@@ -30,6 +30,39 @@ fn the_merged_log_is_in_time_order_and_keeps_no_line_twice() {
     assert_eq!(run.model.stack.as_ref().unwrap().logs.lines.len(), 6);
 }
 
+/// A program that writes a lot gets one time for each piece of what it wrote. Each such line was compared with every
+/// one kept: a service that wrote 30,000 lines a second took a whole processor and held up the keys.
+#[test]
+fn a_service_that_floods_its_log_does_not_hold_up_the_view() {
+    let mut run = shop_opened();
+    let piece = |n: usize| -> Vec<String> {
+        let time = format!("2026-12-07T17:10:{n:02}.000000000Z");
+        (0..4000).map(|l| format!("{time} line {l}")).collect()
+    };
+    let from = std::time::Instant::now();
+    for n in 0..30 {
+        run.send(Msg::LogLines {
+            id: id("shop-api-1"),
+            lines: piece(n),
+            skipped: 0,
+        });
+    }
+    let took = from.elapsed();
+    assert!(took < std::time::Duration::from_secs(10), "{took:?}");
+    let logs = &run.model.stack.as_ref().unwrap().logs;
+    assert!(logs.lines.back().unwrap().ends_with("line 3999"));
+    // The same line twice in one piece was written twice.
+    let twice = vec!["2026-12-07T17:11:00.000000000Z again".to_owned(); 2];
+    run.send(Msg::LogLines {
+        id: id("shop-api-1"),
+        lines: twice,
+        skipped: 0,
+    });
+    let logs = &run.model.stack.as_ref().unwrap().logs;
+    let again = logs.lines.iter().filter(|l| l.ends_with("again")).count();
+    assert_eq!(again, 2);
+}
+
 #[test]
 fn the_merged_log_has_a_logs_own_keys() {
     let mut run = shop_opened();
@@ -76,7 +109,7 @@ fn the_merged_log_has_a_logs_own_keys() {
  │                                                                                                                    │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
- /cart   n N match  f follow off  / search  w wrap  s save to file  g G top bottom  esc clear search",
+ /cart   n N match  f follow off  / search  w wrap  s save to file  g G top bottom  ? keys  esc clear search",
     );
     let stack = run.model.stack.as_ref().unwrap();
     assert_eq!(stack.logs.found().len(), 2);
@@ -259,4 +292,41 @@ fn waking_a_sleeping_group_is_a_key_and_says_what_it_does() {
     assert_eq!(each(&run).len(), 3);
     assert!(run.asked.last().unwrap().wakes());
     assert!(run.text(120, 40).contains("waking 3 of shop"));
+}
+
+/// Paused, the logs of all of them stay where they are too, count what came and hold no more than twice what is kept.
+#[test]
+fn a_paused_merged_log_stays_where_it_is() {
+    let mut run = shop_opened();
+    run.model.size = Some((120, 40));
+    run.keys("lf");
+    let top = |run: &Run| -> Vec<String> {
+        let text = run.text(120, 40);
+        let from = text.lines().position(|l| l.contains("─ Logs ─")).unwrap();
+        text.lines()
+            .skip(from + 1)
+            .take(4)
+            .map(str::to_owned)
+            .collect()
+    };
+    let read = top(&run);
+    for n in 0..5000 {
+        let (s, ms) = (n / 1000, n % 1000);
+        run.send(Msg::LogLines {
+            skipped: 0,
+            id: id("shop-api-1"),
+            lines: vec![format!("2026-12-06T18:00:0{s}.{ms:03}Z busy {n}")],
+        });
+    }
+    assert_eq!(top(&run), read);
+    let logs = &run.model.stack.as_ref().unwrap().logs;
+    assert_eq!(logs.lines.len(), 4000);
+    assert!(
+        run.text(120, 40)
+            .contains("paused · 5,000 new lines, the first 3,994 kept below")
+    );
+    // Followed again, all of them are read again.
+    let asked = run.asked.len();
+    run.keys("G");
+    assert!(matches!(run.asked[asked..], [Cmd::GroupLogs(_)]));
 }

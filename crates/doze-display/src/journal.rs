@@ -91,6 +91,20 @@ impl Cause {
             _ => Self::Unknown,
         }
     }
+
+    /// With the path of a watched file as it is from the project's folder `dir`, when it is in there.
+    #[must_use]
+    pub fn from_folder(self, dir: &std::path::Path) -> Self {
+        match self {
+            Self::Watch(path) => match std::path::Path::new(&path).strip_prefix(dir) {
+                // The folder itself has no name beside it.
+                Ok(near) if near.as_os_str().is_empty() => Self::Watch(path),
+                Ok(near) => Self::Watch(near.display().to_string()),
+                Err(_) => Self::Watch(path),
+            },
+            other => other,
+        }
+    }
 }
 
 /// One line of the journal.
@@ -139,6 +153,10 @@ pub fn sentence(e: &Event) -> String {
         }
         EventKind::Wake => format!("woke{because}"),
         EventKind::Ready => format!("ready{took}"),
+        // Only a restart stops something for a file.
+        EventKind::Sleep if matches!(e.cause, Cause::Watch(_)) => {
+            format!("restarted: {}", cause_words(&e.cause))
+        }
         EventKind::Sleep => format!("went to sleep{because}"),
         EventKind::Crash => format!("crashed: {detail}"),
         EventKind::Restart => format!("restarting{because}"),
@@ -177,6 +195,24 @@ pub fn cause_words(c: &Cause) -> Cow<'_, str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stop_for_a_saved_file_is_a_restart() {
+        let e = |path: &str| Event {
+            time: SystemTime::UNIX_EPOCH,
+            kind: EventKind::Sleep,
+            instance: "web".into(),
+            cause: Cause::Watch(path.into()).from_folder(std::path::Path::new("/p/shop")),
+            took: Duration::ZERO,
+            detail: String::new(),
+        };
+        assert_eq!(
+            sentence(&e("/p/shop/server.ts")),
+            "restarted: server.ts changed"
+        );
+        let beside = sentence(&e("/p/shop-lib/a.ts"));
+        assert_eq!(beside, "restarted: /p/shop-lib/a.ts changed");
+    }
 
     #[test]
     fn a_health_event_says_its_title_or_that_it_cleared() {

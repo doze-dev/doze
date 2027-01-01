@@ -26,6 +26,8 @@ pub struct SharedContainer {
     /// The file `env_file` names, whose variables are among the settings; empty if none. For the warning that there is no
     /// such file: where a project keeps its variables is no setting.
     pub env_file: String,
+    /// Why that file could not be read, though it is there: then nobody is asked for the container.
+    pub unread: Option<String>,
 }
 
 /// The settings of a shared container.
@@ -52,9 +54,14 @@ impl std::fmt::Debug for SharedSettings {
         f.debug_struct("SharedSettings")
             .field("image", &self.container.image)
             .field("port", &self.port)
-            .field("env", &self.container.env.keys().collect::<Vec<_>>())
+            .field("env", &names(&self.container.env))
             .finish_non_exhaustive()
     }
+}
+
+/// The names of `env`, as they may be said.
+fn names(env: &BTreeMap<String, String>) -> String {
+    doze_os::dotenv::said(env.iter().map(|(k, v)| (k.as_str(), v.as_str())), "")
 }
 
 /// `protocol` as doze.hcl's word.
@@ -75,31 +82,30 @@ pub(crate) mod carried {
 }
 
 impl SharedSettings {
-    /// The settings of the container block `i`; `None` for any other block.
-    pub(crate) fn of(i: &Instance) -> Option<SharedSettings> {
+    /// The settings of the container block `i`, and why its `env_file` is not among them; `None` for any other block.
+    pub(crate) fn of(i: &Instance) -> Option<(SharedSettings, Option<String>)> {
         let mut container = i.container()?.clone();
         if let Ok(image) = container.image.parse::<Reference>() {
             // Two spellings of one image are one setting.
             container.image = image.familiar();
         }
-        let file = std::mem::take(&mut container.env_file);
-        if Path::new(&file).is_file() {
-            let mut env = doze_engine::process::parse_env_file(Path::new(&file));
-            env.append(&mut container.env);
-            container.env = env;
-        }
+        let file = crate::container_env::from_file(&std::mem::take(&mut container.env_file));
+        let mut env = file.vars;
+        env.append(&mut container.env);
+        container.env = env;
         container.unset_mounts.clear();
         container.volumes.order_by(|a, b| a.name.cmp(&b.name));
         container.mounts.order_by(|a, b| a.path.cmp(&b.path));
         let mut ports = i.ports.clone();
         ports.iter_mut().for_each(|p| p.url.clear());
         ports.order_by(|a, b| a.name.cmp(&b.name));
-        Some(SharedSettings {
+        let settings = SharedSettings {
             ports,
             port: i.port,
             protocol: i.protocol,
             container,
-        })
+        };
+        Some((settings, file.unread))
     }
 
     /// The image, as a person writes it.
@@ -118,6 +124,11 @@ impl SharedSettings {
     #[must_use]
     pub fn ports(&self) -> &[ContainerPort] {
         &self.ports
+    }
+
+    /// Its variables, those of the block's `env_file` among them.
+    pub(crate) fn env(&self) -> &BTreeMap<String, String> {
+        &self.container.env
     }
 
     /// The folders and files of this machine it mounts.
@@ -197,7 +208,17 @@ impl SharedSettings {
         }));
         let names: BTreeSet<&String> = env.keys().chain(o.env.keys()).distinct();
         let changed = names.into_iter().filter(|n| env.get(*n) != o.env.get(*n));
-        out.extend(changed.cloned());
+        let may = |n: &String| {
+            let values = [env.get(n), o.env.get(n)];
+            values
+                .iter()
+                .flatten()
+                .all(|v| doze_os::dotenv::may_be_said(n, v))
+        };
+        let (names, others): (Vec<_>, Vec<_>) = changed.partition(|n| may(n));
+        out.extend(names.into_iter().cloned());
+        // Never what such a line says, which may be a secret.
+        out.extend((!others.is_empty()).then(|| doze_os::dotenv::UNSAID.to_owned()));
         out
     }
 
@@ -241,12 +262,9 @@ impl SharedSettings {
                 return Err(format!("{word} is empty"));
             }
         }
-        if let Some(bad) = c
-            .env
-            .keys()
-            .find(|k| k.is_empty() || k.contains(['=', '\0']))
-        {
-            return Err(format!("{} is no name of a variable", go_quote(bad)));
+        let bad = |k: &String| k.is_empty() || k.contains(['=', '\0']);
+        if c.env.keys().any(bad) {
+            return Err("one of its variables has what is no name of a variable".into());
         }
         container::check_platform(&c.platform)?;
         container::check_workdir(&c.workdir)?;

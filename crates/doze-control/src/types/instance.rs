@@ -2,7 +2,7 @@
 //! meters. Field order and `omitempty` follow Go's `internal/control/types.go` exactly, so a view re-encodes byte for
 //! byte.
 
-use crate::json::{is_false, is_zero_f64, is_zero_i64, is_zero_u16};
+use crate::json::{is_false, is_zero_f64, is_zero_i64, is_zero_u16, is_zero_u64};
 use crate::time::{GoDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
@@ -43,7 +43,8 @@ pub struct InstanceView {
     #[serde(skip_serializing_if = "is_false")]
     pub always_on: bool,
     /// Rust daemon, additive: why it never sleeps: `told` (`sleep = "never"`), `no_port` or `own_port` (it holds its
-    /// port itself). Empty when it does sleep, and from a daemon that does not say.
+    /// port itself). `first_use`: it is one of the last two, ran before a restart of the computer, and wakes with the first
+    /// use of the project. Empty when it does sleep, and from a daemon that does not say.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub stays: String,
     /// Resident bytes of the backend, 0 when reaped.
@@ -135,6 +136,13 @@ pub struct InstanceView {
     /// The most recent boot or crash failure.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub last_error: String,
+    /// Rust daemon, additive: watched files that changed and restart nothing, because its own programs have them open for
+    /// writing: three at most, for `doze why`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub open_files: Vec<String>,
+    /// How many more of them there are.
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub open_files_more: u64,
     /// The last convergence failed or did not finish.
     #[serde(skip_serializing_if = "is_false")]
     pub tainted: bool,
@@ -174,6 +182,19 @@ pub struct InstanceView {
     /// Rust daemon, additive: the image that a container's start waits for, while it is on its way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pulling: Option<PullingView>,
+    /// Rust daemon, additive: what else its start is at: a `setup` or `on_ready` command that runs, a download, an
+    /// `env_file` that is a named pipe nobody has written to yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doing: Option<PullingView>,
+    /// Rust daemon, additive: its first start is not known to be finished, so a stop now cuts it, and the next start asks what
+    /// becomes of its data: `at_work` (nothing yet says that it is ready for others), or `unfinished` (it is awake, and doze
+    /// has not seen it finish). Said in every state while it runs. Empty for any other, and from a daemon that does not say.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub first_start: String,
+    /// Rust daemon, additive: it does not run, and its first start was cut off: no connection wakes it before a person has
+    /// said what becomes of its data.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub first_start_cut: bool,
     /// Rust daemon, additive: a container block's phase in the containers engine, as the daemon follows it (`starting`,
     /// `awake`, `not-ready`, `asleep`, `stopped`, `gone`, `unknown`); `state` is said from it. Empty for anything else, and from a daemon
     /// that does not follow the engine (one from before doze did): what the app and the CLI tell that daemon by.
@@ -289,7 +310,7 @@ impl InstanceView {
     }
 }
 
-/// An image on its way (Rust daemon, additive).
+/// An image on its way, or what else a start is at (Rust daemon, additive).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PullingView {

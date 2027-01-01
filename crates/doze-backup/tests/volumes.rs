@@ -295,3 +295,26 @@ fn a_container_that_somebody_started_meanwhile_is_no_copy() {
     filled(&f, "old");
     backup(&f).unwrap();
 }
+
+/// A reset waits for doze's own look into a volume and is refused by a copy, and tells the two apart by this.
+#[test]
+fn a_look_says_that_it_is_one_and_a_copy_does_not() {
+    let f = fake("looks", &[view("asleep", 1)]);
+    let at = doze_volume_copy::as_made::At {
+        volume: "shop-db-data".into(),
+        path: "/data".into(),
+    };
+    // The image has nothing there, and the volume a file: by the last part of the path that each is asked for with.
+    for (its, rows) in [("data", ""), ("0", "rows")] {
+        let tar = tar_of(its, rows);
+        f.docker.lock().unwrap().volumes.insert(its.into(), tar);
+    }
+    let _ = doze_volume_copy::as_made::written(&f.engine, "shop-db", &[at], &|| false).unwrap();
+    let volume = [("data", "shop-db-data")];
+    let copy = doze_volume_copy::mounted::Mounted::of(&f.engine, "shop-db", &volume, &|| false);
+    drop(copy.unwrap());
+    let made = f.control.seen().into_iter();
+    let made = made.filter(|l| l.contains("container.create"));
+    let says: Vec<bool> = made.map(|l| l.contains(doze_backup::LOOKS)).collect();
+    assert_eq!(says, [true, false]);
+}

@@ -17,7 +17,7 @@ stdout:
 | 
 | The stack:
 |   up                        Bring the stack up in the background: converge it with doze.hcl, then wake every service
-|   down                      Put every service to sleep and stop doze, then check nothing is left running
+|   down                      Stop everything in this project and doze with it, then check nothing is left running; it stays down until doze up
 |   sync                      Make what module blocks declare and the running stack lacks (topics, buckets, queues); after an edit, doze up does it
 |   status (tree, ls, ps)     Every service: its state, its address and what it uses
 |   env                       The services' connection variables, as exports to eval (or lines for a .env)
@@ -49,6 +49,7 @@ stdout:
 |   doctor                    Check this machine and project for what would stop doze, and say how to fix it
 |   dns-setup                 One-time machine setup for .doze names (the same as doze doctor --fix)
 |   trust                     Set this machine up for the stack's own domains: routes and https (one sudo)
+|   settings                  What you set for doze on this computer, for every project: whether they come back after a restart
 | 
 | Containers:
 |   containers (cs)           Containers and the engine that runs them: the list, its state, the Docker socket (alias cs)
@@ -71,8 +72,8 @@ stdout:
 |   -c, --config <path>       Path to doze.hcl (a directory: all its *.hcl together); found here or in a parent when not given
 |       --var <name=value>    Set a config variable (repeatable)
 |       --json                Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
-|   -q, --quiet               Print nothing on stdout: the exit code is the answer
-|   -y, --yes                 Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
+|   -q, --quiet               Print nothing on stdout: the exit code is the answer (of containers, images and volumes: their ids)
+|   -y, --yes                 Answer yes to the question a command asks (DOZE_YES=1); one about another project's containers or an unfinished first start is still asked
 |       --timeout <duration>  How long to wait for one service to become ready, not counting the time its image takes to download
 |       --no-color            No colour (NO_COLOR=1)
 |   -V, --version             Print the doze version, as `doze version` does
@@ -101,8 +102,8 @@ stdout:
 |   -c, --config <path>       Path to doze.hcl (a directory: all its *.hcl together); found here or in a parent when not given
 |       --var <name=value>    Set a config variable (repeatable)
 |       --json                Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
-|   -q, --quiet               Print nothing on stdout: the exit code is the answer
-|   -y, --yes                 Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
+|   -q, --quiet               Print nothing on stdout: the exit code is the answer (of containers, images and volumes: their ids)
+|   -y, --yes                 Answer yes to the question a command asks (DOZE_YES=1); one about another project's containers or an unfinished first start is still asked
 |       --timeout <duration>  How long to wait for one service to become ready, not counting the time its image takes to download [default: 5m]
 |       --no-color            No colour (NO_COLOR=1)
 | 
@@ -132,8 +133,8 @@ stdout:
 |   -c, --config <path>       Path to doze.hcl (a directory: all its *.hcl together); found here or in a parent when not given
 |       --var <name=value>    Set a config variable (repeatable)
 |       --json                Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
-|   -q, --quiet               Print nothing on stdout: the exit code is the answer
-|   -y, --yes                 Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
+|   -q, --quiet               Print nothing on stdout: the exit code is the answer (of containers, images and volumes: their ids)
+|   -y, --yes                 Answer yes to the question a command asks (DOZE_YES=1); one about another project's containers or an unfinished first start is still asked
 |       --timeout <duration>  How long to wait for one service to become ready, not counting the time its image takes to download [default: 5m]
 |       --no-color            No colour (NO_COLOR=1)
 
@@ -165,10 +166,10 @@ stdout:
 |           Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
 | 
 |   -q, --quiet
-|           Print nothing on stdout: the exit code is the answer
+|           Print nothing on stdout: the exit code is the answer (of containers, images and volumes: their ids)
 | 
 |   -y, --yes
-|           Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
+|           Answer yes to the question a command asks (DOZE_YES=1); one about another project's containers or an unfinished first start is still asked
 | 
 |       --timeout <duration>
 |           How long to wait for one service to become ready, not counting the time its image takes to download
@@ -209,10 +210,10 @@ stdout:
 |           Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
 | 
 |   -q, --quiet
-|           Print nothing on stdout: the exit code is the answer
+|           Print nothing on stdout: the exit code is the answer (of containers, images and volumes: their ids)
 | 
 |   -y, --yes
-|           Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
+|           Answer yes to the question a command asks (DOZE_YES=1); one about another project's containers or an unfinished first start is still asked
 | 
 |       --timeout <duration>
 |           How long to wait for one service to become ready, not counting the time its image takes to download
@@ -241,8 +242,8 @@ stdout:
 |   -c, --config <path>       Path to doze.hcl (a directory: all its *.hcl together); found here or in a parent when not given
 |       --var <name=value>    Set a config variable (repeatable)
 |       --json                Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
-|   -q, --quiet               Print nothing on stdout: the exit code is the answer
-|   -y, --yes                 Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
+|   -q, --quiet               Print nothing on stdout: the exit code is the answer (of containers, images and volumes: their ids)
+|   -y, --yes                 Answer yes to the question a command asks (DOZE_YES=1); one about another project's containers or an unfinished first start is still asked
 |       --timeout <duration>  How long to wait for one service to become ready, not counting the time its image takes to download [default: 5m]
 |       --no-color            No colour (NO_COLOR=1)
 | 
@@ -267,8 +268,8 @@ stdout:
 |   -c, --config <path>       Path to doze.hcl (a directory: all its *.hcl together); found here or in a parent when not given
 |       --var <name=value>    Set a config variable (repeatable)
 |       --json                Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
-|   -q, --quiet               Print nothing on stdout: the exit code is the answer
-|   -y, --yes                 Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
+|   -q, --quiet               Print nothing on stdout: the exit code is the answer (of containers, images and volumes: their ids)
+|   -y, --yes                 Answer yes to the question a command asks (DOZE_YES=1); one about another project's containers or an unfinished first start is still asked
 |       --timeout <duration>  How long to wait for one service to become ready, not counting the time its image takes to download [default: 5m]
 |       --no-color            No colour (NO_COLOR=1)
 | 

@@ -48,13 +48,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Fmt) -> Outcome {
     let write = !a.check && !a.dry.dry_run;
     if write {
         for c in &changes {
-            // Writing over the file keeps its permissions, as Go keeps them.
-            std::fs::write(&c.path, &c.after).map_err(|e| {
-                Diagnostic::new(
-                    ids::CONFIG_UNWRITABLE,
-                    format!("{} can't be written: {e}", c.shown),
-                )
-            })?;
+            put(c)?;
         }
     }
     let diffs = if a.dry.dry_run {
@@ -85,6 +79,18 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Fmt) -> Outcome {
             diffs,
         }),
         problem,
+    })
+}
+
+/// Writes the new layout, unless somebody saved the file since it was read.
+fn put(c: &Change) -> Result<(), Diagnostic> {
+    doze_os::fs::replace(&c.path, &c.before, &c.after).map_err(|e| {
+        let why = format!("{} can't be written: {e}", c.shown);
+        let d = Diagnostic::new(ids::CONFIG_UNWRITABLE, why);
+        match e.kind() {
+            std::io::ErrorKind::ResourceBusy => d.fix("doze fmt"),
+            _ => d,
+        }
     })
 }
 
@@ -133,5 +139,29 @@ impl Formatted {
             return out;
         }
         self.files.iter().map(|f| format!("{f}\n")).collect()
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_save_since_it_was_read_is_kept() {
+        let t = tempfile::tempdir().unwrap();
+        let file = t.path().join("doze.hcl");
+        std::fs::write(&file, "a=1\n").unwrap();
+        let c = change(&file, t.path()).unwrap().unwrap();
+        std::fs::write(&file, "a=2\n").unwrap();
+        let d = put(&c).unwrap_err();
+        assert!(
+            d.message
+                .contains("doze.hcl can't be written: it was saved again")
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), b"a=2\n");
+        let c = change(&file, t.path()).unwrap().unwrap();
+        put(&c).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"a = 2\n");
     }
 }

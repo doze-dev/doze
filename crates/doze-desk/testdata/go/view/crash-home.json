@@ -887,8 +887,7 @@
       "1",
       "1",
       ""
-    ],
-    "later": "Not drawn yet: which kafka topics each service writes and reads. doze sees that a service connects to events, not what it publishes; that needs the module to tell doze which connection is which service."
+    ]
   },
   "up": "0s"
 }

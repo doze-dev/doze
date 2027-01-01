@@ -97,8 +97,8 @@ const AGAIN_AT_MOST: Duration = Duration::from_mins(1);
 
 /// Serves the item on the bus at `address` (the session's, for `None`) until the app drops it or there is no bus.
 ///
-/// A connection that is cut is made again: zbus 5 stops reading at a message it does not know (RUSTSEC-2026-0724), and any
-/// program on the bus can send one.
+/// A connection that is cut is made again: the bus may be started anew, and zbus before 5.19.2 stopped reading at a message
+/// it did not know (RUSTSEC-2026-0724).
 pub(super) async fn run(
     address: Option<String>,
     grace: Duration,

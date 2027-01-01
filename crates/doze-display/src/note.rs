@@ -37,6 +37,9 @@ pub fn note(v: &Instance, idle: Duration, now: SystemTime) -> Said {
     if let Some(text) = crate::pulling::pulling(v, now) {
         return Said { text, bad: false };
     }
+    if let Some(text) = crate::first_start::said(v) {
+        return Said { text, bad: false };
+    }
     if v.shared.is_some() {
         let snap = crate::Snapshot {
             idle_timeout: idle,
@@ -110,6 +113,7 @@ fn held(v: &Instance, idle: Duration, now: SystemTime) -> String {
         v.idle_after
     });
     let quiet = parts.is_empty() && clients.unwrap_or(0) == 0 && v.state == State::Idle && idle > 0;
+    let quiet = quiet && !crate::is_left_awake(v);
     if quiet && v.idle_since.is_some() {
         let left = idle.wrapping_sub(gotime::since(now, v.idle_since));
         if left > 0 {
@@ -124,10 +128,18 @@ fn held(v: &Instance, idle: Duration, now: SystemTime) -> String {
     parts.join(" · ")
 }
 
-/// What uses it inside its container.
+/// What uses it inside its container, or what it does by itself.
 pub(crate) fn session(h: &Holder) -> Option<&str> {
     match h {
-        Holder::Session(by) => Some(by),
+        Holder::Session(by) | Holder::Work(by) => Some(by),
+        _ => None,
+    }
+}
+
+/// What it does by itself.
+pub(crate) fn work(h: &Holder) -> Option<&str> {
+    match h {
+        Holder::Work(by) => Some(by),
         _ => None,
     }
 }

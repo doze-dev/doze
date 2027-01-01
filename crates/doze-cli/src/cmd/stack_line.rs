@@ -8,7 +8,6 @@ use doze_config::Config;
 use doze_config::stack_line::{self, No};
 use doze_projects::half_way::{Kind, Line, Plan};
 use doze_projects::moved::Wrote;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 /// What is to be written in the file with the line, or taken out again. It is done with the folders, for what stops half way
@@ -111,7 +110,7 @@ pub(crate) fn put(file: &Path, wrote: &Wrote, line: Line) -> Result<(), String> 
             new.text
         }
     };
-    replace(file, &new).map_err(|e| failed(e.to_string()))
+    doze_os::fs::replace(file, was.as_bytes(), new.as_bytes()).map_err(|e| failed(e.to_string()))
 }
 
 /// What `plan` did to the file, for a person; `None`: nothing.
@@ -169,73 +168,15 @@ fn read(file: &Path) -> Result<String, String> {
     opened.map(|_| text).map_err(|e| e.to_string())
 }
 
-/// Puts `text` in the place of what is in `file`, whole or not at all: a person wrote it, and there may be no copy. A link
-/// stays one, and nobody can read the new file, not for a moment, who could not read the old one.
-fn replace(file: &Path, text: &str) -> std::io::Result<()> {
-    let file = std::fs::canonicalize(file)?;
-    let beside = file.with_extension(format!("hcl.doze-{}", std::process::id()));
-    let written = || {
-        let mut new = beside_it(&beside, &std::fs::metadata(&file)?.permissions())?;
-        new.write_all(text.as_bytes())?;
-        new.sync_all()?;
-        drop(new);
-        std::fs::rename(&beside, &file)
-    };
-    // What a doze that was killed left there.
-    let _ = std::fs::remove_file(&beside);
-    written().inspect_err(|_| {
-        let _ = std::fs::remove_file(&beside);
-    })
-}
-
-/// A new file that has `like` before anything is in it.
-fn beside_it(path: &Path, like: &std::fs::Permissions) -> std::io::Result<std::fs::File> {
-    let mut how = std::fs::OpenOptions::new();
-    how.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
-        how.mode(like.mode() & 0o777);
-    }
-    let new = how.open(path)?;
-    // What the umask took away.
-    new.set_permissions(like.clone())?;
-    Ok(new)
-}
-
 #[cfg(all(test, unix))]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt as _;
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("doze-line-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
-    }
-
-    fn mode(file: &Path) -> u32 {
-        std::fs::metadata(file).unwrap().permissions().mode() & 0o777
-    }
-
-    /// From its first moment, not once it is written.
-    #[test]
-    fn the_new_file_is_never_more_open_than_the_old_one() {
-        let dir = scratch("mode");
-        for like in [0o600, 0o640, 0o644, 0o666] {
-            let path = dir.join("new");
-            beside_it(&path, &std::fs::Permissions::from_mode(like)).unwrap();
-            assert_eq!(mode(&path), like);
-            std::fs::remove_file(&path).unwrap();
-            let file = dir.join("doze.hcl");
-            std::fs::write(&file, "old").unwrap();
-            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(like)).unwrap();
-            replace(&file, "new").unwrap();
-            let text = std::fs::read_to_string(&file).unwrap();
-            assert_eq!((text.as_str(), mode(&file)), ("new", like));
-        }
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// Done twice is done once, both ways; and a name that a person wrote meanwhile is not written over.

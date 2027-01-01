@@ -42,8 +42,29 @@ pub fn users<'a>(v: &VolumeView, containers: &'a [Container]) -> Vec<&'a Contain
     containers.iter().filter(uses).collect()
 }
 
-/// `size` as it is known: the engine measures a volume while it is awake, so nothing may also be "not measured yet".
-fn holds(v: &VolumeView) -> String {
+/// Said for the size of what was not measured.
+pub const UNKNOWN: &str = "size not known";
+
+/// What volumes of these sizes hold together. The engine measures a volume while it is awake and says nothing of one it
+/// has not measured but a size of 0, so a 0 is never called empty: `48 MB`, `48 MB and 1 not measured`, `size not known`.
+#[must_use]
+pub fn held(sizes: impl IntoIterator<Item = u64>) -> String {
+    let (mut sum, mut unknown, mut all) = (0_u64, 0_usize, 0_usize);
+    for size in sizes {
+        sum = sum.saturating_add(size);
+        unknown += usize::from(size == 0);
+        all += 1;
+    }
+    match unknown {
+        0 => bytes(sum),
+        n if n == all => UNKNOWN.to_owned(),
+        n => format!("{} and {n} not measured", bytes(sum)),
+    }
+}
+
+/// What `v` holds, as it is known: `holds 48 MB`, or that it may hold data.
+#[must_use]
+pub fn holds(v: &VolumeView) -> String {
     match v.bytes {
         0 => "may hold data (its size is not known)".to_owned(),
         n => format!("holds {}", bytes(n)),
@@ -65,7 +86,9 @@ pub fn in_use(v: &VolumeView, containers: &[Container], inv: &Invocation) -> Pro
             Some((stack, block)) => p.fix(format!(
                 "doze reset {block}   (in {stack}'s folder: deletes its data, and it starts empty)"
             )),
-            None => p.fix(inv.cmd(&format!("rm {}   (then remove the volume)", c.name))),
+            None => p
+                .note("files written in a container go with it")
+                .fix(inv.cmd(&format!("rm {}   (then remove the volume)", c.name))),
         },
         None => p,
     }
@@ -141,11 +164,11 @@ pub fn being_written(v: &VolumeView, by: &Container, inv: &Invocation) -> Proble
 /// `2 volumes · 48 MB`; the sum only when one of them was measured.
 #[must_use]
 pub fn summary(all: &[VolumeView]) -> String {
-    let held = all.iter().map(|v| v.bytes).sum();
-    match (all.len(), held) {
-        (0, _) => "no volumes yet".to_owned(),
-        (n, 0) => count(n, "volume", "volumes"),
-        (n, held) => format!("{} · {}", count(n, "volume", "volumes"), bytes(held)),
+    let n = count(all.len(), "volume", "volumes");
+    match all.iter().any(|v| v.bytes > 0) {
+        _ if all.is_empty() => "no volumes yet".to_owned(),
+        false => n,
+        true => format!("{n} · {}", held(all.iter().map(|v| v.bytes))),
     }
 }
 
@@ -192,7 +215,10 @@ mod tests {
         let mut all = vec![db];
         let p = in_use(&v, &all, &Invocation::DZC);
         assert_eq!(p.message, "pgdata is used by db, so it stays");
-        assert_eq!(p.notes, ["it holds 48 MB"]);
+        assert_eq!(
+            p.notes,
+            ["it holds 48 MB", "files written in a container go with it"]
+        );
         assert!(p.fix.unwrap().starts_with("dzc rm db"));
         assert!(writer(&v, &all).is_none(), "one that sleeps writes nothing");
         all[0].phase = ContainerPhase::Dozing;
@@ -211,7 +237,16 @@ mod tests {
     fn what_was_not_measured_is_not_said_to_be_nothing() {
         assert_eq!(summary(&[volume("a", 0)]), "1 volume");
         let both = [volume("a", 0), volume("b", 48 << 20)];
-        assert_eq!(summary(&both), "2 volumes · 48 MB");
+        assert_eq!(summary(&both), "2 volumes · 48 MB and 1 not measured");
+        assert_eq!(held([0, 0]), "size not known");
+        assert_eq!(held([1 << 20, 47 << 20]), "48 MB");
+        assert_eq!(held([]), "0 B");
+        assert_eq!(VolumeRow::of(&both[0]).size, "-");
+        assert_eq!(
+            shelf::volumes_summary(&both),
+            "2 · 48 MB and 1 not measured"
+        );
+        assert_eq!(shelf::volumes_summary(&both[..1]), "1 · size not known");
     }
 
     /// A size of nothing is one that was not measured: it is not said to be empty.

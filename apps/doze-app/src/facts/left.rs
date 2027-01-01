@@ -22,6 +22,7 @@ use gpui::{AsyncApp, Context, WeakEntity};
 
 use super::strays::{self, Strays};
 use super::{Facts, Mode};
+use crate::aside::Aside as _;
 
 /// How soon the machine is looked at again while the list shows, and after the stacks changed.
 const SOON: Duration = Duration::from_secs(15);
@@ -91,7 +92,7 @@ impl Facts {
             let home = PathBuf::from(home);
             let admin = doze_os::privilege::admin_supported();
             let before = self.left.as_ref().map(|l| l.strays.clone());
-            let job = cx.background_executor().spawn(async move {
+            let job = cx.background_executor().aside(move || {
                 let m = leftovers::gather(&home, admin);
                 let strays = strays::sweep(&m, &before.unwrap_or_default());
                 (leftovers::find(&m), strays)

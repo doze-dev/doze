@@ -3,11 +3,11 @@
 
 use std::io::Read as _;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// `url` by `curl`, at most `limit` bytes; the failure in words. A redirect is followed to https only.
 pub(super) fn by_curl(curl: &Path, url: &str, limit: u64) -> Result<Vec<u8>, String> {
-    let mut child = Command::new(curl)
+    let mut child = doze_os::start::program(curl)
         .args(["-fsSL", "--proto", "=https,http,file"])
         .args(["--proto-redir", "=https", "--connect-timeout", "20"])
         .args(["--retry", "2", "--url", url])

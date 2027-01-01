@@ -53,9 +53,19 @@ fn asked_for(
 fn decided(
     tag: &str,
     decides: Decides,
-    (exec, over, patience): (bool, bool, Duration),
+    how: (bool, bool, Duration),
     lines: &[(&str, Value)],
 ) -> Asked {
+    first_of(tag, (decides, None), how, lines).0
+}
+
+/// [`decided`]; `first`: the port that a first start needs open. And whether that is finished.
+fn first_of(
+    tag: &str,
+    (decides, first): (Decides, Option<u16>),
+    (exec, over, patience): (bool, bool, Duration),
+    lines: &[(&str, Value)],
+) -> (Asked, Option<Known>) {
     let dir = std::env::temp_dir().join(format!("dzr-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let mut script = vec![r#"{"hello": {"proto": 1, "version": "0.1.0"}}"#.to_owned()];
@@ -65,7 +75,7 @@ fn decided(
             .map(|(on, frame)| json!({"on": on, "frames": [frame]}).to_string()),
     );
     let fake = FakeEngine::start(&dir, &script.join("\n")).unwrap();
-    let wait = Wait {
+    let mut wait = Wait {
         socket: fake.socket().to_owned(),
         name: NAME.into(),
         exec,
@@ -74,18 +84,24 @@ fn decided(
             within_ms: None,
         },
         decides,
+        first: first.map(Shows::Port),
+        block: "db".into(),
+        began: Arc::default(),
+        patience,
         since_ms: 1000,
         until: Instant::now() + patience,
         over: Arc::new(AtomicBool::new(over)),
     };
+    let got = wait.finished();
+    let finished = got.as_ref().ok().map(|(_, finished)| *finished);
     let out = Asked {
-        got: wait.run(),
+        got: got.map(|(said, _)| said),
         ops: fake.ops(),
         sent: fake.seen(),
     };
     drop(fake);
     let _ = std::fs::remove_dir_all(&dir);
-    out
+    (out, finished)
 }
 
 #[test]
@@ -343,4 +359,96 @@ fn a_container_whose_main_port_carries_udp_is_ready_as_it_runs() {
     let a = decided("udp", Decides::Running, patience, &lines);
     assert_eq!(a.got, Ok(Readied::Running));
     assert_eq!(a.ops, ["container.inspect", "container.inspect"]);
+}
+
+const CHECK: &str = "exec /bin/sh -c pg_isready -U app";
+
+/// The server that runs an image's scripts passes the check on its own socket. The first start is finished once the port is
+/// open as well, and the check passes once more: that is another server.
+#[test]
+fn a_first_start_is_finished_with_its_port_and_its_check() {
+    let passes = |open: &[u16]| ("container.ready", of_two("ready", CHECK, open));
+    let silent = || ("container.ready", refused("internal", "nothing yet"));
+    let look = |open: &[u16]| ("container.inspect", of_two("starting", "port 5432", open));
+    let lines = [
+        passes(&[]),
+        silent(),
+        look(&[]),
+        silent(),
+        look(&[5432]),
+        ("container.ready", of_two("starting", CHECK, &[5432])),
+        ("container.ready", of_two("starting", CHECK, &[5432])),
+        passes(&[5432]),
+    ];
+    let first = (Decides::Engine, Some(5432));
+    let patience = (true, false, Duration::from_secs(20));
+    let (a, finished) = first_of("first", first, patience, &lines);
+    assert_eq!((a.got, finished), (Ok(Readied::Checked), Some(Known::Yes)));
+    assert_eq!(a.ops.len(), lines.len(), "all of it is needed: {:?}", a.ops);
+}
+
+/// One that listens on its loopback alone on purpose, on another port or on a socket is not waited for for ever: its check
+/// wins when its time is over, and that does not finish the first start.
+#[test]
+fn a_check_that_passes_all_the_time_wins_and_finishes_nothing() {
+    let passes = || ("container.ready", of_two("ready", CHECK, &[5433]));
+    let late = of_two("not-ready", "port 5432", &[5433]);
+    let lines = [passes(), ("container.ready", late.clone()), passes()];
+    let first = (Decides::Engine, Some(5432));
+    let patience = (true, false, Duration::from_secs(20));
+    let (a, finished) = first_of("steady", first, patience, &lines);
+    assert_eq!(
+        (a.got, finished),
+        (Ok(Readied::Checked), Some(Known::ByItsCheck))
+    );
+    // One whose check does not pass by then is late.
+    let not = of_two("not-ready", CHECK, &[]);
+    let lines = [
+        passes(),
+        ("container.ready", late),
+        ("container.ready", not),
+    ];
+    let (a, _) = first_of("not", first, patience, &lines);
+    assert!(matches!(a.got, Err(NotReady::Late(_))), "{:?}", a.got);
+}
+
+/// With an engine that does not say what listens it is awake with its check, and not known to be finished.
+#[test]
+fn an_engine_that_cannot_tell_of_ports_goes_by_the_check() {
+    let lines = [
+        ("container.ready", ready("ready", CHECK, None)),
+        ("container.ready", ready("ready", "running", None)),
+        ("container.ready", ready("ready", CHECK, None)),
+    ];
+    let first = (Decides::Engine, Some(5432));
+    let patience = (true, false, Duration::from_secs(5));
+    let (a, finished) = first_of("cannot", first, patience, &lines);
+    assert_eq!(
+        (a.got, finished),
+        (Ok(Readied::Checked), Some(Known::Unseen))
+    );
+}
+
+/// A check that passed late leaves the port as long as it had itself, and is asked again with that time once more.
+#[test]
+fn the_port_has_its_own_time() {
+    let at_work = |probe: &str| ("container.ready", of_two("starting", probe, &[]));
+    // Asked eleven times, its check takes three quarters of a second.
+    let mut lines = vec![at_work(CHECK); 11];
+    lines.extend([
+        ("container.ready", of_two("ready", CHECK, &[])),
+        at_work("port 5432"),
+        at_work("port 5432"),
+        ("container.ready", of_two("not-ready", "port 5432", &[])),
+        at_work(CHECK),
+        ("container.ready", of_two("ready", CHECK, &[])),
+    ]);
+    let first = (Decides::Engine, Some(5432));
+    let patience = (true, false, Duration::from_millis(1100));
+    let (a, finished) = first_of("own", first, patience, &lines);
+    assert_eq!(
+        (a.got, finished),
+        (Ok(Readied::Checked), Some(Known::ByItsCheck))
+    );
+    assert_eq!(a.ops.len(), lines.len(), "{:?}", a.ops);
 }

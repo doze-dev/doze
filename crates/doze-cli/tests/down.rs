@@ -59,6 +59,15 @@ fn sleeper(leader: bool) -> (u32, JoinHandle<ExitStatus>) {
     )
 }
 
+/// Lets the `lock` go as the daemon that has it ends, as the system does.
+fn with_its_lock(reaper: JoinHandle<ExitStatus>, lock: std::fs::File) -> JoinHandle<ExitStatus> {
+    std::thread::spawn(move || {
+        let ended = reaper.join().unwrap();
+        drop(lock);
+        ended
+    })
+}
+
 /// Ends a sleeper however the test went, and says how it ended.
 fn end(pid: u32, reaper: JoinHandle<ExitStatus>) -> Option<i32> {
     let _ = doze_os::process::kill(pid);
@@ -75,11 +84,10 @@ fn the_lock_names_the_daemon_whatever_the_pid_file_says() {
     let (daemon, daemon_reaper) = sleeper(true);
     let (other, other_reaper) = sleeper(true);
     std::fs::write(key.pid_file(), format!("{other}\n")).unwrap();
-    let lock = daemon_lock(&key, daemon);
+    let daemon_reaper = with_its_lock(daemon_reaper, daemon_lock(&key, daemon));
     let ran = run(&sb, &["down"]);
     let other_survived = doze_os::process::alive(other);
     let daemon_ended = daemon_reaper.join().unwrap().signal();
-    drop(lock);
     assert_eq!(end(other, other_reaper), Some(9));
     assert!(other_survived, "the pid file's process was signalled");
     assert_eq!(daemon_ended, Some(15), "the lock's holder was not stopped");
@@ -144,9 +152,9 @@ fn a_daemon_that_wrote_nothing_in_its_lock_is_stopped_by_its_pid_file() {
 
     let (daemon, reaper) = sleeper(true);
     std::fs::write(key.pid_file(), format!("{daemon}\n")).unwrap();
+    let reaper = with_its_lock(reaper, lock);
     let ran = run(&sb, &["--json", "down"]);
     let ended = reaper.join().unwrap().signal();
-    drop(lock);
     assert_eq!(ended, Some(15), "not ended by SIGTERM");
     assert_eq!(ran.code, 0, "{}", ran.stderr);
 }

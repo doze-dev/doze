@@ -1,5 +1,6 @@
 //! Every wire field the words read is carried over. Each expected value is a full struct literal, with no
 //! `..Default::default()`, so a field `doze-display` adds fails to compile here until it is converted.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![allow(clippy::unwrap_used)]
 
 use doze_control as wire;
@@ -56,6 +57,11 @@ fn wire_instance() -> wire::InstanceView {
                 count: 0,
             },
             wire::HolderView {
+                kind: "work".into(),
+                name: "working (23% CPU) with nobody connected".into(),
+                count: 0,
+            },
+            wire::HolderView {
                 kind: "lease".into(),
                 ..Default::default()
             },
@@ -65,6 +71,8 @@ fn wire_instance() -> wire::InstanceView {
         idle_after: wire::GoDuration::from_std(Duration::from_secs(90)),
         always_on: true,
         stays: "told".into(),
+        first_start: "at_work".into(),
+        first_start_cut: true,
         ram: 88_080_384,
         cpu: 2.5,
         endpoint: "127.0.0.1:8080".into(),
@@ -101,8 +109,14 @@ fn wire_instance() -> wire::InstanceView {
             said: "pulling redis:8 · 2 of 6 layers".into(),
             since: ts(5),
         }),
+        doing: Some(wire::PullingView {
+            said: "running on_ready: bun run migrate".into(),
+            since: ts(6),
+        }),
         kept_asleep_while: "clearing up".into(),
         waits_for: Vec::new(),
+        open_files: vec!["/p/x.db".into()],
+        open_files_more: 2,
         last_error: "panic: boom".into(),
         tainted: true,
         declared: true,
@@ -156,6 +170,10 @@ fn held_by() -> words::HeldBy {
 #[allow(clippy::too_many_lines)] // WHY: one literal that sets every field the words read
 fn an_instance_carries_every_field_the_words_read() {
     let want = words::Instance {
+        // The desk's to say, not the daemon's.
+        last_word: false,
+        first_start: words::FirstStart::AtWork,
+        first_start_cut: true,
         name: "api".into(),
         kind: words::Kind::App,
         task: Some(words::TaskRecord {
@@ -175,6 +193,7 @@ fn an_instance_carries_every_field_the_words_read() {
             words::Holder::Connections(3),
             words::Holder::Pin,
             words::Holder::Session("a terminal is attached to it".into()),
+            words::Holder::Work("working (23% CPU) with nobody connected".into()),
             words::Holder::Other,
         ],
         started_at: Some(t(2)),
@@ -211,6 +230,10 @@ fn an_instance_carries_every_field_the_words_read() {
         pulling: Some(words::Pulling {
             said: "pulling redis:8 · 2 of 6 layers".into(),
             since: Some(t(5)),
+        }),
+        doing: Some(words::Pulling {
+            said: "running on_ready: bun run migrate".into(),
+            since: Some(t(6)),
         }),
         kept_asleep_while: "clearing up".into(),
         waits_for: Vec::new(),

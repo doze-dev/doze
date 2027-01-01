@@ -47,7 +47,7 @@ pub fn parse_args() -> Result<Args, String> {
 }
 
 fn describe(program: &PathBuf) -> Result<Manifest, String> {
-    let out = std::process::Command::new(program)
+    let out = doze_start::program(program)
         .arg("--describe")
         .output()
         .map_err(|e| format!("{}: {e}", program.display()))?;

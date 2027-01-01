@@ -82,6 +82,16 @@ impl Drop for Step<'_> {
 }
 
 impl CutShort {
+    /// A step is about to run: from here on [`CutShort::quiet`] waits, also while its program is only being started.
+    pub(crate) fn begins(&self) {
+        self.busy.send_replace(true);
+    }
+
+    /// The step that began has ended, or never ran.
+    pub(crate) fn ended(&self) {
+        self.busy.send_replace(false);
+    }
+
     fn take(&self) -> Option<Running> {
         self.left
             .lock()

@@ -17,6 +17,9 @@ use std::time::SystemTime;
 /// The file, in the doze home.
 pub const FILE: &str = "registry-seen";
 
+/// How long the file is waited for.
+const LOCK_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
+
 const HEAD: &str = "# The newest index doze has seen of each module, by where it came from. An older one is refused.\n";
 
 /// One line: `20261226143005 doze/kafka registry.doze-dev.com`.
@@ -110,18 +113,20 @@ impl Seen {
         }
     }
 
-    /// Changes the lines under a lock in the home, and writes them whole or not at all. What cannot be read or
+    /// Changes the lines under a lock in the home, which is waited for only shortly (each module of a stack asks), and writes them whole or not at all. What cannot be read or
     /// written is left as it is.
     fn change<T>(&self, change: impl FnOnce(&mut Vec<Line>) -> Option<T>) -> Option<T> {
         let locks = self.home.join("locks");
-        let held = fs::create_dir_all(&locks)
-            .and_then(|()| doze_os::fs::lock(&locks.join("registry-seen.lock")));
-        let (Ok(_held), Ok(mut lines)) = (held, self.read()) else {
+        let held = fs::create_dir_all(&locks).and_then(|()| {
+            doze_os::fs::lock_within(&locks.join("registry-seen.lock"), LOCK_WITHIN)
+        });
+        let Ok(mut lines) = self.read() else {
             return None;
         };
         let was = lines.clone();
+        // What was seen counts, also when somebody else has the lock and nothing can be added to it.
         let out = change(&mut lines);
-        if lines != was {
+        if held.is_ok() && lines != was {
             let tmp = self.home.join(format!("{FILE}.tmp{}", std::process::id()));
             if doze_os::fs::write_private(&tmp, render(&lines).as_bytes())
                 .and_then(|()| fs::rename(&tmp, self.file()))

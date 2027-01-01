@@ -5,7 +5,7 @@ use crate::logs::Logs;
 use crate::model::Model;
 use doze_containers_view::logs::{self as words, Showing};
 use doze_containers_view::text::middle;
-use doze_containers_view::top::actions;
+use doze_containers_view::top::{Key, actions};
 use doze_containers_view::{Line, Tone};
 use ratatui_core::layout::Rect;
 
@@ -70,9 +70,11 @@ pub(crate) fn draw(m: &Model, logs: &Logs, pen: &mut Pen<'_>) {
         pen.put(y, &Line::of(" ").bright("▏"));
     }
     // Over the top line: what failed matters more than the oldest line in sight.
-    if let Some((why, _)) = &m.refused {
+    let refused = m.refused.as_ref();
+    let refused = refused.map(|(why, _)| Line::of(" ").span(Tone::Bad, why.clone()));
+    if let Some(wrong) = refused.or_else(|| crate::draw::silent(m)) {
         pen.put(1, &Line::of(" ".repeat(usize::from(pen.area.width))));
-        pen.put(1, &Line::of(" ").span(Tone::Bad, why.clone()));
+        pen.put(1, &wrong);
     }
     legend(logs, pen);
 }
@@ -80,7 +82,10 @@ pub(crate) fn draw(m: &Model, logs: &Logs, pen: &mut Pen<'_>) {
 /// The first line: whose log it is, and how it stands.
 fn head(m: &Model, logs: &Logs, found: usize, pen: &mut Pen<'_>) {
     let container = m.containers.iter().find(|c| c.id == logs.id);
-    let name = container.map_or("(removed)", |c| c.name.as_str());
+    // One that is no more keeps the name it had.
+    let had = m.pointed.iter().find(|(id, _)| *id == logs.id);
+    let had = had.map_or("(removed)", |(_, name)| name.as_str());
+    let name = container.map_or(had, |c| c.name.as_str());
     let head = if logs.id == crate::logs::ENGINE {
         words::crumbs(&m.inv, &actions::engine_log_steps())
     } else {
@@ -97,7 +102,11 @@ fn head(m: &Model, logs: &Logs, found: usize, pen: &mut Pen<'_>) {
         pen.put_right_line(0, head.width(), &state);
         return;
     }
-    let Some(c) = container else { return };
+    let Some(c) = container else {
+        let state = said.unwrap_or_else(|| words::removed(logs.lines.len()));
+        pen.put_right_line(0, head.width(), &state);
+        return;
+    };
     let showing = Showing {
         following: logs.following,
         open: logs.open,
@@ -109,14 +118,44 @@ fn head(m: &Model, logs: &Logs, found: usize, pen: &mut Pen<'_>) {
         let n = found.iter().position(|m| *m == at).map_or(0, |n| n + 1);
         words::match_at(n, found.len())
     });
-    let state = said.or(at).unwrap_or_else(|| words::state(c, &showing));
     let width = usize::from(pen.area.width);
-    if head.width() + 2 + state.width() < width {
+    let fits = |l: &Line| head.width() + 2 + l.width() < width;
+    let state = said
+        .or(at)
+        .or_else(|| paused(logs, showing.found, &words::state(c, &showing), fits))
+        .unwrap_or_else(|| {
+            let state = words::state(c, &showing);
+            let fast = state.clone().text(words::too_fast(logs.skipped));
+            Some(fast)
+                .filter(|l| logs.skipped > 0 && fits(l))
+                .unwrap_or(state)
+        });
+    if fits(&state) {
         let x = u16::try_from(width - state.width() - 1).unwrap_or(0);
         let drawn = pen.paint.line(&state);
         pen.buf
             .set_line(pen.area.x + x, pen.area.y, &drawn, pen.area.width - x);
     }
+}
+
+/// What is said of a log that is paused while lines came: the fullest that `fits` of how its container stands (the
+/// start of `state`) and how many came, then only how many. `None`: it is followed, or nothing came.
+fn paused(
+    logs: &Logs,
+    found: Option<usize>,
+    state: &Line,
+    fits: impl Fn(&Line) -> bool,
+) -> Option<Line> {
+    if logs.following || logs.came == 0 {
+        return None;
+    }
+    let said = words::paused(logs.came, logs.came - logs.missed, logs.lines.len(), found);
+    let stands = Line(state.0.first().cloned().into_iter().collect());
+    let whole = said
+        .iter()
+        .map(|s| stands.clone().text(format!(" · {s}")))
+        .find(&fits);
+    whole.or_else(|| said.iter().map(|s| Line::of(s.clone())).find(&fits))
 }
 
 /// A row with what the search matched lit, and `›` before the match stepped to (seen without colour too).
@@ -221,6 +260,16 @@ pub(crate) fn legend(logs: &Logs, pen: &mut Pen<'_>) {
     // A narrow window gives up the keys before the way out, and the search keeps its place in front of them.
     // One less: each key is followed by a space, which at the very edge would be cut with a `…`.
     let room = usize::from(pen.area.width).saturating_sub(l.width() + 1);
-    let keys = keys_line(&words::legend(logs.following, logs.wrapped, step), room);
+    let mut keys = words::legend(logs.following, logs.wrapped, step);
+    // `?` works here too, and is said where that costs no other key its place.
+    let sheet = Key {
+        key: "?",
+        does: "keys".to_owned(),
+    };
+    let every = keys_line(&keys, usize::MAX - 1).width() + 8;
+    if every <= room && !logs.search.typing {
+        keys.insert(keys.len().saturating_sub(1), sheet);
+    }
+    let keys = keys_line(&keys, room);
     pen.put(last, &l.then(keys));
 }

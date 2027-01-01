@@ -243,7 +243,7 @@ fn work_through(e: &Engine, jobs: Vec<Job>) -> Vec<Unfinished> {
     }
     if !todo.is_empty() {
         let e = e.clone();
-        doze_os::task::blocking(move || {
+        doze_os::task::apart("reset", move || {
             for (job, tell) in todo {
                 let _ = tell.send(done(&e, &job));
             }

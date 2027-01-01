@@ -60,7 +60,8 @@ pub fn unwell(v: &Instance) -> Option<Unwell> {
 /// Its worst condition (the daemon sends them worst first; this does not rely on it), while it runs.
 #[must_use]
 pub fn worst(v: &Instance) -> Option<&Check> {
-    if !v.state.awake() {
+    // What is missing while it sets itself up is no fault: that is said as what it is at.
+    if !v.state.awake() || crate::first_start::sets_up(v) {
         return None;
     }
     v.checks
@@ -68,6 +69,15 @@ pub fn worst(v: &Instance) -> Option<&Check> {
         .enumerate()
         .max_by_key(|(i, c)| (c.level, std::cmp::Reverse(*i)))
         .map(|(_, c)| c)
+}
+
+/// Its conditions beside the worst, which the note only counts, while it runs.
+pub fn besides(v: &Instance) -> impl Iterator<Item = &Check> {
+    let first = worst(v);
+    let runs = first.is_some();
+    v.checks
+        .iter()
+        .filter(move |c| runs && !first.is_some_and(|w| std::ptr::eq(*c, w)))
 }
 
 /// The note's words for its conditions: the worst one's title, and how many more ("2 partitions are offline (and 1

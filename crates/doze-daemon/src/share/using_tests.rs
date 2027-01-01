@@ -257,6 +257,36 @@ async fn it_is_asked_for_by_name_and_no_value_is_shown() {
     w.end().await;
 }
 
+/// The shared database is awake in the middle of its first start: no app of the project runs against a part of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_at_work_on_its_first_start_is_waited_for() {
+    let why = "nothing listens on its port 5432 yet";
+    let w = world(77, |h| h.now().at_work = why.into());
+    let api = {
+        let e = w.d.engine().clone();
+        tokio::spawn(async move { e.wake("api", Cause::Command).await })
+    };
+    let said = || {
+        w.d.engine()
+            .doing("api")
+            .map(|d| d.said)
+            .unwrap_or_default()
+    };
+    w.until("nobody says what is waited for", || said().contains(why))
+        .await;
+    assert!(
+        said().contains("doze up --as-is db"),
+        "in this project's words: {}",
+        said()
+    );
+    assert!(!api.is_finished() && w.migrated() == 0);
+    w.hidden().now().at_work.clear();
+    api.await.unwrap().unwrap();
+    assert_eq!(w.migrated(), 1);
+    assert!(w.running("api"));
+    w.end().await;
+}
+
 fn holds(dir: &Path, secret: &str) -> bool {
     std::fs::read_dir(dir).unwrap().flatten().any(|e| {
         let path = e.path();
@@ -375,6 +405,20 @@ async fn it_is_quiet_again_for_the_next_daemon() {
     w.end().await;
 }
 
+/// The daemon that runs it says its name already: the project's own start does not say it once more.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_that_did_not_start_is_named_once() {
+    let why = super::super::words::not_ready(NAME, "was stopped while it was starting");
+    let w = world(78, |h| {
+        let late = (doze_control::fault::FAILED, why.clone());
+        h.now().unready.insert(NAME.into(), late);
+    });
+    let e = w.wake("api").await.unwrap_err();
+    assert!(e.contains(&why), "{e}");
+    assert_eq!(e.matches("the shared container").count(), 1, "{e}");
+    w.end().await;
+}
+
 /// Refused between the check and the start: the rest of the project is there, and the block says why it is not. It is asked
 /// for again at each start of what needs it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -480,13 +524,15 @@ async fn what_was_stopped_for_want_of_it_is_woken_when_it_is_there_again() {
 /// Its names are told once, and a project that shares nothing any more says so once, to a daemon that runs.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_names_it_uses_are_told_and_the_last_one_let_go() {
-    let w = world(10, |_| {});
+    let mut w = world(10, |_| {});
     w.until("it was told", || !w.hidden().now().kept.is_empty())
         .await;
     assert_eq!(w.hidden().now().kept, [vec![NAME.to_owned()]]);
     let run = crate::ctl::RunDir::of(&w.dir.join("state"));
     let file = run.path().join("shares-told.json");
     w.until("it is written down", || file.exists()).await;
+    // A project has one daemon at a time: the first writes no more once the next lets go.
+    w.watch.shutdown().await;
     let path = w.dir.join("doze.hcl").to_string_lossy().into_owned();
     let without = crate::entry::with_options("0.0.0", &doze_config::NoModules, env(&w.dir), |o| {
         doze_config::parse(&hcl(false), &path, o, true)

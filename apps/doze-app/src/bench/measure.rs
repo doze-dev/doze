@@ -1,5 +1,6 @@
 //! What the bench reads off an idle window: the frames it draws, its footprint (as `footprint` reads it, Activity
 //! Monitor's Memory figure) while idle and once it has settled, and the `--check` that fails a run over its lines.
+#![allow(clippy::disallowed_methods, reason = "the bench's own thread")]
 
 use std::time::{Duration, Instant};
 
@@ -124,7 +125,7 @@ pub(super) fn checked(drawn: u64, (fp, settled): (Option<f64>, Option<f64>), w: 
 
 /// The process's footprint in megabytes, as `footprint` reads it.
 pub(crate) fn footprint() -> Option<f64> {
-    let out = std::process::Command::new("footprint")
+    let out = doze_os::start::program("footprint")
         .arg(std::process::id().to_string())
         .output()
         .ok()?;
@@ -144,7 +145,7 @@ pub(crate) fn footprint() -> Option<f64> {
 /// whole window's pixels: 16 MB for a 1280 × 800 window at 2×): how many, and the megabytes of them counted against
 /// the app (dirty or swapped; one mapped but not resident costs nothing). A layer has at most three; more is a leak.
 pub(crate) fn drawables() -> Option<Drawables> {
-    let out = std::process::Command::new("vmmap")
+    let out = doze_os::start::program("vmmap")
         .arg(std::process::id().to_string())
         .output()
         .ok()?;

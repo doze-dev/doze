@@ -327,10 +327,8 @@ mod tests {
             .unwrap();
         let rec = read(&d.join("backend-me.pid")).unwrap();
         assert_eq!(rec.token.as_deref(), Some("tok-1"));
-        if cfg!(any(target_os = "linux", target_os = "macos")) {
-            assert_eq!(rec.mark, doze_os::identity::mark(me));
-            assert!(rec.mark.is_some());
-        }
+        assert_eq!(rec.mark, doze_os::identity::mark(me));
+        assert!(rec.mark.is_some());
         std::fs::write(d.join("backend-old.pid"), "4242\n1766000000\n").unwrap();
         let old = read(&d.join("backend-old.pid")).unwrap();
         assert_eq!(

@@ -7,7 +7,7 @@ use crate::screens::Screen;
 use doze_containers_client::control::ContainerPhase;
 use doze_containers_view::logs as words;
 use ratatui_core::layout::Rect;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
 /// The id the engine's own log is read under: no container has it.
 pub(crate) const ENGINE: &str = "";
@@ -17,8 +17,10 @@ pub(crate) const ENGINE: &str = "";
 pub struct Logs {
     /// The container's id.
     pub id: String,
-    /// The lines kept, oldest first (at most [`words::KEPT`]).
+    /// The lines kept, oldest first (at most [`words::KEPT`], and `HELD` more while it is paused).
     pub lines: VecDeque<String>,
+    /// What they weigh together, in bytes.
+    weight: usize,
     /// New lines are followed: the end stays in sight.
     pub following: bool,
     /// The stream is open (the engine ends it when the container sleeps or exits).
@@ -33,7 +35,24 @@ pub struct Logs {
     pub(crate) mark: Option<usize>,
     /// What a key did (a file saved), until the next key.
     pub said: Option<String>,
+    /// How many lines came since it was paused.
+    pub(crate) came: usize,
+    /// How many of those are not kept: there is no more room under what is being read.
+    pub(crate) missed: usize,
+    /// How many lines came too fast to be drawn and were let go before they got here.
+    pub(crate) skipped: usize,
+    /// Its container ran again while it was paused: what it wrote since is read when it is followed again.
+    pub(crate) behind: bool,
+    /// The log is about to be read again from its kept end: what comes next takes the place of what is here.
+    replaced: bool,
 }
+
+/// How many lines more than [`words::KEPT`] a paused log holds. Nothing of what is being read is dropped for them:
+/// when they are full, what comes is counted and not kept, and read again when the log is followed.
+const HELD: usize = words::KEPT;
+/// The most that the lines kept weigh together, in bytes, and as much again while the log is paused: a few very long
+/// lines are as bad as many.
+pub(crate) const WEIGHT: usize = 8 << 20;
 
 impl Logs {
     /// The log of container `id`, about to be read.
@@ -42,6 +61,7 @@ impl Logs {
         Logs {
             id: id.to_owned(),
             lines: VecDeque::new(),
+            weight: 0,
             following: true,
             open: true,
             wrapped: false,
@@ -49,7 +69,67 @@ impl Logs {
             search: Filter::default(),
             mark: None,
             said: None,
+            came: 0,
+            missed: 0,
+            skipped: 0,
+            behind: false,
+            replaced: false,
         }
+    }
+
+    /// How many lines more are kept under what the person reads: none takes the place of one there, and none after one
+    /// that was not kept, which would stand where that one belongs.
+    fn room(&self) -> usize {
+        match self.missed {
+            0 if self.weight < 2 * WEIGHT => (words::KEPT + HELD).saturating_sub(self.lines.len()),
+            _ => 0,
+        }
+    }
+
+    /// `n` lines were let go before they got here. Of a log that is followed they are older than all that is kept of
+    /// it, in one that is paused they are missing under what is read.
+    pub(crate) fn skip(&mut self, n: usize) {
+        // They belong to the reading that begins, not to the one whose lines stand here.
+        if n > 0 && std::mem::take(&mut self.replaced) {
+            self.forget();
+        }
+        if self.following {
+            self.skipped += n;
+        } else {
+            self.came += n;
+            self.missed += n;
+        }
+    }
+
+    /// Drops the oldest lines over what is kept of a log that is followed.
+    fn trim(&mut self) {
+        while self.following && (self.lines.len() > words::KEPT || self.weight > WEIGHT) {
+            let Some(gone) = self.lines.pop_front() else {
+                break;
+            };
+            self.weight -= gone.len();
+            self.mark = self.mark.map(|at| at.saturating_sub(1));
+        }
+    }
+
+    /// Followed again after a pause. Whether it has to be read again from its kept end, because not all that came is
+    /// here.
+    fn resume(&mut self) -> bool {
+        let came = std::mem::take(&mut self.came);
+        if came > words::KEPT {
+            self.said = Some(words::caught_up(came));
+        }
+        self.trim();
+        let again = self.missed > 0 || self.behind;
+        self.missed = 0;
+        self.behind = false;
+        again
+    }
+
+    /// The log is read again from its kept end: the first lines of that take the place of these.
+    pub(crate) fn read_again(&mut self) {
+        self.replaced = true;
+        self.open = true;
     }
 
     /// The lines the search matches, by where they stand among those kept.
@@ -125,7 +205,16 @@ impl Logs {
     }
 
     /// New lines from the stream. While the person reads further up, the window stays on what they read.
-    pub fn add(&mut self, lines: Vec<String>) {
+    pub fn add(&mut self, mut lines: Vec<String>) {
+        if std::mem::take(&mut self.replaced) {
+            self.forget();
+        }
+        if !self.following {
+            let room = self.room();
+            self.came += lines.len();
+            self.missed += lines.len().saturating_sub(room);
+            lines.truncate(room);
+        }
         let want = self.search.text.to_lowercase();
         // Where only matches are shown, only they move what is read.
         let all = want.is_empty() || self.mark.is_some();
@@ -133,11 +222,9 @@ impl Logs {
             .iter()
             .filter(|l| all || self.text(l).to_lowercase().contains(&want))
             .count();
+        self.weight += lines.iter().map(String::len).sum::<usize>();
         self.lines.extend(lines);
-        while self.lines.len() > words::KEPT {
-            self.lines.pop_front();
-            self.mark = self.mark.map(|at| at.saturating_sub(1));
-        }
+        self.trim();
         if !self.following {
             self.up = (self.up + added).min(self.lines.len().saturating_sub(1));
         }
@@ -155,6 +242,22 @@ impl Logs {
         } else if by < 0 && self.up == 0 {
             self.following = true;
         }
+    }
+}
+
+/// The container whose log is open was removed, and one of its name is there, `new`: its log is read from here on. What
+/// a person reads further up stays until they follow again.
+pub(crate) fn made_anew(m: &mut Model, new: String, cmds: &mut Vec<Cmd>) {
+    let ask = read(m, &new);
+    let Some(logs) = &mut m.logs else { return };
+    logs.id = new;
+    logs.said = Some(words::made_anew(logs.following).to_owned());
+    if logs.following {
+        // Its first lines take the place of the old one's, which stand here until then.
+        logs.open = true;
+        cmds.push(ask);
+    } else {
+        logs.behind = true;
     }
 }
 
@@ -183,6 +286,17 @@ pub(crate) fn why(m: &mut Model, cmds: &mut Vec<Cmd>) {
         m.why = None;
         cmds.push(Cmd::Why { id, framed });
     }
+}
+
+/// The container on the details screen ended again, or the engine says something new of it: why is read once more.
+/// What was read before stays on screen until then.
+pub(crate) fn why_again(m: &mut Model, id: &str, cmds: &mut Vec<Cmd>) {
+    if !m.detailed().is_some_and(|c| c.id == id) {
+        return;
+    }
+    let before = m.why.take();
+    why(m, cmds);
+    m.why = before.filter(|(read, _)| read == id);
 }
 
 /// The selected container's last lines, for the panel beside the list: read when the selection, its state or its
@@ -219,6 +333,8 @@ pub(crate) enum Took {
     Leave,
     /// It asks for the lines kept to be saved to a file.
     Save,
+    /// It is followed again, and has to be read again from its kept end.
+    Again,
     /// It is no key of a log.
     Nothing,
 }
@@ -226,6 +342,15 @@ pub(crate) enum Took {
 impl Logs {
     /// A key on a log shown in `room` rows: the search, the matches, following, wrapping and moving.
     pub(crate) fn key(&mut self, key: Key, room: usize) -> Took {
+        let paused = !self.following;
+        let took = self.press(key, room);
+        if paused && self.following && self.resume() {
+            return Took::Again;
+        }
+        took
+    }
+
+    fn press(&mut self, key: Key, room: usize) -> Took {
         let page = isize::try_from(room).unwrap_or(1);
         self.said = None;
         if self.search.typing {
@@ -282,14 +407,37 @@ impl Logs {
     /// Drops every line kept, and with them the place in them: they are about to be read again.
     pub(crate) fn forget(&mut self) {
         self.lines.clear();
+        self.weight = 0;
         self.mark = None;
         self.up = 0;
+        self.came = 0;
+        self.missed = 0;
+        self.skipped = 0;
     }
 
-    /// The time the engine stamped a kept line with, as it was sent (RFC 3339 in UTC, which orders as text).
-    fn stamp(line: &str) -> Option<&str> {
-        let stamp = line.split_once(' ').map(|(stamp, _)| stamp)?;
-        words::stamped(line, None).0.map(|_| stamp)
+    /// Where a line of the time `stamp` belongs: behind all that are as old. A line without a time goes to the end: it
+    /// came now.
+    fn place(&self, stamp: Option<&str>) -> usize {
+        let last = self.lines.back().and_then(|l| words::stamp(l));
+        match stamp {
+            Some(stamp) if last.is_some_and(|last| last > stamp) => self
+                .lines
+                .partition_point(|kept| words::stamp(kept).is_none_or(|k| k <= stamp)),
+            _ => self.lines.len(),
+        }
+    }
+
+    /// The kept lines that are as young as the oldest of `lines` or younger: what of `lines` is there already is one of
+    /// them. Many lines have one time, which a program that writes a lot gets for each piece of it.
+    fn not_older(&self, lines: &[String]) -> HashSet<String> {
+        let Some(oldest) = lines.iter().filter_map(|l| words::stamp(l)).min() else {
+            return HashSet::new();
+        };
+        let kept = self.lines.iter().rev();
+        kept.take_while(|l| words::stamp(l).is_none_or(|s| s >= oldest))
+            .filter(|l| words::stamp(l).is_some())
+            .cloned()
+            .collect()
     }
 
     /// Lines of one member of a group, into the log of all of them: each where its time puts it, with `service` in
@@ -298,37 +446,34 @@ impl Logs {
     pub(crate) fn merge(&mut self, service: &str, width: usize, lines: Vec<String>) {
         let want = self.search.text.to_lowercase();
         let all = want.is_empty() || self.mark.is_some();
+        let there = self.not_older(&lines);
         for raw in lines {
-            let stamp = Logs::stamp(&raw);
+            let stamp = words::stamp(&raw);
             let text = stamp.map_or(raw.as_str(), |s| raw.get(s.len() + 1..).unwrap_or_default());
             let line = doze_containers_view::top::stack::merged(stamp, service, width, text);
-            // A line without a time goes to the end: it came now.
-            let at = match stamp {
-                Some(stamp) => self
-                    .lines
-                    .partition_point(|kept| Logs::stamp(kept).is_none_or(|k| k <= stamp)),
-                None => self.lines.len(),
-            };
-            let same_time = |kept: &String| stamp.is_some() && Logs::stamp(kept) == stamp;
-            let before = self.lines.iter().take(at).rev();
-            if before.take_while(|k| same_time(k)).any(|k| *k == line) {
+            if there.contains(&line) {
                 continue;
             }
+            let at = self.place(stamp);
             if at == 0 && self.lines.len() >= words::KEPT {
                 continue;
             }
+            if !self.following && self.room() == 0 {
+                self.came += 1;
+                self.missed += 1;
+                continue;
+            }
+            self.came += usize::from(!self.following);
             let below = self.lines.len() - at;
             let counts = all || self.text(&line).to_lowercase().contains(&want);
+            self.weight += line.len();
             self.lines.insert(at, line);
             self.mark = self.mark.map(|m| if at <= m { m + 1 } else { m });
             // While the person reads further up, a line that lands under what they read does not move it.
             if !self.following && counts && below < self.up.max(1) {
                 self.up = (self.up + 1).min(self.lines.len().saturating_sub(1));
             }
-            while self.lines.len() > words::KEPT {
-                self.lines.pop_front();
-                self.mark = self.mark.map(|at| at.saturating_sub(1));
-            }
+            self.trim();
         }
     }
 }
@@ -356,6 +501,15 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
                 lines: logs.lines.iter().cloned().collect(),
             });
         }
+        Took::Again => {
+            let id = logs.id.clone();
+            cmds.push(if id == ENGINE {
+                Cmd::EngineLog
+            } else {
+                read(m, &id)
+            });
+        }
+        Took::Nothing if key == Key::Char('?') => m.sheet = Some(0),
         Took::Done | Took::Nothing => {}
     }
 }
@@ -367,8 +521,10 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
 #[derive(Debug, Default)]
 pub struct Feed {
     framed: bool,
-    /// Bytes of a frame not complete yet.
+    /// The bytes of a frame's header that is not complete yet.
     held: Vec<u8>,
+    /// How much of the frame begun is still to come: it is never waited for whole, for nobody knows how long it is.
+    left: usize,
     /// The line being written.
     line: Vec<u8>,
 }
@@ -392,39 +548,56 @@ impl Feed {
                 out.push(words::clean(&String::from_utf8_lossy(&self.line)));
                 self.line.clear();
             } else if self.line.len() < LINE_MAX {
+                // A progress line is written over itself for as long as it takes: only its last is kept.
+                if b == b'\r' && self.line.len() > LINE_MAX / 2 {
+                    let now = words::clean(&String::from_utf8_lossy(&self.line));
+                    self.line = now.into_bytes();
+                }
                 self.line.push(b);
             }
         }
     }
 
+    /// The line left without a line feed when the stream ends: a program that dies often leaves one.
+    pub fn rest(&mut self) -> Option<String> {
+        let line = std::mem::take(&mut self.line);
+        (!line.is_empty()).then(|| words::clean(&String::from_utf8_lossy(&line)))
+    }
+
     /// Takes the next bytes of the stream and gives the lines they complete.
     pub fn push(&mut self, bytes: &[u8]) -> Vec<String> {
-        let mut out = Vec::new();
-        if !self.framed {
-            self.text(bytes, &mut out);
-            return out;
-        }
-        self.held.extend_from_slice(bytes);
-        while let Some((head, rest)) = self.held.split_first_chunk::<8>() {
-            let [stream, 0, 0, 0, a, b, c, d] = *head else {
-                self.framed = false;
-                break;
-            };
-            if stream > 2 {
-                self.framed = false;
+        let (mut bytes, mut out) = (bytes, Vec::new());
+        while !bytes.is_empty() {
+            if !self.framed {
+                self.text(bytes, &mut out);
                 break;
             }
-            let len = usize::try_from(u32::from_be_bytes([a, b, c, d])).unwrap_or(usize::MAX);
-            let Some(payload) = rest.get(..len) else {
-                break;
+            let most = if self.left > 0 {
+                self.left
+            } else {
+                8 - self.held.len()
             };
-            let payload = payload.to_vec();
-            self.held.drain(..8 + len);
-            self.text(&payload, &mut out);
-        }
-        if !self.framed {
-            let held = std::mem::take(&mut self.held);
-            self.text(&held, &mut out);
+            let (now, rest) = bytes.split_at(most.min(bytes.len()));
+            bytes = rest;
+            if self.left > 0 {
+                self.left -= now.len();
+                self.text(now, &mut out);
+                continue;
+            }
+            self.held.extend_from_slice(now);
+            match *self.held {
+                [0..=2, 0, 0, 0, a, b, c, d] => {
+                    let len = u32::from_be_bytes([a, b, c, d]);
+                    self.left = usize::try_from(len).unwrap_or(usize::MAX);
+                    self.held.clear();
+                }
+                [_, _, _, _, _, _, _, _] => {
+                    self.framed = false;
+                    let held = std::mem::take(&mut self.held);
+                    self.text(&held, &mut out);
+                }
+                _ => {}
+            }
         }
         out
     }

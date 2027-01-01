@@ -2,19 +2,21 @@
 //! processes gated on readiness, supervision, `on_ready`. Each step reports to the [`crate::machine::Machine`], which
 //! decides what it means (a start cancelled by a stop or the shutdown is stopped as soon as it registers).
 
+use crate::doing::AtIt;
 use crate::engine::{Engine, Phase};
 use crate::error::Error;
 use crate::events::{Cause, Event, Kind};
 use crate::lifecycle::Now;
 use crate::logs::RunLog;
 use crate::machine::{Cancel, Unit};
+use crate::outside::{Outside, Ready, Unready};
 use crate::patience::unless_it_comes;
 use crate::process::{ProcessSpec, idle_policy};
 use crate::stack::{Endpoint, Kind as SvcKind, PlanCtx, Planned, Service, When};
 use crate::steps::{self, Moment, StepEnv};
 use crate::supervise::Handle;
 use std::collections::BTreeMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
 /// Spawns start `boot` of `name`; `tx` hears how it ended.
@@ -54,7 +56,7 @@ pub(crate) fn spawn(e: &Engine, name: &str, when: When, s: Start) {
         // A cancel drops the start where it is: a step it ran is asked to stop, then a process it started is stopped as a
         // running one is, each with its grace. Then the instance is asleep. A task watches its cancel itself: its
         // command is asked to stop, and its end journalled (Go's "was stopped").
-        let res = if !rerun && let Some(err) = barred(&e, &name, boot) {
+        let res = if !rerun && let Some(err) = barred(&e, &name, boot).await {
             Err(err)
         } else if task {
             crate::tasks::run::run(&e, &name, boot, &cause, force, cancel.clone()).await
@@ -90,6 +92,7 @@ pub(crate) fn spawn(e: &Engine, name: &str, when: When, s: Start) {
             c.boots.remove(&boot);
             c.cancels.remove(&boot);
         });
+        crate::saved::start_is_over(&e, &name);
         let _ = tx.send(match res {
             Ok(ep) => Phase::Ready(ep),
             Err(err) => Phase::Failed(err),
@@ -137,8 +140,8 @@ async fn stop_left(e: &Engine, name: &str, boot: u64, left: &launch::Left) {
 }
 
 /// Why start `boot` of `name`, of any kind, may not begin.
-fn barred(e: &Engine, name: &str, boot: u64) -> Option<Error> {
-    launch::blocked(e, &e.service(name).ok()?, boot)
+async fn barred(e: &Engine, name: &str, boot: u64) -> Option<Error> {
+    launch::blocked(e, &e.service(name).ok()?, boot).await
 }
 
 /// What the waiters of a cancelled start of `name` hear.
@@ -160,6 +163,14 @@ fn plan_ctx(
         data_dir: e.stack().cluster_dir(name),
         run_dir: e.stack().run_dir().join(name),
         needs,
+    }
+}
+
+/// The port people use, where doze passes it on to the one the program was given.
+fn front_of(kind: &SvcKind) -> Option<u16> {
+    match kind {
+        SvcKind::Process(p) if p.proxied() => p.port,
+        _ => None,
     }
 }
 
@@ -185,7 +196,6 @@ async fn start(
             c.m.boot_failed_with(name, boot, &err, started.elapsed(), Now::current())
         });
         e.run(fx);
-        crate::saved::start_failed(e, name);
         err
     };
     let woken = wake_needs(e, &svc, boot).await.map_err(fail)?;
@@ -195,6 +205,7 @@ async fn start(
         Err(err) => return Err(fail(e.explained(err).await)),
     };
     let late = started_unit.late().map(str::to_owned);
+    let answered_by = started_unit.answered_by().cloned();
     let mut unit = match crate::converge::after_ready(e, &svc, &ctx, started_unit).await {
         Ok(u) => u,
         Err(err) => {
@@ -211,6 +222,13 @@ async fn start(
     };
     let ended = running.handle.on_end();
     let generation = register(e, &svc, boot, &planned, running)?;
+    if let Some(by) = answered_by {
+        let said = by.condition(name, front_of(&svc.kind));
+        tracing::warn!("\"{name}\": {}", said.title);
+        let from = crate::stranger::FROM;
+        let fx = e.update(|c| c.m.report(name, generation, from, vec![said]));
+        e.run(fx);
+    }
     // Before the start is over, however it went: from then on a connection goes through to one that is late, too.
     if let SvcKind::Planned(p) = &svc.kind {
         p.before_serving().await;
@@ -282,27 +300,77 @@ pub(crate) async fn wake_needs(e: &Engine, svc: &Service, boot: u64) -> Result<W
     }
     // First, and before any task decides whether it runs: which data is there is only sure once it is ready.
     let outside = |n: &str| e.outside(n);
-    for (name, o) in waited
-        .iter()
-        .filter_map(|n| Some((&n.name, outside(&n.name)?)))
-    {
-        let ready = o.ready().await;
+    for (n, o) in waited.iter().filter_map(|n| Some((n, outside(&n.name)?))) {
+        let name = &n.name;
+        let ready = ready_outside(e, &svc.name, (&*o, n.when)).await;
         let ready = ready.map_err(|e| e.fails(name, |why| failed(name, &why)))?;
         woken.at.insert(name.clone(), ready.endpoint);
         woken.data.insert(name.clone(), ready.data);
     }
     for need in waited.iter().filter(|n| outside(&n.name).is_none()) {
-        let cause = Cause::Dependency(svc.name.clone());
-        let at = Box::pin(e.wake_when(&need.name, cause, need.when))
-            .await
-            .map_err(|err| {
+        let wake = || async {
+            let cause = Cause::Dependency(svc.name.clone());
+            let woken = Box::pin(e.wake_when(&need.name, cause, need.when)).await;
+            woken.map_err(|err| {
                 let words = failed(&need.name, &err);
                 err.passed_on(words)
-            })?;
+            })
+        };
+        let mut at = wake().await?;
         e.update(|c| c.m.need_held(&svc.name, boot, &need.name));
+        if need.when == When::Healthy && is_waited_for(e, &svc.name, &need.name).await {
+            // It may have ended meanwhile.
+            at = wake().await?;
+        }
         woken.at.insert(need.name.clone(), at);
     }
     Ok(woken)
+}
+
+/// How often one that this stack does not run is asked whether its first start is over.
+const OUTSIDE_LOOKS: Duration = Duration::from_millis(500);
+
+/// `need`, which this stack does not run, ready and not at work on its first start any more. It has no state here that could
+/// say when that is over, so it is asked again, for as long as it takes; `who` waits, and says for what.
+async fn ready_outside(
+    e: &Engine,
+    who: &str,
+    (need, when): (&dyn Outside, When),
+) -> Result<Ready, Unready> {
+    let mut said: Option<(String, AtIt<'_>)> = None;
+    loop {
+        let ready = need.ready().await?;
+        let Some(why) = ready.at_work.clone().filter(|_| when == When::Healthy) else {
+            return Ok(ready);
+        };
+        if said.as_ref().is_none_or(|(was, _)| *was != why) {
+            // What was said is taken back before the next is.
+            drop(said.take());
+            said = Some((why.clone(), e.at(who, why)));
+        }
+        tokio::time::sleep(OUTSIDE_LOOKS).await;
+    }
+}
+
+/// Waits until `need`, which is awake, is not at work on its first start any more ([`crate::ready::Readiness::at_work`]);
+/// `false`: it was not. `who` waits, and says for what.
+async fn is_waited_for(e: &Engine, who: &str, need: &str) -> bool {
+    let Ok(Service {
+        kind: SvcKind::Planned(p),
+        ..
+    }) = e.service(need)
+    else {
+        return false;
+    };
+    let Some(owner) = p.readiness() else {
+        return false;
+    };
+    let Some(why) = owner.at_work() else {
+        return false;
+    };
+    let _said = e.at(who, why);
+    owner.no_more_at_work().await;
+    true
 }
 
 /// Where a need is reached before it ever ran: its last endpoint, else what its declaration says (a command's own port).
@@ -344,7 +412,10 @@ pub(super) async fn prepare(
     doze_os::fs::private_dir(&ctx.data_dir).map_err(|err| io("creating the data folder", err))?;
     let log = RunLog::begin(e.logs(), &svc.name).map_err(|err| io("opening the log", err))?;
     match plan_for(e, svc, ctx, &log).await {
-        Ok(planned) => Ok((planned, log)),
+        Ok(planned) => {
+            crate::saved::runs(e, &svc.name);
+            Ok((planned, log))
+        }
         Err(err) => {
             log.close().await;
             Err(err)
@@ -354,17 +425,20 @@ pub(super) async fn prepare(
 
 /// A command something fetches: present and checked at each start, run in it unless its block set `dir`.
 async fn fetched<'a>(
+    e: &Engine,
     name: &str,
     spec: &'a ProcessSpec,
 ) -> Result<std::borrow::Cow<'a, ProcessSpec>, Error> {
     let Some(d) = &spec.download else {
         return Ok(std::borrow::Cow::Borrowed(spec));
     };
+    let at = e.at(name, format!("downloading {}", d.url));
     let root = d
         .fetch
         .fetch(&d.url)
         .await
         .map_err(|err| Error::Failed(format!("{name}: {err}")))?;
+    drop(at);
     let mut s = spec.clone();
     if !d.dir_set {
         s.dir = root;
@@ -372,55 +446,95 @@ async fn fetched<'a>(
     Ok(std::borrow::Cow::Owned(s))
 }
 
+/// What the program of `name` gets of its `env_file`; `None`: it has none, or that is not there.
+async fn read_env(
+    e: &Engine,
+    name: &str,
+    spec: &ProcessSpec,
+) -> Result<Option<BTreeMap<String, String>>, Error> {
+    let Some(file) = &spec.env_file else {
+        return Ok(None);
+    };
+    let vars = crate::env_at_start::read(e, name, file).await;
+    let vars = vars.map_err(|why| Error::Failed(format!("{name}: {why}")))?;
+    Ok(vars.map(|vars| spec.gets_of(vars)))
+}
+
 /// How often a plan that takes long is looked at.
 const LOOK: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// `setup` when this data folder needs it, then the plan, with doze's own variables in every process.
-async fn plan_for(
+/// The plan of a program that doze.hcl names, after its `setup` when this data folder needs it.
+async fn process_plan(
     e: &Engine,
     svc: &Service,
+    spec: &ProcessSpec,
     ctx: &PlanCtx,
     log: &RunLog,
 ) -> Result<Planned, Error> {
     let io = |what: &str, err: std::io::Error| {
         Error::Failed(format!("{what} for \"{}\": {err}", svc.name))
     };
-    let mut planned = match &svc.kind {
-        SvcKind::Process(spec) => {
-            let spec = &*fetched(&svc.name, spec).await?;
-            let private = if spec.proxied() {
-                Some(crate::ports::free_port().map_err(|err| io("a free port", err))?)
-            } else {
-                None
-            };
-            let at = StepEnv {
-                dir: spec.dir.clone(),
-                env: {
-                    let mut env = spec.env_for(ctx, private);
-                    crate::process::with_extra(&mut env, &e.stack().extra_env);
-                    env
-                },
-                pids: Some(e.pids(&svc.name)),
-                cut: Some(step_of(e, &svc.name)),
-            };
-            if steps::setup_needed(&ctx.data_dir, &spec.setup) {
-                let ran = steps::run(Moment::Setup, &spec.setup, &at, log, |r| {
-                    step_event(e, &svc.name, r)
-                })
-                .await;
-                if let Err(msg) = ran {
-                    e.update(|c| c.m.table_mut().set_tainted(&svc.name, true));
-                    return Err(Error::Failed(format!("setup for \"{}\": {msg}", svc.name)));
-                }
-                if let Err(err) = steps::mark_setup_done(&ctx.data_dir, &spec.setup) {
-                    tracing::warn!("could not record setup for \"{}\": {err}", svc.name);
-                }
-            }
-            let planned = spec.planned(ctx, private).map_err(Error::Failed)?;
-            let steps = (spec.on_ready.clone(), spec.stop.clone(), at);
-            e.update(|c| c.live.entry(svc.name.clone()).or_default().steps = Some(steps));
-            planned
+    let spec = &*fetched(e, &svc.name, spec).await?;
+    let private = if spec.proxied() {
+        Some(crate::ports::free_port().map_err(|err| io("a free port", err))?)
+    } else {
+        None
+    };
+    // Before `setup`, which gets it too. A pipe is read this once.
+    let before = read_env(e, &svc.name, spec).await?;
+    let at = StepEnv {
+        dir: spec.dir.clone(),
+        env: {
+            let mut env = spec.env_with(ctx, private, before.clone().unwrap_or_default());
+            crate::process::with_extra(&mut env, &e.stack().extra_env);
+            env
+        },
+        pids: Some(e.pids(&svc.name)),
+        cut: Some(step_of(e, &svc.name)),
+    };
+    if steps::setup_needed(&ctx.data_dir, &spec.setup) {
+        let ran = steps::run(
+            (e, &svc.name),
+            (Moment::Setup, &spec.setup),
+            &at,
+            log,
+            |r| step_event(e, &svc.name, r),
+        )
+        .await;
+        if let Err(msg) = ran {
+            e.update(|c| c.m.table_mut().set_tainted(&svc.name, true));
+            return Err(Error::Failed(format!("setup for \"{}\": {msg}", svc.name)));
         }
+        if let Err(err) = steps::mark_setup_done(&ctx.data_dir, &spec.setup) {
+            tracing::warn!("could not record setup for \"{}\": {err}", svc.name);
+        }
+    }
+    // Read once, after `setup`, which may write it: what the program gets is what a save is compared with.
+    let from_file = match (before, &spec.env_file) {
+        (Some(vars), Some(file)) if !file.is_file() => vars,
+        _ => read_env(e, &svc.name, spec).await?.unwrap_or_default(),
+    };
+    let planned = spec
+        .planned_with(ctx, private, from_file.clone())
+        .map_err(Error::Failed)?;
+    let steps = (spec.on_ready.clone(), spec.stop.clone(), at);
+    e.update(|c| {
+        let live = c.live.entry(svc.name.clone()).or_default();
+        live.steps = Some(steps);
+        live.saves.given(from_file);
+    });
+    Ok(planned)
+}
+
+/// The plan of a start, with doze's own variables in every process.
+async fn plan_for(
+    e: &Engine,
+    svc: &Service,
+    ctx: &PlanCtx,
+    log: &RunLog,
+) -> Result<Planned, Error> {
+    let mut planned = match &svc.kind {
+        SvcKind::Process(spec) => process_plan(e, svc, spec, ctx, log).await?,
         SvcKind::Planned(p) => {
             // Bounded like a step: a planner that never answers must not hold the start (and every waiter) forever.
             // One that fetches something takes as long as that takes, and those who look see how far it is.
@@ -497,7 +611,6 @@ fn register(
         live.log = Some(log);
         live.supervised = p.supervised;
         live.health = p.plan.processes.first().and_then(|q| q.ready.clone());
-        crate::saved::runs(e, &mut live.saves, svc);
         r
     });
     if ok {
@@ -537,7 +650,7 @@ async fn on_ready(
     let Some((steps, at)) = steps.filter(|(s, _)| !s.is_empty()) else {
         return Ok(());
     };
-    let ran = steps::run(Moment::OnReady, &steps, &at, log, |r| {
+    let ran = steps::run((e, name), (Moment::OnReady, &steps), &at, log, |r| {
         step_event(e, name, r)
     })
     .await;

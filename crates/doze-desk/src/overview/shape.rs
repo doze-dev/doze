@@ -40,6 +40,10 @@ pub struct Decl {
     /// The 127.0.0.1 ports its doze.hcl fixes (doze-config's one rule, as the CLI wrote them): the only ports the
     /// checks before Up look at. A container's port reached at its name is not one.
     pub fixed: Vec<u16>,
+    /// How it was when `doze status` was asked, and what it said of what is left of it with no daemon: for
+    /// [`crate::still_runs`], which asks right after a stop. A page has the state of a stack that runs from its daemon.
+    pub state: String,
+    pub left: String,
 }
 
 /// A stack, as `doze --json status` said it.
@@ -110,6 +114,10 @@ struct Service {
     refs: BTreeMap<String, String>,
     #[serde(default)]
     fixed: Vec<FixedPort>,
+    #[serde(default)]
+    state: String,
+    #[serde(default)]
+    left: String,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -161,6 +169,8 @@ pub fn parse_status(json: &str) -> Result<(Vec<Decl>, Option<String>), ShapeErro
                 .map(|f| f.port)
                 .filter(|p| *p > 0)
                 .collect(),
+            state: s.state,
+            left: s.left,
             name: s.name,
         })
         .collect();

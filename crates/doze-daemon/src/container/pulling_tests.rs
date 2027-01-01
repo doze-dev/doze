@@ -13,8 +13,8 @@ use doze_engine::ready::Readiness;
 use serde_json::json;
 use std::time::Duration;
 
-/// "In under a second", as another project would have it.
-const SOON: Duration = Duration::from_secs(1);
+/// A thread that is held here is held for ever, for nothing answers. So this only has to be more than a busy machine takes.
+const SOON: Duration = Duration::from_secs(20);
 
 /// `slow` blocks whose image no registry answers for, and `here`, whose image the engine has.
 struct Scene {
@@ -173,14 +173,10 @@ fn a_pull_that_failed_answers_those_who_waited_for_it() {
         assert!(said.expect("it asked again").unwrap().is_err());
         assert_eq!(s.pulls(), 1);
         // Who comes later asks anew.
-        let ctx = s.engine.ctx_for("slow0");
-        let again = s.slow[0].plan(&ctx);
-        assert!(
-            tokio::time::timeout(Duration::from_millis(200), again)
-                .await
-                .is_err()
-        );
-        assert_eq!(s.pulls(), 2);
+        let (p, ctx) = (s.slow[0].clone(), s.engine.ctx_for("slow0"));
+        let again = tokio::spawn(async move { p.plan(&ctx).await.map(drop) });
+        s.pulling(2).await;
+        assert!(!again.is_finished());
     });
 }
 
@@ -309,7 +305,7 @@ fn a_pull_beside_another_leaves_what_is_said_of_it() {
             .answer(&on("image.pull", &fault("internal", "the line went away")))
             .unwrap();
         let (next, of) = (s.slow[1].clone(), slow.clone());
-        let ended = tokio::task::spawn_blocking(move || next.provide_in_place_of(&of));
+        let ended = doze_os::task::apart("pull", move || next.provide_in_place_of(&of));
         assert!(ended.await.unwrap().is_err());
         assert_eq!(s.pulls(), 2);
         let now = slow

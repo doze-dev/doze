@@ -1,7 +1,6 @@
 //! The first-run checklist (`doze_desk::containers::first_run`): what the app checks to get containers ready, each
 //! step with what it found. The window keeps it beside the status line (both read where docker points); Home draws
-//! it (`library::first`) at the top of its scroll, and blocks nothing. A step that failed waits with "Try again";
-//! one not built yet says so. "Put away" hides it for good.
+//! it (`library::first`) at the top of its scroll, and blocks nothing. A step that failed waits with "Try again". "Put away" hides it for good.
 
 use std::path::PathBuf;
 

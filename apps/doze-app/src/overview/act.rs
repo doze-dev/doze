@@ -106,7 +106,36 @@ impl OverviewView {
         }
     }
 
-    /// The head's switch: Down when up, else Up as last time.
+    /// The word of a start under way, and what it is at as doze said it last, before any service can be listed.
+    pub(crate) fn starting(&self, cx: &gpui::App) -> Option<(&'static str, String)> {
+        let (a, k) = self.acts(cx)?;
+        let a = a.read(cx);
+        match a.busy_shown(&k)? {
+            Busy::Starting => Some(("Starting", a.says(&k))),
+            Busy::Restarting => Some(("Restarting", a.says(&k))),
+            Busy::Stopping | Busy::Removing => None,
+        }
+    }
+
+    /// What ends the action under way, for the head's status line: its words, its hover title, and what it does.
+    pub(crate) fn way_out(
+        &self,
+        cx: &gpui::App,
+    ) -> Option<(&'static str, &'static str, StackAction)> {
+        use doze_desk::overview::titles;
+        let (a, k) = self.acts(cx)?;
+        let a = a.read(cx);
+        match a.busy_shown(&k)? {
+            Busy::Starting => Some(("Stop starting", titles::STOP_STARTING, StackAction::Down)),
+            Busy::Restarting => Some(("Stop", titles::STOP_STARTING, StackAction::Down)),
+            Busy::Stopping if a.stops_long(&k) => {
+                Some(("Stop it now…", titles::STOP_NOW, StackAction::DownNow))
+            }
+            Busy::Stopping | Busy::Removing => None,
+        }
+    }
+
+    /// The head's switch: Down when up or on its way there, else Up as last time.
     pub(super) fn flip_stack(&mut self, cx: &mut Context<Self>) {
         if let Some(problem) = self
             .home
@@ -118,7 +147,8 @@ impl OverviewView {
             self.say(&format!("{}: {problem}", self.home.stack), cx);
             return;
         }
-        let action = if self.home.running {
+        let starts = self.busy(cx).0.is_some_and(Busy::heading_up);
+        let action = if starts || self.home.running {
             StackAction::Down
         } else {
             StackAction::UpLast
@@ -224,12 +254,28 @@ impl OverviewView {
         self.verb(&n, verb, cx);
     }
 
-    /// Try again after a failed start.
+    /// Try again after a failed start, or a stop that left something running.
     pub(crate) fn try_again(&mut self, cx: &mut Context<Self>) {
         let (_, f) = self.busy(cx);
         if f.is_some() && !self.home.running {
-            self.stack_act(StackAction::UpLast, cx);
+            let again = match self.still_runs() {
+                true => StackAction::Down,
+                false => StackAction::UpLast,
+            };
+            self.stack_act(again, cx);
         }
+    }
+
+    /// Stops what its last stop left running.
+    pub(super) fn stop_again(&mut self, cx: &mut Context<Self>) {
+        if self.still_runs() {
+            self.stack_act(StackAction::Down, cx);
+        }
+    }
+
+    /// Its last stop did not end well.
+    pub(super) fn still_runs(&self) -> bool {
+        self.stack.as_ref().is_some_and(|s| s.still_runs.is_some())
     }
 
     /// Asks again what the start was refused for: a shared container changed for the others too, or data left behind.
@@ -471,8 +517,12 @@ fn failure_acts(
         } else {
             Btn::Primary
         };
+        let label = match v.still_runs() {
+            true => doze_desk::attention::STOP_AGAIN,
+            false => "Try again",
+        };
         let again = Box::new(cx.listener(|this, _, _, cx| this.try_again(cx)));
-        acts = acts.child(btn(t, "fail-again", "Try again", "", kind, Some(again)));
+        acts = acts.child(btn(t, "fail-again", label, "", kind, Some(again)));
     }
     let lines = f.lines.join("\n");
     let copy = Box::new(cx.listener(move |this, _, _, cx| {
@@ -483,15 +533,15 @@ fn failure_acts(
         );
     }));
     let dismiss = Box::new(cx.listener(|this, _, _, cx| this.dismiss_failure(cx)));
-    acts.child(btn(t, "fail-copy", "Copy", "", Btn::Quiet, Some(copy)))
-        .child(btn(
-            t,
-            "fail-dismiss",
-            "Dismiss",
-            "",
-            Btn::Quiet,
-            Some(dismiss),
-        ))
+    acts = acts.child(btn(t, "fail-copy", "Copy", "", Btn::Quiet, Some(copy)));
+    acts.child(btn(
+        t,
+        "fail-dismiss",
+        "Dismiss",
+        "",
+        Btn::Quiet,
+        Some(dismiss),
+    ))
 }
 
 /// A stack action that did not work, kept on the page until dismissed or tried again (Go `FailedBanner`).

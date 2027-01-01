@@ -21,6 +21,8 @@ pub struct Notice {
     pub at: SystemTime,
     pub text: String,
     pub bad: bool,
+    /// It says that something is under way, not how it ended.
+    pub goes_on: bool,
 }
 
 /// A notice on screen.
@@ -64,13 +66,27 @@ impl Notices {
         self.next
     }
 
+    /// [`Notices::say`], of something that is under way.
+    pub fn say_going(&mut self, text: impl Into<String>, at: SystemTime, now: Instant) -> u64 {
+        let id = self.say(text, false, at, now);
+        for t in self.toasts.iter_mut().filter(|t| t.id == id) {
+            t.notice.goes_on = true;
+        }
+        id
+    }
+
     /// Keeps a failure among the recent lines with no toast: for what a page already shows.
     pub fn remember(&mut self, text: impl Into<String>, at: SystemTime) {
         self.keep(text.into(), true, at);
     }
 
     fn keep(&mut self, text: String, bad: bool, at: SystemTime) -> Notice {
-        let n = Notice { at, text, bad };
+        let n = Notice {
+            at,
+            text,
+            bad,
+            goes_on: false,
+        };
         self.kept.push_back(n.clone());
         while self.kept.len() > NOTICES_KEPT {
             self.kept.pop_front();

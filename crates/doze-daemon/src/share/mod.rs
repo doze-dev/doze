@@ -16,6 +16,7 @@
 //! - `recalled.rs`: where a project that runs says it was told, for when the record is gone.
 //! - `unseen.rs`: which of its data one would lose sight of with other settings.
 //! - `on_disk.rs`: what an ask would get, and which there are, while nobody runs them.
+//! - `of_record.rs`: those on the record, for who looks at them before they run here.
 //! - `gone.rs`: one deleted, and one emptied.
 //! - `login.rs`: it makes room for one that may open the containers engine's socket, when it may not.
 //! - `leave.rs`: a newer doze's daemon takes this one's place, when nobody uses it.
@@ -54,6 +55,7 @@ mod listed;
 mod login;
 mod maker;
 mod moved;
+mod of_record;
 mod on_disk;
 mod own_name;
 mod placed_ports;
@@ -82,7 +84,8 @@ pub(crate) use gone::remove;
 pub(crate) use hidden::Hidden;
 pub use hidden::ask_daemon;
 pub(crate) use host::Host;
-pub(crate) use leave::{LEAVING, stop};
+pub(crate) use leave::{LEAVING, leaving, stop};
+pub(crate) use of_record::of_record;
 pub(crate) use on_disk::on_record;
 
 pub(crate) use moved::Waiting;

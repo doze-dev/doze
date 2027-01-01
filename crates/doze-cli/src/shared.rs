@@ -10,6 +10,7 @@ use doze_containers_cli::{
     stack_of,
 };
 use doze_control::shared::{Owner, Stands};
+use doze_control::skew::{Skew, shared_skew};
 use doze_control::{
     Backoff, Client, Connection, Error, Follow, FollowEvent, Frame, InstanceView, ShareProject,
     Snapshot, Subscription, Topic, Verb, shared,
@@ -24,13 +25,45 @@ const CRASHED: &str =
 
 /// A connection to it; `None` while it is not running.
 pub(crate) fn open(home: &Path, timeout: Duration) -> Result<Option<Connection>, Diagnostic> {
+    dial(home, timeout).map_err(|e| refused(home, &e))
+}
+
+/// Why it did not say anything, for a person.
+fn refused(home: &Path, e: &Error) -> Diagnostic {
+    match silence(home, e) {
+        Some(why) => unanswered(&why),
+        None => daemon_error(e, None),
+    }
+}
+
+/// The first line of `why` is what is wrong, the rest the way out.
+fn unanswered(why: &str) -> Diagnostic {
+    let (what, way) = why
+        .split_once('\n')
+        .unwrap_or((why, "try again in a moment"));
+    Diagnostic::new(ids::DAEMON_REFUSED, what).fix(way)
+}
+
+/// What is said of it when `e` is that it runs and does not answer.
+fn silence(home: &Path, e: &Error) -> Option<String> {
+    let why = match e {
+        Error::NoHello(why) => why.clone(),
+        Error::Timeout(within) => format!("it said nothing for {}s", within.as_secs()),
+        _ => return None,
+    };
+    let pid = doze_projects::daemon_pid(&doze_projects::shared::key(home));
+    let pid = pid.filter(|p| p.alive).map(|p| p.pid);
+    Some(shared::silence(pid, &why))
+}
+
+fn dial(home: &Path, timeout: Duration) -> Result<Option<Connection>, Error> {
     let client = Client::socket(doze_projects::shared::key(home).socket())
         .named("cli")
         .with_timeout(Some(timeout));
     match client.dial() {
         Ok(conn) => Ok(Some(conn)),
         Err(Error::Connect(_)) => Ok(None),
-        Err(e) => Err(daemon_error(&e, None)),
+        Err(e) => Err(e),
     }
 }
 
@@ -69,11 +102,17 @@ fn told(c: &Container, v: &InstanceView, answers: bool) -> Told {
 struct Heard {
     stands: Stands,
     said: Snapshot,
+    /// It answers, and is an older doze than this one: in words, with what ends it.
+    older: Option<Skew>,
 }
 
 impl Heard {
     fn new(stands: Stands, said: Snapshot) -> Heard {
-        Heard { stands, said }
+        Heard {
+            stands,
+            said,
+            older: None,
+        }
     }
 
     fn silent(stands: Stands) -> Heard {
@@ -89,8 +128,9 @@ fn read(home: &Path) -> Option<Snapshot> {
 
 /// [`read`], and why not.
 fn asked(home: &Path) -> Result<Snapshot, Diagnostic> {
-    let heard = hear(home)?;
+    let heard = hear(home).map_err(|e| refused(home, &e))?;
     match heard.stands {
+        Stands::Silent(why) => Err(unanswered(&why)),
         Stands::Unread(why) => Err(Diagnostic::new(ids::DAEMON_REFUSED, why)),
         Stands::Away => Err(Diagnostic::new(
             ids::DAEMON_REFUSED,
@@ -101,13 +141,29 @@ fn asked(home: &Path) -> Result<Snapshot, Diagnostic> {
     }
 }
 
+/// `said`: what it runs; not known, nobody is told how to end it.
+fn older_of(home: &Path, conn: &Connection, said: Option<&Snapshot>) -> Option<Skew> {
+    let pid = doze_projects::daemon_pid(&doze_projects::shared::key(home));
+    let pid = pid.filter(|p| p.alive && said.is_some()).map(|p| p.pid);
+    let runs = said.map(|s| s.instances.as_slice()).unwrap_or_default();
+    shared_skew(conn.daemon(), &crate::ctx::build(), (pid, runs))
+}
+
+/// That it runs, and is an older doze than this one.
+pub(crate) fn older(home: &Path) -> Option<Skew> {
+    let conn = dial(home, READ).ok().flatten()?;
+    older_of(home, &conn, conn.snapshot().ok().as_ref())
+}
+
 /// How it stands, with what it or its record says.
-fn hear(home: &Path) -> Result<Heard, Diagnostic> {
+fn hear(home: &Path) -> Result<Heard, Error> {
     let said = |conn: &Connection| {
-        let said = conn.snapshot().map_err(|e| daemon_error(&e, None));
-        said.map(|s| Heard::new(Stands::Answers, s))
+        conn.snapshot().map(|said| Heard {
+            older: older_of(home, conn, Some(&said)),
+            ..Heard::new(Stands::Answers, said)
+        })
     };
-    if let Some(conn) = open(home, READ)? {
+    if let Some(conn) = dial(home, READ)? {
         return said(&conn);
     }
     Ok(match list_on_disk(home) {
@@ -121,16 +177,17 @@ fn hear(home: &Path) -> Result<Heard, Diagnostic> {
         }
         Some(Err(why)) => Heard::silent(Stands::Unread(why)),
         // It came up between the two looks, or is coming up and cannot say yet.
-        None => match open(home, READ)? {
+        None => match dial(home, READ)? {
             Some(conn) => said(&conn)?,
             None => Heard::silent(Stands::Away),
         },
     })
 }
 
-/// [`hear`]; one that does not answer as it should is away.
+/// [`hear`]; one that answers otherwise than it should is away.
 fn heard(home: &Path) -> Heard {
-    hear(home).unwrap_or_else(|_| Heard::silent(Stands::Away))
+    hear(home)
+        .unwrap_or_else(|e| Heard::silent(silence(home, &e).map_or(Stands::Away, Stands::Silent)))
 }
 
 /// What the record says, as the daemon would.
@@ -148,12 +205,18 @@ fn recorded(on_disk: OnDisk) -> Snapshot {
 }
 
 /// `views` of one stack, with the state of each shared container among them. `running` says whether doze runs the stack:
-/// one that it does not run reads as its doze.hcl has it where nothing is known of a container.
-pub(crate) fn fold(home: &Path, views: &mut [InstanceView], running: bool) {
+/// one that it does not run reads as its doze.hcl has it where nothing is known of a container. That daemon's silence comes
+/// back, or that it is an older doze's, with the way out, for whoever has more room than a row.
+pub(crate) fn fold(home: &Path, views: &mut [InstanceView], running: bool) -> Option<String> {
     if views.iter().all(|v| v.shared.is_empty()) {
-        return;
+        return None;
     }
-    fold_of(&heard(home), views, running);
+    let heard = heard(home);
+    fold_of(&heard, views, running);
+    match heard.stands {
+        Stands::Silent(why) => Some(why.replace('\n', ". ")),
+        _ => heard.older.map(|s| format!("{}. {}", s.text, s.detail)),
+    }
 }
 
 /// [`fold`], with what that daemon was last heard to say.
@@ -212,7 +275,7 @@ impl Followed {
         if self.owner.stands != Stands::Answers {
             // It was not there, and is now: a frame does not say how long its containers sit idle.
             self.owner = heard(&self.home);
-            return self.owner.stands != Stands::Away;
+            return !matches!(self.owner.stands, Stands::Away | Stands::Silent(_));
         }
         let owner = &mut self.owner.said;
         let before = owner.instances.clone();
@@ -481,6 +544,33 @@ mod tests {
             shared: shared.into(),
             ..InstanceView::default()
         }
+    }
+
+    /// That daemon takes the connection and says nothing: nobody brings it back.
+    #[cfg(unix)]
+    #[test]
+    fn a_frozen_daemon_is_said_not_to_answer_with_the_way_out() {
+        let home = tempfile::tempdir_in("/tmp").unwrap();
+        let key = doze_projects::shared::key(home.path());
+        std::fs::create_dir_all(key.run_dir()).unwrap();
+        std::fs::write(key.pid_file(), std::process::id().to_string()).unwrap();
+        let _frozen = std::os::unix::net::UnixListener::bind(key.socket()).unwrap();
+        let mut views = [view("db", "postgres-18")];
+        let said = fold(home.path(), &mut views, true).unwrap();
+        let pid = format!("(pid {})", std::process::id());
+        let [db] = &views;
+        assert_eq!(db.state, "unknown");
+        let row = db.last_error.lines().next().unwrap();
+        assert!(
+            row.contains("does not answer") && row.contains(&pid),
+            "{row}"
+        );
+        assert!(
+            said.contains("kill -9") && !said.contains("doze down"),
+            "{said}"
+        );
+        let why = asked(home.path()).unwrap_err();
+        assert!(why.message.contains("does not answer"), "{}", why.message);
     }
 
     /// A wake and a restart of one whose image takes twice as long to come as an answer may.

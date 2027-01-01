@@ -186,7 +186,7 @@ fn header(m: &Model, pen: &mut Pen<'_>) {
         .map_or(m.version.as_str(), |e| e.version.as_str());
     let mut left = match (&m.link, &m.engine) {
         (Link::Down(why), _) => top::not_answering(why, &m.inv).0,
-        (Link::Up, None) => Line::of(format!(" {}", m.inv.program())),
+        (Link::Up, None) => top::reading(&m.inv),
         (Link::Up, Some(e)) => {
             let woke = m.woke.as_ref().map(|w| {
                 let of = w.container.as_ref();
@@ -226,6 +226,12 @@ fn noticed(m: &Model) -> bool {
         || m.said.is_some()
 }
 
+/// Said on every screen while the engine does not answer.
+pub(crate) fn silent(m: &Model) -> Option<Line> {
+    let ms = m.silent_ms()?;
+    Some(top::silent(ms, m.engine.is_some()))
+}
+
 /// The second row: the filter while there is one, else what the engine refused, else what a key did (`copied
 /// db.containers.doze:5432`, how to connect), else the counts.
 fn second(m: &Model, groups: &[Group], pen: &mut Pen<'_>) {
@@ -240,10 +246,11 @@ fn second(m: &Model, groups: &[Group], pen: &mut Pen<'_>) {
             .span(Tone::Warn, m.filter.text.clone())
             .bright(cursor);
         // What a key did or the engine refused is said after it: a filter must not make either silent.
-        l = match (&m.refused, &m.said) {
-            (Some((why, _)), _) => l.text("   ").span(Tone::Bad, why.clone()),
-            (None, Some((what, _))) => l.text("   ").good(what.clone()),
-            (None, None) => l,
+        l = match (&m.refused, silent(m), &m.said) {
+            (Some((why, _)), _, _) => l.text("   ").span(Tone::Bad, why.clone()),
+            (None, Some(silent), _) => l.text("  ").then(silent),
+            (None, None, Some((what, _))) => l.text("   ").good(what.clone()),
+            (None, None, None) => l,
         };
         pen.put(1, &l);
         let shown: usize = groups.iter().map(|g| g.rows.len()).sum();
@@ -255,9 +262,10 @@ fn second(m: &Model, groups: &[Group], pen: &mut Pen<'_>) {
         // What a key was just told stands for its few seconds, then what to do comes back.
         (_, Some((why, _))) => Line::of(" ").span(Tone::Bad, why.clone()),
         (Link::Down(why), None) => top::not_answering(why, &m.inv).1,
-        (Link::Up, None) => match &m.said {
-            Some((what, _)) => Line::of(" ").good(what.clone()),
-            None => summary(m, usize::from(pen.area.width)),
+        (Link::Up, None) => match (silent(m), &m.said) {
+            (Some(silent), _) => silent,
+            (None, Some((what, _))) => Line::of(" ").good(what.clone()),
+            (None, None) => summary(m, usize::from(pen.area.width)),
         },
     };
     pen.put(1, &l);
@@ -266,6 +274,10 @@ fn second(m: &Model, groups: &[Group], pen: &mut Pen<'_>) {
 /// The counts and what matters beside them; under a failed engine, the rest of its problem.
 /// In a window too narrow for all of it the disk goes first, then the memory: nothing wraps.
 fn summary(m: &Model, width: usize) -> Line {
+    // None is counted before the engine has said which there are.
+    if m.engine.is_none() {
+        return Line::new();
+    }
     if m.vm() == Some(VmPhase::Failed) {
         return m
             .engine
@@ -352,6 +364,18 @@ fn rest_tint(m: &Model, r: &TopRow, shape: &Shape, y: u16, pen: &mut Pen<'_>) {
         }
         x += width;
     }
+}
+
+/// Whether the window on screen has `column` with its title, which then says that the rows are in its order.
+pub(crate) fn titled(m: &Model, column: Column) -> bool {
+    let Some((width, height)) = m.size else {
+        return true;
+    };
+    !crate::draw_home::fits(Rect::new(0, 0, width, height))
+        && top::shape(&m.groups(), usize::from(width))
+            .columns
+            .iter()
+            .any(|(c, _)| *c == column)
 }
 
 /// What stands on one row of the table.
@@ -468,7 +492,7 @@ fn legend(m: &Model, pen: &mut Pen<'_>) {
     let exited = m
         .containers
         .iter()
-        .filter(|c| c.phase == ContainerPhase::Exited && shown.contains(&c.id))
+        .filter(|c| top::actions::can_clear(c) && shown.contains(&c.id))
         .count();
     let answering = m.link == Link::Up;
     let mut keys = match &m.on_group {
@@ -557,20 +581,29 @@ pub fn view(m: &Model, frame: &mut Frame<'_>) {
         area,
         paint: Paint { color: m.color },
     };
-    if m.sheet {
-        crate::draw_screens::sheet(m, &mut pen);
-        return;
+    if let Some(down) = m.sheet {
+        crate::sheet::draw(m, down, &mut pen);
+    } else {
+        whole(m, &mut pen);
     }
-    main_view(m, &mut pen);
-    if matches!(m.link, Link::Down(_)) && area.height > 3 {
+    if m.leaving {
+        crate::leave::draw(m, &mut pen);
+    }
+}
+
+/// The view and what stands over it.
+fn whole(m: &Model, pen: &mut Pen<'_>) {
+    let area = pen.area;
+    main_view(m, pen);
+    if (matches!(m.link, Link::Down(_)) || m.silent_ms().is_some()) && area.height > 3 {
         // What is on screen is as the engine last said it, and may no longer be so: it is drawn quietly, under
         // the header that says nothing answers.
         let stale = Rect::new(0, 2, area.width, area.height - 3);
         let quiet = pen.paint.ink(Ink::Muted).add_modifier(Modifier::DIM);
         pen.tint(stale, quiet);
     }
-    whole_refusal(m, &mut pen);
+    whole_refusal(m, pen);
     if let Some(open) = &m.palette {
-        crate::draw_palette::draw(m, open, &mut pen);
+        crate::draw_palette::draw(m, open, pen);
     }
 }

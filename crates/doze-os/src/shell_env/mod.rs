@@ -290,6 +290,74 @@ pub fn once() -> &'static Found {
 
 static ONCE: OnceLock<Found> = OnceLock::new();
 
+/// What belongs to the shell that was asked, or to this doze, and not to the person's environment.
+const NOT_THEIRS: [&str; 9] = [
+    "PWD",
+    "OLDPWD",
+    "SHLVL",
+    "_",
+    RESOLVING_ENV,
+    NOTE_ENV,
+    // The one this process was started for counts.
+    "DOZE_HOME",
+    // What keeps a test from the machine is never a shell's to say.
+    crate::guard::UNDER_TEST,
+    crate::guard::REAL_MACHINE,
+];
+
+/// The whole environment of the person's login shell, for what is started as if they had done it in a terminal, and why it
+/// could not be had: then only the fallback `PATH` is in it. The values may be secrets: they go to a process and nowhere
+/// else.
+pub struct Whole {
+    pub vars: BTreeMap<String, String>,
+    pub why: Option<String>,
+}
+
+/// Its values are never printed.
+impl std::fmt::Debug for Whole {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Whole")
+            .field("vars", &self.vars.len())
+            .field("why", &self.why)
+            .finish()
+    }
+}
+
+/// Asks the login shell for all it has, whatever this process was started with, and waits for `limit` at most.
+pub fn whole(limit: Duration) -> Whole {
+    let shell = login_shell();
+    let has = |name: &str| std::env::var_os(name).is_some();
+    whole_of((&Own::now(), &has), &shell, || ask(&shell, limit))
+}
+
+/// `has`: whether this process has a variable of that name. One of doze's own that it was started with counts before the
+/// shell's: it says where and how this very run works.
+fn whole_of(
+    (own, has): (&Own, &dyn Fn(&str) -> bool),
+    shell: &Path,
+    ask: impl FnOnce() -> Result<BTreeMap<String, String>, Why>,
+) -> Whole {
+    let mut all = BTreeMap::new();
+    let found = decide(own, true, shell, || {
+        let env = ask()?;
+        all.clone_from(&env);
+        Ok(env)
+    });
+    all.retain(|k, _| {
+        let doze_has = k.starts_with("DOZE_") && has(k);
+        !NOT_THEIRS.contains(&k.as_str()) && !doze_has
+    });
+    let why = match &found {
+        Found::Fallback { shell, why, .. } => {
+            all.clear();
+            Some(format!("the login shell {}: {why}", shell.display()))
+        }
+        _ => None,
+    };
+    all.extend(found.vars().clone());
+    Whole { vars: all, why }
+}
+
 /// Asks now: with `force`, even when this process has a person's `PATH` (what the Doze app would get).
 pub fn look(force: bool) -> Found {
     let own = Own::now();

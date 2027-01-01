@@ -17,9 +17,11 @@
   <key>CFBundleIconFile</key>
   <string>doze</string>
   <key>CFBundleVersion</key>
-  <string>__VERSION__</string>
+  <string>__NUMBERS__</string>
   <key>CFBundleShortVersionString</key>
-  <string>__VERSION__</string>
+  <string>__NUMBERS__</string>
+  <key>CFBundleGetInfoString</key>
+  <string>__NAME__ __VERSION__</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <!-- A menu bar app: no Dock icon until a window is open (the app switches its activation policy itself). -->

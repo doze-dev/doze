@@ -1,32 +1,13 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 use super::*;
 use crate::container::tests::container;
+use crate::secrets::MASK;
 use doze_containers_proto::control::ContainerPhase;
 
 macro_rules! json {
     ($v:expr) => {
         serde_json::from_value($v).unwrap()
     };
-}
-
-#[test]
-fn a_name_is_secret_by_a_whole_part_never_by_a_word_inside_another() {
-    for (name, secret) in [
-        ("POSTGRES_PASSWORD", true),
-        ("db_password", true),
-        ("GITHUB_TOKEN", true),
-        ("AWS_SECRET_ACCESS_KEY", true),
-        ("STRIPE_API_KEY", true),
-        ("APIKEY", true),
-        ("BASIC_AUTH", true),
-        ("MONKEY", false),
-        ("PASSAGE_ID", false),
-        ("NODE_ENV", false),
-        ("PATH", false),
-        ("PWD", false),
-    ] {
-        assert_eq!(secret_name(name), secret, "{name}");
-    }
 }
 
 #[test]
@@ -39,6 +20,8 @@ fn a_secret_value_and_an_addresss_password_are_masked_and_nothing_else() {
         "CACHE_URL=redis://cache:6379",
         "EMPTY_TOKEN=",
         "HOME_DIR",
+        "discovery.type=single-node",
+        "postgres://admin:s3cret@db/app?sslmode=require",
     ]
     .map(str::to_owned)
     .to_vec();
@@ -51,11 +34,13 @@ fn a_secret_value_and_an_addresss_password_are_masked_and_nothing_else() {
         said,
         [
             ("NODE_ENV", "production", false),
-            ("POSTGRES_PASSWORD", MASK, true),
+            ("POSTGRES_PASSWORD", secrets::MASK, true),
             ("DATABASE_URL", "postgres://app:••••••••@db:5432/app", true),
             ("CACHE_URL", "redis://cache:6379", false),
-            ("EMPTY_TOKEN", "", false),
+            (UNSAID, MASK, true),
             ("HOME_DIR", "taken from the shell that made it", false),
+            ("discovery.type", "single-node", false),
+            (UNSAID, MASK, true),
         ]
     );
     assert_eq!(env[1].value, "s3cret", "the value is kept for Reveal");

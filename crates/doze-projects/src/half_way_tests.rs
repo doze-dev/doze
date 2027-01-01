@@ -277,6 +277,48 @@ fn what_another_came_to_the_end_of_is_not_done_again() {
     }
 }
 
+/// Another command wants the project's lock just before a folder is renamed to its place, and makes the folder for it. It did so
+/// between the look at the place and the rename.
+#[test]
+fn a_folder_made_in_the_way_at_the_last_moment_stops_nothing() {
+    /// How often it is made again, for each folder that comes there.
+    struct Made(Cell<usize>, PathBuf);
+    impl Disk for Made {
+        fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+            if to == self.1 && self.0.get() > 0 {
+                self.0.set(self.0.get() - 1);
+                std::fs::create_dir_all(to.join("run")).unwrap();
+                std::fs::write(to.join("run/doze.ctl.lock"), "").unwrap();
+            }
+            REAL.rename(from, to)
+        }
+        fn write(&self, file: &Path, text: &[u8]) -> io::Result<()> {
+            REAL.write(file, text)
+        }
+        fn remove(&self, file: &Path) -> io::Result<()> {
+            REAL.remove(file)
+        }
+        fn record(&self, dir: &Path, change: &dyn Fn(&mut Project)) -> Result<(), crate::Error> {
+            REAL.record(dir, change)
+        }
+        fn line(&self, file: &Path, wrote: &Wrote, line: Line) -> Result<(), String> {
+            REAL.line(file, wrote, line)
+        }
+    }
+    for kind in [Kind::Take, Kind::GiveBack] {
+        let w = World::new(true);
+        if kind == Kind::GiveBack {
+            w.run(Kind::Take, &REAL).unwrap();
+        }
+        let whats = w.whats();
+        let disk = Made(Cell::new(3), w.dir("new-2"));
+        w.run(kind, &disk).unwrap();
+        assert_eq!(disk.0.get(), 0, "{kind:?}: it was in the way");
+        w.is_done(kind, true);
+        assert_eq!(w.whats(), whats, "{kind:?}");
+    }
+}
+
 /// The first step that cannot be undone is not begun beside something that runs.
 #[test]
 fn nothing_moves_while_a_folder_is_in_use() {
@@ -291,6 +333,49 @@ fn nothing_moves_while_a_folder_is_in_use() {
         assert!(!stopped.moved, "{stopped:?}");
         assert_eq!(w.all(), was);
         assert!(Plan::of(&w.dir("new-2")).unwrap().is_none());
+    }
+}
+
+/// Another command waits for the lock, and makes the folder anew each time that it is gone: before the data gets there.
+struct Beside {
+    times: Cell<usize>,
+    here: PathBuf,
+}
+
+impl Disk for Beside {
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        if to == self.here && self.times.get() > 0 {
+            self.times.set(self.times.get() - 1);
+            std::fs::create_dir_all(to.join("run")).unwrap();
+            std::fs::write(to.join("run/doze.ctl.lock"), "").unwrap();
+        }
+        REAL.rename(from, to)
+    }
+    fn write(&self, file: &Path, text: &[u8]) -> io::Result<()> {
+        REAL.write(file, text)
+    }
+    fn remove(&self, file: &Path) -> io::Result<()> {
+        REAL.remove(file)
+    }
+    fn record(&self, dir: &Path, change: &dyn Fn(&mut Project)) -> Result<(), crate::Error> {
+        REAL.record(dir, change)
+    }
+    fn line(&self, file: &Path, wrote: &Wrote, line: Line) -> Result<(), String> {
+        REAL.line(file, wrote, line)
+    }
+}
+
+#[test]
+fn a_folder_that_a_waiting_command_makes_meanwhile_makes_room() {
+    for own in [false, true] {
+        let w = World::new(own);
+        let beside = Beside {
+            times: Cell::new(2),
+            here: w.dir("new-2"),
+        };
+        w.run(Kind::Take, &beside).unwrap();
+        assert_eq!(beside.times.get(), 0);
+        w.is_done(Kind::Take, own);
     }
 }
 

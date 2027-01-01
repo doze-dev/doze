@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-/// One short command: argument words (no shell) and where it runs.
+/// One short command: argument words, started as they stand, and where it runs.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Short<'a> {
     pub argv: &'a [String],
@@ -52,7 +52,7 @@ pub(crate) fn program_in(name: &str, env: Option<&BTreeMap<String, String>>) -> 
 /// Runs `s` to its end within `limit`. `Err` says why it failed, in Go's words ("exit status 1", "signal: killed").
 pub(crate) async fn run(s: Short<'_>, limit: Duration, pids: Option<&Pids>) -> Result<(), String> {
     let (prog, args) = s.argv.split_first().ok_or("an empty command")?;
-    let mut cmd = tokio::process::Command::new(program_in(prog, s.env));
+    let mut cmd = doze_os::start::async_program(program_in(prog, s.env));
     cmd.args(args).stdin(Stdio::null());
     if let Some(env) = s.env {
         cmd.envs(env);

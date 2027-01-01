@@ -8,6 +8,7 @@ use doze_desk::{StackKey, shared};
 use gpui::Context;
 
 use super::Acts;
+use crate::aside::Aside as _;
 
 impl Acts {
     /// A verb on `name`, a container a stack shares: says where it is done.
@@ -16,25 +17,29 @@ impl Acts {
     }
 
     /// Restarts the stack; first a question when its doze.hcl on disk asks for a shared container that others use with
-    /// other settings, or turned `shared` on or off, since what is in a container does not move.
+    /// other settings, or turned `shared` on or off, since what is in a container does not move, or when it would cut a first start.
     pub(super) fn restart_stack(&mut self, key: &StackKey, cx: &mut Context<Self>) {
         let (hub, key) = (self.hub.clone(), key.clone());
         cx.spawn(async move |this, cx| {
             let ahead = {
                 let (hub, key) = (hub.clone(), key.clone());
                 cx.background_executor()
-                    .spawn(async move { hub.ahead(&key) })
+                    .aside(move || hub.ahead(&key))
                     .await
             };
             let _ = this.update(cx, |a, cx| {
                 let ask = hub.stack(&key).and_then(|st| {
                     let d = if ahead.differs.is_empty() {
-                        shared::turned_dialog(&st, &ahead.turned)
+                        let turned = shared::turned_dialog(&st, &ahead.turned);
+                        match turned.needed {
+                            true => turned,
+                            false => doze_desk::act::restart_stack_dialog(&st),
+                        }
                     } else {
                         let (differs, turned) = (&ahead.differs, &ahead.turned);
                         shared::differs_dialog(&st, differs, turned, &StackAction::Restart)
                     };
-                    d.needed.then_some(d)
+                    d.needed.then(|| doze_desk::act::first_start::tell(&st, d))
                 });
                 match ask {
                     Some(d) => a.ask(Some(&key), d, cx),

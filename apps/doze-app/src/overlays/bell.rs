@@ -159,18 +159,19 @@ impl Bell {
             .child(
                 div()
                     .flex()
-                    .gap(px(4.))
+                    // The stack is under the title: beside a long one it took half the width.
+                    .flex_col()
                     .font_weight(ty::SEMIBOLD)
                     .text_color(if it.fixed { t.dim } else { t.bright })
                     // A long one takes more lines: what to do is at its end.
                     .child(div().min_w_0().child(SharedString::from(it.title.clone())))
-                    .when(!it.stack.is_empty(), |d| {
+                    .when(!it.beside().is_empty(), |d| {
                         d.child(
                             div()
                                 .flex_none()
                                 .font_weight(ty::REGULAR)
                                 .text_color(t.dim)
-                                .child(SharedString::from(format!("· {}", it.stack))),
+                                .child(SharedString::from(it.stack.clone())),
                         )
                     }),
             );
@@ -180,12 +181,12 @@ impl Bell {
                 .text_color(t.dim)
                 .overflow_hidden()
                 .text_ellipsis()
-                .whitespace_nowrap()
                 .child(SharedString::from(it.detail.clone()));
             text = text.child(if it.mono {
-                d.mono_face().text_size(px(ty::XS_UP))
+                d.mono_face().text_size(px(ty::XS_UP)).whitespace_nowrap()
             } else {
-                d
+                // Two lines: what to do about it comes last.
+                d.line_clamp(2)
             });
         }
         text
@@ -377,7 +378,7 @@ impl Bell {
                     .min_w_0()
                     .overflow_hidden()
                     .text_ellipsis()
-                    .child("leaves by itself once fixed"),
+                    .child("leaves once fixed"),
             )
     }
 }

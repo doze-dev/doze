@@ -7,7 +7,7 @@ use doze_containers_client::control::{DiskView, EngineView, WakeView};
 use doze_containers_view::Container;
 use doze_containers_view::docker::Docker;
 use doze_containers_view::engine::{self, Did, Status};
-use doze_containers_view::{Invocation, Line, Os, disk, wake};
+use doze_containers_view::{Invocation, Line, Os, disk, needs, wake};
 use serde_json::{Value, json};
 
 /// The engine as `status` shows it, or as a verb left it.
@@ -143,12 +143,24 @@ impl Render for Engine {
             })
         });
         let stopped = (!self.stopped.is_empty()).then(|| self.stopped.clone());
+        let needs_you: Vec<Value> = needs::beside_the_state(v, &self.containers)
+            .iter()
+            .map(|i| {
+                object(json!({
+                    "message": i.said(),
+                    "fix": i.way_on(&self.inv).map(|l| l.plain()),
+                    "since": rfc3339(i.since_ms),
+                }))
+            })
+            .collect();
+        let needs_you = (!needs_you.is_empty()).then_some(needs_you);
         doc(
             "Engine",
             object(json!({
                 "state": engine::state_word(v.vm),
                 "step": engine::failed_step(v).or(v.step.as_deref()),
                 "problem": problem,
+                "needsYou": needs_you,
                 "footprintBytes": v.footprint_bytes,
                 "warmBytes": v.warm_bytes,
                 "daemonBytes": v.daemon_bytes,

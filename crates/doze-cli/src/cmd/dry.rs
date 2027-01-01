@@ -122,7 +122,7 @@ pub(crate) fn sleep(snap: &Snapshot, names: &[String]) -> Plan {
     let mut plan = Plan::new(applies("doze sleep", names, &[]));
     let all: Vec<&InstanceView> = snap.instances.iter().filter(|v| v.declared).collect();
     let words = doze_control::words::snapshot(std::time::Duration::ZERO, &snap.instances);
-    let hand = doze_display::left_asleep(&words);
+    let hand = doze_display::by_hand(&words);
     for v in all
         .iter()
         .filter(|v| names.is_empty() || names.contains(&v.name))

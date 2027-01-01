@@ -191,7 +191,7 @@ fn frame(top: &Top, name: &str) {
 fn walk_the_screens(top: &mut Top, engine: &FakeEngine) {
     top.press(b"d");
     until("d opens the details", || {
-        top.shows("localhost:5432 no .doze name") && top.shows("7 times since created")
+        top.shows("localhost:5432 · no .doze name") && top.shows("7 times since created")
     });
     frame(top, "details");
     top.press(b"\x1b");
@@ -212,13 +212,13 @@ fn walk_the_screens(top: &mut Top, engine: &FakeEngine) {
     top.press(b":containers\r");
     std::thread::sleep(Duration::from_millis(300));
     // What the screens show was read once, on connecting; opening them reads nothing again (the engine's events
-    // keep it).
+    // keep it). How much a volume holds changes without an event: the two screens that say it ask again.
     let asked = ops(engine);
-    for read in ["image.list", "volume.list", "disk.reclaim"] {
+    for (read, times) in [("image.list", 1), ("volume.list", 3), ("disk.reclaim", 1)] {
         assert_eq!(
             asked.iter().filter(|o| *o == read).count(),
-            1,
-            "{read} was not read once: {asked:?}"
+            times,
+            "{read}: {asked:?}"
         );
     }
     let dry = engine
@@ -247,10 +247,12 @@ fn follows_from_where_it_read(engine: &FakeEngine) {
 fn act(top: &mut Top, engine: &FakeEngine) {
     top.press(b"?");
     until("? opens the sheet of keys", || {
-        top.shows("the same in every view") && top.shows("sleep the engine")
+        top.shows("open, wake, start") && top.shows("sleep the engine")
     });
     frame(top, "keys");
-    top.press(b" L");
+    top.press(b"\x1b");
+    std::thread::sleep(Duration::from_millis(300));
+    top.press(b"L");
     until("L reads the engine's log from its file", || {
         top.shows("engine › log") && top.shows("boot: kernel loaded")
     });
@@ -384,6 +386,23 @@ fn top_draws_stored_state_wakes_only_on_w_and_gives_the_terminal_back() {
         ops(&engine).iter().filter(|o| *o == "engine.wake").count(),
         1
     );
+}
+
+/// An engine that takes the call and never says hello (stopped, stuck) does not keep the view from opening: it says for
+/// how long nothing has answered, and `q` leaves.
+#[test]
+fn top_opens_on_an_engine_that_says_nothing_and_says_so() {
+    let sb = Sandbox::new("top-silent");
+    let run = sb.root.join("run");
+    std::fs::create_dir_all(&run).unwrap();
+    let _silent = std::os::unix::net::UnixListener::bind(run.join("engine.sock")).unwrap();
+    let mut top = Top::open(&sb, &run);
+    until("the view says that nothing has answered", || {
+        top.shows("the engine has not answered for")
+    });
+    top.press(b"q");
+    let (code, drawn) = top.ended();
+    assert_eq!(code, Some(0), "{drawn}");
 }
 
 /// Without a terminal it refuses before it looks for an engine, and names what works in a pipe.

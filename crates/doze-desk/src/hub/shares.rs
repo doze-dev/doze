@@ -9,6 +9,7 @@ use crate::view::StackView;
 use doze_control::GoDuration;
 use doze_control::shared::{Owner, Stands, said};
 use doze_projects::StackKey;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 impl Inner {
@@ -46,6 +47,12 @@ pub(super) fn folded(
     view
 }
 
+/// The folders of the projects that use what `owner` runs.
+pub(super) fn users_of(owner: &StackView) -> BTreeSet<String> {
+    let used = owner.instances.iter().flat_map(|v| &v.used_by);
+    used.map(|p| p.dir.clone()).collect()
+}
+
 impl Hub {
     /// Whether that daemon is found already.
     pub(super) fn follows_owner(&self) -> bool {
@@ -58,7 +65,10 @@ impl Hub {
     /// not run, of what the record has of them (`running` is false then). It is in no list of stacks.
     #[must_use]
     pub fn sharing(&self) -> Option<StackView> {
-        lock(&self.shared.inner).owner()
+        let mut owner = lock(&self.shared.inner).owner()?;
+        let dirs = users_of(&owner).into_iter();
+        owner.folders = dirs.map(|d| (d.clone(), self.folder(&d))).collect();
+        Some(owner)
     }
 
     /// `batch`, with what changed in the shared containers said as a change of each stack that uses one too: its page

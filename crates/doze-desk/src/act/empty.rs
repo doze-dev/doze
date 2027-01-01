@@ -2,6 +2,7 @@
 //! finds there, the three ways to start, and setting it up the way
 //! chosen. Nothing starts until the stack is brought up: a folder set up here is recorded stopped, as `doze up` would
 //! record it, so the app shows it and Up is one press.
+#![allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 
 use std::path::Path;
 
@@ -100,7 +101,17 @@ pub fn setup(cli: &Cli, dir: &Path, way: &str) -> Result<String, String> {
             }
         }
         "empty" => {
-            std::fs::write(dir.join("doze.hcl"), starter(dir)).map_err(|e| failed(e.to_string()))?
+            let file = dir.join("doze.hcl");
+            match doze_os::fs::create_new(&file, starter(dir).as_bytes()) {
+                // Written since the page was opened: by hand, or by `doze init`.
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && file.is_file() => {
+                    record(&cli.home, dir).map_err(|e| failed(e.to_string()))?;
+                    return Ok(format!(
+                        "there is a doze.hcl in {shown} by now: it stays as it is"
+                    ));
+                }
+                written => written.map_err(|e| failed(e.to_string()))?,
+            }
         }
         other => return Err(failed(format!("no way to start called {other:?}"))),
     }
@@ -138,17 +149,22 @@ pub fn stack_name(dir: &Path) -> String {
 }
 
 /// Records the stack in `dir` under `home`, stopped, as `doze up` records it (schema 1: its doze.hcl and its name); a
-/// record that is there already is left as it is.
+/// record that is there already is left as it is, and one that cannot be read is set aside.
 pub fn record(home: &Path, dir: &Path) -> std::io::Result<StackKey> {
     let config = dir.join("doze.hcl");
     let key = StackKey::for_config(home, &config);
-    if key.record().is_file() {
+    if matches!(doze_projects::load(key.dir()), Ok(Some(_))) {
         return Ok(key);
     }
     let name = stack_name(dir);
-    doze_os::fs::create_private(key.dir())?;
-    let rec = serde_json::json!({ "schema": 1, "config": config, "name": name });
-    std::fs::write(key.record(), rec.to_string())?;
+    // Written whole or not at all: a `doze up` may be reading it.
+    doze_projects::update(key.dir(), |p| {
+        if p.config.is_empty() {
+            p.config = config.to_string_lossy().into_owned();
+            p.name = name;
+        }
+    })
+    .map_err(std::io::Error::other)?;
     Ok(key)
 }
 
@@ -199,6 +215,46 @@ mod tests {
         assert!(setup(&cli, &dir, "recipes").is_err());
         let e = setup(&cli, &dir, "init").unwrap_err();
         assert!(e.contains("doze init: could not run"), "{e}");
+    }
+
+    /// What `doze up` wrote stays; half a record, as a power cut left them, is replaced.
+    #[test]
+    fn a_record_is_written_whole_and_a_good_one_is_kept() {
+        let (within, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let dir = within.path().join("visits");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("doze.hcl"), "").unwrap();
+        let key = record(home.path(), &dir).unwrap();
+        doze_projects::update(key.dir(), |p| p.last_set = vec!["db".into()]).unwrap();
+        record(home.path(), &dir).unwrap();
+        let kept = doze_projects::load(key.dir()).unwrap().unwrap();
+        assert_eq!(kept.last_set, ["db"]);
+        std::fs::write(key.record(), "{\"schema\":1,\"conf").unwrap();
+        record(home.path(), &dir).unwrap();
+        let again = doze_projects::load(key.dir()).unwrap().unwrap();
+        assert_eq!(again.name, "visits");
+        assert!(again.config.ends_with("doze.hcl"));
+    }
+
+    /// The page may be open for as long as it takes to write the file in an editor.
+    #[test]
+    fn a_file_written_since_the_page_was_opened_is_kept() {
+        let (dir, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let cli = Cli {
+            program: "/nonexistent/doze".into(),
+            home: home.path().to_path_buf(),
+        };
+        let file = dir.path().join("doze.hcl");
+        std::fs::write(&file, "stack = \"mine\"\n").unwrap();
+        let said = setup(&cli, dir.path(), "empty").unwrap();
+        assert!(said.ends_with("it stays as it is"), "{said}");
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "stack = \"mine\"\n"
+        );
+        let key = record(home.path(), dir.path()).unwrap();
+        let rec = std::fs::read_to_string(key.record()).unwrap();
+        assert!(rec.contains("\"name\":\"mine\""), "{rec}");
     }
 
     /// The address is in words of doze-display, which knows no other crate.

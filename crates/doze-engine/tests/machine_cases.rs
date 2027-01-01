@@ -290,3 +290,47 @@ fn a_stop_of_one_run_leaves_the_next() {
     assert_eq!(m.stop_unit("api", first, Cause::None), Ok(Vec::new()));
     assert!(m.unit("api").is_some());
 }
+
+const IDLE: Duration = Duration::from_secs(120);
+
+/// `api`, whose program runs since the time given, and the start that is in flight: its `on_ready` runs.
+fn getting_ready() -> (Machine, u64, Now) {
+    let mut m = Machine::new(["api".to_string()], "doze.hcl", Some(IDLE));
+    let boot = started(&mut m);
+    let up = Now::current();
+    let _ = m.register("api", boot, unit(), up);
+    (m, boot, up)
+}
+
+/// However long the steps of a start take, it is not put to sleep under them, and its idle time counts from when they are over.
+#[test]
+fn the_idle_time_counts_from_the_end_of_the_start() {
+    let (mut m, boot, up) = getting_ready();
+    let over = up.after(IDLE * 5);
+    assert_eq!(m.next_reap(), None, "a start in flight has no deadline");
+    assert_eq!(m.reap(over), [], "a step runs");
+    assert!(m.boot_done("api", boot, IDLE * 5, over).0);
+    assert_eq!(m.next_reap(), Some(over.after(IDLE).mono));
+    assert_eq!(
+        m.table().get("api", over).unwrap().idle_since,
+        Some(over.wall)
+    );
+    let early = over.after(IDLE.saturating_sub(Duration::from_millis(1)));
+    assert_eq!(m.reap(early), []);
+    assert_eq!(stops(&m.reap(over.after(IDLE))), ["api"]);
+}
+
+/// The end of a start gives no idle time to one that is held, and that of another start changes nothing.
+#[test]
+fn the_end_of_a_start_begins_no_idle_time_of_one_in_use() {
+    let (mut m, boot, up) = getting_ready();
+    m.acquire("api");
+    let over = up.after(IDLE);
+    assert!(!m.boot_done("api", boot + 1, IDLE, over).0, "another start");
+    assert!(m.starting("api"));
+    assert!(m.boot_done("api", boot, IDLE, over).0);
+    assert_eq!(m.next_reap(), None, "a client is connected");
+    let left = over.after(IDLE);
+    m.release("api", left);
+    assert_eq!(m.next_reap(), Some(left.after(IDLE).mono));
+}

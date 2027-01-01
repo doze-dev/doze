@@ -65,6 +65,7 @@ pub(crate) fn kind() -> GroupKind {
 pub(crate) fn lines(run: &mut Run, name: &str, lines: &[&str]) {
     let lines = lines.iter().map(|l| (*l).to_owned()).collect();
     run.send(Msg::LogLines {
+        skipped: 0,
         id: id(name),
         lines,
     });
@@ -112,7 +113,7 @@ pub(crate) fn shop_opened() -> Run {
 
 pub(crate) fn each(run: &Run) -> Vec<Cmd> {
     let found = run.asked.iter().rev().find_map(|c| match c {
-        Cmd::Each(cmds) => Some(cmds.clone()),
+        Cmd::Each(cmds) | Cmd::Together(cmds) => Some(cmds.clone()),
         _ => None,
     });
     found.unwrap_or_default()

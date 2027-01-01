@@ -160,6 +160,7 @@ pub(crate) fn ask(
     (a, runs): (&Up, bool),
 ) -> Result<ControlFlow<Done, Decided>, Diagnostic> {
     let dir = Path::new(&cfg.data_dir);
+    taken_data::nobody_moves(ctx, dir)?;
     let half = taken_data::left(dir)?.filter(|_| !runs);
     let goes_on = half.filter(|p| p.kind.flag() == Said::of(a).flag());
     if goes_on.is_none() && !runs {

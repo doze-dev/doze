@@ -10,11 +10,12 @@ use crate::model::{Instance, State};
 pub const STEADY_AFTER: Duration = Duration::from_secs(60);
 
 /// The words the daemon puts after a cause on a failure's first line; [`cause`] cuts there.
-const AFTER_CAUSE: [&str; 4] = [
+const AFTER_CAUSE: [&str; 5] = [
     "; failed to start ",
     "; gave up after ",
     "; restarting (",
     "; doze stopped trying",
+    "; its env_file change",
 ];
 
 /// It failed more times in a row than its budget, and doze stopped trying: nothing automatic starts it again until a

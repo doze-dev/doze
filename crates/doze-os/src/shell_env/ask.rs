@@ -40,17 +40,19 @@ fn from_database() -> Option<PathBuf> {
             .ok()
             .filter(|n| !n.is_empty())
             .or_else(|| {
-                let id = timed(Command::new("/usr/bin/id").arg("-un"), LOOKUP_LIMIT, |_| {
-                    false
-                })
+                let id = timed(
+                    crate::start::program("/usr/bin/id").arg("-un"),
+                    LOOKUP_LIMIT,
+                    |_| false,
+                )
                 .ok()?;
                 Some(String::from_utf8_lossy(&id).trim().to_owned())
             })?;
-        let mut c = Command::new("/usr/bin/dscl");
+        let mut c = crate::start::program("/usr/bin/dscl");
         c.args([".", "-read", &format!("/Users/{name}"), "UserShell"]);
         timed(&mut c, LOOKUP_LIMIT, |_| false).ok()?
     } else {
-        let mut c = Command::new("getent");
+        let mut c = crate::start::program("getent");
         c.args(["passwd", &crate::process::uid().to_string()]);
         timed(&mut c, LOOKUP_LIMIT, |_| false).ok()?
     };
@@ -113,7 +115,7 @@ pub fn ask(shell: &Path, limit: Duration) -> Result<BTreeMap<String, String>, Wh
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.subsec_nanos())
     );
-    let mut cmd = Command::new(shell);
+    let mut cmd = crate::start::program(shell);
     cmd.args(args(shell, &script(&mark)))
         .env(super::RESOLVING_ENV, "1");
     let done = |b: &[u8]| String::from_utf8_lossy(b).matches(mark.as_str()).count() >= 2;

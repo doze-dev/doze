@@ -52,11 +52,11 @@ pub fn instance(v: &wire::InstanceView) -> words::Instance {
         next_restart: time(&v.next_restart),
         held_by: v.held_by.as_ref().map(wire::HeldByView::words),
         checks: v.checks.iter().map(check).collect(),
+        first_start: words::FirstStart::parse(&v.first_start),
+        first_start_cut: v.first_start_cut,
         kept_asleep_by: v.kept_asleep_by.clone(),
-        pulling: v.pulling.as_ref().map(|p| words::Pulling {
-            said: p.said.clone(),
-            since: time(&p.since),
-        }),
+        pulling: v.pulling.as_ref().map(pulling),
+        doing: v.doing.as_ref().map(pulling),
         kept_asleep_while: v.kept_asleep_while.clone(),
         waits_for: v.waits_for.iter().map(|p| p.name.clone()).collect(),
         unserved: v.unserved,
@@ -66,6 +66,14 @@ pub fn instance(v: &wire::InstanceView) -> words::Instance {
             && v.container.is_empty()
             && !v.last_error.is_empty(),
         shared: Some(v.shared.clone()).filter(|n| !n.is_empty()),
+        last_word: false,
+    }
+}
+
+fn pulling(p: &wire::PullingView) -> words::Pulling {
+    words::Pulling {
+        said: p.said.clone(),
+        since: time(&p.since),
     }
 }
 
@@ -113,6 +121,7 @@ pub fn holder(h: &wire::HolderView) -> words::Holder {
         "connection" => words::Holder::Connections(count(h.count)),
         "pin" => words::Holder::Pin,
         "session" if !h.name.is_empty() => words::Holder::Session(h.name.clone()),
+        "work" if !h.name.is_empty() => words::Holder::Work(h.name.clone()),
         _ => words::Holder::Other,
     }
 }

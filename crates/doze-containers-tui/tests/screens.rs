@@ -20,7 +20,7 @@ fn a_network_of_its_own_is_said_under_the_longest_key() {
     run.send(event(EventKind::Container(Box::new(db))));
     let facts = run.text(100, 16);
     assert!(
-        facts.contains("\n from containers db:5432 on network shop_default\n")
+        facts.contains("\n from containers db:5432 · on network shop_default\n")
             && facts.contains("\n address         db.shop.containers.doze:5432"),
         "{facts}"
     );
@@ -42,15 +42,15 @@ fn board_07_details() {
  postgres:17 · compose project shop, service db · created 1 day ago
  Fell asleep 2h5m ago, after 5m with no connection. A connection to its address wakes it.
 
- address        db.shop.containers.doze:5432 held while asleep: a connection wakes it
- published      localhost:5432 → 5432 this Mac's port → the container's
+ address        db.shop.containers.doze:5432 · held while asleep: a connection wakes it
+ published      localhost:5432 → 5432 · this Mac's port → the container's
  connect        psql -h db.shop.containers.doze -p 5432 -U postgres
- volume         shop_pgdata → /var/lib/postgresql/data 2.0 GB
+ volume         shop_pgdata → /var/lib/postgresql/data · 2.0 GB
  sleeps         after 5m idle
  woken          7 times since created
  last woken by  a connection to :5432, in 702 ms
  memory         0 now · 64 MB when it slept
- image          postgres:17 linux/arm64 · 438 MB
+ image          postgres:17 · linux/arm64 · 438 MB
  health         healthy at last check
 
  Vitals  asleep, so nothing is measured
@@ -72,8 +72,8 @@ fn board_07_details() {
     run.keys("i");
     let json = run.text(100, 12);
     assert!(
-        json.contains(" {\n   \"id\": \"shop0db01")
-            && json.contains("\"phase\": \"asleep\"")
+        json.contains(" {\n   \"address\": \"db.shop.containers.doze:5432\"")
+            && json.contains("\"dockerState\": \"running\"")
             && json.ends_with(" i facts  x stop  v show secrets  [ ] other containers  esc back\n"),
         "{json}"
     );
@@ -81,7 +81,7 @@ fn board_07_details() {
     run.keys("jj");
     assert!(
         run.text(100, 9)
-            .contains("\n   \"name\": \"shop-db-1\",\n   \"image\"")
+            .contains("\n   \"addresses\": [\n     \"db.shop.containers.doze:5432\"")
     );
     run.keys("\x1b");
     assert!(run.text(100, 9).contains(" address "));
@@ -194,7 +194,7 @@ fn board_08_removing_an_image_asks_first() {
     assert_eq!((run.model.ask.clone(), run.asked.len()), (None, 0));
     assert_eq!(
         run.text(100, 6).lines().nth(1),
-        Some(" node:22-alpine is used by shop-web-1: remove it first")
+        Some(" node:22-alpine stays: shop-web-1 is made from it")
     );
     // What the engine refuses is said in the same place, in its words.
     run.send(Msg::Refused(
@@ -315,7 +315,7 @@ fn details_say_why_a_container_stopped() {
     ];
     run.send(Msg::WhyLines {
         id: id("pg"),
-        lines: lines.iter().map(|l| (*l).to_owned()).collect(),
+        lines: Ok(lines.iter().map(|l| (*l).to_owned()).collect()),
     });
     let after = run.text(110, 20);
     for said in [
@@ -324,6 +324,26 @@ fn details_say_why_a_container_stopped() {
         "    -e POSTGRES_PASSWORD=password",
     ] {
         assert!(after.contains(said), "{said}\n{after}");
+    }
+}
+
+/// A log that could not be read is not an empty one, at every size.
+#[test]
+fn details_say_when_the_log_could_not_be_read() {
+    let gone = serde_json::json!({"image": "postgres:17", "exit_code": 1});
+    let mut run = Run::opened(awake(), vec![container("pg", "exited", &[], gone)]);
+    run.model.selected = Some(id("pg"));
+    run.keys("d");
+    let lines = Err("connection reset by the engine".to_owned());
+    run.send(Msg::WhyLines {
+        id: id("pg"),
+        lines,
+    });
+    for (w, h) in [(60, 20), (80, 24), (120, 40)] {
+        let said = run.text(w, h);
+        assert!(said.contains("its log could not be read"), "{said}");
+        assert!(said.contains("connection reset by the engine"), "{said}");
+        assert!(!said.contains("wrote nothing"), "{said}");
     }
 }
 
@@ -341,4 +361,150 @@ fn a_secret_is_shown_only_when_it_is_asked_for() {
         json.contains("POSTGRES_PASSWORD=••••••••") && !json.contains("=example"),
         "{json}"
     );
+}
+
+/// A Compose project's web server that would sleep after 15 s, beside a worker with no such rule: the engine never
+/// puts it to sleep, and it says so and by whom, in place of a countdown that stands at nothing.
+#[test]
+fn details_say_which_neighbour_keeps_a_container_awake() {
+    let on = |name: &str, more: serde_json::Value| {
+        let mut c = container(name, "running", &[], more);
+        c.request.network_mode =
+            serde_json::from_value(serde_json::json!({"Named": "hello_default"})).unwrap();
+        c
+    };
+    let web = on(
+        "hello-web-1",
+        serde_json::json!({"sleep": {"rule": "after", "idle_secs": 15}, "idle_since_ms": NOW - 24_000}),
+    );
+    let mut run = Run::opened(
+        awake(),
+        vec![web, on("hello-worker-1", serde_json::json!({}))],
+    );
+    run.model.selected = Some(id("hello-web-1"));
+    run.keys("d");
+    for (w, h) in [(60, 20), (80, 24), (120, 40)] {
+        let screen = run.text(w, h);
+        let said = screen.split_whitespace().collect::<Vec<_>>().join(" ");
+        let by = "Kept awake by hello-worker-1, which has no sleep rule.";
+        assert!(said.contains(by), "{screen}");
+        assert!(!said.contains("0:00"), "{screen}");
+    }
+    // Nothing counts, so nothing is redrawn each second.
+    assert!(run.model.tick_after_ms() > 1000);
+    // On its own it counts down, each second, until it is over.
+    run.model.containers.truncate(1);
+    run.model.containers[0].view.idle_since_ms = Some(NOW - 5_000);
+    assert!(run.text(80, 24).contains("Sleeps in 0:10."));
+    assert_eq!(run.model.tick_after_ms(), 1000);
+    run.after(12_000).send(Msg::Answered);
+    assert!(run.model.tick_after_ms() > 1000);
+}
+
+/// A container that ends as soon as it starts and is started again each time: a loop, not one that waits for a person.
+#[test]
+fn a_crash_loop_is_said_as_one_and_its_last_line_is_kept_up_to_date() {
+    let api = |phase: &str, more: serde_json::Value| {
+        let mut c = container("api", phase, &[], more);
+        c.request.restart = serde_json::from_value(serde_json::json!("Always")).unwrap();
+        c
+    };
+    let down = || api("exited", serde_json::json!({"exit_code": 1}));
+    let mut run = Run::opened(awake(), vec![down()]);
+    for (w, h) in [(60, 20), (80, 24), (120, 40)] {
+        let list = run.text(w, h);
+        assert!(
+            list.contains("restarting (1)") && !list.contains("exited (1)"),
+            "{list}"
+        );
+    }
+    let asked_why = |run: &Run| {
+        run.asked
+            .iter()
+            .filter(|c| matches!(c, Cmd::Why { .. }))
+            .count()
+    };
+    let before = asked_why(&run);
+    run.keys("d");
+    assert_eq!(asked_why(&run), before + 1);
+    let wrote = |line: &str| Msg::WhyLines {
+        id: id("api"),
+        lines: Ok(vec![format!("2026-12-12T10:00:00Z {line}")]),
+    };
+    run.send(wrote("cannot reach db:5432"));
+    let notice = serde_json::json!({
+        "code": "host", "message": "api keeps exiting: exit code 1, 7 times in 13 s",
+        "kind": "container-keeps-exiting", "subject": id("api"), "since_ms": NOW,
+    });
+    run.send(event(EventKind::NeedsYou(
+        serde_json::from_value(notice).unwrap(),
+    )));
+    assert_eq!(
+        asked_why(&run),
+        before + 2,
+        "the engine said something new of it"
+    );
+    for (w, h) in [(60, 20), (80, 24), (120, 40)] {
+        let screen = run.text(w, h);
+        let said = screen.split_whitespace().collect::<Vec<_>>().join(" ");
+        for wanted in [
+            "restarting (1)",
+            "It starts again by itself (--restart always).",
+            "exit code 1, 7 times in 13 s",
+            "cannot reach db:5432",
+        ] {
+            assert!(said.contains(wanted), "{wanted}: {screen}");
+        }
+        assert!(!said.contains("Nothing wakes"), "{screen}");
+    }
+    // It ran and ended again: its log is read again, and what was read stays until then.
+    run.send(event(EventKind::Container(Box::new(api(
+        "running",
+        serde_json::json!({}),
+    )))));
+    assert_eq!(
+        asked_why(&run),
+        before + 2,
+        "an end is what there is to read for"
+    );
+    run.send(event(EventKind::Container(Box::new(down()))));
+    assert_eq!(asked_why(&run), before + 3);
+    assert!(run.text(80, 24).contains("cannot reach db:5432"));
+    run.send(wrote("cannot reach db:5433"));
+    assert!(run.text(80, 24).contains("cannot reach db:5433"));
+}
+
+/// Inspect here and `inspect` typed are one document: the same fields, spelled and ordered the same.
+#[test]
+fn inspect_shows_the_document_the_command_prints() {
+    let mut run = opened(awake());
+    run.keys("di");
+    let c = run.model.detailed().unwrap();
+    let printed = doze_containers_view::document::inspected(c, run.model.here);
+    let printed = doze_containers_view::document::text(printed);
+    let screen = run.text(200, 200);
+    for line in printed.lines() {
+        assert!(screen.contains(line), "{line}: {screen}");
+    }
+    for (w, h) in [(60, 20), (80, 24), (120, 40)] {
+        assert!(run.text(w, h).contains("\"dockerState\": \"running\""));
+    }
+}
+
+/// The whole view shows what a command was given, too: `v` is there for it even with no environment at all.
+#[test]
+fn a_secret_argument_is_hidden_in_the_whole_view() {
+    let command = serde_json::json!(["valkey-server", "--requirepass", "s3cret"]);
+    let mut cache = container("cache", "running", &[], serde_json::json!({}));
+    cache.request.command = serde_json::from_value(command).unwrap();
+    let mut run = Run::opened(awake(), vec![cache]);
+    run.keys("di");
+    let json = run.text(120, 200);
+    assert!(
+        json.contains("--requirepass") && !json.contains("s3cret"),
+        "{json}"
+    );
+    assert!(json.contains("v show secrets"), "{json}");
+    run.keys("v");
+    assert!(run.text(120, 200).contains("s3cret"));
 }

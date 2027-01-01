@@ -24,7 +24,10 @@ pub(crate) const BACKUP: &str = "Examples:
   doze backup                everything with data: databases, topics, $DATA
   doze backup db             db alone
   doze backup --to ~/demo.tar    a file to hand to somebody
-  doze backup --list         the backups there are";
+  doze backup --list         the backups there are
+
+Exit code 1 with a file written: the file is good, and the output names what of the project is not in it (a container whose
+first start is not finished).";
 
 pub(crate) const RESTORE: &str = "Examples:
   doze restore               everything, from the newest backup (it asks first)
@@ -55,6 +58,11 @@ pub(crate) const DOCTOR: &str = "Examples:
   doze doctor --fix          set up what is missing, one password
   doze doctor --fix --dry-run    the script it would run, running nothing
   doze --json doctor         the checks for a script or the app";
+
+pub(crate) const SETTINGS: &str = "Examples:
+  doze settings                       each setting, and what it does now
+  doze settings after-restart off     after a restart, nothing runs until doze up
+  doze settings after-restart on      projects that ran come back, all asleep";
 
 pub(crate) const DNS_SETUP: &str = "Examples:
   doze dns-setup --check     what is set up, without sudo
@@ -113,7 +121,7 @@ pub(crate) const UPGRADE: &str = "Examples:
 
 pub(crate) const UPDATE: &str = "Examples:
   doze update --dry-run      the newest doze, and how this install would take it
-  doze update                take it (Homebrew runs brew upgrade doze)";
+  doze update                take it (with Homebrew it runs brew upgrade)";
 
 pub(crate) const UNINSTALL: &str = "Examples:
   doze uninstall --dry-run      what goes and what stays, changing nothing

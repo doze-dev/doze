@@ -14,7 +14,7 @@
 
 use crate::cli::args::Status;
 use crate::cmd::crashed::{self, Crashed};
-use crate::cmd::{declared, stopped, watch};
+use crate::cmd::{declared, stopped, unapplied, watch};
 use crate::ctx::Ctx;
 use crate::notice::Notices;
 use crate::output::{Done, Mode, Outcome};
@@ -31,46 +31,81 @@ use std::borrow::Cow;
 use std::time::{Duration, SystemTime};
 
 /// `doze status`.
-pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, _notices: &mut Notices) -> Outcome {
+pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, notices: &mut Notices) -> Outcome {
+    crate::cmd::folder_away::answers(ctx, mode)?;
     let stack = Stack::find(ctx, mode)?;
     if a.watch {
         return watch::run(ctx, mode, &stack, a.graph);
     }
-    let mut report = match stack.read()? {
+    let (mut report, cfg) = match stack.read()? {
         Some(c) => {
             let mut r = Report::of(&stack::snapshot(&c)?, ctx.now);
-            shared::fold(&ctx.home, &mut r.views, true);
+            let silent = shared::fold(&ctx.home, &mut r.views, true);
+            silent.into_iter().for_each(|why| notices.add(why));
             r.daemon = Some(c.daemon().cloned().unwrap_or_default());
             r.crashed = crashes(ctx, &stack, &r.views);
+            engine_silent(ctx, &r.views, notices);
+            // The graph has no line for it. A file that does not load now is said, and what runs is shown all the same.
+            let read = mode.json || !a.graph;
+            let cfg = read.then(|| crate::config::shape_of(ctx, mode, &stack.project).ok());
+            r.unapplied = cfg
+                .as_ref()
+                .and_then(|cfg| unapplied::of(&stack, cfg.as_ref(), &c));
+            let cfg = cfg.flatten();
             if mode.json {
-                // What the file writes, for the app: a file that does not load now leaves it out.
-                let cfg = crate::config::shape_of(ctx, mode, &stack.project).ok();
+                // What the file writes, for the app.
                 r.written = cfg.as_ref().map(declared::written).unwrap_or_default();
             }
-            r
+            (r, cfg)
         }
         None => {
             let cfg = crate::config::shape_of(ctx, mode, &stack.project)?;
             let mut r = Report::declared(declared::views(&cfg), ctx.now);
-            shared::fold(&ctx.home, &mut r.views, false);
-            r.nobody_runs(&stopped::left(&stack, &cfg));
+            let silent = shared::fold(&ctx.home, &mut r.views, false);
+            silent.into_iter().for_each(|why| notices.add(why));
+            let left = stopped::left(&stack, &cfg);
+            r.nobody_runs(&left);
+            left.unknown.into_iter().for_each(|why| notices.add(why));
             r.strangers(ctx.host, &cfg.stack());
             r.module_ports = declared::module_ports(&cfg);
             r.written = declared::written(&cfg);
-            r
+            let had = doze_projects::load(stack.key.dir()).ok().flatten();
+            r.not_back = had.and_then(|p| {
+                let why = crate::after_restart::missed(ctx, &p);
+                why.or_else(|| p.not_back().map(str::to_owned))
+            });
+            (r, Some(cfg))
         }
     };
+    if let Some(cfg) = &cfg {
+        report.first_starts(cfg);
+    }
     if !mode.json && !a.graph {
         // One line when names, or https:// for them, are not set up here: a refused https says nothing at the client.
-        report.hint = crate::config::shape_of(ctx, mode, &stack.project)
-            .ok()
-            .and_then(|cfg| crate::cmd::trust_hint::status_line(&cfg, &ctx.home, mode.out()));
+        report.hint =
+            cfg.and_then(|cfg| crate::cmd::trust_hint::status_line(&cfg, &ctx.home, mode.out()));
+        if let Some(why) = crate::after_restart::without_shell(&ctx.home, stack.key.dir()) {
+            let line = mode.out().warn(&format!("it {why}")).into_owned();
+            report.hint = Some(match report.hint.take() {
+                Some(hint) => format!("{line}\n{hint}"),
+                None => line,
+            });
+        }
     }
     Ok(Done::ok(if a.graph {
         View::Graph(Box::new(report))
     } else {
         View::Status(Box::new(report))
     }))
+}
+
+/// Says that the containers engine does not answer, when one of `views` is a container: nothing about it works then.
+pub(crate) fn engine_silent(ctx: &Ctx<'_>, views: &[InstanceView], notices: &mut Notices) {
+    if views.iter().any(|v| v.kind == "container")
+        && let Some(why) = doze_daemon::container::silent_engine(&ctx.home)
+    {
+        notices.add(why);
+    }
 }
 
 /// Those that run, after a run that crashed.
@@ -95,15 +130,21 @@ pub struct Report {
     pub(crate) module_ports: Vec<String>,
     /// A line under the table about this machine (https:// for the names not set up), when there is one.
     pub(crate) hint: Option<String>,
+    /// What of doze.hcl the running stack does not have yet ([`unapplied`]).
+    pub(crate) unapplied: Option<unapplied::Unapplied>,
     /// The doze the daemon said it runs in its hello (an empty version: it predates saying it); `None` when stopped.
     pub(crate) daemon: Option<doze_control::Build>,
     /// What doze.hcl writes of each instance (`--json` only), by name.
     pub(crate) written: std::collections::BTreeMap<String, declared::Written>,
     /// Those that run, after a run that crashed.
     pub(crate) crashed: Vec<Crashed>,
+    /// What a first start that was not finished says, by block.
+    pub(crate) unfinished: std::collections::BTreeMap<String, String>,
     /// What a daemon that died left running, by block.
     pub(crate) left: std::collections::BTreeMap<String, String>,
     pub(crate) gone: stopped::Gone,
+    /// Why it did not come back after the computer restarted, though it ran before.
+    pub(crate) not_back: Option<String>,
 }
 
 impl Report {
@@ -115,11 +156,14 @@ impl Report {
             views: go_order(stack::declared(snap).cloned().collect()),
             module_ports: Vec::new(),
             hint: None,
+            unapplied: None,
             daemon: None,
             written: std::collections::BTreeMap::new(),
             crashed: Vec::new(),
+            unfinished: std::collections::BTreeMap::new(),
             left: std::collections::BTreeMap::new(),
             gone: stopped::Gone::default(),
+            not_back: None,
         }
     }
 
@@ -132,12 +176,26 @@ impl Report {
             views,
             module_ports: Vec::new(),
             hint: None,
+            unapplied: None,
             daemon: None,
             written: std::collections::BTreeMap::new(),
             crashed: Vec::new(),
+            unfinished: std::collections::BTreeMap::new(),
             left: std::collections::BTreeMap::new(),
             gone: stopped::Gone::default(),
+            not_back: None,
         }
+    }
+
+    /// Says of each whose first start was not finished what doze knows of that.
+    pub(crate) fn first_starts(&mut self, cfg: &doze_config::Config) {
+        let cut = crate::cmd::unfinished::cut_off(cfg, &self.views).into_iter();
+        // What still runs of it is said, and is not cut yet.
+        let cut = cut.filter(|name| !self.left.contains_key(name));
+        let cut = cut.map(|name| (name, doze_daemon::container::CUT_OFF.to_owned()));
+        let half = doze_daemon::container::unfinished_noted(cfg).into_iter();
+        let half = half.map(|u| (u.block().to_owned(), u.happened()));
+        self.unfinished = cut.chain(half).collect();
     }
 
     /// The grouped table and the line under it (Go `renderTable`).
@@ -192,6 +250,9 @@ impl Report {
             out.push_str(h);
             out.push('\n');
         }
+        if let Some(it) = &self.unapplied {
+            out.push_str(&it.line(p));
+        }
         out
     }
 
@@ -223,9 +284,14 @@ impl Report {
             .filter(|v| v.state == doze_display::State::Reaped)
             .map(|v| v.name.as_str())
             .collect();
-        let mut hand = doze_display::left_asleep(&snap);
+        let mut hand = doze_display::by_hand(&snap);
         hand.retain(|n| names.contains(n));
-        doze_display::wake_by_hand(&hand)
+        let lines = [
+            doze_display::at_first_use(&snap),
+            doze_display::wake_by_hand(&hand),
+        ];
+        let lines: Vec<String> = lines.into_iter().flatten().collect();
+        (!lines.is_empty()).then(|| lines.join("\n"))
     }
 
     fn cells(&self, v: &InstanceView, p: Paint) -> Vec<String> {
@@ -238,6 +304,16 @@ impl Report {
             let left = self.left.get(&v.name);
             note.text = left.unwrap_or(&v.unreachable).clone();
             note.bad = !note.text.is_empty();
+        }
+        if let Some(why) = self.unfinished.get(&v.name).filter(|_| !up)
+            && !doze_daemon::container::unfinished::is_refusal(&note.text)
+        {
+            // What still runs of it comes first: that is ended, or looked at, before anything else is done.
+            note.text = match self.left.get(&v.name) {
+                Some(left) => format!("{left} · {why}"),
+                None => why.clone(),
+            };
+            note.bad = true;
         }
         if let Some(c) = self.crashed.iter().find(|c| c.instance == v.name) {
             note.text = match note.text.as_str() {
@@ -295,6 +371,8 @@ impl Report {
             daemon: Daemon {
                 running: self.running,
                 skew: self.skew(),
+                unapplied: self.unapplied.as_ref().map(unapplied::Unapplied::why),
+                not_back: self.not_back.as_deref(),
             },
             services: self
                 .views
@@ -425,16 +503,22 @@ pub(crate) fn human_bytes(b: i64) -> String {
 /// Go's `statusJSON`: field names are a published contract.
 #[derive(Debug, Serialize)]
 pub(crate) struct Json<'a> {
-    daemon: Daemon,
+    daemon: Daemon<'a>,
     services: Vec<Service<'a>>,
 }
 
 #[derive(Debug, Serialize)]
-struct Daemon {
+struct Daemon<'a> {
     running: bool,
+    /// Why it did not come back after a restart of the computer; absent when it was not to, or did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    not_back: Option<&'a str>,
     /// Set when it runs an older doze than this one (its hello said which), with the fix.
     #[serde(skip_serializing_if = "Option::is_none")]
     skew: Option<doze_control::skew::Skew>,
+    /// What of doze.hcl changed since it started, in words: `doze up` applies it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unapplied: Option<&'a str>,
 }
 
 #[derive(Debug, Serialize)]

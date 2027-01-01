@@ -18,7 +18,7 @@ use doze_containers_view::Container;
 use doze_containers_view::Here;
 use doze_containers_view::engine::StopVerb;
 use doze_containers_view::problem::{Problem, codes};
-use doze_containers_view::shared::SharedAct;
+use doze_containers_view::shared::{self, SharedAct};
 use doze_containers_view::stack::{self, Routed, StackVerb};
 use doze_containers_view::verbs::{self, Did};
 use doze_containers_view::{Invocation, Line};
@@ -36,12 +36,12 @@ fn resolve(conn: &mut Conn, asked: &str, inv: &Invocation) -> Result<Container, 
     }
 }
 
-/// What was done to one container, and the stack whose daemon did it.
-type Slept = (Acted, Option<Routed>);
+/// What was done to one container, and the stack whose daemon did it, with whether that cut its first start.
+type Slept = (Acted, Option<(Routed, bool)>);
 
 fn sleep_one(
     conn: &mut Conn,
-    host: &dyn Host,
+    (host, err): (&dyn Host, &mut dyn std::io::Write),
     asked: &str,
     (here, inv): (Here, &Invocation),
 ) -> Result<Slept, Problem> {
@@ -58,9 +58,10 @@ fn sleep_one(
         return Ok((acted(before, Did::WasAsleep), None));
     }
     if let Some(r) = stack::route(&before, StackVerb::Sleep) {
+        let cut = super::stacked::warned(host, err, (&r.stack, &r.block));
         super::stacked::ask(host, &r, inv)?;
         let now = super::stacked::checked(conn, host, &r, before, inv)?;
-        return Ok((acted(now, Did::Slept), Some(r)));
+        return Ok((acted(now, Did::Slept), Some((r, cut))));
     }
     let op = Op::ContainerSleep {
         container: before.id.clone(),
@@ -69,7 +70,7 @@ fn sleep_one(
     match conn.try_call(op) {
         Ok(a) => Ok((acted(container_of(a, "container.sleep")?, Did::Slept), None)),
         Err(f) if f.code == ErrorCode::Unchanged => Ok((acted(before, Did::WasAsleep), None)),
-        Err(f) => Err(refused(&f, asked, inv)),
+        Err(f) => Err(refused(&f, inv)),
     }
 }
 
@@ -92,7 +93,8 @@ pub(crate) fn run(x: &mut Run<'_, '_>, s: &SleepArgs) -> Outcome {
     let mut routed = Vec::new();
     let many = s.names.len() > 1;
     for asked in &s.names {
-        match sleep_one(&mut conn, x.io.host, asked, (here, x.inv)) {
+        let told = (x.io.host, &mut *x.io.err as &mut dyn std::io::Write);
+        match sleep_one(&mut conn, told, asked, (here, x.inv)) {
             Ok((mut a, r)) => {
                 super::tell(x, &mut a.view);
                 acted.push(a);
@@ -134,16 +136,25 @@ pub(crate) fn run(x: &mut Run<'_, '_>, s: &SleepArgs) -> Outcome {
 }
 
 /// What was done, with a line for each stack whose daemon was asked, and the line that tells sleep from stop once
-/// something went to sleep.
-fn slept(acted: Vec<Acted>, refused: Vec<Value>, here: Here, routed: &[Routed]) -> Verbed {
-    let mut notes: Vec<Line> = routed.iter().map(super::stacked::said).collect();
-    if acted.iter().any(|a| a.did == Did::Slept) {
+/// something went to sleep. One whose first start was cut has another: a connection does not wake it.
+fn slept(acted: Vec<Acted>, refused: Vec<Value>, here: Here, routed: &[(Routed, bool)]) -> Verbed {
+    let mut notes: Vec<Line> = (routed.iter())
+        .map(|(r, _)| super::stacked::said(r))
+        .collect();
+    let cut = routed.iter().filter(|(_, cut)| *cut);
+    let cut: Vec<Line> = cut
+        .map(|(r, _)| Line::new().dim(shared::cut(&r.name)))
+        .collect();
+    let slept = acted.iter().filter(|a| a.did == Did::Slept).count();
+    if slept > cut.len() {
         notes.push(Line::new().dim("asleep is not off: a connection wakes it"));
     }
+    notes.extend(cut);
     Verbed {
         acted,
         notes,
         here,
         refused,
+        left: Vec::new(),
     }
 }
