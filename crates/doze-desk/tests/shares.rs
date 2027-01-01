@@ -15,6 +15,10 @@ use std::time::Duration;
 
 struct World {
     // Held for as long as the hub reads them.
+    #[cfg_attr(
+        not(unix),
+        expect(dead_code, reason = "only the daemon that freezes is put in its place")
+    )]
     home: Home,
     _stacks: Vec<FixtureDaemon>,
     owner: FixtureDaemon,
