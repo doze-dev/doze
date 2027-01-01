@@ -36,6 +36,8 @@ mod inside;
 #[cfg(all(test, feature = "capture"))]
 mod live_tests;
 #[cfg(all(test, feature = "capture"))]
+mod logs_pass_tests;
+#[cfg(all(test, feature = "capture"))]
 mod logs_sticky_tests;
 mod nav;
 mod needs;

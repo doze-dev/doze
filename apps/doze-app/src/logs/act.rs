@@ -10,9 +10,14 @@ use crate::actions::{
 };
 
 impl LogsView {
-    /// Steps to the next hit (`back`: the one before), scrolling it into view.
+    /// Steps to the next hit (`back`: the one before), scrolling it into view; while they are still looked for, once
+    /// they are found.
     pub(crate) fn step_hit(&mut self, back: bool, cx: &mut Context<Self>) {
         if !self.find {
+            return;
+        }
+        if self.pass.is_some() {
+            self.stepping = Some(back);
             return;
         }
         if let Some((row, at)) = self.index.next_hit(self.hit.map(|h| h.0), back) {
@@ -83,12 +88,8 @@ impl LogsView {
             let input = self.input(window, cx);
             input.update(cx, |i, cx| i.set_value(f.to_owned(), window, cx));
         }
-        let small = self
-            .hub
-            .with_logs(&self.key, |r| r.len() < 5_000)
-            .unwrap_or(true);
         self.rebuild(cx);
-        if small && find {
+        if find {
             self.step_hit(false, cx);
         }
     }
@@ -159,7 +160,8 @@ impl LogsView {
 /// How many lines Go's logs page holds at a time (`WINDOW`), and so copies with `c`.
 pub(crate) const WINDOW: usize = 200;
 
-/// The rows `c` copies with nothing picked: Go's window, the newest [`WINDOW`] while following, X/// 40 rows above the first row drawn; never past the `len` rows shown.
+/// The rows `c` copies with nothing picked: Go's window, the newest [`WINDOW`] while following, else from
+/// 40 rows above the first row drawn; never past the `len` rows shown.
 pub(crate) fn shown_window(
     len: usize,
     drawn: std::ops::Range<usize>,
