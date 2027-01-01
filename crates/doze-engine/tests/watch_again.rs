@@ -65,9 +65,14 @@ async fn the_last_of_two_saves_runs_whatever_the_pause_between_them() {
     let d = Dir::new("watchgaps");
     let e = app(&d, 700, &["*.ts"], &[]).await;
     tokio::time::sleep(NOTICED).await;
-    for gap in [
+    let gaps = [
         0, 50, 110, 150, 200, 300, 500, 700, 800, 850, 900, 1000, 1300, 1600, 2000,
-    ] {
+    ];
+    for (round, gap) in gaps.into_iter().enumerate() {
+        // Windows does not say that the app wrote nothing, and then saves at one moment of every start pass for its own.
+        if cfg!(windows) && round % 2 == 1 {
+            tokio::time::sleep(Duration::from_millis(900)).await;
+        }
         let before = starts(&d);
         save(&d, &format!("first {gap}"));
         tokio::time::sleep(Duration::from_millis(gap)).await;
@@ -133,7 +138,9 @@ async fn held(d: &Dir, e: &Engine) -> usize {
 /// its code still restarts it at once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_app_that_writes_what_it_watches_is_held_and_its_code_is_followed() {
-    for every in [None, Some("1000")] {
+    // Where files are looked at once a second, one that changes as often is never at rest, and restarts nothing.
+    let often = if cfg!(windows) { "2500" } else { "1000" };
+    for every in [None, Some(often)] {
         let d = Dir::new(&format!("watchown{}", every.is_some()));
         let mut env = vec![("WRITES", own(&d))];
         env.extend(every.map(|n| ("WRITES_EVERY", n.to_owned())));
