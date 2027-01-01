@@ -2,7 +2,9 @@
 //! inside the VM, while a published port on this machine accepts before the program does. An engine from before the op
 //! says nothing, and the plan's own check decides ([`ContainerPlanner::ready_check`]).
 
+use super::fresh_look::is_heard;
 use super::main_port::{Decides, listens};
+use super::no_port::{Shows, of_image};
 use super::ready_words::without_command;
 use super::{ContainerPlanner, engine};
 use doze_containers_proto::control::{
@@ -22,12 +24,28 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const AGAIN: Duration = Duration::from_millis(5);
 const AGAIN_MAX: Duration = Duration::from_millis(100);
 /// The time the engine gives a container whose block names none.
-const ENGINES_OWN: Duration = Duration::from_secs(120);
+pub(super) const ENGINES_OWN: Duration = Duration::from_secs(120);
 /// How long past the container's own time an engine that settles nothing is waited for: its VM's start, and a restart.
 const PATIENCE: Duration = Duration::from_secs(120);
 
 /// How often it is seen which ports listen, while another than the main one does.
 const LOOKS: Duration = Duration::from_millis(250);
+/// The same where they are read in the container, and how long it goes on before that is said.
+const LOOKS_INSIDE: Duration = Duration::from_secs(1);
+const SAID_AFTER: Duration = Duration::from_secs(3);
+/// How long it is tried to learn what listens from an engine that does not say, and a container that cannot be read.
+const BLIND: Duration = Duration::from_secs(3);
+
+/// How a first start is known to be over once one is ready.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Known {
+    /// It is, or it was none.
+    Yes,
+    /// Its check says so alone: its port was shut for as long as it had.
+    ByItsCheck,
+    /// The same, and no port can tell.
+    Unseen,
+}
 
 /// One wait for one start.
 struct Wait {
@@ -38,8 +56,9 @@ struct Wait {
     /// How the block has it judged.
     judged: ReadyAsk,
     decides: Decides,
-    /// On a first start: the port that has to be open beside what its check says (`first_port.rs`).
-    first: Option<u16>,
+    /// On a first start: what has to show that it is over, beside what its check says (`first_port.rs`, `no_port.rs`).
+    first: Option<Shows>,
+    block: String,
     /// Told when its check has passed on a first start.
     began: Arc<super::first_run::Began>,
     /// When it began, in milliseconds since the Unix epoch: what ended before it is not this start's.
@@ -70,7 +89,8 @@ impl Readiness for ContainerPlanner {
             exec: self.want.ready.as_ref().is_some_and(|p| p.kind == "exec"),
             judged: self.want.judged(),
             decides: self.decides(),
-            first: self.waits_for_port(),
+            first: self.shows(),
+            block: self.want.block.clone(),
             began: self.began.clone(),
             since_ms: now_ms(),
             until: Instant::now() + patience,
@@ -78,10 +98,12 @@ impl Readiness for ContainerPlanner {
             over: over.clone(),
         };
         let (me, want, nth) = (self.clone(), self.want.clone(), self.began.nth());
-        let (first, socket) = (wait.first.is_some(), wait.socket.clone());
+        let by_port = matches!(wait.first, Some(Shows::Port(_) | Shows::Image(_)));
+        let first = matches!(wait.first, Some(Shows::Port(_)));
+        let socket = wait.socket.clone();
         let slow = async move {
             tokio::join!(self.says_what_is_awaited(socket, first), async {
-                if first {
+                if by_port {
                     self.opens().await;
                 }
             })
@@ -101,8 +123,9 @@ impl Readiness for ContainerPlanner {
                     e => e,
                 });
                 match &said {
-                    Ok((_, true)) => me.is_ready_now(),
-                    Ok((_, false)) => me.is_awake_by_its_check(),
+                    Ok((_, Known::Yes)) => me.is_ready_now(),
+                    Ok((_, Known::ByItsCheck)) => me.is_awake_by_its_check(),
+                    Ok((_, Known::Unseen)) => me.is_awake_unseen(),
                     Err(NotReady::Late(_) | NotReady::Timeout(_)) => me.is_late(),
                     Err(_) => {}
                 }
@@ -115,8 +138,8 @@ impl Readiness for ContainerPlanner {
                 ended = &mut ends => ended,
                 ((), ()) = slow => ends.await,
             };
-            if matches!(ended, Ok(Ok(_))) && self.waits_for_port().is_some() {
-                doze_os::task::spawn(self.clone().port_opens_late(nth));
+            if matches!(ended, Ok(Ok(_))) {
+                self.looks_on(nth);
             }
             ended.unwrap_or_else(|e| Err(NotReady::Broken(e)))
         })
@@ -141,9 +164,9 @@ impl Readiness for ContainerPlanner {
         let mut said = self.seen.subscribe();
         let (main, first) = (
             matches!(self.decides(), Decides::Port(_)),
-            self.waits_for_port(),
+            self.waits_for_port().filter(|_| self.port().is_some()),
         );
-        let me = self.clone();
+        let (me, nth) = (self.clone(), self.began.nth());
         let (socket, name, judged) = (
             self.socket.clone(),
             self.want.container.clone(),
@@ -157,13 +180,15 @@ impl Readiness for ContainerPlanner {
             let now = said.wait_for(news).await.map(|h| h.late.clone());
             match now {
                 Ok(None) => {
+                    let it = me.clone();
                     let ask = move || {
                         if main {
                             let _ = ask_again(&socket, name, judged);
                         }
-                        me.is_ready_now();
+                        it.passes_late();
                     };
                     let _ = doze_os::task::apart("ready", ask).await;
+                    me.looks_on(nth);
                     None
                 }
                 Ok(late) => {
@@ -209,6 +234,13 @@ fn ask_again(socket: &std::path::Path, name: String, judged: ReadyAsk) -> Result
 }
 
 impl ContainerPlanner {
+    /// One that is awake and whose first start is not known to be over is looked at until it is.
+    fn looks_on(&self, nth: u64) {
+        if self.waits_for_port().is_some() || self.is_unseen() {
+            doze_os::task::spawn(self.clone().port_opens_late(nth));
+        }
+    }
+
     /// Says once what a start that takes long waits for; on a first start once more when that is its port by then.
     async fn says_what_is_awaited(&self, socket: PathBuf, first: bool) {
         let mut last = String::new();
@@ -226,20 +258,36 @@ impl ContainerPlanner {
 }
 
 impl Wait {
-    /// How the start ended, and whether it is finished: `false`, its check alone says so.
+    /// How the start ended, and how its first start is known to be over.
     /// Its port has as long as its check had, from when that passed, and so has the check when it is asked again.
-    fn finished(&mut self) -> Result<(Readied, bool), NotReady> {
+    fn finished(&mut self) -> Result<(Readied, Known), NotReady> {
         let said = self.run()?;
-        let Some(port) = self.first else {
-            return Ok((said, true));
+        let first = match self.first.clone() {
+            // Nothing was asked of it: its port carries UDP, or the engine cannot look.
+            None if matches!(said, Readied::Running | Readied::Unsaid) => {
+                return Ok((said, Known::Unseen));
+            }
+            None => return Ok((said, Known::Yes)),
+            Some(Shows::Nothing) => return Ok((said, Known::Unseen)),
+            Some(first) => first,
         };
-        self.began.passed.store(true, Ordering::Relaxed);
+        self.began.passes();
         self.until = Instant::now() + self.patience;
-        let open = loop {
-            match self.opened(port) {
-                Ok(open) => break open.is_ok(),
+        if matches!(first, Shows::Image(_)) {
+            self.until -= PATIENCE;
+        }
+        let over = loop {
+            let open = match &first {
+                Shows::Image(ports) => self.reached(ports),
+                Shows::Port(port) => self.opened(*port),
+                Shows::Nothing => break Known::Unseen,
+            };
+            match open {
+                Ok(Ok(Readied::Unsaid)) => break Known::Unseen,
+                Ok(Ok(_)) => break Known::Yes,
+                Ok(Err(_)) => break Known::ByItsCheck,
                 Err(_) if self.over.load(Ordering::Relaxed) || Instant::now() >= self.until => {
-                    break false;
+                    break Known::ByItsCheck;
                 }
                 // It ended, or the engine did not answer: that is found by asking again.
                 Err(_) => {
@@ -250,7 +298,34 @@ impl Wait {
         };
         // Its check once more: what passed it before may have been the server that runs the scripts.
         self.until = Instant::now() + self.patience;
-        Ok((self.run()?, open))
+        Ok((self.run()?, over))
+    }
+
+    /// Waits until one of `ports`, which its image serves on, listens for others. The container publishes none of them, so the
+    /// engine does not look for one: they are read in the container.
+    fn reached(&self, ports: &[u16]) -> Result<Result<Readied, NotReady>, String> {
+        let waits = format!("{} to listen", of_image(ports));
+        let began = Instant::now();
+        let mut said = false;
+        while !self.over.load(Ordering::Relaxed) && Instant::now() < self.until {
+            let v = engine::inspect(&mut engine::connect(&self.socket)?, &self.name)?;
+            let Some(v) = v.filter(|v| v.phase == ContainerPhase::Running) else {
+                return Err(waits);
+            };
+            match is_heard(&self.socket, &v, ports) {
+                Some(true) => return Ok(Ok(Readied::Checked)),
+                Some(false) => {}
+                None if began.elapsed() >= BLIND => return Ok(Ok(Readied::Unsaid)),
+                // It looks at them with a sample of what its containers use.
+                None => drop(engine::usage(&self.socket)),
+            }
+            if !said && began.elapsed() >= SAID_AFTER {
+                crate::say::say(format_args!("{} is not ready yet: {waits}", self.block));
+                said = true;
+            }
+            std::thread::sleep(LOOKS_INSIDE);
+        }
+        Err(waits)
     }
 
     fn run(&self) -> Result<Readied, NotReady> {
@@ -355,7 +430,7 @@ impl Wait {
             let v = match c.call(self.op(&every)) {
                 // Settled, and not a word on what listens: this engine cannot say.
                 Ok(Answer::Container(v)) if v.listening.is_none() && said(&v).is_some() => {
-                    return Ok(Ok(Readied::Checked));
+                    return Ok(Ok(Readied::Unsaid));
                 }
                 Ok(Answer::Container(v)) => Some(*v),
                 _ => engine::inspect(&mut engine::connect(&self.socket)?, &self.name)?,

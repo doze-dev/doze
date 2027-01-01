@@ -161,8 +161,21 @@ sleep, until the port opens; doze looks for that every half minute or sooner. Wh
 `doze up` and `doze status` say what that waits for. While something waits so, doze reads twice a second in the container which
 ports listen (`container/fresh_look.rs`), so an app starts within about a second of the port; in an image without `cat` it can
 be a quarter of a minute. That holds for a shared container too, in every project that uses it: the
-daemon that runs it says so with `share.ready`, and a project's daemon asks again twice a second. One that serves nobody outside needs no `port`. The check decides alone where nobody can tell: a
-port for UDP, no port, or an engine that does not say what listens. A check `tcp()`, or none, asks for the port anyway.
+daemon that runs it says so with `share.ready`, and a project's daemon asks again twice a second. A check `tcp()`, or none, asks for the port anyway.
+
+**A block without a `port` is judged by its image's** (`container/no_port.rs`). That holds only for an image that sets itself up once:
+it declares the volume as its data and has a folder for scripts of the first start, and the volume is new. It has to run the
+image's own program, too: with an `entrypoint` in the block, or a `command` that begins with another program, it sets nothing up. Such
+a job, a worker, a tool or any other image is ready with its check, or at once, and nothing is asked about it. The same goes for a `port` that carries UDP.
+
+| The image | Its first start |
+|---|---|
+| exposes ports, and one of them listens for others | is finished when the check passes too. The official images of Postgres, MySQL, MariaDB and MongoDB run their set-up on a socket or the loopback |
+| exposes ports, and none listens | is waited for, the block's `ready_timeout` at most (two minutes without one). Then it is awake, and the log names the ports and the ways out: `port = …` in the block, or `doze up --as-is db`. What needs it starts then |
+| exposes none, or nobody can tell what listens | is awake with its check, and counts as finished once that run is ten minutes old |
+
+Until it is finished no idle rule puts it to sleep, and `down`, `sleep` and `restart` warn. The ten minutes are a guess: doze sees nothing
+of scripts that take longer there, and a stop after that cuts them without a warning. A block with such scripts should name its `port`.
 
 **A wrong `port` is mended by correcting it.** Once the check has passed, or where the port is the check, doze notes which other
 ports the program listens on for others (`container/port_meant.rs`), and names them: "nothing listens on its port 5433 yet; it
@@ -172,9 +185,9 @@ finished, also when it was stopped or refused meanwhile.
 **A wrong `ready` line is mended by correcting it, too, while the container runs.** `ready` is doze's own question and no part of the
 container. So `doze up`, before it restarts the daemon for a block whose `ready`, `ready_timeout` or `port` alone changed, has the
 running daemon ask the container what the block asks now (`container/judged_again.rs`). When the check passes and the port listens
-for others, the first start is finished, and the restart is one like any other. When not, `up` says what is missing, stops nothing and
+for others (without a `port`, one of its image's), the first start is finished, and the restart is one like any other. When not, `up` says what is missing, stops nothing and
 asks again; correct the line once more, and the next question is the new one. An edit that makes another container (its image,
-`env`, a volume) can only be had by a restart: `up` waits while the first start is at work, and after that goes on with a warning.
+`env`, a volume) can only be had by a restart, and where no port can show that the set-up is over the check alone finishes nothing: `up` waits while the first start is at work, and after that goes on with a warning.
 
 doze can miss that a first start was finished. Then the refusal says that the volume may be whole, and names the reset last.
 Where its check passed and nothing was seen to listen, or where nobody saw how it went, it may as well be half made: that is said, and

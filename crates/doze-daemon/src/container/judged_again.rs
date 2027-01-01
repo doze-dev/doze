@@ -5,10 +5,13 @@
 //! | The block now                                          | Its first start                                       |
 //! |--------------------------------------------------------|-------------------------------------------------------|
 //! | makes another container (image, `env`, a volume, …)    | is not asked: only a restart brings that              |
-//! | has another `ready`, `ready_timeout` or `port` alone   | is asked: its new check, and that its new port listens |
+//! | has another `ready`, `ready_timeout` or `port` alone   | is asked: its new check, and that its new port listens, or one of its image's when it names none |
+//! | the same, and no port can show that it is finished     | is not asked: a check alone proves nothing (`no_port.rs`) |
 //! | the same, and both are so                              | is finished                                           |
 //! | the same, and one is not yet                           | goes on, and is asked again                           |
 
+use super::fresh_look::is_heard;
+use super::no_port::{exposed, of_image};
 use super::ready_words::without_command;
 use super::unfinished;
 use super::{ContainerPlanner, engine};
@@ -35,11 +38,19 @@ impl ContainerPlanner {
     /// # Errors
     /// The engine does not say, or it cannot be written down.
     pub(crate) fn judged_again(&self, now: &ContainerPlanner) -> Result<JudgedAgain, String> {
-        if !self.is_made_as(now) || !now.asks_something() {
-            return Ok(JudgedAgain::Another);
-        }
         let its = self.all_its();
         let marks = self.first.marks(&its);
+        let (ports, named) = match now.port() {
+            Some(port) => (vec![port], format!("its port {port}")),
+            None => {
+                let ports = exposed(&marks);
+                let named = of_image(&ports);
+                (ports, named)
+            }
+        };
+        if !self.is_made_as(now) || ports.is_empty() {
+            return Ok(JudgedAgain::Another);
+        }
         let sets_up = |m: &&unfinished::Mark| unfinished::sets_up(std::slice::from_ref(*m));
         let run = marks.iter().find(sets_up).map(|m| m.run.clone());
         let Some(run) = run.filter(|run| !run.is_empty()) else {
@@ -53,17 +64,14 @@ impl ContainerPlanner {
             return Ok(JudgedAgain::NotYet(why));
         }
         // After its check: the server that runs the scripts of a first start passes one too.
-        match now
-            .port()
-            .map(|port| (port, self.is_heard_on(&before, port)))
-        {
-            Some((port, Some(false))) => {
-                let why = format!("nothing listens on its port {port} for others yet");
+        match is_heard(&self.socket, &before, &ports) {
+            Some(true) => {}
+            Some(false) => {
+                let why = format!("nothing listens on {named} for others yet");
                 return Ok(JudgedAgain::NotYet(why));
             }
-            // An engine that does not say what is open: nothing at all speaks for it then.
-            Some((_, None)) if now.is_judged_by_port() => return Ok(JudgedAgain::Another),
-            _ => {}
+            // An engine that does not say what is open: nothing but the check speaks for it then.
+            None => return Ok(JudgedAgain::Another),
         }
         // What was asked is of the run that is there before and after.
         if up(engine::found(&self.socket, &self.want)?).is_none() {
@@ -83,15 +91,10 @@ impl ContainerPlanner {
         want.env_unread.is_none() && want.fingerprint() == self.want.fingerprint()
     }
 
-    /// Whether anything but that it runs makes it ready.
-    fn asks_something(&self) -> bool {
-        self.port().is_some() || !self.is_judged_by_port()
-    }
-
     /// Whether the check of `now` passes in its container; what is missing otherwise.
     fn passes(&self, now: &ContainerPlanner) -> Result<Result<(), String>, String> {
-        // Its port is all it asks for.
-        if now.is_judged_by_port() {
+        // A port is all it asks for.
+        if now.want.ready.as_ref().is_none_or(|p| p.kind == "tcp") {
             return Ok(Ok(()));
         }
         let ask = Op::ContainerReady {

@@ -143,16 +143,58 @@ fn file<R: Read>(entry: &mut tar::Entry<'_, R>) -> io::Result<Option<Is>> {
 /// # Errors
 /// The engine does not say, or has no such image.
 pub fn declares(engine: &Engine, image: &str, stop: Stop<'_>) -> io::Result<Vec<String>> {
+    let config = config(engine, image, stop)?;
+    let all = config.get("Volumes").and_then(serde_json::Value::as_object);
+    Ok(all.map(|v| v.keys().cloned().collect()).unwrap_or_default())
+}
+
+/// What an image runs.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Serves {
+    /// The TCP ports that it says it serves on (`EXPOSE`), lowest first.
+    pub ports: Vec<u16>,
+    /// The program that its command names (`CMD`); empty: it has none.
+    pub program: String,
+}
+
+/// What the image `image` runs, as it says itself.
+///
+/// # Errors
+/// The engine does not say, or has no such image.
+pub fn serves(engine: &Engine, image: &str, stop: Stop<'_>) -> io::Result<Serves> {
+    let config = config(engine, image, stop)?;
+    let all = config
+        .get("ExposedPorts")
+        .and_then(serde_json::Value::as_object);
+    let program = config.pointer("/Cmd/0").and_then(|p| p.as_str());
+    Ok(Serves {
+        ports: all.map(|all| tcp(all.keys())).unwrap_or_default(),
+        program: program.unwrap_or_default().to_owned(),
+    })
+}
+
+/// Of ports written `5432/tcp` or `5432`, those that carry TCP.
+fn tcp<'a>(all: impl Iterator<Item = &'a String>) -> Vec<u16> {
+    let number = |said: &String| match said.split_once('/') {
+        Some((port, "tcp")) => port.parse().ok(),
+        Some(_) => None,
+        None => said.parse().ok(),
+    };
+    let mut ports: Vec<u16> = all.filter_map(number).collect();
+    ports.sort_unstable();
+    ports
+}
+
+/// What the image says of itself.
+fn config(engine: &Engine, image: &str, stop: Stop<'_>) -> io::Result<serde_json::Value> {
     let docker = Docker::at(engine.docker.clone());
     let from = docker.get(&format!("/images/{}/json", escaped(image)), until(stop))?;
     let mut said = Vec::new();
     from.take(IMAGE_MOST).read_to_end(&mut said)?;
     let said: serde_json::Value = serde_json::from_slice(&said).map_err(io::Error::other)?;
-    let config = said
-        .get("Config")
-        .ok_or_else(|| io::Error::other("the containers engine does not say what the image is"))?;
-    let all = config.get("Volumes").and_then(serde_json::Value::as_object);
-    Ok(all.map(|v| v.keys().cloned().collect()).unwrap_or_default())
+    said.get("Config")
+        .cloned()
+        .ok_or_else(|| io::Error::other("the containers engine does not say what the image is"))
 }
 
 /// Whether the image of `container` has something at `path`. Asked of a container that never started: a start makes a folder

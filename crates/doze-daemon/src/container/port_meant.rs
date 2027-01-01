@@ -18,7 +18,8 @@ use std::sync::atomic::Ordering;
 impl ContainerPlanner {
     /// Notes on which ports beside its own it listens for others in `v`, once nothing but its own is missing.
     pub(super) fn notes_others(&self, v: &ContainerView, marks: &[Mark]) -> Result<(), String> {
-        let (Some(port), Some(open)) = (self.port(), &v.listening) else {
+        let its_own = self.its_ports();
+        let Some(open) = v.listening.as_ref().filter(|_| !its_own.is_empty()) else {
             return Ok(());
         };
         let run = run_of(v);
@@ -29,7 +30,11 @@ impl ContainerPlanner {
         if !passed && !self.is_judged_by_port() {
             return Ok(());
         }
-        let others: Vec<u16> = open.iter().copied().filter(|p| *p != port).collect();
+        let others: Vec<u16> = open
+            .iter()
+            .copied()
+            .filter(|p| !its_own.contains(p))
+            .collect();
         crate::lock(&self.began.others).clone_from(&others);
         if others.is_empty() || first.iter().all(|m| m.opened == others) {
             return Ok(());

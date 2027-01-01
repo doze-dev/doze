@@ -79,7 +79,6 @@ fn a_corrected_check_is_asked_of_the_run_that_is_there() {
             (WRONG, 5433),
             Ok(()),
         ),
-        ("an old engine", of("ready", None), (CHECK, 5432), Ok(())),
     ] {
         let (said, settled, _) = asked("ja-same", &there, block);
         assert_eq!(settled, want.is_ok(), "{row}");
@@ -107,13 +106,15 @@ fn only_what_the_block_still_makes_is_asked() {
     }
 }
 
-/// The port is all that the block asks for, and the engine does not say what is open: that proves nothing.
+/// The engine does not say what is open: no check proves anything then.
 #[test]
 fn an_unknown_port_finishes_nothing() {
     let there = its("running", 5, "ready", None);
-    let (said, settled, _) = asked("ja-unknown", &there, ("", 5432));
-    assert_eq!(said, JudgedAgain::Another);
-    assert!(!settled);
+    for plus in ["", CHECK] {
+        let (said, settled, _) = asked("ja-unknown", &there, (plus, 5432));
+        assert_eq!(said, JudgedAgain::Another, "{plus}");
+        assert!(!settled, "{plus}");
+    }
 }
 
 /// A password can be in a command.

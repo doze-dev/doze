@@ -166,8 +166,8 @@ impl Boot {
     }
 }
 
-/// Of a container that runs, and that nobody can reach at its port.
-const SHUT: &str = "but nothing listens on its port";
+/// Of a container that runs, and that nobody can reach at its port, or at one of its image's.
+const SHUT: &str = ", but nothing listens on ";
 
 /// How wide the terminal is.
 fn columns() -> usize {
@@ -313,16 +313,20 @@ mod tests {
     /// It comes with the answer, after the last look at the log.
     #[test]
     fn a_shut_port_is_said_although_the_start_is_over() {
-        let log = std::env::temp_dir().join(format!("dz-shut-{}", std::process::id()));
-        std::fs::write(&log, "").unwrap();
-        let mut err = Vec::new();
-        let b = Boot::begin(&mut err, Paint::new(false), (log.clone(), false), "db");
-        let said = "db is awake by its `ready` check, but nothing listens on its port 5432";
-        std::fs::write(&log, format!("doze daemon: {said}\nsupervising db\n")).unwrap();
-        b.end(&mut err);
-        std::fs::remove_file(&log).unwrap();
-        let err = String::from_utf8(err).unwrap();
-        assert_eq!(err, format!("→ db waking…\n  › {said}\n"));
+        for said in [
+            "db is awake by its `ready` check, but nothing listens on its port 5432",
+            "db is awake, but nothing listens on port 5432 of its image",
+        ] {
+            let log = std::env::temp_dir().join(format!("dz-shut-{}", std::process::id()));
+            std::fs::write(&log, "").unwrap();
+            let mut err = Vec::new();
+            let b = Boot::begin(&mut err, Paint::new(false), (log.clone(), false), "db");
+            std::fs::write(&log, format!("doze daemon: {said}\nsupervising db\n")).unwrap();
+            b.end(&mut err);
+            std::fs::remove_file(&log).unwrap();
+            let err = String::from_utf8(err).unwrap();
+            assert_eq!(err, format!("→ db waking…\n  › {said}\n"));
+        }
     }
 
     #[test]

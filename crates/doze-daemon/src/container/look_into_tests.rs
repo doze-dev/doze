@@ -52,6 +52,7 @@ fn no_scripts(_: &Engine, _: &str, _: &str) -> bool {
 
 const LOOKS: Eyes = Eyes {
     declares: own,
+    serves: |_, _| Serves::default(),
     has: scripts,
     written: full,
 };
@@ -417,6 +418,8 @@ fn as_it_is_changes_nothing_of_one_that_starts_or_is_finished() {
 fn one_whose_run_is_not_known_is_not_said_to_be_started_without_doze() {
     let row = |run: &str, seen: u64| {
         let m = Mark {
+            exposes: Vec::new(),
+            another: false,
             volume: NAME.into(),
             id: ID.into(),
             settled: false,

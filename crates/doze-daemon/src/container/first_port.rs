@@ -9,13 +9,12 @@
 //! | its check passes and its main port listens         | is finished                                               |
 //! | its check passes, and its port is shut             | is waited for, and that is said; for its own time at most |
 //! | the same, and that time is over                    | it is awake, as its check says, but not noted as finished |
-//! | its port carries UDP alone, or it has none         | is finished with its check: nobody can tell               |
-//! | the engine does not say what listens (an old one)  | the same                                                  |
+//! | its block names no TCP port, or nobody can tell    | goes by what its image says, or by time (`no_port.rs`)    |
 //! | its port listens, and its check does not pass      | is late; its data may be whole                            |
 //!
 //! Until it is finished no idle rule puts it to sleep, however long that is: that would cut it (`rest.rs`).
 
-use super::first_run::run_of;
+use super::first_run::{is_ready, run_of};
 use super::main_port::{Decides, listens};
 use super::unfinished::{self, Mark, OPEN, SHUT};
 use super::{ContainerPlanner, engine};
@@ -33,23 +32,34 @@ const AWAKE_LOOKS_MAX: Duration = Duration::from_secs(30);
 const NEEDED_LOOKS: Duration = Duration::from_millis(500);
 
 impl ContainerPlanner {
-    /// Whether its main port is open in `v`; `None`: nobody can tell.
+    /// Whether its main port is open in `v`, or one that its image serves on when its block names none; `None`: nobody can tell.
     pub(super) fn is_open_in(&self, v: &ContainerView) -> Option<bool> {
-        let port = self.port()?;
-        v.listening.as_ref()?;
-        Some(listens(v, port))
+        let its = self.its_ports();
+        v.listening.as_ref().filter(|_| !its.is_empty())?;
+        Some(its.iter().any(|port| listens(v, *port)))
     }
 
-    /// The port that has to be open before its first start is finished; `None`: it is finished, or its check is that port.
+    /// The port that has to be open before its first start is finished, the lowest when one of its image's has to be; `None`: it is
+    /// finished, its check is that port, or no port can show it.
     pub(super) fn waits_for_port(&self) -> Option<u16> {
-        let checks = self.want.ready.as_ref().is_some_and(|p| p.kind != "tcp");
-        self.port()
-            .filter(|_| checks && self.began.shut.load(Ordering::Relaxed))
+        if !self.began.shut.load(Ordering::Relaxed) {
+            return None;
+        }
+        match self.port() {
+            Some(port) => (!self.is_judged_by_port()).then_some(port),
+            None => self.its_ports().first().copied(),
+        }
+    }
+
+    /// The same, of a port that its block names: the engine publishes that, and judges by it.
+    fn waits_for_its_own(&self) -> Option<u16> {
+        self.port()?;
+        self.waits_for_port()
     }
 
     /// What makes it ready as the engine judges it by now.
     pub(super) fn decides(&self) -> Decides {
-        match self.waits_for_port() {
+        match self.waits_for_its_own() {
             Some(port) if self.began.by_port.load(Ordering::Relaxed) => Decides::Port(port),
             _ => Decides::of(&self.want),
         }
@@ -57,13 +67,13 @@ impl ContainerPlanner {
 
     /// Its main port, when that is shut in `v` and it is not ready for that.
     pub(super) fn main_shut(&self, v: &ContainerView) -> Option<u16> {
-        let decides = self.waits_for_port().map(Decides::Port);
+        let decides = self.waits_for_its_own().map(Decides::Port);
         decides.unwrap_or_else(|| self.decides()).shut(v)
     }
 
     /// Its check passes for as long as it had, and its port is still shut: it is awake, and not finished.
     pub(super) fn is_awake_by_its_check(&self) {
-        let Some(port) = self.waits_for_port() else {
+        let Some(nothing) = self.nothing_listens() else {
             return self.is_ready_now();
         };
         self.may_be_missed(SHUT);
@@ -79,9 +89,15 @@ impl ContainerPlanner {
             self.says(&e);
         }
         crate::say::say(format_args!(
-            "{} is awake by its `ready` check, but nothing listens on its port {port} for others than itself{}: it may still be setting itself up, so it is not put to sleep before something does. One that serves nobody outside needs no `port`",
+            "{} is awake{}, but {nothing} for others than itself{}: it may still be setting itself up, so it is not put to sleep before something does. {}",
             self.want.block,
-            self.others_said(" (is that its `port`?)")
+            if self.want.ready.is_some() {
+                " by its `ready` check"
+            } else {
+                ""
+            },
+            self.others_said(" (is that its `port`?)"),
+            self.way_out()
         ));
     }
 
@@ -93,7 +109,7 @@ impl ContainerPlanner {
     /// Looks at its ports as they are now, for what they say of its first start (blocking, for a moment).
     pub(super) fn looks_at_ports(&self) {
         if let Ok(Some(v)) = engine::found(&self.socket, &self.want)
-            && let Err(e) = self.opened_since(&v)
+            && let Err(e) = self.opened_since(&self.with_ports(v))
         {
             self.says(&e);
         }
@@ -122,7 +138,8 @@ impl ContainerPlanner {
 
     /// Whether the start `nth` still waits for its port, looked at now. `engine_runs`: one that does not is not started for it.
     pub(super) fn waits_on(&self, nth: u64, engine_runs: bool) -> bool {
-        let waits = || self.began.nth() == nth && self.waits_for_port().is_some();
+        let waits =
+            || self.began.nth() == nth && (self.waits_for_port().is_some() || self.is_unseen());
         if waits() && engine_runs {
             self.looks_at_ports();
         }
@@ -143,9 +160,11 @@ impl ContainerPlanner {
 
     /// Why one thinks so, for a project that uses a shared one too: it says that with its own block's name.
     pub(crate) fn why_at_work(&self) -> Option<String> {
-        let port = self.waits_for_port().filter(|_| self.is_open())?;
-        let left = self.began.half.load(Ordering::Relaxed) || !self.other_ports().is_empty();
-        (!left && self.is_up_now()).then(|| format!("nothing listens on its port {port} yet"))
+        let nothing = self.nothing_listens().filter(|_| self.is_open())?;
+        let left = self.began.half.load(Ordering::Relaxed)
+            || !self.other_ports().is_empty()
+            || self.had_its_time();
+        (!left && self.is_up_now()).then(|| format!("{nothing} yet"))
     }
 
     /// Comes back once that is over, which is looked at meanwhile.
@@ -188,13 +207,21 @@ impl ContainerPlanner {
     pub(super) fn opened_since(&self, v: &ContainerView) -> Result<(), String> {
         let its = self.all_its();
         let marks = self.first.marks(&its);
-        if self.is_open_in(v) != Some(true) {
+        let open = self.is_open_in(v);
+        if open.is_none() && self.is_over_in(v, &marks) {
+            self.began.shut.store(false, Ordering::Relaxed);
+            return self.first.used(&its, &run_of(v));
+        }
+        if open != Some(true) {
             return self.notes_others(v, &marks);
         }
         let run = run_of(v);
         let first = |m: &Mark| unfinished::sets_up(std::slice::from_ref(m));
         let is_check = self.is_judged_by_port();
-        let waited = |m: &Mark| first(m) && (is_check || m.missed == SHUT) && m.run == run;
+        // The port is the image's own, so the engine judges it by its check alone.
+        let passed = self.port().is_none() && is_ready(v);
+        let waited =
+            |m: &Mark| first(m) && (is_check || passed || m.missed == SHUT) && m.run == run;
         if marks.iter().any(waited) {
             self.first.used(&its, &run)?;
         }
@@ -245,11 +272,8 @@ impl ContainerPlanner {
                 "runs on a first start that was not seen to finish; its next start asks about that";
             return Some(("half_made", said.into()));
         }
-        let port = self.waits_for_port()?;
-        let said = format!(
-            "nothing listens on its port {port} yet{}",
-            self.others_said("")
-        );
+        let nothing = self.nothing_listens()?;
+        let said = format!("{nothing} yet{}", self.others_said(""));
         Some(("first_start", said))
     }
 }

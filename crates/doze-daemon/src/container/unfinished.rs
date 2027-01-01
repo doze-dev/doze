@@ -35,6 +35,9 @@ pub(super) const LATE: &str = "its ready check did not pass in time";
 pub(super) const OPEN: &str = "its port listened, but its ready check had not passed";
 pub(super) const SHUT: &str = "its ready check passed, but nothing outside it could reach its port";
 #[cfg_attr(not(unix), allow(dead_code))]
+pub(super) const UNSEEN: &str =
+    "its ready check passed, and nothing else shows whether its set-up was over";
+#[cfg_attr(not(unix), allow(dead_code))]
 pub(super) const ALONE: &str = "doze's daemon was killed while it ran";
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(super) const OUTSIDE: &str = "it was started without doze too";
@@ -148,6 +151,10 @@ pub(super) struct Mark {
     /// The ports beside its `port` that it was seen to listen on for others in that run, once nothing but its `port` was
     /// missing (`port_meant.rs`).
     pub(super) opened: Vec<u16>,
+    /// The ports its image says that it serves on, as it was asked before its first start (`no_port.rs`).
+    pub(super) exposes: Vec<u16>,
+    /// Its block runs another program than its image does, which sets nothing up (`no_port.rs`).
+    pub(super) another: bool,
 }
 
 impl Mark {
@@ -318,9 +325,9 @@ impl Unfinished {
     }
 
     /// It was finished, or cut in the middle of its scripts, and nothing tells which: its check passed and nobody could reach
-    /// it, or nobody saw how it went.
+    /// it, or nobody can tell whether they could, or nobody saw how it went.
     fn is_either(&self) -> bool {
-        self.cut.whole && matches!(self.cut.how.as_str(), SHUT | ALONE)
+        self.cut.whole && matches!(self.cut.how.as_str(), SHUT | UNSEEN | ALONE)
     }
 
     /// What is there now, and why nothing starts on it.

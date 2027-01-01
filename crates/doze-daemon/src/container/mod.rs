@@ -33,6 +33,8 @@ mod fresh_look;
 #[cfg(unix)]
 mod judged_again;
 #[cfg(unix)]
+mod no_port;
+#[cfg(unix)]
 mod port_meant;
 pub use first_run::LEFT_AT_WORK;
 pub(crate) use first_run::LEFT_WAITS;
@@ -445,7 +447,7 @@ impl ContainerPlanner {
 
     /// Whether its check is that port, and nothing else.
     fn is_judged_by_port(&self) -> bool {
-        self.want.ready.as_ref().is_none_or(|p| p.kind == "tcp")
+        self.port().is_some() && self.want.ready.as_ref().is_none_or(|p| p.kind == "tcp")
     }
 
     /// The run of its first start that was finished, for its port as the block names it now was open in it ([`unfinished::Mark::was_open`]).

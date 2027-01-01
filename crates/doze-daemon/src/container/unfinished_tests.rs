@@ -32,6 +32,8 @@ const KEEPS: [Keeps; 3] = [Keeps::Elsewhere, Keeps::Own, Keeps::SetsUp];
 
 fn mark(volume: &str, settled: bool, came: &Came, keeps: Keeps) -> Mark {
     Mark {
+        exposes: Vec::new(),
+        another: false,
         volume: volume.into(),
         id: volume.into(),
         settled,
