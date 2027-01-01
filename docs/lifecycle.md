@@ -457,6 +457,10 @@ What this gets wrong:
   `doze status` says that the next start waits, and `doze restart` does it at once.
 - Somebody whose editor saves every second or two without a pause gets the pause between restarts too. The last save then
   often runs some seconds later than it would.
+- Where files are looked at on a timer, as on Windows, a save that is undone before the next look is not seen. An app that was
+  started just between the two runs with what was undone, until the next save.
+- Windows does not say how much an app wrote. Somebody who saves one file at the same moment after six starts in a row is
+  taken for the app there, though it wrote nothing.
 - A save of a file that the app has open for writing is not followed. `doze why` says so, and `doze restart` does it.
 - A script that saves one file about once a second for a minute may be taken for the app. How often depends on how long the
   app takes to start and on whether it writes a log all the time: mostly less than once in a hundred times, and at worst, with
