@@ -3,15 +3,15 @@
 //! A pid alone proves nothing: the system hands a dead process's number to the next one. Three things do:
 //!
 //! - a [`mark`]: what the system keeps for a process from its start and never changes (on Linux the boot's id and the
-//!   start in ticks of the boot clock; on macOS the start the kernel recorded at the spawn, to the microsecond). Two
-//!   reads that agree are one process. A step of the wall clock moves neither.
+//!   start in ticks of the boot clock; on macOS the start the kernel recorded at the spawn, to the microsecond; on
+//!   Windows when it was made). Two reads that agree are one process. A step of the wall clock moves neither.
 //! - a token ([`new_token`]) put in the environment of every tree doze spawns ([`TREE_VAR`]) and inherited by all its
 //!   descendants: [`carries`] reads a process's environment for it. Only this user's processes can be read, so a
 //!   process that carries the token is this user's too.
 //! - the boot ([`boot_secs`]): a record with no mark that was written before it is not of this boot.
 //!
 //! Each look says "could not look" apart from "no": a caller treats the first as doubt and signals nothing. No look
-//! starts a program: Linux reads `/proc`, macOS asks the kernel through libproc and sysctl.
+//! starts a program: Linux reads `/proc`, macOS asks the kernel through libproc and sysctl. Windows says the mark alone.
 
 use std::io;
 
@@ -286,9 +286,7 @@ mod imp {
         Presence::Gone
     }
 
-    pub(super) fn mark(_pid: u32) -> Option<String> {
-        None
-    }
+    pub(super) use super::look::mark;
 
     pub(super) fn stopped(_pid: u32) -> bool {
         false
@@ -352,6 +350,10 @@ mod look;
 
 #[cfg(target_os = "macos")]
 #[path = "identity/macos.rs"]
+mod look;
+
+#[cfg(windows)]
+#[path = "identity/windows.rs"]
 mod look;
 
 /// Elsewhere nothing can be looked up, so nothing is ever proven.

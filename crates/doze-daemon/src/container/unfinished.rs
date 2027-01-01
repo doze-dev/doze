@@ -217,6 +217,12 @@ pub(super) fn sets_up(marks: &[Mark]) -> bool {
     marks.iter().any(its)
 }
 
+/// The program of its image sets one of them up.
+pub(super) fn is_at_work(marks: &[Mark]) -> bool {
+    let its = |m: &Mark| !m.another && sets_up(std::slice::from_ref(m));
+    marks.iter().any(its)
+}
+
 /// What a backup does with volumes noted so.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Copies {

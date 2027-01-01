@@ -52,8 +52,8 @@ mod tests {
 
     fn cfg(home: &Path, project: &Path) -> Config {
         let hcl = format!(
-            "home = \"{}\"\n\napp \"web\" {{\n  run = \"true\"\n}}\n",
-            home.display()
+            "home = {:?}\n\napp \"web\" {{\n  run = \"true\"\n}}\n",
+            home.to_string_lossy()
         );
         let path = project.join("doze.hcl");
         std::fs::write(&path, hcl).unwrap();

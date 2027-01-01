@@ -16,7 +16,7 @@
 use super::ContainerPlanner;
 use super::first_run::{is_ready, run_of};
 use super::ready::{ENGINES_OWN, now_ms};
-use super::unfinished::{self, Mark, UNSEEN};
+use super::unfinished::{self, Mark, UNSEEN, is_at_work};
 use doze_containers_proto::control::ContainerView;
 use doze_volume_copy::as_made::Serves;
 use std::sync::atomic::Ordering;
@@ -59,11 +59,6 @@ impl ContainerPlanner {
         };
         // A dash begins words for the image's program, a `$` what a shell puts there, which is not known.
         begins.is_some_and(|w| !w.starts_with(['-', '$']) && *w != its.program)
-    }
-
-    /// Its block names no port and has it run another program than its image does: that sets nothing up.
-    pub(super) fn is_a_job(&self) -> bool {
-        self.port().is_none() && !is_at_work(&self.first.marks(&self.all_its()))
     }
 
     /// What its first start waits for once its check has passed; `None`: for nothing.
@@ -183,12 +178,6 @@ fn bare(word: &str) -> &str {
 
 fn file_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
-}
-
-/// The program of its image sets one of them up.
-fn is_at_work(marks: &[Mark]) -> bool {
-    let its = |m: &Mark| !m.another && unfinished::sets_up(std::slice::from_ref(m));
-    marks.iter().any(its)
 }
 
 /// Those that the image of a first start under way serves on.

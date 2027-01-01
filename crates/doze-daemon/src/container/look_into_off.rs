@@ -33,11 +33,6 @@ impl ContainerPlanner {
         false
     }
 
-    /// Nobody can tell.
-    pub(super) fn is_a_job(&self) -> bool {
-        false
-    }
-
     pub(super) fn is_open_in(
         &self,
         _v: &doze_containers_proto::control::ContainerView,

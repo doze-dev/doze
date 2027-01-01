@@ -332,6 +332,11 @@ impl ContainerPlanner {
         unfinished::sets_up(&marks) && self.was_open(&marks).is_none()
     }
 
+    /// Its block names no port and has it run another program than its image does: that sets nothing up.
+    pub(super) fn is_a_job(&self) -> bool {
+        self.port().is_none() && !unfinished::is_at_work(&self.first.marks(&self.all_its()))
+    }
+
     /// It does not run, and its first start was cut off: its next start is refused before a person has said what becomes of its
     /// data. Its notes are read only while this daemon holds that start to be open.
     pub(crate) fn is_cut_off(&self) -> bool {
