@@ -309,17 +309,6 @@ async fn old_data_that_is_put_back_after_a_start_is_said_of_its_block() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn a_later_process_with_the_number_of_one_that_held_is_not_it() {
-    let mine = format!("doze restore, pid {}", std::process::id());
-    let mut who = Who::of(&mine);
-    assert!(who.mark.is_some() && !who.gone());
-    who.mark = Some("another".into());
-    assert!(who.gone());
-    // It says nothing to go by: it is taken to be there.
-    assert!(!Who::of("somebody").gone());
-}
-
 /// The old data cannot be put back: its file is on a disk that is not there. The person gives it up.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_reset_is_a_way_out_of_a_restore_cut_short() {

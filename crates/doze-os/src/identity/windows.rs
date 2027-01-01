@@ -1,5 +1,5 @@
-//! What Windows keeps of a process from its start: when it was made, in steps of 100 ns. Nothing else of this module can be
-//! had there, and nothing else is needed: a dead daemon's Job objects ended every tree it started.
+//! What Windows keeps of a process from its start: when it was made, in steps of 100 ns. Its environment and its arguments
+//! are not read there, and need not be: a dead daemon's Job objects ended every tree it started.
 // Win32 calls: each unsafe block below does one thing and carries its SAFETY reason.
 #![allow(unsafe_code)]
 
@@ -36,6 +36,7 @@ pub(super) fn mark(pid: u32) -> Option<String> {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::mark;
+    use crate::identity::{Presence, presence};
 
     #[test]
     fn a_process_has_one_mark_while_it_lives_and_none_after() {
@@ -49,9 +50,11 @@ mod tests {
             .unwrap();
         let its = mark(child.id()).unwrap();
         assert_ne!(its, me);
+        assert_eq!(presence(child.id()), Presence::Here);
         child.kill().unwrap();
         child.wait().unwrap();
         // Its handle is held still.
         assert_eq!(mark(child.id()), None);
+        assert_eq!(presence(child.id()), Presence::Gone);
     }
 }

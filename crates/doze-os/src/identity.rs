@@ -11,7 +11,8 @@
 //! - the boot ([`boot_secs`]): a record with no mark that was written before it is not of this boot.
 //!
 //! Each look says "could not look" apart from "no": a caller treats the first as doubt and signals nothing. No look
-//! starts a program: Linux reads `/proc`, macOS asks the kernel through libproc and sysctl. Windows says the mark alone.
+//! starts a program: Linux reads `/proc`, macOS asks the kernel through libproc and sysctl. Windows says the
+//! mark, and whether a process is there.
 
 use std::io;
 
@@ -281,12 +282,17 @@ mod imp {
 mod imp {
     use super::Presence;
 
-    // A dead daemon's Job objects ended every tree it started: there is nothing to prove and nothing to signal.
-    pub(super) fn presence(_pid: u32, _group: bool) -> Presence {
-        Presence::Gone
-    }
-
     pub(super) use super::look::mark;
+
+    /// It has no groups of processes: a dead daemon's Job objects ended every tree it started.
+    pub(super) fn presence(pid: u32, group: bool) -> Presence {
+        match pid {
+            _ if group => Presence::Gone,
+            pid if crate::process::alive_own(pid) => Presence::Here,
+            pid if crate::process::alive(pid) => Presence::NotOurs,
+            _ => Presence::Gone,
+        }
+    }
 
     pub(super) fn stopped(_pid: u32) -> bool {
         false

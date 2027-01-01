@@ -499,6 +499,22 @@ fn at_work(d: &Daemon, names: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
+mod who_tests {
+    use super::Who;
+
+    #[test]
+    fn a_later_process_with_the_number_of_one_that_held_is_not_it() {
+        let mine = format!("doze restore, pid {}", std::process::id());
+        let mut who = Who::of(&mine);
+        assert!(who.mark.is_some() && !who.gone());
+        who.mark = Some("another".into());
+        assert!(who.gone());
+        // It says nothing to go by: it is taken to be there.
+        assert!(!Who::of("somebody").gone());
+    }
+}
+
 #[cfg(all(test, unix))]
 #[path = "hold_tests.rs"]
 mod tests;
