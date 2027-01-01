@@ -4,6 +4,7 @@
 
 use std::ops::Range;
 
+use doze_desk::page::filter::Filter;
 use doze_desk::page::logs::Line;
 use gpui::{
     AnyElement, Context, HighlightStyle, IntoElement, MouseButton, MouseDownEvent, ScrollEvent,
@@ -11,6 +12,7 @@ use gpui::{
 };
 
 use super::LogsView;
+use super::pass::Read;
 use crate::instance::ui::{self, text};
 use crate::theme::{Tokens, ty};
 use crate::widgets::Mono as _;
@@ -18,14 +20,23 @@ use crate::widgets::Mono as _;
 /// A row's height.
 pub(crate) const ROW: f32 = 24.;
 
+/// What is said where no line is shown, by what chose the lines: a question asked since is not answered yet.
+pub(crate) fn nothing(v: &LogsView) -> &'static str {
+    let by = v.index.query();
+    match v.read {
+        Read::Not | Read::Soon(_) => "",
+        Read::Slow => "reading…",
+        Read::Done if by.filter == Filter::None && by.level <= 1 => {
+            "nothing yet · lines appear here as they are printed"
+        }
+        Read::Done => "no line matches · fewer filters show more",
+    }
+}
+
 pub(crate) fn list(t: &Tokens, v: &mut LogsView, cx: &mut Context<LogsView>) -> AnyElement {
     let n = v.index.len();
     if n == 0 {
-        let said = if v.filter_text.is_empty() && v.level <= 1 {
-            "nothing yet · lines appear here as they are printed"
-        } else {
-            "no line matches · fewer filters show more"
-        };
+        let said = nothing(v);
         return div()
             .flex()
             .flex_1()

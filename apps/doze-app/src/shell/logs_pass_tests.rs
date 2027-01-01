@@ -4,11 +4,12 @@
 
 use std::time::Duration;
 
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 
 use super::logs_sticky_tests::{instance_logs, print};
 use super::reopen_tests::caught_up;
-use crate::logs::LogsView;
+use crate::logs::list::nothing;
+use crate::logs::{LogsMode, LogsView};
 
 /// More than two steps of a read.
 const LINES: usize = 9_000;
@@ -116,4 +117,60 @@ fn a_newer_question_ends_the_read_before_it_and_a_step_to_a_hit_waits_for_the_hi
         (v.hit, v.hit.is_some_and(|h| v.index.is_hit(h.0)))
     });
     assert!(is && hit.is_some_and(|h| h.1 == 0), "{hit:?}");
+}
+
+/// A page that opens on a long log has no lines yet because nobody has read it: it never says that there are none.
+#[gpui::test]
+fn a_long_log_that_is_not_read_yet_is_not_said_to_be_empty(cx: &mut TestAppContext) {
+    let (src, _root, _l, name, vcx) = instance_logs(cx, 3 * LINES);
+    let key = src.first.clone().unwrap();
+    let new = |vcx: &mut VisualTestContext| {
+        vcx.update(|_, cx| {
+            let (hub, key) = (src.hub.clone(), key.clone());
+            cx.new(|cx| LogsView::new(hub, key, &name, LogsMode::Tab, cx))
+        })
+    };
+    let said = |l: &Entity<LogsView>, vcx: &mut VisualTestContext| {
+        vcx.update(|_, cx| (l.read(cx).index.len(), nothing(l.read(cx))))
+    };
+    let l = new(vcx);
+    assert_eq!(said(&l, vcx), (0, ""));
+    // Its read starts again and again: after a moment the page says that it reads.
+    for i in 0..210 {
+        let level = (i % 2) as u8;
+        vcx.update(|_, cx| {
+            l.update(cx, |l, cx| {
+                l.level = level;
+                l.rebuild(cx)
+            })
+        });
+        vcx.executor().advance_clock(Duration::from_millis(1));
+    }
+    assert_eq!(said(&l, vcx), (0, "reading…"));
+    ms(vcx, 20);
+    assert!(said(&l, vcx).0 >= LINES);
+    // Read, and nothing matches; the question after it is not answered by that.
+    vcx.update(|_, cx| {
+        l.update(cx, |l, cx| {
+            l.filter_text = "no such words".into();
+            l.rebuild(cx)
+        })
+    });
+    ms(vcx, 20);
+    assert_eq!(
+        said(&l, vcx),
+        (0, "no line matches · fewer filters show more")
+    );
+    vcx.update(|_, cx| {
+        l.update(cx, |l, cx| {
+            l.filter_text = String::new();
+            l.rebuild(cx)
+        })
+    });
+    assert_eq!(
+        said(&l, vcx),
+        (0, "no line matches · fewer filters show more")
+    );
+    ms(vcx, 20);
+    assert!(said(&l, vcx).0 >= LINES);
 }

@@ -7,14 +7,28 @@ use std::time::Duration;
 
 use doze_desk::page::logindex::LogIndex;
 use doze_desk::{Hub, Journal, StackKey};
-use gpui::{BackgroundExecutor, Context};
+use gpui::{BackgroundExecutor, Context, Task};
 
 use super::LogsView;
+use crate::held;
 
 /// How long after the last key the filter typed is looked for in a long log.
 const TYPING: Duration = Duration::from_millis(100);
 /// How long the hub is left to others between two steps.
 const REST: Duration = Duration::from_millis(1);
+
+/// How far a page has got with its first read of the log.
+#[derive(Default)]
+pub(super) enum Read {
+    /// Nothing is read, and nothing said of it for a moment.
+    #[default]
+    Not,
+    /// The same, with the wait until it is said.
+    Soon(#[allow(dead_code, reason = "held so that it ends")] Task<()>),
+    /// It takes longer than that.
+    Slow,
+    Done,
+}
 
 /// What reads the ring, off the UI thread or on it.
 struct Pass {
@@ -67,8 +81,12 @@ impl LogsView {
         };
         if !pass.step() {
             self.index = pass.index;
+            self.read = Read::Done;
             self.settle(cx);
             return;
+        }
+        if matches!(self.read, Read::Not) {
+            self.read = Read::Soon(held::after(cx, |v: &mut LogsView| v.read = Read::Slow));
         }
         self.pass = Some(cx.spawn(async move |this, cx| {
             let executor = cx.background_executor().clone();
@@ -85,6 +103,7 @@ impl LogsView {
     fn found(&mut self, index: LogIndex, cx: &mut Context<Self>) {
         self.pass = None;
         self.index = index;
+        self.read = Read::Done;
         self.catch_up(cx);
         self.settle(cx);
         if let Some(back) = self.stepping.take() {

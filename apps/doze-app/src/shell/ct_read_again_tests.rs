@@ -156,12 +156,9 @@ fn a_press_before_the_reading_names_the_container_on_the_page(cx: &mut TestAppCo
     engine.fake.hang_up();
     until("another engine is read", || id(&src, "happy_kare") != was);
     // The page has not looked yet.
-    vcx.update(|_, cx| {
-        c.update(cx, |v, cx| {
-            v.files_go("/etc", false, cx);
-            v.ask(Ask::Stop, "happy_kare", false, cx);
-        });
-    });
+    vcx.update(|_, cx| c.update(cx, |v, cx| v.files_go("/etc", false, cx)));
+    vcx.run_until_parked();
+    vcx.update(|_, cx| c.update(cx, |v, cx| v.ask(Ask::Stop, "happy_kare", false, cx)));
     vcx.run_until_parked();
     until("the stop", || !asked(&engine, "container.stop").is_empty());
     let sent = asked(&engine, "container.stop").join("\n");

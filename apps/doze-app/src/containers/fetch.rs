@@ -45,6 +45,14 @@ impl ContainersView {
         if self.log.as_ref().is_some_and(|(n, _)| *n == name) {
             return;
         }
+        if self.reading_log.as_ref().is_none_or(|(n, _)| *n != name) {
+            let wait = crate::held::after(cx, |v: &mut ContainersView| {
+                if let Some((_, wait)) = &mut v.reading_log {
+                    *wait = None;
+                }
+            });
+            self.reading_log = Some((name.clone(), Some(wait)));
+        }
         let (hub, called) = (self.hub.clone(), self.log_name(&name));
         let who = self.held_id(&called);
         let id = who.clone();
@@ -55,6 +63,9 @@ impl ContainersView {
                 .await;
             let lines = lines.map_err(|why| named(&why, &id, &called));
             let _ = this.update(cx, |v, cx| {
+                if v.reading_log.as_ref().is_some_and(|(n, _)| *n == name) {
+                    v.reading_log = None;
+                }
                 v.log = Some((name, LogRead::of(lines)));
                 cx.notify();
             });

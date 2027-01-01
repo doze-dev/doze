@@ -7,7 +7,7 @@
 //! matches (`f`, then `n` / `N`), a click picks a line and a shift-click a run of them for `c` to copy.
 
 mod act;
-mod list;
+pub(crate) mod list;
 mod pass;
 pub(crate) mod tail;
 mod toolbar;
@@ -52,6 +52,8 @@ pub(crate) struct LogsView {
     pub(crate) index: LogIndex,
     /// The pass over the ring under way. Letting go of it ends it.
     pass: Option<Task<()>>,
+    /// Whether the log was read once: until then there are no lines because nobody has looked.
+    read: pass::Read,
     /// A step to the next hit (`true`: the one before) asked for while the pass that finds them is under way.
     stepping: Option<bool>,
     pub(crate) level: u8,
@@ -98,6 +100,7 @@ impl LogsView {
             mode,
             index: LogIndex::new(LogQuery::default()),
             pass: None,
+            read: pass::Read::default(),
             stepping: None,
             level: if mode == LogsMode::Bare { 0 } else { 1 },
             filter_text: String::new(),

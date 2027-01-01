@@ -153,6 +153,8 @@ pub(crate) struct ContainersView {
     pub(crate) cleaning: bool,
     /// The open container's kept log: whose, and its last lines (an error in words when it could not be read).
     pub(crate) log: Option<(String, doze_desk::containers::logs::LogRead)>,
+    /// Whose log is read now, and the wait until the page says so (`None`: it is over).
+    pub(crate) reading_log: Option<(String, Option<gpui::Task<()>>)>,
     /// The last lines read of each container that stopped, for why it did (`why`).
     pub(crate) tails: doze_desk::containers::why::Tails,
     /// Containers to remove once the Undo bar has gone.
@@ -218,6 +220,7 @@ impl ContainersView {
             running: None,
             cleaning: false,
             log: None,
+            reading_log: None,
             tails: Default::default(),
             pending: None,
             acts: Default::default(),

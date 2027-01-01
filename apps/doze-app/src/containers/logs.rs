@@ -110,6 +110,14 @@ impl ContainersView {
         self.logs.choose(&who, lines, &find, level);
     }
 
+    /// What is said where the open container's log is not read yet: nothing for a moment, as most are read by then.
+    pub(super) fn log_reading(&self) -> &'static str {
+        match &self.reading_log {
+            Some((_, Some(_))) => "\u{a0}",
+            _ => "reading…",
+        }
+    }
+
     fn find_text(&self, cx: &gpui::App) -> String {
         self.logs
             .find
@@ -161,7 +169,6 @@ pub(super) fn stamped_line(
 
 /// The toolbar: find, the level, what the level is, Copy of the lines shown.
 fn bar(t: &Tokens, v: &ContainersView, cx: &mut Context<ContainersView>) -> gpui::Div {
-    let text = copied(&v.logs.shown.iter().collect::<Vec<_>>());
     let copied_now = says_copied("ct-log-copy", cx);
     let mut bar = div()
         .flex()
@@ -196,7 +203,8 @@ fn bar(t: &Tokens, v: &ContainersView, cx: &mut Context<ContainersView>) -> gpui
                 "",
                 false,
             )
-            .on_click(cx.listener(move |_, _, _, cx| {
+            .on_click(cx.listener(|v, _, _, cx| {
+                let text = copied(&v.logs.shown.iter().collect::<Vec<_>>());
                 crate::outward::copy(cx, &text);
                 flip_copied("ct-log-copy", cx);
             })),
@@ -233,7 +241,7 @@ fn lines(t: &Tokens, v: &ContainersView, name: &str) -> gpui::AnyElement {
             .min_h_0()
             .into_any_element()
         }
-        _ => said("reading…".into()),
+        _ => said(v.log_reading().into()),
     }
 }
 
