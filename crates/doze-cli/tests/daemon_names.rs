@@ -45,7 +45,7 @@ fn ask(sock: &Path, line: &str) -> serde_json::Value {
 }
 
 fn free_tcp() -> u16 {
-    doze_engine::ports::free_port().unwrap()
+    doze_module_test::sandbox::free_port().unwrap()
 }
 
 fn free_udp() -> String {

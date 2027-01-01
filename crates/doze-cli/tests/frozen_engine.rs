@@ -55,7 +55,7 @@ impl World {
         let engine = FakeEngine::start(&run, hello).unwrap();
         let mut hcl = "stack = \"shop\"\n\napp \"web\" {\n  run = \"exec sleep 600\"\n}\n\ntask \"hi\" {\n  run = \"true\"\n}\n".to_owned();
         for n in 0..CONTAINERS {
-            let port = doze_engine::ports::free_port().unwrap();
+            let port = doze_module_test::sandbox::free_port().unwrap();
             hcl +=
                 &format!("\ncontainer \"c{n}\" {{\n  image = \"nginx:1\"\n  port  = {port}\n}}\n");
         }
