@@ -85,6 +85,8 @@ others use the container, for an app that is awake keeps dialling it. The daemon
 container sleeps, is off or is made again. If another program has the port when the daemon comes back, the container
 stays out and says who has it.
 
+A container without `port` has no address, with names on or off. It starts all the same, for what runs inside it.
+
 This daemon has names on, whatever `DOZE_ZONE` says, for it serves every project. Only the empty file
 `$DOZE_HOME/shared/names-off` turns them off. It exists for tests, which must not reach this machine's names.
 

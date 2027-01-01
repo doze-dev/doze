@@ -100,6 +100,49 @@ async fn a_second_port_is_told_where_the_first_one_is() {
     }
 }
 
+/// One that no project dials, a database that is used from inside alone, say: it has no address, and starts all the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_without_a_port_starts_and_is_told_no_address() {
+    for names in [Addressing::Own, Addressing::Shared, Addressing::Off] {
+        let s = with(
+            &folder(&format!("portless{names:?}")),
+            names,
+            &Arc::default(),
+        )
+        .await;
+        // The second one too: no port is taken for the first.
+        let both = ["db", "cache"];
+        for (name, no_names) in both.into_iter().flat_map(|n| [(n, true), (n, false)]) {
+            let ask = ShareAsk {
+                no_names,
+                settings: crate::share::fake::settings("echo:1", 0),
+                ..s.ask(name, "shop")
+            };
+            let check = ShareAsk {
+                check: true,
+                ..ask.clone()
+            };
+            for ask in [
+                ask.clone(),
+                ShareAsk {
+                    settings: serde_json::Value::Null,
+                    ..ask
+                },
+            ] {
+                let r = s.call(Op::ShareReady, ask).await;
+                assert!(r.ok, "{names:?}, no names {no_names}: {}", r.error);
+                assert_eq!(r.share.unwrap().address, "");
+            }
+            assert!(s.running(name));
+            let v = s.view(name).await;
+            assert_eq!((v.endpoint, v.localhost), (String::new(), String::new()));
+            let r = s.call(Op::ShareJoin, check).await;
+            assert!(r.ok && !r.share.unwrap().new_port, "{}", r.error);
+        }
+        s.end().await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_name_that_leads_nowhere_is_told_to_nobody() {
     for names in [Addressing::Own, Addressing::Shared] {
