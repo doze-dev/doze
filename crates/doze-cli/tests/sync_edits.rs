@@ -186,6 +186,29 @@ fn another_build_of_doze_is_said_and_is_no_edit() {
     assert!(!w.goes_on(&["sync"]).contains("doze, or its set-up"));
 }
 
+/// An older doze did not write every setting down that this one knows: after an update nobody turned the names on or off.
+#[test]
+fn a_setting_that_an_older_doze_did_not_note_is_no_edit() {
+    if !setup::sockets() {
+        return;
+    }
+    let w = World::new();
+    w.up();
+    let all = std::fs::read_to_string(w.at("settings.prints")).unwrap();
+    for setting in ["names ", "tls "] {
+        let less: String = (all.split_inclusive('\n'))
+            .filter(|l| !l.starts_with(setting))
+            .collect();
+        assert_ne!(less, all, "{setting}");
+        std::fs::write(w.at("settings.prints"), less).unwrap();
+        let said = w.goes_on(&["sync"]);
+        assert!(!said.contains("turned on or off"), "{said}");
+        assert!(!said.contains("changed"), "{said}");
+        let status = w.run(&["status"]).stdout;
+        assert!(!status.contains("not applied"), "{status}");
+    }
+}
+
 /// The file has the same text, and a block has another value: it is the variable that is named.
 #[test]
 fn a_variable_that_differs_is_named_and_not_the_file() {

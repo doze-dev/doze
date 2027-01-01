@@ -179,6 +179,15 @@ fn down_stops_what_a_killed_daemon_left_running() {
     };
     assert!(status.contains(state) && status.contains(&note), "{status}");
     assert!(!status.contains("asleep"), "{status}");
+    // Nobody can put that to sleep, and it is not said to be.
+    for args in [&["sleep"][..], &["sleep", "cache"], &["sleep", "--dry-run"]] {
+        let sleep = fixture::run(&sb, &host, Terminals::default(), false, args);
+        assert_eq!(sleep.code, u8::from(was_left), "{args:?}: {}", sleep.stderr);
+        let said = format!("{}{}", sleep.stdout, sleep.stderr);
+        assert_eq!(said.contains("nothing is awake"), !was_left, "{said}");
+        assert_eq!(said.contains("left cache running"), was_left, "{said}");
+        assert_eq!(said.contains("doze down"), was_left, "{said}");
+    }
 
     let down = fixture::run(&sb, &host, Terminals::default(), false, &["down"]);
     assert_eq!(down.code, 0, "{}", down.stderr);
@@ -189,6 +198,13 @@ fn down_stops_what_a_killed_daemon_left_running() {
     assert_eq!(lines(&sb.root.join("cache.saved")).len(), 1);
     let status = fixture::run(&sb, &host, Terminals::default(), false, &["status"]).stdout;
     assert!(status.contains("stopped"), "{status}");
+    let sleep = fixture::run(&sb, &host, Terminals::default(), false, &["sleep"]);
+    assert_eq!(sleep.code, 0, "{}", sleep.stderr);
+    assert!(
+        sleep.stdout.contains("nothing is awake"),
+        "{}",
+        sleep.stdout
+    );
     if was_left {
         let said = format!("{}{}", down.stdout, down.stderr);
         assert!(

@@ -521,6 +521,12 @@ fn a_stack_moves_onto_names_at_the_next_start_after_the_set_up() {
     let after = read("move", SHOP, SET_UP, false).unwrap();
     let settings = doze_config::differing(&before.setting_prints(), &after.setting_prints());
     assert_eq!(settings, ["names"]);
+    // Noted by a doze that did not write that line yet, or by a newer one: no edit.
+    let (mut less, all) = (before.setting_prints(), after.setting_prints());
+    assert_eq!(doze_config::changed_settings(&less, &all), ["names"]);
+    less.remove("names");
+    assert!(doze_config::changed_settings(&less, &all).is_empty());
+    assert!(doze_config::changed_settings(&all, &less).is_empty());
     let print = |c: &Config| c.block_fingerprints()["api"].fingerprint.clone();
     assert_ne!(print(&before), print(&after));
 }

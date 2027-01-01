@@ -10,10 +10,10 @@
 
 use crate::cli::args::{Names, SomeNames};
 use crate::cmd::ask::{Asker, Stop};
-use crate::cmd::dry;
 use crate::cmd::progress::Boot;
 use crate::cmd::ready::Ready;
 use crate::cmd::report::Report;
+use crate::cmd::{down, dry, runs_on, stopped};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
@@ -214,8 +214,12 @@ pub(crate) fn sleep(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
     if !a.dry.dry_run {
         looked.says_what_is_cut(ctx, &names);
     }
-    let Looked { conn, snap, .. } = looked;
+    let Looked { stack, conn, snap } = looked;
     let Some(conn) = conn else {
+        let cfg = stack.loader.shape(&stack.project)?;
+        if let Some(why) = runs_on::why(&stopped::left(&stack, &cfg), &names) {
+            return Err(why);
+        }
         // Nothing of the project runs, so nothing of it is awake: done, with no results.
         let r = Report::new(mode);
         r.say(
@@ -335,7 +339,7 @@ impl Looked {
 
     pub(crate) fn new(ctx: &Ctx<'_>, mode: &Mode, names: &[String]) -> Result<Looked, Diagnostic> {
         let stack = Stack::find(ctx, mode)?;
-        let conn = stack.open(mode.timeout)?;
+        let conn = down::open_unless_stopping(&stack, mode.timeout)?;
         let snap = match &conn {
             Some(c) => {
                 let snap = stack::snapshot(c)?;
@@ -375,7 +379,9 @@ impl Looked {
         mode: &Mode,
         what: &str,
     ) -> Result<(Stack, Asker), Diagnostic> {
-        let conn = match self.conn {
+        // One that is stopping may still answer, and does nothing for anybody any more.
+        let stays = |_: &Connection| down::is_stopping(&self.stack.key).is_none();
+        let conn = match self.conn.filter(stays) {
             Some(c) => c,
             None => crate::cmd::up::start_for(ctx, mode, &self.stack, what)?,
         };

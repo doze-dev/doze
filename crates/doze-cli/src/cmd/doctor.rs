@@ -97,6 +97,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool, repair: bool) -
         ctx.unix_now(),
         made,
     ));
+    checks.extend(shared_daemon(&ctx.home));
     checks.extend(crate::cmd::clashes::checks(&ctx.home));
     checks.extend(doze_doctor::leftovers::checks(m.home()));
     checks.extend(orphaned_state(&ctx.home));
@@ -298,6 +299,12 @@ fn daemon_runs(
             format!("something answers on its socket and cannot be talked to: {e}"),
         )],
     }
+}
+
+/// The daemon of the containers projects share, when it is an older doze's: what was mended since is not in it.
+fn shared_daemon(home: &std::path::Path) -> Option<Check> {
+    let old = crate::shared::older(home)?;
+    Some(Check::new("shared containers", State::Warn, old.text).more(vec![old.detail]))
 }
 
 /// What the stack's running services say is wrong (module health, from the daemon's snapshot): read-only, one line for
