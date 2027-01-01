@@ -405,6 +405,20 @@ async fn it_is_quiet_again_for_the_next_daemon() {
     w.end().await;
 }
 
+/// The daemon that runs it says its name already: the project's own start does not say it once more.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_that_did_not_start_is_named_once() {
+    let why = super::super::words::not_ready(NAME, "was stopped while it was starting");
+    let w = world(78, |h| {
+        let late = (doze_control::fault::FAILED, why.clone());
+        h.now().unready.insert(NAME.into(), late);
+    });
+    let e = w.wake("api").await.unwrap_err();
+    assert!(e.contains(&why), "{e}");
+    assert_eq!(e.matches("the shared container").count(), 1, "{e}");
+    w.end().await;
+}
+
 /// Refused between the check and the start: the rest of the project is there, and the block says why it is not. It is asked
 /// for again at each start of what needs it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
