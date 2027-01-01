@@ -75,9 +75,8 @@ pub(crate) struct LibraryView {
     others: (Option<Instant>, Vec<Other>),
     /// The first-run steps the window performs (`shell::first_run`).
     pub(crate) first: Vec<doze_desk::containers::first_run::Step>,
-    /// The tab Home shows, and what the two tabs say.
+    /// The tab Home shows.
     pub(crate) door: doze_desk::containers::doors::Door,
-    pub(crate) doors: doze_desk::containers::doors::Doors,
     /// The Containers screen, drawn behind the Containers tab (the window makes it and hands it over).
     pub(crate) containers: Option<Entity<crate::containers::ContainersView>>,
     /// Home shows (the window's screen is Home's tab): it glances at the running stacks.
@@ -112,7 +111,6 @@ impl LibraryView {
             others: (None, Vec::new()),
             first: Vec::new(),
             door: doze_desk::containers::doors::Door::default(),
-            doors: doze_desk::containers::doors::Doors::default(),
             containers: None,
             shown: false,
             glances: Vec::new(),
@@ -199,11 +197,6 @@ impl LibraryView {
         lib.others = self.others.1.clone();
         let engine = self.hub.engine();
         doze_desk::containers::fill(&mut lib, &engine, self.hub.now_ms());
-        let doors = doze_desk::containers::doors::doors(&lib, &engine);
-        if doors != self.doors {
-            self.doors = doors;
-            cx.notify();
-        }
         let p = pulse::pulse(&pulse::Facts {
             stacks: &stacks,
             sharing: sharing.as_ref(),
@@ -226,8 +219,16 @@ impl LibraryView {
         }
         if (&lib, &p) != (&self.lib, &self.pulse) {
             (self.lib, self.pulse) = (lib, p);
-            cx.notify();
+            if self.draws_home() {
+                cx.notify();
+            }
         }
+    }
+
+    /// Whether this view draws Home. Behind the Containers tab it draws that screen alone, which says itself when it
+    /// changed: what moves on Home then (a stack's memory, the app's own figures) is no reason to draw.
+    fn draws_home(&self) -> bool {
+        self.door == doze_desk::containers::doors::Door::Stacks || self.containers.is_none()
     }
 
     /// What other doze programs run here, read again now and then, on another thread; the last answer stands meanwhile.
