@@ -461,6 +461,8 @@ What this gets wrong:
   started just between the two runs with what was undone, until the next save.
 - Windows does not say how much an app wrote. Somebody who saves one file at the same moment after six starts in a row is
   taken for the app there, though it wrote nothing.
+- On Windows a save of the `env_file` of an app that failed less than a second and a half before counts as one that the
+  app may have made. The fourth of these in a row waits ten seconds, and the next ones longer.
 - A save of a file that the app has open for writing is not followed. `doze why` says so, and `doze restart` does it.
 - A script that saves one file about once a second for a minute may be taken for the app. How often depends on how long the
   app takes to start and on whether it writes a log all the time: mostly less than once in a hundred times, and at worst, with
@@ -493,6 +495,7 @@ Where the system does not tell, the matching files are looked at every second, a
 on Windows, on a network's disk or a folder shared into a virtual machine, and on Linux when the limit
 `fs.inotify.max_user_watches` is reached (one watch for each folder a pattern goes into). `run/doze.log` says so once, with
 the reason. One such folder in a project is enough for all of that project.
+The restart for a save then begins one to two seconds after it, and up to four after a quiet minute.
 
 ## What is written down
 
