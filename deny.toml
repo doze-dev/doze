@@ -8,7 +8,7 @@ all-features = true
 # `ignore` with the reason and the date to revisit it.
 ignore = [
     # The desktop app (apps/doze-app) only, through GPUI (gpui-pre 0.3.16) and gpui-component 0.13.0, which pin these;
-    # nothing else in the workspace links them. Each is "unmaintained", none a vulnerability but the last. They go when gpui-pre
+    # nothing else in the workspace links them. Each is "unmaintained", none a vulnerability. They go when gpui-pre
     # replaces them; revisit at every gpui-pre upgrade, and no later than 2027-02-13.
     "RUSTSEC-2024-0384", # instant (gpui-base)
     "RUSTSEC-2024-0436", # paste (gpui-component, a proc macro)
@@ -18,11 +18,6 @@ ignore = [
     "RUSTSEC-2026-0371", # zbus_names
     "RUSTSEC-2026-0372", # zvariant_derive
     "RUSTSEC-2026-0543", # chrono (gpui-pre, gpui-base, gpui-component; doze-app's own clock text too)
-    # A vulnerability, in the Linux app only (the `doze` command does not link zbus): another program of the same person
-    # can cut one of its connections to the session's bus. The repair is in zbus 6.9.0, and GPUI's Linux backend and
-    # gpui-component need 5. doze's own tray connects again (crates/doze-os/src/ui/linux/bus.rs). It goes with the
-    # upgrade that brings zbus 6: revisit at every gpui-pre upgrade, and no later than 2027-02-13. Accepted 2026-12-27.
-    "RUSTSEC-2026-0724", # zbus
 ]
 
 [licenses]
