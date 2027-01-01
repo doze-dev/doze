@@ -223,7 +223,7 @@ pub async fn start_granted<'a>(
         cut,
         lost,
     } = of;
-    let lost = (lost, std::time::SystemTime::now());
+    let lost = (lost, std::time::Instant::now());
     let ordered = order(plan)?;
     if ordered.is_empty() {
         return Err(StartError::from("spawn plan has no specs".to_string()));
@@ -293,7 +293,7 @@ pub async fn start_granted<'a>(
 }
 
 /// The ports lost before, and when this try began.
-type Lost<'a> = (Option<&'a LostPorts>, std::time::SystemTime);
+type Lost<'a> = (Option<&'a LostPorts>, std::time::Instant);
 
 /// Why a process did not pass its gate.
 enum Gate {

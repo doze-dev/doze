@@ -52,9 +52,14 @@ pub(crate) fn mark(pid: u32) -> Option<String> {
 
 /// The start in Unix seconds.
 pub(crate) fn started_secs(pid: u32) -> Option<u64> {
-    info(pid)
-        .map(|bi| bi.pbi_start_tvsec)
-        .filter(|secs| *secs != 0)
+    started(pid).map(|at| at.as_secs())
+}
+
+/// The start since the Unix epoch, to the microsecond.
+pub(crate) fn started(pid: u32) -> Option<std::time::Duration> {
+    let bi = info(pid).filter(|bi| bi.pbi_start_tvsec != 0)?;
+    let secs = std::time::Duration::from_secs(bi.pbi_start_tvsec);
+    Some(secs + std::time::Duration::from_micros(bi.pbi_start_tvusec))
 }
 
 /// `kern.boottime`.

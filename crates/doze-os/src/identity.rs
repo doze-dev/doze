@@ -146,6 +146,12 @@ pub fn started_secs(pid: u32) -> Option<u64> {
     imp::started_secs(pid)
 }
 
+/// The same to the microsecond, since the Unix epoch.
+#[cfg(target_os = "macos")]
+pub(crate) fn started(pid: u32) -> Option<std::time::Duration> {
+    imp::started(pid)
+}
+
 /// Signals the one process `pid` (never its group) if its environment carries `token` at the moment of the
 /// signal: `ask` says how it is asked to stop, `None` kills it. The environment is read again here, since the
 /// number may have changed hands after an earlier look; on Linux the process is held open while it is read and
@@ -178,7 +184,7 @@ mod imp {
     };
 
     #[cfg(target_os = "macos")]
-    pub(super) use super::look::started_secs;
+    pub(super) use super::look::{started, started_secs};
 
     #[cfg(not(target_os = "macos"))]
     pub(super) fn started_secs(_pid: u32) -> Option<u64> {

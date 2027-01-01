@@ -99,6 +99,18 @@ pub fn started_at(pid: u32) -> Option<std::time::SystemTime> {
     start::started_at(pid)
 }
 
+/// How long the process with this pid has run, to [`AGE_WITHIN`]: for what was started a moment ago, where the seconds of
+/// [`started_at`] tell nothing. `None` as there.
+pub fn age(pid: u32) -> Option<Duration> {
+    if pid == 0 {
+        return None;
+    }
+    start::age(pid)
+}
+
+/// How far [`age`] may be from the truth: Linux counts a start in ticks of 10 ms.
+pub const AGE_WITHIN: Duration = Duration::from_millis(20);
+
 /// Whether anything recorded under this pid is left: the process itself, or (Unix) a member of the process group it
 /// led. On Linux a dying daemon's PDEATHSIG reaches only a tree's leader, so its children can outlive it in the group.
 pub fn tree_alive(pid: u32) -> bool {
@@ -423,11 +435,26 @@ mod imp {
 mod start {
     use std::time::{Duration, SystemTime};
 
-    /// Field 22 of `/proc/<pid>/stat` (clock ticks after boot) plus `btime` of `/proc/stat`.
-    pub(super) fn started_at(pid: u32) -> Option<SystemTime> {
+    /// Field 22 of `/proc/<pid>/stat`: the clock ticks from the boot to its start, and how many make a second.
+    fn ticks(pid: u32) -> Option<(u64, u64)> {
         let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
         let after = stat.rsplit_once(')')?.1;
-        let ticks: u64 = after.split_whitespace().nth(19)?.parse().ok()?;
+        let ticks = after.split_whitespace().nth(19)?.parse().ok()?;
+        Some((ticks, rustix::param::clock_ticks_per_second().max(1)))
+    }
+
+    /// By the clock those ticks are of. `btime` has whole seconds: with it a start can seem to be two seconds earlier.
+    pub(super) fn age(pid: u32) -> Option<Duration> {
+        let (ticks, hz) = ticks(pid)?;
+        let at = Duration::from_secs(ticks / hz)
+            + Duration::from_secs(ticks % hz) / u32::try_from(hz).ok()?;
+        let now = rustix::time::clock_gettime(rustix::time::ClockId::Boottime);
+        Some(Duration::try_from(now).ok()?.saturating_sub(at))
+    }
+
+    /// Those ticks plus `btime` of `/proc/stat`.
+    pub(super) fn started_at(pid: u32) -> Option<SystemTime> {
+        let (ticks, hz) = ticks(pid)?;
         let boot = std::fs::read_to_string("/proc/stat").ok()?;
         let btime: u64 = boot
             .lines()
@@ -435,7 +462,6 @@ mod start {
             .trim()
             .parse()
             .ok()?;
-        let hz = rustix::param::clock_ticks_per_second().max(1);
         Some(SystemTime::UNIX_EPOCH + Duration::from_secs(btime + ticks / hz))
     }
 }
@@ -449,11 +475,21 @@ mod start {
         let secs = crate::identity::started_secs(pid)?;
         SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(secs))
     }
+
+    pub(super) fn age(pid: u32) -> Option<Duration> {
+        let at = crate::identity::started(pid)?;
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        Some(now.ok()?.saturating_sub(at))
+    }
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 mod start {
     pub(super) fn started_at(_pid: u32) -> Option<std::time::SystemTime> {
+        None
+    }
+
+    pub(super) fn age(_pid: u32) -> Option<std::time::Duration> {
         None
     }
 }
@@ -487,6 +523,30 @@ mod tests {
         let age = t.and_then(|t| std::time::SystemTime::now().duration_since(t).ok());
         assert!(age.is_some_and(|a| a.as_secs() < 600), "{age:?}");
         assert!(started_at(0).is_none());
+    }
+
+    /// At any part of a second: one that is counted in whole seconds is wrong at most of them.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_program_is_as_old_as_it_was_started_ago() {
+        assert!(age(0).is_none());
+        for _ in 0..6 {
+            let before = std::time::Instant::now();
+            let mut c = std::process::Command::new("/bin/sleep")
+                .arg("30")
+                .spawn()
+                .unwrap();
+            let after = std::time::Instant::now();
+            std::thread::sleep(Duration::from_millis(170));
+            let least = after.elapsed();
+            let age = age(c.id());
+            let most = before.elapsed();
+            c.kill().unwrap();
+            c.wait().unwrap();
+            let age = age.unwrap();
+            assert!(age + AGE_WITHIN >= least, "{age:?}, at least {least:?}");
+            assert!(age <= most + AGE_WITHIN, "{age:?}, at most {most:?}");
+        }
     }
 
     #[test]

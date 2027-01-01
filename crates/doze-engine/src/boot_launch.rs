@@ -144,7 +144,7 @@ pub(super) async fn launch<'a>(
             .backend
             .strip_prefix("127.0.0.1:")
             .and_then(|p| p.parse::<u16>().ok());
-        let began = std::time::SystemTime::now();
+        let began = Instant::now();
         let started = crate::exec::start_granted(
             &planned.plan,
             &log,
@@ -198,7 +198,7 @@ async fn see_who_has(
     ports: &Arc<LostPorts>,
     svc: &Service,
     planned: &Planned,
-    (at, began): (Option<u16>, std::time::SystemTime),
+    (at, began): (Option<u16>, Instant),
     ready: bool,
 ) {
     if let Some(port) = at {

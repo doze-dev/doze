@@ -16,9 +16,9 @@ use crate::exec::Grace;
 use crate::stranger::Other;
 use doze_module_proto::msg::run::Process;
 use doze_os::listener::Whose;
-use doze_os::process::{Ask, ask_recorded, kill_recorded, started_at};
+use doze_os::process::{AGE_WITHIN, Ask, age, ask_recorded, kill_recorded};
 use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant};
 
 /// One that listened at a port which a start had lost.
 #[derive(Debug, Clone)]
@@ -43,7 +43,7 @@ pub struct LostPorts {
 impl LostPorts {
     /// Whether `other`, which has the port of a try that began at `since`, is the block's own: an earlier try lost its
     /// port too, to one of this name or this one is as young as the try.
-    pub(crate) fn again(&self, other: &Other, since: SystemTime) -> bool {
+    pub(crate) fn again(&self, other: &Other, since: Instant) -> bool {
         // A block that has just one port may lose that again and again to one stranger.
         let names = lock(&self.names);
         let mut before = names
@@ -56,7 +56,7 @@ impl LostPorts {
 
     /// The try of `of` that began at `since` has lost `port`, or was answered there by another: keeps who has it. It reads
     /// the process table: not for a runtime's worker.
-    pub(crate) fn look(&self, port: u16, of: &[Process], since: SystemTime) {
+    pub(crate) fn look(&self, port: u16, of: &[Process], since: Instant) {
         let Whose::Other(pid) = doze_os::listener::whose(port, &[]) else {
             return;
         };
@@ -135,9 +135,9 @@ fn lock<T>(of: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     of.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Whether `pid` is no older than `since`; the system tells it to the second.
-fn began_with(pid: u32, since: SystemTime) -> bool {
-    started_at(pid).is_some_and(|at| at + Duration::from_secs(1) > since)
+/// Whether `pid` is no older than `since`. One that the system tells no age of is not proven to be.
+fn began_with(pid: u32, since: Instant) -> bool {
+    age(pid).is_some_and(|age| age <= since.elapsed() + AGE_WITHIN)
 }
 
 /// The command line of `who` without its port; empty when it is not told.
@@ -165,7 +165,7 @@ async fn end(block: &str, left: &Seen, grace: Duration) {
     );
     let mut said = ask_recorded(pid, Ask::Terminate);
     for until in [grace, Duration::from_secs(2)] {
-        let since = std::time::Instant::now();
+        let since = Instant::now();
         while said.is_ok() && since.elapsed() < until {
             if !is_still(left) {
                 return;
@@ -207,6 +207,28 @@ mod tests {
         let pids = lost.proven(serves).iter().map(|s| s.who.pid).collect();
         assert!(lost.proven(serves).is_empty(), "each is told once");
         pids
+    }
+
+    /// A program that somebody started just before is not of the start, and one of the start is at any part of a second.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn only_what_is_as_young_as_the_start_began_with_it() {
+        for _ in 0..5 {
+            let before = Instant::now();
+            let mut c = std::process::Command::new("/bin/sleep")
+                .arg("30")
+                .spawn()
+                .unwrap();
+            std::thread::sleep(Duration::from_millis(230));
+            let (of_it, older) = (
+                began_with(c.id(), before),
+                began_with(c.id(), Instant::now()),
+            );
+            c.kill().unwrap();
+            c.wait().unwrap();
+            assert!(of_it, "it began with the start");
+            assert!(!older, "it was there before");
+        }
     }
 
     #[test]

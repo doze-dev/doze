@@ -23,7 +23,7 @@ use crate::ready::NotReady;
 use doze_module_proto::msg::health::Condition;
 use doze_module_proto::msg::run::{Process, Ready};
 use doze_os::listener::{Started, Whose};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 /// How long another program has the port before it is no passing look at it (`ports::free_port` of another doze), and how
 /// long the program has to show that it wanted the port itself.
@@ -110,7 +110,7 @@ pub(crate) async fn answered(
     port: u16,
     p: &Process,
     trees: &[Started],
-    (lost, began): (Option<&LostPorts>, SystemTime),
+    (lost, began): (Option<&LostPorts>, Instant),
     mut alive: impl FnMut() -> bool,
 ) -> Result<Answer, NotReady> {
     let since = Instant::now();
