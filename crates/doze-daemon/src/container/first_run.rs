@@ -242,10 +242,9 @@ impl ContainerPlanner {
             return false;
         };
         let there = engine::found(&self.socket, &self.want).ok().flatten();
+        // One that is finished was noted so by the look before, and is none any more.
         there.is_some_and(|v| {
-            let is_over = || is_ready(&v) && self.is_over_in(&self.with_ports(v.clone()), &marks);
             self.is_up_in(&v, &mark.run)
-                && !is_over()
                 && engine::is_its(&self.socket, &self.want, &v, &self.any_image)
         })
     }
