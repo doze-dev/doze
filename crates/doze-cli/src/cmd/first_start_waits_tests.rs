@@ -45,15 +45,14 @@ fn data(name: &str, sets_up: bool, unfinished: &str) -> DataView {
     }
 }
 
-/// Only what runs is asked about, and only what is not finished is named, with what it is at.
-#[test]
-fn a_stop_cuts_those_that_run_and_are_not_finished() {
+/// One of each: three at work on their first start, and those that are done, asleep, another daemon's, or no container.
+fn one_of_each() -> Snapshot {
     let shut = CheckView {
         id: "first_start".into(),
         name: "nothing listens on its port 5432 yet".into(),
         ..CheckView::default()
     };
-    let snap = Snapshot {
+    Snapshot {
         instances: vec![
             InstanceView {
                 checks: vec![shut],
@@ -76,7 +75,13 @@ fn a_stop_cuts_those_that_run_and_are_not_finished() {
             },
         ],
         ..Snapshot::default()
-    };
+    }
+}
+
+/// Only what runs is asked about, and only what is not finished is named, with what it is at.
+#[test]
+fn a_stop_cuts_those_that_run_and_are_not_finished() {
+    let snap = one_of_each();
     let answer = Answer {
         op: "data".into(),
         response: Response {

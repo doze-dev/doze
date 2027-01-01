@@ -189,7 +189,7 @@ fn one_that_a_killed_daemon_left_is_finished_when_that_is_sure() {
         assert_eq!(mark(&p).settled, finished, "{tag}");
         let it = next(&s, &p, at);
         assert_eq!(it.is_none(), finished, "{tag}");
-        assert_eq!(p.is_unfinished(), false, "{tag}");
+        assert!(!p.is_unfinished(), "{tag}");
         let Some(it) = it else {
             continue;
         };
