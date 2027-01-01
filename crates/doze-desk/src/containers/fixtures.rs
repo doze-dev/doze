@@ -361,6 +361,20 @@ fn hangs() -> EngineState {
     e
 }
 
+/// The day after an update of the engine: its virtual machine is still that of the version before.
+fn updated() -> EngineState {
+    let notice = serde_json::json!({
+        "kind": "other-machine",
+        "code": "host",
+        "since_ms": NOW - 41 * 60_000,
+        "message": "The virtual machine is still that of 0.1.11, and the engine is 0.1.13: what 0.1.13 repairs in it \
+                    holds once it has started anew",
+    });
+    let mut e = day();
+    e.known.notices.extend(serde_json::from_value(notice));
+    e
+}
+
 /// The fixture a shot names (`doze-app shot --engine NAME`).
 #[must_use]
 pub fn named(name: &str) -> Option<EngineState> {
@@ -369,6 +383,7 @@ pub fn named(name: &str) -> Option<EngineState> {
         "evening" => Some(evening()),
         "hangs" => Some(hangs()),
         "broken" => Some(broken()),
+        "updated" => Some(updated()),
         "shared" => Some(shared()),
         "day-one" => Some(day_one()),
         "exited" => Some(stopped()),

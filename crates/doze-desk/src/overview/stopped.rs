@@ -218,3 +218,25 @@ fn down_row(d: &Decl, on: &HashSet<String>, users: &[&str]) -> Row {
     };
     row
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Nothing can start without its files: that is said whole, with where they were.
+    #[test]
+    fn a_stack_without_its_folder_says_so_and_offers_no_start() {
+        let mut st = StackView::new(doze_projects::StackKey::new("/k/billing"));
+        st.dir = "/code/billing".into();
+        let now = SystemTime::now();
+        assert_eq!(stopped(&st, now).gone, "");
+        st.folder.missing = "the folder is gone";
+        st.not_back = "its folder /code/billing is gone".into();
+        let gone = stopped(&st, now).gone;
+        assert!(
+            gone.starts_with("The folder is gone. /code/billing was moved or deleted"),
+            "{gone}"
+        );
+        assert!(gone.ends_with("or remove the stack from doze."), "{gone}");
+    }
+}

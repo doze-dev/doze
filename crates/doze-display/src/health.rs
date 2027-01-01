@@ -60,7 +60,8 @@ pub fn unwell(v: &Instance) -> Option<Unwell> {
 /// Its worst condition (the daemon sends them worst first; this does not rely on it), while it runs.
 #[must_use]
 pub fn worst(v: &Instance) -> Option<&Check> {
-    if !v.state.awake() {
+    // What is missing while it sets itself up is no fault: that is said as what it is at.
+    if !v.state.awake() || crate::first_start::sets_up(v) {
         return None;
     }
     v.checks

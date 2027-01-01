@@ -291,6 +291,15 @@ pub fn holders(v: &words::Instance, idle: Duration) -> (Vec<Pill>, String) {
     if let Some(up) = doze_display::stays_up(v) {
         return (pills, format!("It {up}."));
     }
+    if words::sets_up(v) {
+        let missing = v.checks.first().map(|c| format!(": {}", c.title));
+        let missing = missing.unwrap_or_default();
+        let said = format!(
+            "It is {}{missing}. It stays awake until that is done.",
+            words::SETS_UP
+        );
+        return (pills, said);
+    }
     if words::is_left_awake(v) {
         let said = "Its first start may still be at work, so it stays awake until that is done.";
         return (pills, said.to_owned());

@@ -6,6 +6,15 @@ use gpui::{TestAppContext, px, size};
 use crate::shell::{Root, Screen};
 use crate::source::Source;
 
+#[test]
+fn once_doze_stopped_trying_there_is_nothing_to_stop() {
+    use super::head::stop_word;
+    assert_eq!(
+        (stop_word(false), stop_word(true)),
+        ("Stop trying", "Turn off")
+    );
+}
+
 #[gpui::test]
 fn the_buttons_stay_in_the_smallest_window(cx: &mut TestAppContext) {
     cx.update(|cx| {

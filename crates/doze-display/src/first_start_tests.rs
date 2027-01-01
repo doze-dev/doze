@@ -55,6 +55,7 @@ fn one_at_work_on_its_first_start_is_waking() {
     for v in [shut("idle"), shut("active"), shut("booting")] {
         assert_eq!(look(&v), Look::Waking);
         assert_eq!(brief(&v, &snap, now), SETS_UP);
+        assert_eq!(crate::unwell(&v), None, "it works at it: no fault");
         let long = format!("{SETS_UP} · {SHUT}");
         assert_eq!(crate::because(&v, &snap, now), long);
         assert_eq!(crate::note(&v, snap.idle_timeout, now).text, long);

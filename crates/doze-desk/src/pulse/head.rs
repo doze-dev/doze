@@ -34,7 +34,7 @@ fn calm(stacks: &[StackView], once: (usize, usize), now: SystemTime) -> String {
     for st in up.iter().filter(|s| !s.daemon_lost(now)) {
         for i in st.words().instances.iter().filter(|i| i.counts()) {
             all += 1;
-            awake += usize::from(words::awake_now(i));
+            awake += usize::from(words::awake_now(i) && !words::sets_up(i));
         }
     }
     // Also when it was put aside, nothing is said to be quiet.

@@ -97,6 +97,11 @@ fn the_calm_head_counts_services_and_says_the_last_wake() {
         h.line,
         "Nothing needs you. Last wake 2m ago: catalog, in 38 ms, for a connection."
     );
+    // One at work on its first start serves nobody yet.
+    let mut first = market();
+    Arc::make_mut(&mut first.instances)[0].first_start = "at_work".into();
+    let h = head::head(&Attention::default(), (&[first], (0, 0)), None, t0());
+    assert_eq!(h.title, "All quiet. 1 stack up, 0 of 2 services awake.");
     let mut stopped = market();
     stopped.running = false;
     let h = head::head(&Attention::default(), (&[stopped], (0, 0)), None, t0());
