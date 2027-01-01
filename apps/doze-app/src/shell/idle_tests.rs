@@ -11,7 +11,7 @@ use std::time::Duration;
 use gpui::{Entity, TestAppContext, VisualTestContext, WindowVisibility, point, px};
 
 use super::tests::{settle, window};
-use super::{BOOKS, RENDERS, Root, TAKEN, attention};
+use super::{BOOKS, RENDERS, Root, SIGNED, TAKEN, attention};
 use crate::source::Source;
 
 fn renders() -> u64 {
@@ -388,4 +388,24 @@ fn a_batch_of_log_lines_keeps_none_of_the_windows_books(cx: &mut TestAppContext)
     );
     assert_eq!((logs, console), (0, 0));
     assert_eq!((instances, meters), (3, 3));
+}
+
+/// A window glanced at keeps what comes for its grid. Lines that stream after a stack's state was heard are no reason to
+/// look at every stack again: that is done once for the batch that may have changed one.
+#[gpui::test]
+fn lines_that_stream_have_no_stack_looked_at(cx: &mut TestAppContext) {
+    let (_src, root, vcx) = market(cx);
+    let key = vcx.update(|_, cx| root.read(cx).key().cloned().unwrap());
+    let mut send = |parts: doze_desk::Parts, times: u64| {
+        let before = SIGNED.with(std::cell::Cell::get);
+        for _ in 0..times {
+            let mut b = doze_desk::Batch::default();
+            b.add(doze_desk::Changed::stack(&key, parts));
+            vcx.update(|_, cx| root.update(cx, |r, cx| r.apply(&b, cx)));
+        }
+        SIGNED.with(std::cell::Cell::get) - before
+    };
+    assert_eq!(send(doze_desk::Parts::INSTANCES, 1), 1);
+    assert_eq!(send(doze_desk::Parts::LOGS, 60), 0);
+    assert_eq!(send(doze_desk::Parts::INSTANCES, 2), 2);
 }

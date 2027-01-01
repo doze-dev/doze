@@ -415,6 +415,8 @@ thread_local! {
     pub(crate) static BOOKS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     /// How many batches (a glanced window's are merged) were taken in, for the idle tests.
     pub(crate) static TAKEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// How many times every stack was hashed for a window glanced at, for the idle tests.
+    pub(crate) static SIGNED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     /// How many times the window was drawn (the root renders once a frame), for the idle tests.
     pub(crate) static RENDERS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
