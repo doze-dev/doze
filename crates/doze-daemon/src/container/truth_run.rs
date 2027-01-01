@@ -429,7 +429,10 @@ fn up(engine: &doze_engine::Engine, block: &str) -> bool {
 }
 
 fn sleep_there(p: &ContainerPlanner) -> Result<(), String> {
-    super::run::sleep_it(&p.socket, &p.want.container)
+    // Something else woke it, perhaps a moment ago.
+    let there = super::engine::found(&p.socket, &p.want).ok().flatten();
+    let started = there.and_then(|v| v.started_ms);
+    super::run::sleep_since(&p.socket, &p.want.container, started)
 }
 
 fn stop_there(p: &ContainerPlanner) -> Result<(), String> {

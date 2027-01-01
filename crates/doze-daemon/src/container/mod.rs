@@ -25,6 +25,8 @@ pub mod engine;
 #[path = "engine_off.rs"]
 pub mod engine;
 #[cfg(unix)]
+mod first_moments;
+#[cfg(unix)]
 mod first_port;
 #[cfg_attr(not(unix), allow(dead_code))]
 mod first_run;

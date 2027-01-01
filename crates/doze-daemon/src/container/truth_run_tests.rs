@@ -106,7 +106,7 @@ fn a_sleep_or_an_off_is_what_the_engine_then_says() {
             "running",
             Some("asleep"),
             ok,
-            &["container.inspect", "container.sleep", "container.inspect"],
+            &told("container.sleep"),
         ),
         (
             "asleep already",
@@ -131,7 +131,7 @@ fn a_sleep_or_an_off_is_what_the_engine_then_says() {
             "running",
             Some("running"),
             still_awake,
-            &["container.inspect", "container.sleep", "container.inspect"],
+            &told("container.sleep"),
         ),
         // Off: asleep is not enough, a connection would wake it.
         (
@@ -140,12 +140,7 @@ fn a_sleep_or_an_off_is_what_the_engine_then_says() {
             "asleep",
             Some("exited"),
             ok,
-            &[
-                "container.inspect",
-                "container.inspect",
-                "container.stop",
-                "container.inspect",
-            ],
+            &told("container.stop"),
         ),
         (
             "off, awake",
@@ -153,17 +148,22 @@ fn a_sleep_or_an_off_is_what_the_engine_then_says() {
             "running",
             Some("exited"),
             ok,
-            &[
-                "container.inspect",
-                "container.inspect",
-                "container.stop",
-                "container.inspect",
-            ],
+            &told("container.stop"),
         ),
     ];
     for row in rows {
         check(row);
     }
+}
+
+/// What is asked of an engine that is told to end it: what it says first, when the container began, and what it says then.
+const fn told(op: &'static str) -> [&'static str; 4] {
+    [
+        "container.inspect",
+        "container.inspect",
+        op,
+        "container.inspect",
+    ]
 }
 
 /// One row of [`a_sleep_or_an_off_is_what_the_engine_then_says`]: the case, the verb, the engine's phase before
@@ -181,8 +181,8 @@ fn check((case, asked, before, after, want, ops): Row) {
     let s = Scratch::new("after");
     let mut lines = vec![answer("container.inspect", &view(before))];
     if let Some(after) = after {
+        lines.push(answer("container.inspect", &view(before)));
         if asked == Asked::Off {
-            lines.push(answer("container.inspect", &view(before)));
             lines.push(answer("container.stop", &view(after)));
         } else {
             lines.push(answer("container.sleep", &view(after)));
@@ -241,6 +241,7 @@ fn a_refused_sleep_is_said() {
     let fake = engine(
         &s,
         &[
+            answer("container.inspect", &view("running")),
             answer("container.inspect", &view("running")),
             answer("container.sleep", &refused),
             answer("container.inspect", &view("running")),
@@ -671,6 +672,7 @@ fn the_check_asks_only_an_engine_that_runs() {
         &s,
         &[
             answer("container.inspect", &view("running")),
+            answer("container.inspect", &view("running")),
             answer("container.sleep", &view("asleep")),
             answer("container.inspect", &view("asleep")),
         ],
@@ -681,6 +683,11 @@ fn the_check_asks_only_an_engine_that_runs() {
     block_on(after_verb(&e, &all, "mail", Asked::Sleep)).unwrap();
     assert_eq!(
         fake.ops(),
-        ["container.inspect", "container.sleep", "container.inspect"]
+        [
+            "container.inspect",
+            "container.inspect",
+            "container.sleep",
+            "container.inspect"
+        ]
     );
 }
