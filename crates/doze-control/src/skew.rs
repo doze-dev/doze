@@ -9,7 +9,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use crate::Build;
+use crate::{Build, InstanceView};
 use serde::Deserialize;
 
 use doze_module_proto::version::{beta, older, without_beta};
@@ -119,9 +119,14 @@ pub fn asks_as(own: &Build, other: &Build) -> Build {
 }
 
 /// The verdict on the daemon of the shared containers, the process `pid`, from what it said in its hello. No project's
-/// restart ends that one.
+/// restart ends that one. `runs`: what it runs; while the first start of one is not finished nobody is told how to end it, for that
+/// would cut it.
 #[must_use]
-pub fn shared_skew(said: Option<&Build>, own: &Build, pid: Option<u32>) -> Option<Skew> {
+pub fn shared_skew(
+    said: Option<&Build>,
+    own: &Build,
+    (pid, runs): (Option<u32>, &[InstanceView]),
+) -> Option<Skew> {
     if !is_older(said, own) {
         return None;
     }
@@ -133,7 +138,9 @@ pub fn shared_skew(said: Option<&Build>, own: &Build, pid: Option<u32>) -> Optio
         .map_or_else(|| "an older doze".to_owned(), |v| format!("doze {v}"));
     let who = pid.map(|pid| format!(" (pid {pid})")).unwrap_or_default();
     let ours = &own.version;
-    let now = pid.map_or_else(String::new, |pid| {
+    let waits = first_starts(runs);
+    let now = pid.filter(|_| waits.is_none());
+    let now = now.map_or_else(String::new, |pid| {
         format!(
             ". kill {pid} ends it now, and puts its containers to sleep: the next doze up wakes them on doze {ours}"
         )
@@ -145,9 +152,38 @@ pub fn shared_skew(said: Option<&Build>, own: &Build, pid: Option<u32>) -> Optio
             "doze's daemon for shared containers{who} runs {which}, older than this doze's {ours}"
         ),
         detail: format!(
-            "It makes room for doze {ours} when a project starts while nobody is connected to a shared container{now}"
+            "It makes room for doze {ours} when a project starts while nobody is connected to a shared container{}{now}",
+            waits.unwrap_or_default()
         ),
     })
+}
+
+/// What else it waits for before it makes room: the first starts among `runs` that are not finished. `None`: for none.
+fn first_starts(runs: &[InstanceView]) -> Option<String> {
+    // A daemon that does not say it yet has one in its first start on its way, too.
+    let is = |v: &&InstanceView| !v.first_start.is_empty() || v.state == "booting";
+    let (seen, at_work): (Vec<_>, Vec<_>) = runs
+        .iter()
+        .filter(is)
+        .partition(|v| v.first_start == "unfinished");
+    let names = |all: &[&InstanceView]| {
+        let all: Vec<&str> = all.iter().map(|v| v.name.as_str()).collect();
+        all.join(" and ")
+    };
+    let mut out = String::new();
+    if !at_work.is_empty() {
+        out = format!(
+            " and the first start of {} is over (a stop before that would cut it)",
+            names(&at_work)
+        );
+    }
+    if !seen.is_empty() {
+        let its = names(&seen);
+        out.push_str(&format!(
+            ". It stays for {its}, whose first start doze has not seen finish: if `doze logs` shows that it is over, `doze up --as-is` with the block that names {its}, in a project that uses it, says so"
+        ));
+    }
+    (!out.is_empty()).then_some(out)
 }
 
 /// The verdict on a stack's daemon, from what it said in its hello (`None` or an empty version: a daemon that

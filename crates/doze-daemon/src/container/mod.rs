@@ -37,7 +37,7 @@ mod no_port;
 #[cfg(unix)]
 mod port_meant;
 pub use first_run::LEFT_AT_WORK;
-pub(crate) use first_run::LEFT_WAITS;
+pub(crate) use first_run::{LEFT_GOES_ON, LEFT_WAITS};
 #[cfg(unix)]
 pub(crate) use judged_again::JudgedAgain;
 #[cfg(not(unix))]

@@ -59,13 +59,15 @@ impl Job {
             Some(pids) => pids
                 .iter()
                 .all(|p| identity::presence(*p) != Presence::Here),
-            None => {
-                let pid = self.found.rec.pid;
-                identity::presence(pid) != Presence::Here
-                    && (identity::group_presence(pid) != Presence::Here || nothing_runs_in(pid))
-            }
+            None => led_group_has_gone(self.found.rec.pid),
         }
     }
+}
+
+/// Whether `pid`, which was signalled as the leader of its group, has gone with that.
+fn led_group_has_gone(pid: u32) -> bool {
+    identity::presence(pid) != Presence::Here
+        && (identity::group_presence(pid) != Presence::Here || nothing_runs_in(pid))
 }
 
 /// Whether no live process is in group `pgid`. A group whose members have all exited and only wait to be reaped
@@ -164,6 +166,49 @@ pub fn sweep(run_dir: &Path, holds: &Holds, say: &mut dyn FnMut(String)) -> Vec<
             return sweep.end(say);
         }
         sweep.stop(&holds.next(&left), say);
+    }
+}
+
+/// Kills what the records in `run_dir` prove to be of `instance`, without asking it to stop first: for a process that would
+/// end, when asked, what goes on without it. Whether none of it is left. It blocks, for a moment.
+pub fn kill(run_dir: &Path, instance: &str) -> bool {
+    // Elsewhere the system ended them with their daemon.
+    if !doze_os::process::sweep_needed() {
+        return true;
+    }
+    let all = records_in(run_dir);
+    if all.unread.iter().any(|(_, of)| of == instance) {
+        return false;
+    }
+    let mut its = all.found.iter().filter(|f| f.instance == instance);
+    its.all(|f| {
+        let gone = match f.verdict() {
+            Verdict::Gone => true,
+            // What counts is that it is gone: on a Mac a member that just exited makes an error of it.
+            Verdict::Leader => {
+                let _ = doze_os::process::kill_recorded(f.rec.pid);
+                is_gone_soon(f.rec.pid)
+            }
+            Verdict::Members(_) | Verdict::Unproven(_) => false,
+        };
+        if gone {
+            forget_record(f);
+        }
+        gone
+    })
+}
+
+/// Whether the group that `pid` led shows that it was killed.
+fn is_gone_soon(pid: u32) -> bool {
+    let since = Instant::now();
+    loop {
+        if led_group_has_gone(pid) {
+            return true;
+        }
+        if since.elapsed() > SHOWS {
+            return false;
+        }
+        std::thread::sleep(LOOK);
     }
 }
 

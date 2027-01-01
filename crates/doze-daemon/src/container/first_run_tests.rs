@@ -230,6 +230,41 @@ fn one_that_a_killed_daemon_left_is_finished_when_that_is_sure() {
     }
 }
 
+/// The next daemon takes up what it would not have to make again, and only what is at work in its first start.
+#[test]
+fn one_at_work_goes_on_as_it_is() {
+    // (what it is, its phase, when its run began, its check, what the daemon that was killed noted, same block, it goes on)
+    for (tag, phase, at, ready, noted, same, goes_on) in [
+        ("at work", "running", FIRST, "starting", "", true, true),
+        ("late", "running", FIRST, "not-ready", LATE, true, true),
+        ("finished", "running", FIRST, "ready", "", true, false),
+        ("another run", "running", LATER, "starting", "", true, false),
+        ("it sleeps", "asleep", FIRST, "starting", "", true, false),
+        (
+            "another block",
+            "running",
+            FIRST,
+            "starting",
+            "",
+            false,
+            false,
+        ),
+    ] {
+        let s = Scratch::new("fr-goes-on");
+        let p = began(&s);
+        assert!(!p.goes_on(), "no engine runs");
+        if !noted.is_empty() {
+            p.may_be_missed(noted);
+        }
+        let spec = p.want.fingerprint();
+        let spec = if same { &*spec } else { "other" };
+        let mut v = its(phase, at, Some(ready));
+        v["ok"]["container"]["request"]["labels"][super::super::SPEC_LABEL] = spec.into();
+        let _fake = engine_with(&s, &v);
+        assert_eq!(p.goes_on(), goes_on, "{tag}");
+    }
+}
+
 /// Stopped at once it would leave a part of a set-up.
 #[test]
 fn one_at_work_has_time_to_finish_and_that_is_said() {

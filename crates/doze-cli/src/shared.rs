@@ -141,23 +141,25 @@ fn asked(home: &Path) -> Result<Snapshot, Diagnostic> {
     }
 }
 
-fn older_of(home: &Path, conn: &Connection) -> Option<Skew> {
+/// `said`: what it runs; not known, nobody is told how to end it.
+fn older_of(home: &Path, conn: &Connection, said: Option<&Snapshot>) -> Option<Skew> {
     let pid = doze_projects::daemon_pid(&doze_projects::shared::key(home));
-    let pid = pid.filter(|p| p.alive).map(|p| p.pid);
-    shared_skew(conn.daemon(), &crate::ctx::build(), pid)
+    let pid = pid.filter(|p| p.alive && said.is_some()).map(|p| p.pid);
+    let runs = said.map(|s| s.instances.as_slice()).unwrap_or_default();
+    shared_skew(conn.daemon(), &crate::ctx::build(), (pid, runs))
 }
 
 /// That it runs, and is an older doze than this one.
 pub(crate) fn older(home: &Path) -> Option<Skew> {
     let conn = dial(home, READ).ok().flatten()?;
-    older_of(home, &conn)
+    older_of(home, &conn, conn.snapshot().ok().as_ref())
 }
 
 /// How it stands, with what it or its record says.
 fn hear(home: &Path) -> Result<Heard, Error> {
     let said = |conn: &Connection| {
         conn.snapshot().map(|said| Heard {
-            older: older_of(home, conn),
+            older: older_of(home, conn, Some(&said)),
             ..Heard::new(Stands::Answers, said)
         })
     };

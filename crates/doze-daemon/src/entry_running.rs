@@ -63,8 +63,10 @@ async fn known_before(
     doze_os::task::apart("look", read).await.unwrap_or_default()
 }
 
-/// Of what a killed daemon had started, a first start that is not finished has some time to be, before all of it is stopped:
-/// cut off, it would leave a part of a set-up.
+/// Of what a killed daemon had started, a first start that is not finished goes on, where the rest of it is stopped: cut off, it
+/// would leave a part of a set-up. The process beside the container is killed, which the container does not notice; asked to
+/// stop, it would put it to sleep. This daemon then finds the container awake and takes it up (`container::truth`), and serves
+/// meanwhile. One that it could not go on with as it is has some time to finish instead.
 ///
 /// `all`: its containers; `ran`: the blocks that it had processes of; `dir`: the stack's data folder.
 async fn first_starts_left(
@@ -74,10 +76,21 @@ async fn first_starts_left(
 ) {
     let mut each = tokio::task::JoinSet::new();
     for p in all.into_iter().filter(|p| ran.contains(&p.want().block)) {
-        let dir = dir.to_owned();
+        let (dir, run) = (
+            dir.to_owned(),
+            crate::ctl::RunDir::of(dir).path().to_owned(),
+        );
         each.spawn(doze_os::task::apart("look", move || {
             let over = || crate::stopping::is_asked(&dir, std::process::id());
             let mut line = |l: String| say(format_args!("{l}"));
+            if p.goes_on() && doze_engine::leftovers::kill(&run, &p.want().block) {
+                line(format!(
+                    "{}{}",
+                    p.want().block,
+                    crate::container::LEFT_GOES_ON
+                ));
+                return;
+            }
             p.left_alone(crate::container::LEFT_WAITS, &over, &mut line);
         }));
     }

@@ -10,7 +10,8 @@
 //! | it is not ready in its time                               | that doze may miss it                               |
 //! | it is another run that is ready, or answers               | nothing                                             |
 //! | doze's daemon was killed meanwhile, and that run is ready | finished                                            |
-//! | the same, and it is at work still                         | it is waited for, [`LEFT_WAITS`] at most            |
+//! | the same, and it is at work still                         | it goes on, and the next daemon takes it up         |
+//! | the same, but its block is another one by now             | it is waited for, [`LEFT_WAITS`] at most            |
 //! | the same, and it takes longer                             | nothing: the stop that follows cuts it              |
 //! | the same, and it has ended, or nobody can say             | that doze may have missed it                        |
 
@@ -26,6 +27,9 @@ use std::time::{Duration, Instant};
 pub(crate) const LEFT_WAITS: Duration = Duration::from_secs(120);
 /// What is said of it meanwhile, after its name.
 pub const LEFT_AT_WORK: &str = " is in its first start, which a stopped daemon left at work";
+/// The same of one that the next daemon takes up.
+pub(crate) const LEFT_GOES_ON: &str =
+    " is in its first start, which a stopped daemon left at work: it goes on";
 /// How often it is looked at meanwhile.
 const LOOKS: Duration = Duration::from_millis(250);
 /// The same where its ports have to be read in the container.
@@ -224,6 +228,26 @@ impl ContainerPlanner {
             self.began.open.store(true, Ordering::Relaxed);
             self.says(&e);
         }
+    }
+
+    /// A first start that a killed daemon left is at work, and this daemon can go on with its container as it is (blocking, for a
+    /// moment). An engine that does not run is not started for it.
+    pub(crate) fn goes_on(&self) -> bool {
+        if !doze_containers_client::daemon_runs(&self.socket) || self.blocked_now().is_some() {
+            return false;
+        }
+        let marks = self.first.marks(&self.all_its());
+        let sets_up = |m: &&Mark| unfinished::sets_up(std::slice::from_ref(*m));
+        let Some(mark) = marks.iter().find(sets_up) else {
+            return false;
+        };
+        let there = engine::found(&self.socket, &self.want).ok().flatten();
+        there.is_some_and(|v| {
+            let is_over = || is_ready(&v) && self.is_over_in(&self.with_ports(v.clone()), &marks);
+            self.is_up_in(&v, &mark.run)
+                && !is_over()
+                && engine::is_its(&self.socket, &self.want, &v, &self.any_image)
+        })
     }
 
     /// Before what a killed daemon left of it is stopped (blocking): a first start that is finished meanwhile is noted, and one
