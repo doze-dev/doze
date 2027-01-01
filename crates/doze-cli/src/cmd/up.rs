@@ -71,11 +71,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let asked = stack::unique(&[&a.services[..], &a.as_is[..]].concat());
     check(&cfg, &asked, a)?;
     stack.fits(&cfg)?;
-    if !a.dry.dry_run {
-        // Before the first look: its last moment is no answer, and what is moved or asked about is not in use any more.
-        down::until_stopped(ctx, mode, &stack.key)?;
-    }
-    let conn = down::open_unless_stopping(&stack, mode.timeout)?;
+    let conn = first_look(ctx, mode, &stack, a)?;
     let old_data = match moved_folder::ask(ctx, mode, &cfg, (a, conn.is_some()))? {
         ControlFlow::Break(declined) => return Ok(declined),
         ControlFlow::Continue(decided) => decided,
@@ -146,6 +142,20 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let done = wakes(ctx, mode, notices, (a, run), (conn, lock), what)?;
     crate::after_restart::item::at_up(ctx, &dir, notices);
     Ok(done)
+}
+
+/// The stack's daemon, when it runs. One that is stopping is waited for first, but by a dry run: its last moment is no
+/// answer, and what is moved or asked about then is not in use any more.
+fn first_look(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    stack: &Stack,
+    a: &Up,
+) -> Result<Option<Connection>, Diagnostic> {
+    if !a.dry.dry_run {
+        down::until_stopped(ctx, mode, &stack.key)?;
+    }
+    down::open_unless_stopping(stack, mode.timeout)
 }
 
 /// Wakes `closure` in the daemon that runs now, with what a restart put to sleep (`again`), and without what is off when
