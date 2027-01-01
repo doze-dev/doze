@@ -64,7 +64,7 @@ pub mod taken;
 
 pub use cut_short::CutShort;
 pub use engine::{Builder, Engine, Hold};
-pub use error::{BuildError, Error};
+pub use error::{BuildError, Error, STOPPING};
 pub use events::{Cause, Event};
 pub use process::{Download, Fetch, Probe, ProcessSpec, Step};
 pub use reaper::Background;

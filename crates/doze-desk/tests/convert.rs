@@ -72,6 +72,7 @@ fn wire_instance() -> wire::InstanceView {
         always_on: true,
         stays: "told".into(),
         first_start: "at_work".into(),
+        first_start_cut: true,
         ram: 88_080_384,
         cpu: 2.5,
         endpoint: "127.0.0.1:8080".into(),
@@ -172,6 +173,7 @@ fn an_instance_carries_every_field_the_words_read() {
         // The desk's to say, not the daemon's.
         last_word: false,
         first_start: words::FirstStart::AtWork,
+        first_start_cut: true,
         name: "api".into(),
         kind: words::Kind::App,
         task: Some(words::TaskRecord {

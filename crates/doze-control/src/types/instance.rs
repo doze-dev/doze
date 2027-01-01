@@ -191,6 +191,10 @@ pub struct InstanceView {
     /// has not seen it finish). Said in every state while it runs. Empty for any other, and from a daemon that does not say.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub first_start: String,
+    /// Rust daemon, additive: it does not run, and its first start was cut off: no connection wakes it before a person has
+    /// said what becomes of its data.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub first_start_cut: bool,
     /// Rust daemon, additive: a container block's phase in the containers engine, as the daemon follows it (`starting`,
     /// `awake`, `not-ready`, `asleep`, `stopped`, `gone`, `unknown`); `state` is said from it. Empty for anything else, and from a daemon
     /// that does not follow the engine (one from before doze did): what the app and the CLI tell that daemon by.

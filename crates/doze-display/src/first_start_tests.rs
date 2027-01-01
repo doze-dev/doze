@@ -85,6 +85,34 @@ fn one_at_work_on_its_first_start_is_waking() {
     assert_eq!(look(&off), Look::Off);
 }
 
+/// A connection does not wake it, whatever it is.
+#[test]
+fn one_whose_first_start_was_cut_says_that_no_connection_wakes_it() {
+    let snap = Snapshot::default();
+    let long =
+        "no connection wakes it: its first start was cut off, and `doze up` says what can be done";
+    for shared in [None, Some("postgres-18".to_owned())] {
+        let cut = |state: &str| Instance {
+            first_start_cut: true,
+            shared: shared.clone(),
+            ..db(state, "")
+        };
+        let says = |v: &Instance| crate::because(v, &snap, UNIX_EPOCH);
+        assert_eq!(says(&cut("reaped")), long);
+        let short = brief(&cut("reaped"), &snap, UNIX_EPOCH);
+        assert!(
+            long.starts_with(&short) && !short.contains("doze"),
+            "{short}"
+        );
+        // One that runs, or is off, has its own words.
+        let mut off = cut("reaped");
+        off.disabled = true;
+        for other in [cut("active"), cut("booting"), off] {
+            assert!(!says(&other).contains("cut off"), "{other:?}");
+        }
+    }
+}
+
 /// A row has no room for the ways out, and a page has.
 #[test]
 fn a_row_says_shortly_what_it_waits_for() {

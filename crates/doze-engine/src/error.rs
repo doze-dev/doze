@@ -60,6 +60,9 @@ impl Error {
     }
 }
 
+/// Why nothing is started any more ([`Error::ShuttingDown`]).
+pub const STOPPING: &str = "doze is being stopped";
+
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -73,7 +76,7 @@ impl std::fmt::Display for Error {
                 )
             }
             Error::ShuttingDown(name) => {
-                write!(f, "daemon is shutting down; not booting \"{name}\"")
+                write!(f, "{name} is not started: {STOPPING}")
             }
             Error::Timeout(msg) | Error::Failed(msg) => f.write_str(msg),
             Error::Outside(w) => f.write_str(&w.why),

@@ -99,6 +99,28 @@ fn the_run_that_began_it_finishes_it() {
     assert!(mark(&p).settled);
 }
 
+/// Put to sleep in it, a connection does not wake it, and every look at the project says so.
+#[tokio::test]
+async fn one_that_sleeps_in_its_first_start_is_said_to_be_cut_off() {
+    use super::super::truth::{Heard, Seen};
+    let s = Scratch::new("fr-asleep");
+    let p = began(&s);
+    let service = doze_engine::Service::planned("db", p.clone());
+    let e = doze_engine::Engine::builder("shop", s.0.join("stack"));
+    let e = e.home(s.0.clone()).service(service).build().unwrap();
+    let cut = |seen| {
+        p.heard(Heard::from(seen));
+        let (labels, around) = (BTreeMap::new(), crate::view::Around::default());
+        crate::view::snapshot(&e, &labels, std::slice::from_ref(&p), &around)[0].first_start_cut
+    };
+    assert!(!cut(Seen::Starting), "it runs");
+    assert!(cut(Seen::Asleep) && cut(Seen::Stopped));
+    // One that finished wakes on a connection.
+    let _fake = engine_with(&s, &its("running", FIRST, Some("ready")));
+    p.is_ready_now();
+    assert!(!cut(Seen::Asleep));
+}
+
 /// `docker start` on what was cut off: ready at once, with a part of the scripts.
 #[test]
 fn another_run_that_is_ready_does_not() {

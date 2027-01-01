@@ -184,10 +184,7 @@ async fn off_refuses_every_start_until_on() {
     e.shutdown().await;
     assert!(all_gone(&[pid]).await);
     let late = e.wake("db", Cause::Command).await.unwrap_err();
-    assert_eq!(
-        late.to_string(),
-        "daemon is shutting down; not booting \"db\""
-    );
+    assert_eq!(late.to_string(), "db is not started: doze is being stopped");
 }
 
 /// The engine probes a port and the process binds it a moment later: something else (another doze daemon, any app

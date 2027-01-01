@@ -13,6 +13,8 @@
 
 use crate::ctl::RunDir;
 use doze_engine::Engine;
+/// Why it starts nothing any more.
+pub use doze_engine::STOPPING;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -50,7 +52,8 @@ pub fn is_asked(dir: &Path, pid: u32) -> bool {
 }
 
 /// Whether the daemon that had the number `pid`, and is gone, was asked to stop: it did not get to take these files with it.
-pub(crate) fn was_asked(dir: &Path, pid: u32) -> bool {
+#[must_use]
+pub fn was_asked(dir: &Path, pid: u32) -> bool {
     let run = RunDir::of(dir);
     let its = |file: &str| {
         let text = std::fs::read_to_string(run.path().join(file)).unwrap_or_default();

@@ -3,7 +3,7 @@
 
 use std::time::SystemTime;
 
-use crate::first_start::{SETS_UP, said, waited_for};
+use crate::first_start::{SETS_UP, cut_off, said, waited_for};
 use crate::look::{Look, look};
 use crate::model::{Instance, Snapshot};
 use crate::stays::Stays;
@@ -19,6 +19,9 @@ pub fn brief(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
         && let Some(on) = waited_for(v, snap)
     {
         return format!("waits for {on}, which is setting itself up");
+    }
+    if cut_off(v).is_some() {
+        return "no connection wakes it: its first start was cut off".to_owned();
     }
     let long = crate::because(v, snap, now);
     if look == Look::Asleep && long == crate::stays::woken_by(v) {

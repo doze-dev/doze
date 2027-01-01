@@ -139,6 +139,7 @@ fn take(out: &mut InstanceView, c: &InstanceView, idle_timeout: GoDuration) {
     out.next_restart = c.next_restart.clone();
     out.checks.clone_from(&c.checks);
     out.first_start.clone_from(&c.first_start);
+    out.first_start_cut = c.first_start_cut;
     out.pulling.clone_from(&c.pulling);
     out.container.clone_from(&c.container);
     out.waits_for.clone_from(&c.waits_for);

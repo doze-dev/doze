@@ -124,6 +124,8 @@ pub fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
             (None, None) if v.state == State::Idle => "quiet; sleeps soon".to_owned(),
             (None, None) => "no connection right now".to_owned(),
         }
+    } else if let Some(text) = crate::first_start::cut_off(v) {
+        text.to_owned()
     } else if v.kind == Kind::Module {
         "wakes on a connection".to_owned()
     } else if crate::stays::left_asleep(snap).contains(&v.name.as_str()) {
