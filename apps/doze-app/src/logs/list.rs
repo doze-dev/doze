@@ -20,6 +20,22 @@ use crate::widgets::Mono as _;
 /// A row's height.
 pub(crate) const ROW: f32 = 24.;
 
+/// The most of a line that is drawn, in characters. A row is one line, cut where the window ends, and no window is this
+/// wide; a line of 100 KB handed over whole cost a frame a millisecond. Copy and the filter have all of it.
+const DRAWN: usize = 2_000;
+
+/// What is drawn of a line.
+fn drawn(line: &str) -> &str {
+    if line.len() <= DRAWN {
+        return line;
+    }
+    let end = line
+        .char_indices()
+        .nth(DRAWN)
+        .map_or(line.len(), |(i, _)| i);
+    line.get(..end).unwrap_or(line)
+}
+
 /// What is said where no line is shown, by what chose the lines: a question asked since is not answered yet.
 pub(crate) fn nothing(v: &LogsView) -> &'static str {
     let by = v.index.query();
@@ -177,16 +193,24 @@ impl LogsView {
 
     /// A line's text, with the filter's matches marked.
     fn body(&self, t: &Tokens, l: &Line) -> AnyElement {
-        let spans = self.index.query().filter.spans(&l.text);
+        let (shown, filter) = (drawn(&l.text), &self.index.query().filter);
+        // Looked for in the whole line, as the filter does: the cut is no end that a pattern could match.
+        let cut = |r: Range<usize>| r.start..r.end.min(shown.len());
+        let spans: Vec<_> = filter
+            .spans(&l.text)
+            .into_iter()
+            .map(cut)
+            .filter(|r| r.start < r.end)
+            .collect();
         if spans.is_empty() {
-            text(&l.text).into_any_element()
+            text(shown).into_any_element()
         } else {
             let hl = HighlightStyle {
                 background_color: Some(t.warn),
                 color: Some(t.ink),
                 ..HighlightStyle::default()
             };
-            StyledText::new(SharedString::from(l.text.clone()))
+            StyledText::new(SharedString::from(shown.to_owned()))
                 .with_highlights(spans.into_iter().map(|r| (r, hl)))
                 .into_any_element()
         }
@@ -219,5 +243,21 @@ impl LogsView {
                 cx.notify();
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DRAWN, drawn};
+
+    #[test]
+    fn a_very_long_line_is_cut_between_characters() {
+        for c in ["a", "é", "日", "🦇"] {
+            let fits = c.repeat(DRAWN);
+            assert_eq!(drawn(&fits), fits);
+            assert_eq!(drawn(&format!("{fits}{c}")), fits);
+            assert_eq!(drawn(&c.repeat(40)), c.repeat(40));
+        }
+        assert_eq!(drawn(""), "");
     }
 }
