@@ -8,6 +8,8 @@ mod admin;
 pub(crate) mod attention;
 pub(crate) mod attn;
 mod clock;
+#[cfg(all(test, feature = "capture"))]
+mod console_value_tests;
 mod containers;
 #[cfg(all(test, feature = "capture"))]
 mod containers_tests;
