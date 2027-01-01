@@ -427,8 +427,11 @@ What this gets wrong:
 - A file that is deleted between the start of an app and the first look at its folder, a moment later, restarts nothing.
 - An app that writes and closes a file at ever other moments, always later than two seconds after its start, is restarted for
   it each time. The pause after ten restarts in a row is only for changes that come sooner than that.
-- Beside an app that writes files with random names all the time, a save can wait up to a minute: doze cannot tell it from
-  what the app writes. `doze restart` does it at once.
+- Beside an app that writes files with random names, a save can wait up to a minute: when the app writes them all the time or
+  over its first seconds, or when the save comes within two seconds of a start. doze cannot tell it from what the app writes.
+  `doze status` says that the next start waits, and `doze restart` does it at once.
+- Somebody whose editor saves every second or two without a pause gets the pause between restarts too. The last save then
+  often runs some seconds later than it would.
 - A save of a file that the app has open for writing is not followed. `doze why` says so, and `doze restart` does it.
 - A script that saves one file about once a second for a minute may be taken for the app. How often depends on how long the
   app takes to start and on whether it writes a log all the time: mostly less than once in a hundred times, and at worst, with
