@@ -239,6 +239,12 @@ Without them, or when they fail, the program is asked with SIGTERM (Ctrl-Break o
 program is to be stopped. The whole process group goes, so what the program started goes too. A process that leaves
 its group with `setsid` escapes this.
 
+A container that started less than two seconds ago is asked once its `ready` passes, or the two seconds are over
+(`container/first_moments.rs`). Most images begin with a shell script that then becomes the program, and until then the
+kernel throws the signal away: a database would run on without having heard it, and be killed at the end of its stop time.
+`doze down --now` does not wait for that. `doze containers stop` of a container that is in no project keeps Docker's rule:
+it asks once, at once.
+
 `doze down` stops blocks before what they need, so an app can write its last to the database. It says what it still
 waits for, and it is safe to run twice: a second one only waits. Only `doze down --now` cuts the time short, to two
 seconds each, and says what that may cost. A container has its own stop time in the engine, so its daemon asks there for a

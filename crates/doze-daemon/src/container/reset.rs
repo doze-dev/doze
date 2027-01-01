@@ -122,6 +122,9 @@ pub(crate) fn was_container(owed: &Owed, folder: Option<ResetItemView>) -> Reset
 pub(crate) const AT_WORK: &str =
     "a `doze backup` or a `doze restore` is at its data: try again when that is done";
 
+/// Said when doze's own look at the data ([`doze_backup::LOOKS`]) takes too long to wait for.
+pub(super) const LOOKS_AT_IT: &str = "doze is looking at its data: try again in a moment";
+
 /// Why nothing is removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Refusal {

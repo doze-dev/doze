@@ -263,9 +263,11 @@ pub(super) fn provide_volumes(
     super::create::volumes(&mut connect(socket)?, want, first, noted).map(drop)
 }
 
-/// The container `id`, made from an older block, stopped and removed; its volumes stay. One that does not stop is not
+/// The container `old`, made from an older block, stopped and removed; its volumes stay. One that does not stop is not
 /// removed: that would kill a database in the middle of a write.
-pub(super) fn stop_old(c: &mut Client, id: String) -> Result<(), String> {
+pub(super) fn stop_old(c: &mut Client, old: ContainerView) -> Result<(), String> {
+    super::first_moments::over(c, &old);
+    let id = old.id;
     let stop = Op::ContainerStop {
         container: id.clone(),
         grace_secs: None,
@@ -377,6 +379,10 @@ pub(crate) fn stop_if(
 ) -> Result<(), String> {
     let mut c = connect(socket)?;
     match inspect(&mut c, name)? {
+        // Whoever names a time is in a hurry, and has it killed soon after.
+        Some(v) if is_up(&v) && is_its(&v) && grace_secs.is_none() => {
+            super::first_moments::over(&mut c, &v);
+        }
         Some(v) if is_up(&v) && is_its(&v) => {}
         _ => return Ok(()),
     }

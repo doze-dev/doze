@@ -102,6 +102,79 @@ fn a_volume_that_doze_copies_is_not_told_to_be_let_go_of() {
     assert_eq!(why, crate::container::AT_WORK);
 }
 
+/// doze's own look into the volumes comes by itself after a first start that was cut short: it is waited for, and is not
+/// taken for a copy that somebody asked for.
+#[test]
+fn doze_s_own_look_at_the_data_is_waited_for() {
+    let s = Scratch::new("looks");
+    let p = planner(&s.0, DB);
+    let looks = json!({doze_backup::LOOKS: "true"});
+    let helper = made(OTHER, &doze_backup::helper("shop-db"), &looks);
+    let has_it = on("volume.list", &volumes(&[data(&[OURS, OTHER])]));
+    let fake = start(
+        &s.0,
+        &[
+            json!({"on": "container.inspect", "when": {"container": OTHER}, "repeat": true, "frames": [helper]})
+                .to_string(),
+            always("container.inspect", &made(OURS, "shop-db", &ours())),
+            has_it.clone(),
+            has_it,
+            always("volume.list", &volumes(&[data(&[OURS])])),
+        ],
+    );
+    assert_eq!(p.reset_plan(&Default::default(), true).map(|_| ()), Ok(()));
+    let looked = fake.ops().iter().filter(|o| *o == "volume.list").count();
+    assert_eq!(looked, 3, "looked at again until it had let go");
+}
+
+/// A helper that went between the look at the volumes and the one at it is nobody that a person has to remove.
+#[test]
+fn what_let_go_meanwhile_is_not_in_the_way() {
+    let s = Scratch::new("went");
+    let p = planner(&s.0, DB);
+    let gone = fault("not-found", "no such container");
+    let _fake = start(
+        &s.0,
+        &[
+            json!({"on": "container.inspect", "when": {"container": OTHER}, "repeat": true, "frames": [gone]})
+                .to_string(),
+            always("container.inspect", &made(OURS, "shop-db", &ours())),
+            on("volume.list", &volumes(&[data(&[OURS, OTHER])])),
+            always("volume.list", &volumes(&[data(&[OURS])])),
+        ],
+    );
+    assert_eq!(p.reset_plan(&Default::default(), true).map(|_| ()), Ok(()));
+}
+
+/// Nothing is asked of the engine for a reset while this daemon looks into the volumes.
+#[test]
+fn a_reset_waits_for_a_look_that_is_under_way() {
+    let s = Scratch::new("look-first");
+    let p = planner(&s.0, DB);
+    let fake = start(
+        &s.0,
+        &[
+            always("container.inspect", &made(OURS, "shop-db", &ours())),
+            on("volume.list", &volumes(&[data(&[OURS])])),
+            always("volume.list", &volumes(&[])),
+            always("container.stop", &done()),
+            always("container.remove", &done()),
+            always("volume.remove", &done()),
+        ],
+    );
+    let look = crate::lock(&p.looks);
+    let its = p.clone();
+    let reset = std::thread::spawn(move || {
+        its.reset(&Default::default(), true, &mut |_| Ok(()))
+            .map(|_| ())
+            .map_err(|e| format!("{e:?}"))
+    });
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert_eq!(fake.ops(), [""; 0]);
+    drop(look);
+    assert_eq!(reset.join().unwrap(), Ok(()));
+}
+
 /// Two unnamed ones are not told to take one name.
 #[test]
 fn each_unnamed_volume_is_told_a_name_of_its_own() {

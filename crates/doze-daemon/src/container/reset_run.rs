@@ -10,11 +10,14 @@
 
 use super::ContainerPlanner;
 use super::engine::{all_volumes, connect_within, inspect, said};
-use super::reset::{AT_WORK, Found, Has, NotReset, Refusal, never_ran, sort, sort_owed};
+use super::reset::{
+    AT_WORK, Found, Has, LOOKS_AT_IT, NotReset, Refusal, never_ran, sort, sort_owed,
+};
 use crate::reset_note::Owed;
 use doze_containers_client::Client;
 use doze_containers_proto::ErrorCode;
-use doze_containers_proto::control::Op;
+use doze_containers_proto::control::{ContainerView, Op};
+use std::time::{Duration, Instant};
 
 impl ContainerPlanner {
     /// What a reset would delete and leave now; it changes nothing and wakes nothing. `owed`: what a reset cut short
@@ -55,7 +58,7 @@ impl ContainerPlanner {
         let its = &self.want.container;
         let named = owed.containers.iter().filter(|n| *n != its);
         let all: Vec<&String> = [its].into_iter().chain(named).collect();
-        let mut tries = 0;
+        let from = Instant::now();
         loop {
             let has = has(&mut c, all.iter().copied())?;
             if let Some(why) = shared.then(|| self.anothers(&has)).flatten() {
@@ -68,8 +71,9 @@ impl ContainerPlanner {
                     drop(volumes);
                     return Ok((c, found));
                 }
-                Err(Refusal::InUse { by, .. }) if tries < LOOKS && is(&mut c, &by, its) => {
-                    tries += 1;
+                Err(Refusal::InUse { by, .. })
+                    if from.elapsed() < goes_within(&mut c, &by, its) =>
+                {
                     std::thread::sleep(BETWEEN);
                 }
                 Err(refusal) => return Err(refused(&mut c, its, &refusal)),
@@ -108,6 +112,8 @@ impl ContainerPlanner {
     ) -> Result<Found, NotReset> {
         // Held to the end: `prepare` waits here, and one that was making the container ends first.
         let _held = crate::lock(&self.work);
+        // And nobody looks into its volumes: that has them open.
+        let _looks = crate::lock(&self.looks);
         let (mut c, found) = self.look(owed, shared).map_err(NotReset::before)?;
         begin(&found).map_err(NotReset::before)?;
         self.forget();
@@ -118,14 +124,28 @@ impl ContainerPlanner {
     }
 }
 
-/// How often the engine is looked at again, and after how long, when the block's container was made again between the look at
-/// it and the one at the volumes: the new one mounts them, and is no other container.
-const LOOKS: u32 = 20;
-const BETWEEN: std::time::Duration = std::time::Duration::from_millis(50);
+/// How often the engine is looked at again while a container that is no other's has the volumes.
+const BETWEEN: Duration = Duration::from_millis(50);
+/// How long, when the block's container was made again, or one went, between the look at the containers and the one at the
+/// volumes.
+const MADE_AGAIN: Duration = Duration::from_secs(1);
+/// How long doze's own look into the volumes is waited for. It comes by itself after a first start that was cut short, which
+/// is just when a person is told to reset.
+const LOOKED: Duration = Duration::from_secs(20);
 
-/// The container `id` is the one called `name`.
-fn is(c: &mut Client, id: &str, name: &str) -> bool {
-    inspect(c, id).is_ok_and(|v| v.is_some_and(|v| v.name == name))
+/// How long to wait for the container `by` to let go of the volumes of `its`. Zero: it is for a person to end.
+fn goes_within(c: &mut Client, by: &str, its: &str) -> Duration {
+    match inspect(c, by) {
+        Ok(None) => MADE_AGAIN,
+        Ok(Some(v)) if v.name == its => MADE_AGAIN,
+        Ok(Some(v)) if looks(&v, its) => LOOKED,
+        _ => Duration::ZERO,
+    }
+}
+
+/// `v` is doze's own look into the volumes of `its`, and no copy that somebody asked for.
+fn looks(v: &ContainerView, its: &str) -> bool {
+    v.name == doze_backup::helper(its) && v.request.labels.contains_key(doze_backup::LOOKS)
 }
 
 /// What the engine has: its volumes, and the containers `named`.
@@ -200,6 +220,7 @@ fn refused(c: &mut Client, container: &str, refusal: &Refusal) -> String {
         ),
         Refusal::InUse { volume, by } => {
             let name = match inspect(c, by) {
+                Ok(Some(v)) if looks(&v, container) => return LOOKS_AT_IT.to_owned(),
                 Ok(Some(v)) => v.name,
                 _ => by.chars().take(12).collect(),
             };

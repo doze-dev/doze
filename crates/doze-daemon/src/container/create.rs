@@ -43,7 +43,7 @@ pub(super) fn create(
     };
     if let Some(old) = old {
         kept::write(notes, &want.container, &known, &[])?;
-        stop_old(c, old.id)?;
+        stop_old(c, old)?;
         // Its stop may have taken a while.
         its = volumes(c, want, first, noted)?;
     }

@@ -71,6 +71,9 @@ then is asked again. `doze up --change-shared` is the yes of a script. The new i
 that takes, and only then is the record written and the container stopped, so a daemon killed before that has changed
 nothing.
 
+A reset waits up to 20 seconds while doze itself looks into the volumes, which it does by itself after a first start that
+was cut short. It is refused while a `doze backup` or a `doze restore` is at work.
+
 `sleep`, `restart`, `off` and `reset` of a shared container are refused inside a project and name the command that
 does it for everybody: `doze containers … <name>`. `remove` is refused while a project uses it, and leaves the volumes
 unless `-v` is given.

@@ -95,7 +95,7 @@ fn run(a: Args) -> Result<u8, String> {
         signal_hook::low_level::pipe::register(sig, w)
             .map_err(|e| format!("the stop handlers: {e}"))?;
     }
-    let from = start(&a.socket, &a.container)?;
+    let (from, started) = start(&a.socket, &a.container)?;
     let output = Follower::new(&a.socket, &a.container, from, say);
     let (tx, rx) = std::sync::mpsc::channel();
     let follower = Arc::new(output);
@@ -115,7 +115,7 @@ fn run(a: Args) -> Result<u8, String> {
     match rx.try_recv() {
         Ok(ended) => ended,
         Err(_) => {
-            sleep_it(&a.socket, &a.container)?;
+            sleep_since(&a.socket, &a.container, started)?;
             output.finish();
             Ok(0)
         }
@@ -135,9 +135,9 @@ fn say(stream: u8, text: &[u8]) {
     }
 }
 
-/// Starts it; where its output of this start begins. One that runs already (a connection to its port woke it, or an
+/// Starts it; where its output of this start begins, and when it began. One that runs already (a connection to its port woke it, or an
 /// engine that came back kept it) began some time ago.
-fn start(socket: &Path, name: &str) -> Result<Cursor, String> {
+fn start(socket: &Path, name: &str) -> Result<(Cursor, Option<u64>), String> {
     let mut c = engine::connect(socket)?;
     let (view, taken_up) = match c.call(Op::ContainerStart {
         container: name.to_owned(),
@@ -151,13 +151,21 @@ fn start(socket: &Path, name: &str) -> Result<Cursor, String> {
         }
     };
     let started = view.and_then(|v| v.started_ms);
-    Ok(Cursor::at_start(started.unwrap_or_else(now_ms), taken_up))
+    let from = Cursor::at_start(started.unwrap_or_else(now_ms), taken_up);
+    Ok((from, started))
 }
 
 /// Asleep in the engine: its process ended, its ports kept, the next start wakes it. One asleep already, or no
 /// longer running, is left as it is; an engine that does not know the op has it stopped.
+#[cfg(test)]
 pub(super) fn sleep_it(socket: &Path, name: &str) -> Result<(), String> {
+    sleep_since(socket, name, None)
+}
+
+/// [`sleep_it`] for one that began at `started`: not in its first moments, in which it would not hear it.
+pub(super) fn sleep_since(socket: &Path, name: &str, started: Option<u64>) -> Result<(), String> {
     let mut c = engine::connect_greeted(socket, ANSWERS_WITHIN)?;
+    super::first_moments::over_since(&mut c, name, started);
     match c.call(Op::ContainerSleep {
         container: name.to_owned(),
         if_unused: false,

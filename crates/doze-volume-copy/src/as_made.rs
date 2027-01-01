@@ -40,7 +40,7 @@ pub fn written(
         .map(|(n, v): (u32, _)| (n.to_string(), v.volume.as_str()))
         .collect();
     let mounts: Vec<(&str, &str)> = named.iter().map(|(n, v)| (n.as_str(), *v)).collect();
-    let open = Mounted::of(engine, container, &mounts, stop)?;
+    let open = Mounted::to_look(engine, container, &mounts, stop)?;
     let all = mounts.iter().zip(volumes);
     let out = all.map(|((its, _), at)| {
         let image = || images(engine, container, &at.path, stop);
