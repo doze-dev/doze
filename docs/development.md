@@ -135,6 +135,18 @@ with many merges.
 CI's own nightly run, on `main`, runs every job, fuzzes every target for a minute, and opens an issue "Nightly CI is
 red" when it fails.
 
+### For Windows
+
+CI lints every target for Windows and runs the tests of the crates in `.github/ci/os.sh` there. The lint can be done on a
+Mac or on Linux with [cargo-xwin](https://github.com/rust-cross/cargo-xwin), the tests cannot:
+
+```sh
+cargo xwin clippy --workspace --exclude doze-app --all-targets --target x86_64-pc-windows-msvc -- -D warnings
+```
+
+and the same with `-p doze-names --features netd` and with `-p doze-names --features setup` in place of the workspace.
+`--all-targets` matters: a helper that only Unix tests use is an error on Windows.
+
 ### On Linux
 
 Much code is compiled on one system only. Before you push something that touches `doze-os`, names or processes, run

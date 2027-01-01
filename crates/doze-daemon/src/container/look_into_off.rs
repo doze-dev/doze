@@ -4,7 +4,7 @@ use super::ContainerPlanner;
 use super::unfinished::Unfinished;
 
 #[derive(Debug, Clone, Copy, Default)]
-pub(super) struct Eyes;
+pub(super) struct Eyes {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(dead_code)] // WHY: as where a container runs

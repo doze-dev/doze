@@ -276,7 +276,8 @@ async fn next(h: &Hub, mut due: Option<Instant>, most: Duration) -> Why {
     }
 }
 
-#[cfg(test)]
+// For the tests of `saved.rs`.
+#[cfg(all(test, unix))]
 impl Hub {
     /// No look is made until [`Hub::go_on`]: as on a machine that is too busy for it.
     pub(crate) fn hold(&self) {

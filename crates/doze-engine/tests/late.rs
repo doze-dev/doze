@@ -447,9 +447,12 @@ async fn what_needs_one_at_work_on_its_first_start_waits_for_that() {
     assert!(!web.is_finished());
     assert_eq!(e.get("web").unwrap().state, State::Booting);
     // It ended meanwhile: it is up again before what needs it is.
-    let first = pid_of(&e, "pg");
-    doze_os::process::terminate(first).unwrap();
-    assert!(all_gone(&[first]).await);
+    // Windows has no word that ends it from outside.
+    if cfg!(unix) {
+        let first = pid_of(&e, "pg");
+        doze_os::process::terminate(first).unwrap();
+        assert!(all_gone(&[first]).await);
+    }
     pg.at_work.send_replace(None);
     assert!(web.await.unwrap().is_ok());
     assert!(e.doing("web").is_none());

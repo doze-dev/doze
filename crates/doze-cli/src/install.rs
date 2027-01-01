@@ -102,7 +102,9 @@ pub fn app_package(version: &str, prefixes: &[&Path]) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{Install, RELEASES, REPO, app_package};
+    #[cfg(unix)]
+    use super::app_package;
+    use super::{Install, RELEASES, REPO};
     use std::path::Path;
 
     #[test]

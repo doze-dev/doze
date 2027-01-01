@@ -14,7 +14,9 @@ use doze_containers_view::Problem;
 use serde_json::{Map, Value};
 
 /// The contract's name, on every top-level document, and how a time is said.
-pub(crate) use doze_containers_view::document::{SCHEMA, rfc3339};
+pub(crate) use doze_containers_view::document::SCHEMA;
+#[cfg(unix)]
+pub(crate) use doze_containers_view::document::rfc3339;
 
 /// How this run prints.
 #[derive(Debug, Clone, Copy)]

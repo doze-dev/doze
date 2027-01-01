@@ -163,9 +163,15 @@ mod tests {
 
     #[test]
     fn only_what_matters_to_an_app_is_said_and_never_a_value() {
-        let there = env(&[("PATH", "/usr/bin:/bin"), ("HOME", "/h"), ("TERM", "dumb")]);
+        // What stands between two folders is not the same on every system.
+        let path = |dirs: &[&str]| std::env::join_paths(dirs).unwrap().into_string().unwrap();
+        let (old, new) = (
+            path(&["/usr/bin", "/bin"]),
+            path(&["/bin", "/tmp/fnm_1/bin"]),
+        );
+        let there = env(&[("PATH", old.as_str()), ("HOME", "/h"), ("TERM", "dumb")]);
         let same = [
-            ("PATH", "/bin:/tmp/fnm_1/bin"),
+            ("PATH", new.as_str()),
             ("FNM_MULTISHELL_PATH", "/tmp/fnm_1"),
             ("HOME", "/h"),
             ("TERM", "xterm"),

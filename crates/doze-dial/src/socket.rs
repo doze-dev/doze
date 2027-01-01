@@ -188,7 +188,7 @@ impl Transport for Socket {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
@@ -214,7 +214,6 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_read_the_system_has_no_memory_for_is_made_again_in_its_time() {
         let (ours, mut theirs) = pair();
@@ -239,7 +238,6 @@ mod tests {
         assert!(matches!(late, Err(ureq::Error::Timeout(_))), "{late:?}");
     }
 
-    #[cfg(unix)]
     #[test]
     fn after_a_write_the_system_had_no_memory_for_nothing_more_is_sent() {
         let (ours, mut theirs) = pair();

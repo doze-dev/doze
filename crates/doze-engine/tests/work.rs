@@ -1,8 +1,10 @@
 //! A program that works with nobody connected is not put to sleep in the middle: as a state table, and with a real one.
 #![allow(clippy::unwrap_used)]
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod common;
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use common::*;
 use doze_engine::lifecycle::Now;
 use doze_engine::machine::{Decision, Effect, Machine, Unit};

@@ -5,7 +5,7 @@ mod common;
 
 use common::*;
 use doze_engine::{Cause, Engine};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 /// An app that watches `globs` in `src`, takes `delay` ms to start and notes what `src/a.ts` had in it when it did;
@@ -166,7 +166,7 @@ async fn what_an_app_keeps_open_for_writing_restarts_nothing() {
         let n = starts(&d);
         tokio::time::sleep(NOTICED * 2).await;
         assert_eq!((starts(&d), condition(&e)), (n, None));
-        assert_eq!(e.open_files("api"), [PathBuf::from(own(&d))]);
+        assert_eq!(e.open_files("api"), [std::path::PathBuf::from(own(&d))]);
         save(&d, text);
         assert!(eventually(NOTICED * 4, || loaded(&d) == text).await);
         assert_eq!(starts(&d), n + 1);

@@ -36,7 +36,7 @@ does not do.
   Mac; then say in the pull request that nothing checked macOS.
 - CI runs on Linux, for both processors, and on Windows. A test may not assume the machine's architecture, path
   separator or line endings. Run `cargo clippy --workspace --exclude doze-app --all-targets -- -D warnings` on Linux
-  too when you can.
+  too when you can, and the same [for Windows](docs/development.md#for-windows) with `cargo xwin`.
 
 ## Where a change needs a second change
 
