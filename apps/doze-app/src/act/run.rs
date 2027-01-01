@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use doze_control::Verb;
 use doze_desk::StackKey;
+use doze_desk::act::first_start::{self, Doing};
 use doze_desk::act::{Button, Failure, StackAction, dialog_of};
 use doze_desk::still_runs::StillRuns;
 use doze_display as words;
@@ -86,7 +87,7 @@ impl Acts {
     }
 
     /// Runs `verb` on each of `targets` in order, stopping at the first failure ("Sleep db and api" sleeps api, then
-    /// db). `on` is followed by `wake`, as the switch does.
+    /// db). `on` is followed by `wake`, as the switch does. What cuts a first start is asked about here, whoever asks for it.
     pub(crate) fn run_verbs(
         &mut self,
         key: &StackKey,
@@ -94,10 +95,30 @@ impl Acts {
         targets: Vec<String>,
         cx: &mut Context<Self>,
     ) {
+        if self.asks_of_first_start(key, Doing::Services(verb, &targets), &[], cx) {
+            return;
+        }
         self.run_agreed(key, verb, targets, None, cx);
     }
 
-    /// The same; `agreed`: what a reset may delete, as its dialog listed it.
+    /// Asks before `doing` when it cuts a first start that the person was not `told` of; `false`: it goes on.
+    fn asks_of_first_start(
+        &mut self,
+        key: &StackKey,
+        doing: Doing<'_>,
+        told: &[String],
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let st = self.hub.stack(key);
+        let due = st.and_then(|st| first_start::question(&st, doing, told));
+        let asks = due.is_some();
+        if let Some(d) = due {
+            self.ask(Some(key), d, cx);
+        }
+        asks
+    }
+
+    /// The same, nothing asked any more; `agreed`: what a reset may delete, as its dialog listed it.
     fn run_agreed(
         &mut self,
         key: &StackKey,
@@ -175,13 +196,21 @@ impl Acts {
         .detach();
     }
 
-    /// Runs a stack's action now: busy while it runs, its failure kept on the stack's page.
+    /// Runs a stack's action now: busy while it runs, its failure kept on the stack's page. What cuts a first start is asked
+    /// about here, whoever asks for it.
     pub(crate) fn run_stack(
         &mut self,
         key: &StackKey,
         action: StackAction,
         cx: &mut Context<Self>,
     ) {
+        if !self.asks_of_first_start(key, Doing::Stack(&action), &[], cx) {
+            self.run_stack_now(key, action, cx);
+        }
+    }
+
+    /// The same, nothing asked any more.
+    fn run_stack_now(&mut self, key: &StackKey, action: StackAction, cx: &mut Context<Self>) {
         let Some(st) = self.hub.stack(key) else {
             return;
         };
@@ -404,13 +433,19 @@ impl Acts {
         let Some(key) = &ask.key else { return };
         if d.stack {
             if let Some(a) = StackAction::parse(&b.verb, &b.targets) {
-                self.run_stack(key, a.having_shown(&d.shown, &d.left), cx);
+                let a = a.having_shown(&d.shown, &d.left);
+                if !self.asks_of_first_start(key, Doing::Stack(&a), &d.cuts, cx) {
+                    self.run_stack_now(key, a, cx);
+                }
             }
         } else if d.action {
             let resource = b.targets.first().cloned().unwrap_or_default();
             self.admin(key, &d.instance, (&b.verb, &d.title), (&resource, text), cx);
         } else if let Some(v) = Verb::parse(&b.verb) {
-            self.run_agreed(key, v, b.targets.clone(), d.agreed.clone(), cx);
+            let doing = Doing::Services(v, &b.targets);
+            if !self.asks_of_first_start(key, doing, &d.cuts, cx) {
+                self.run_agreed(key, v, b.targets.clone(), d.agreed.clone(), cx);
+            }
         }
     }
 

@@ -31,10 +31,13 @@ fn calm(stacks: &[StackView], once: (usize, usize), now: SystemTime) -> String {
     let n = stacks.len();
     let up: Vec<&StackView> = stacks.iter().filter(|s| s.running).collect();
     let (mut awake, mut all) = once;
+    let mut set_up = 0;
     for st in up.iter().filter(|s| !s.daemon_lost(now)) {
         for i in st.words().instances.iter().filter(|i| i.counts()) {
             all += 1;
-            awake += usize::from(words::awake_now(i));
+            // On its first start it serves nobody yet, and it does not sleep either.
+            set_up += usize::from(words::sets_up(i));
+            awake += usize::from(words::awake_now(i) && !words::sets_up(i));
         }
     }
     // Also when it was put aside, nothing is said to be quiet.
@@ -52,7 +55,7 @@ fn calm(stacks: &[StackView], once: (usize, usize), now: SystemTime) -> String {
     match (n, up.len(), awake) {
         (0, _, _) => "All quiet.".to_owned(),
         (n, 0, _) => format!("All quiet. {n} stack{}, none up.", plural(n)),
-        (_, u, 0) => format!(
+        (_, u, 0) if set_up == 0 => format!(
             "All quiet. {u} stack{} up, everything in {} asleep.",
             plural(u),
             if u == 1 { "it" } else { "them" }

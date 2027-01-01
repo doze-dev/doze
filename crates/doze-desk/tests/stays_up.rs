@@ -40,6 +40,7 @@ fn a_page_says_what_a_first_start_means_for_it() {
         name: "db".into(),
         state: "idle".into(),
         checks: vec![check],
+        first_start: "unfinished".into(),
         ..Default::default()
     });
     db.idle_since = Some(std::time::SystemTime::now());
@@ -48,6 +49,15 @@ fn a_page_says_what_a_first_start_means_for_it() {
     assert_eq!(
         said,
         "Its first start may still be at work, so it stays awake until that is done."
+    );
+    let at_work = doze_display::Instance {
+        first_start: doze_display::FirstStart::AtWork,
+        ..db.clone()
+    };
+    let (_, said) = doze_desk::page::parts::holders(&at_work, idle);
+    assert_eq!(
+        said,
+        "It is setting itself up for the first time: nothing listens on its port 5432 yet. It stays awake until that is done."
     );
     let left = doze_desk::page::parts::countdown(&db, idle, std::time::SystemTime::now());
     assert!(left.is_none(), "nothing is counted down");

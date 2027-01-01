@@ -20,6 +20,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use doze_desk::act::{
     Busy, Cli, Dialog, Failure, Halt, Left, Notices, Preflight, StackAction, StartSheet,
+    first_start,
 };
 use doze_desk::{Hub, StackKey};
 use gpui::{App, AppContext as _, Context, Entity, EventEmitter, Global, Task};
@@ -268,8 +269,11 @@ impl Acts {
         {
             return;
         }
+        let all = [String::new()];
+        let doing = first_start::Doing::Services(doze_control::Verb::Sleep, &all);
+        let asks = first_start::question(&st, doing, &[]).is_some();
         self.verb(key, "", doze_control::Verb::Sleep, cx);
-        if let Some(left) = doze_desk::shared::left_alone(&st) {
+        if !asks && let Some(left) = doze_desk::shared::left_alone(&st) {
             self.say(left, false, cx);
         }
     }

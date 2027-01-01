@@ -391,6 +391,20 @@ fn a_restart_of_the_computer_is_no_crash_and_what_did_not_come_back_says_why() {
         .collect();
     let title = "shop did not come back after the restart";
     assert_eq!(said, [(title, "doze.hcl was edited since it ran", false)]);
+    // Once its folder is known to be gone, that alone is said, with no moment of both.
+    let gone = StackFacts {
+        missing: "the folder is gone",
+        ..StackFacts::default()
+    };
+    let (mut s, none) = (Steady::default(), std::collections::BTreeMap::new());
+    let mut step = |f: &StackFacts<'_>| {
+        let items = stack_items(&st, f, t0());
+        s.step(items, std::slice::from_ref(&st), &|_| false, &none, t0())
+    };
+    assert_eq!(step(&StackFacts::default()).items.len(), 1);
+    let all = step(&gone).items;
+    let titles: Vec<_> = all.iter().map(|i| i.title.as_str()).collect();
+    assert_eq!(titles, ["shop's folder is gone"]);
     st.running = true;
     assert!(stack_items(&st, &StackFacts::default(), t0()).is_empty());
 }

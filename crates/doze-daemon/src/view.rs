@@ -140,6 +140,7 @@ pub(crate) fn snapshot(
         if let Some(p) = containers.iter().find(|p| p.want().block == i.name) {
             followed(&mut v, i, &p.said());
             v.pulling = p.pulls();
+            v.first_start = p.first_start_word().into();
             // One that is late says what is missing itself.
             let first = || p.first_start_said().filter(|_| v.checks.is_empty());
             if let Some((id, name)) = first().filter(|_| p.seen() == crate::container::Seen::Awake)

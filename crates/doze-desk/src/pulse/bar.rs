@@ -4,7 +4,7 @@
 
 use std::time::SystemTime;
 
-use doze_display::{Tone, awake_now};
+use doze_display::{Tone, awake_now, sets_up};
 
 use crate::attention::{Attention, Item, MachinePart, to_fix};
 use crate::containers::DOCKER_ITEM;
@@ -72,7 +72,7 @@ fn stacks_seg(stacks: &[StackView], shared_awake: usize, a: &Attention, now: Sys
             s.words()
                 .instances
                 .iter()
-                .filter(|i| i.counts() && awake_now(i))
+                .filter(|i| i.counts() && awake_now(i) && !sets_up(i))
                 .count()
         })
         .sum();

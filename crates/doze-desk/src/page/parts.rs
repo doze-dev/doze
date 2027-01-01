@@ -291,7 +291,16 @@ pub fn holders(v: &words::Instance, idle: Duration) -> (Vec<Pill>, String) {
     if let Some(up) = doze_display::stays_up(v) {
         return (pills, format!("It {up}."));
     }
-    if words::in_first_start(v) {
+    if words::sets_up(v) {
+        let missing = v.checks.first().map(|c| format!(": {}", c.title));
+        let missing = missing.unwrap_or_default();
+        let said = format!(
+            "It is {}{missing}. It stays awake until that is done.",
+            words::SETS_UP
+        );
+        return (pills, said);
+    }
+    if words::is_left_awake(v) {
         let said = "Its first start may still be at work, so it stays awake until that is done.";
         return (pills, said.to_owned());
     }
@@ -384,7 +393,7 @@ fn sentence(v: &words::Instance, idle: Duration, pills: Vec<Pill>) -> (Vec<Pill>
 /// The countdown while it dozes. None for one that works: when that is done, and it sleeps, nobody knows.
 pub fn countdown(v: &words::Instance, idle: Duration, now: SystemTime) -> Option<Countdown> {
     let works = v.holders.iter().any(|h| matches!(h, Holder::Work(_)));
-    let stays = works || words::in_first_start(v);
+    let stays = works || words::is_left_awake(v);
     if v.last_word || v.state != State::Idle || stays || idle.is_zero() {
         return None;
     }

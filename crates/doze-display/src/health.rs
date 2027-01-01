@@ -50,15 +50,6 @@ pub struct Check {
     pub doc: String,
 }
 
-/// The condition of one that is in its first start ([`Check::id`]): it is not put to sleep for being idle, and a stop cuts that.
-pub const FIRST_START: &str = "first_start";
-
-/// Whether `v` runs and is in its first start, as far as anybody can tell.
-#[must_use]
-pub fn in_first_start(v: &Instance) -> bool {
-    v.checks.iter().any(|c| c.id == FIRST_START)
-}
-
 /// Its worst condition's level, while it runs; `None` when nothing is known to be wrong (or it is not running, which
 /// a daemon never reports conditions for).
 #[must_use]
@@ -69,7 +60,8 @@ pub fn unwell(v: &Instance) -> Option<Unwell> {
 /// Its worst condition (the daemon sends them worst first; this does not rely on it), while it runs.
 #[must_use]
 pub fn worst(v: &Instance) -> Option<&Check> {
-    if !v.state.awake() {
+    // What is missing while it sets itself up is no fault: that is said as what it is at.
+    if !v.state.awake() || crate::first_start::sets_up(v) {
         return None;
     }
     v.checks

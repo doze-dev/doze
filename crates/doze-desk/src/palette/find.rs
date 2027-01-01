@@ -324,7 +324,7 @@ pub(crate) fn instance_row(
             );
         }
         parts.push(state);
-        let b = words::because(v, snap, now);
+        let b = words::brief(v, snap, now);
         if !b.is_empty() {
             parts.push(b);
         }

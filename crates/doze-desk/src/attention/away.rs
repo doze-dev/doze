@@ -152,7 +152,7 @@ fn health(st: &StackView, name: &str, since: SystemTime, zone: Zone) -> Vec<Away
                 key: st.key.dir().to_string_lossy().into_owned(),
                 stack: name.to_owned(),
                 instance: inst.to_owned(),
-                what: format!("said {title} in {name}"),
+                what: format!("said {} in {name}", words::without_command(title, inst)),
                 at: hm(zone, t),
                 when: Some(t),
                 now: now.into(),

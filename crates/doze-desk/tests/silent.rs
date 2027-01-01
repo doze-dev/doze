@@ -45,25 +45,41 @@ fn asked(d: &FixtureDaemon) -> usize {
 }
 
 #[test]
-fn a_quiet_daemon_is_asked_once_and_stays_live() {
+fn a_quiet_daemon_is_asked_now_and_then_and_stays_live() {
     let Some((d, _home, key, hub)) = quiet("calm") else {
         return;
     };
     wait("asked", || asked(&d) == 1);
 
-    std::thread::sleep(AFTER * 6);
-    assert_eq!(asked(&d), 1, "once for one silence");
+    std::thread::sleep(AFTER * 3);
+    assert_eq!(asked(&d), 1, "its answer counts");
     let live = |hub: &Hub| hub.stack(&key).unwrap().link.is_live();
     assert!(live(&hub));
     // Nobody is asked for a window nobody sees; showing it asks once more.
     hub.set_visible(false);
-    std::thread::sleep(AFTER * 3);
+    std::thread::sleep(AFTER * 12);
     assert_eq!(asked(&d), 1);
     hub.set_visible(true);
     wait("asked again", || asked(&d) == 2);
-    std::thread::sleep(AFTER * 3);
-    assert_eq!(asked(&d), 2);
     assert!(live(&hub));
+}
+
+/// It was well when it was asked, says nothing and freezes: that shows all the same, while the window stays open.
+#[test]
+fn a_quiet_daemon_that_freezes_after_its_answer_is_said_to_hang() {
+    let Some((d, home, key, hub)) = quiet("later") else {
+        return;
+    };
+    wait("asked", || asked(&d) == 1);
+    until(&hub, &key, "live", |s| s.link.is_live());
+    let mute = doze_control::fixture::temp_socket("mute-later");
+    let _mute = std::os::unix::net::UnixListener::bind(&mute).unwrap();
+    home.route(&key, &mute);
+    std::thread::sleep(Duration::from_secs(9));
+    until(&hub, &key, "not answering", |s| {
+        s.daemon_lost(SystemTime::now())
+    });
+    let _ = std::fs::remove_file(mute);
 }
 
 #[test]

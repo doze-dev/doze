@@ -479,6 +479,42 @@ async fn a_late_one_whose_check_passes_is_late_until_its_port_opens() {
     assert!(mark(&p).settled);
 }
 
+/// The word the app asks by: in every state it runs in, and in none where a stop cuts nothing.
+#[test]
+fn a_first_start_is_said_in_every_state_it_runs_in() {
+    use Seen::*;
+    let s = Scratch::new("fp-word");
+    let p = began(&s, CHECK, true);
+    let shut = engine_with(&s, &its("running", 5, "ready", Some(&[])));
+    let said = |p: &ContainerPlanner, seen| {
+        p.heard(Heard::from(seen));
+        p.first_start_word()
+    };
+    for (seen, word) in [
+        (Starting, "at_work"),
+        (Late, "at_work"),
+        (Unknown, "unfinished"),
+        (Gone, ""),
+        (Stopped, ""),
+        (Halted, ""),
+        (Asleep, ""),
+    ] {
+        assert_eq!(said(&p, seen), word, "{seen:?}");
+    }
+    // Awake by its check, its port shut; then open, and finished.
+    p.is_awake_by_its_check();
+    assert_eq!(said(&p, Awake), "at_work");
+    drop(shut);
+    let _fake = engine_with(&s, &its("running", 5, "ready", Some(PORT)));
+    p.first_start_runs();
+    for seen in [Awake, Starting, Late] {
+        assert_eq!(said(&p, seen), "", "{seen:?}: it is finished");
+    }
+    // An image that sets nothing up has nothing to cut.
+    let p = began(&Scratch::new("fp-word-none"), CHECK, false);
+    assert_eq!(said(&p, Starting), "");
+}
+
 /// The run of a container that the engine still shows after its start was asked for is the one before.
 #[test]
 fn the_run_before_is_never_taken_for_the_first_start() {

@@ -166,6 +166,14 @@ fn plan_ctx(
     }
 }
 
+/// The port people use, where doze passes it on to the one the program was given.
+fn front_of(kind: &SvcKind) -> Option<u16> {
+    match kind {
+        SvcKind::Process(p) if p.proxied() => p.port,
+        _ => None,
+    }
+}
+
 async fn start(
     e: &Engine,
     name: &str,
@@ -215,7 +223,7 @@ async fn start(
     let ended = running.handle.on_end();
     let generation = register(e, &svc, boot, &planned, running)?;
     if let Some(by) = answered_by {
-        let said = by.condition(name);
+        let said = by.condition(name, front_of(&svc.kind));
         tracing::warn!("\"{name}\": {}", said.title);
         let from = crate::stranger::FROM;
         let fx = e.update(|c| c.m.report(name, generation, from, vec![said]));

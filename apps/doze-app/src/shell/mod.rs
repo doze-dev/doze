@@ -22,6 +22,8 @@ mod dead_disk_tests;
 #[cfg(all(test, feature = "capture"))]
 mod favourites_tests;
 mod first_run;
+#[cfg(all(test, feature = "capture"))]
+mod first_start_tests;
 mod frame;
 #[cfg(all(test, feature = "capture"))]
 mod help_tests;

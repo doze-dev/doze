@@ -30,6 +30,7 @@ pub(super) fn strip(
                     None if st.problem.is_empty() && v.still_runs() => {
                         left_strip(t, tight, cx).into_any_element()
                     }
+                    None if !st.gone.is_empty() => gone_strip(t, st, tight, cx).into_any_element(),
                     None => down_strip(t, st, tight).into_any_element(),
                 });
             if let Some(c) = &st.config {
@@ -261,6 +262,31 @@ fn down_strip(t: &Tokens, st: &Stopped, tight: bool) -> gpui::Div {
     state_strip(t, ("Stopped", &st.when), &line, tight)
 }
 
+/// The strip of a stack whose files are gone: what is gone and where it was, whole, and the way to take it off the list.
+fn gone_strip(t: &Tokens, st: &Stopped, tight: bool, cx: &mut Context<OverviewView>) -> gpui::Div {
+    let remove = cx.listener(|this, _: &gpui::ClickEvent, _, cx| {
+        this.stack_act(doze_desk::act::StackAction::Remove, cx);
+    });
+    let remove = btn(
+        t,
+        "strip-remove",
+        "Remove…",
+        "",
+        Btn::Plain,
+        Some(Box::new(remove)),
+    );
+    let line = div()
+        .text_size(px(ty::SM))
+        .text_color(t.dim)
+        .child(s(&st.gone));
+    state_box(t, ("Stopped", &st.when), line.into_any_element(), tight).child(
+        div()
+            .debug_selector(|| "strip-remove".to_owned())
+            .flex_none()
+            .child(remove),
+    )
+}
+
 /// The strip of a stack of which something still runs, its notice put away: the way to stop it stays.
 fn left_strip(t: &Tokens, tight: bool, cx: &mut Context<OverviewView>) -> gpui::Div {
     let again = cx.listener(|this, _: &gpui::ClickEvent, _, cx| this.stop_again(cx));
@@ -293,7 +319,16 @@ fn starting_strip(t: &Tokens, word: &str, on: &str, tight: bool) -> gpui::Div {
 }
 
 /// A strip with a state for its figure: the state and a word beside it, and a line under them.
-fn state_strip(t: &Tokens, (state, beside): (&str, &str), line: &str, tight: bool) -> gpui::Div {
+fn state_strip(t: &Tokens, said: (&str, &str), line: &str, tight: bool) -> gpui::Div {
+    state_box(t, said, under(t, line), tight)
+}
+
+fn state_box(
+    t: &Tokens,
+    (state, beside): (&str, &str),
+    line: AnyElement,
+    tight: bool,
+) -> gpui::Div {
     let v = div()
         .flex()
         .items_baseline()
@@ -323,7 +358,7 @@ fn state_strip(t: &Tokens, (state, beside): (&str, &str), line: &str, tight: boo
             // Where a running stack's memory figure has its share bar (6 px, and the gap): the strip is as tall stopped
             // as running, so the services under it stay where they are when the stack goes up or down.
             .child(div().h(px(6.)).flex_none())
-            .child(under(t, line)),
+            .child(line),
     )
 }
 

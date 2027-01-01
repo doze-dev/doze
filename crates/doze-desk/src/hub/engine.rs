@@ -14,6 +14,7 @@ use doze_containers_client::control::Op;
 use doze_containers_view::Container;
 
 use super::{Hub, Shared};
+use crate::act::first_start;
 use crate::containers::logs::LogRead;
 use crate::containers::{Ask, EngineState};
 use crate::stack::lock;
@@ -293,6 +294,24 @@ impl Hub {
             Some(key) => Ok((key, routed)),
             None => Err(routed.down_said()),
         })
+    }
+
+    /// Whose first start a sleep of the engine cuts ([`first_start::cut_by_the_engine`]).
+    #[must_use]
+    pub fn first_starts(&self) -> Vec<String> {
+        first_start::cut_by_the_engine(&self.stacks(), self.sharing().as_ref())
+    }
+
+    /// `d`, the question before the container `name` is removed, saying so when that cuts the first start of a stack's block.
+    #[must_use]
+    pub fn tells_first_start(&self, name: &str, d: crate::act::Dialog) -> crate::act::Dialog {
+        let Some(Ok((key, its))) = self.stack_route(Ask::Stop, name) else {
+            return d;
+        };
+        let block = [its.block];
+        let off = first_start::Doing::Services(doze_control::Verb::Off, &block);
+        let cut = self.stack(&key).map(|st| first_start::cuts(&st, off));
+        first_start::told(d, cut.unwrap_or_default())
     }
 
     /// Once the daemon of stack `key` said it did `verb` to its block `block`: a sleep or an off of one of its

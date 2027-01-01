@@ -92,7 +92,8 @@ impl Steady {
         }
         let last = std::mem::take(&mut self.last);
         for (id, prev) in last {
-            if present.contains(&id) {
+            // Of a stack whose files are gone only that is said, from the moment it is known.
+            if present.contains(&id) || present.contains(&format!("missing:{}", prev.key)) {
                 continue;
             }
             let Some(state) = state_of(&prev.key) else {

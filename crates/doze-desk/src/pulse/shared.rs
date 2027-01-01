@@ -62,7 +62,9 @@ impl<'a> Once<'a> {
         // A stopped stack's containers that nobody runs are not up: only those doze runs now are services here.
         let up = self.list.iter().filter(|s| s.known);
         up.fold((0, 0), |(awake, all), s| {
-            (awake + usize::from(words::awake_now(&s.words())), all + 1)
+            let v = s.words();
+            let serves = words::awake_now(&v) && !words::sets_up(&v);
+            (awake + usize::from(serves), all + 1)
         })
     }
 

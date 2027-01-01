@@ -43,12 +43,12 @@ one that the window takes too is held for memory alone, and those same functions
 (`apart::lock`); clippy refuses `Mutex::lock` itself, so that a new lock has to be argued for.
 
 A daemon speaks when something happens, so silence does not tell one that hangs from one with nothing to say. While the
-window shows, a daemon or an engine that has been silent for ten seconds is asked, once for that silence and once when
-the window shows again (`hub/quiet.rs`). One that does not answer within ten seconds is said not to, with the time of
+window shows, a daemon or an engine that has been silent for ten seconds is asked, and its answer counts for a minute, or
+until the window shows again (`hub/quiet.rs`): one that freezes later is found by the next question. One that does not answer within ten seconds is said not to, with the time of
 its last word, and is asked again after 10, 20, 40 and then every 60 seconds. What is asked of a daemon is something it
 knows by itself, so a containers engine that hangs does not make its projects look dead. What is on the screen then is
 the last word, and says so: "was awake", in no colour, with no countdown and no switch that would be sent to nobody. One
-that is well is never asked at regular times, and nobody is asked while no window shows.
+that speaks is never asked, a silent one with one short question a minute, and nobody while no window shows.
 
 **A daemon** belongs to one project, runs as the user, and is started detached: closing the terminal does not end it.
 It has one main thread and a pool for work that blocks. It keeps running when everything in the project sleeps,

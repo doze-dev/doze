@@ -242,7 +242,7 @@ fn containers(root: &mut Root, what: &str, window: &mut Window, cx: &mut Context
         w if w.starts_with("remove=") => {
             doze_desk::containers::remove::stack_remove(&e, w.trim_start_matches("remove="))
         }
-        _ => sheets::sleep_engine(&e),
+        _ => sheets::sleep_engine(&e, root.hub().first_starts()),
     };
     if let Some(d) = d {
         root.containers_dialog(d, window, cx);

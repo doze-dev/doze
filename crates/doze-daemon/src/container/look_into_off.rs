@@ -60,6 +60,10 @@ impl ContainerPlanner {
         None
     }
 
+    pub(crate) fn first_start_word(&self) -> &'static str {
+        ""
+    }
+
     pub(crate) fn first_start_said(&self) -> Option<(&'static str, String)> {
         None
     }

@@ -251,11 +251,8 @@ impl ContainersView {
     /// The engine's own verb (`EnginePage::verb`): Sleep now asks first while containers run, and Wake wakes.
     pub(super) fn engine_verb(&mut self, verb: EngineVerb, cx: &mut Context<Self>) {
         match verb {
-            EngineVerb::Sleep { asks: true } => match sheets::sleep_engine(&self.state) {
-                Some(d) => cx.emit(ContainersEvent::Ask(Box::new(d))),
-                None => self.ask(Ask::SleepEngine, "", false, cx),
-            },
-            EngineVerb::Sleep { asks: false } => self.ask(Ask::SleepEngine, "", false, cx),
+            // Asked first by `ask_by`, while containers run.
+            EngineVerb::Sleep { .. } => self.ask(Ask::SleepEngine, "", false, cx),
             EngineVerb::Wake => self.ask(Ask::WakeEngine, "", false, cx),
         }
     }
@@ -319,6 +316,9 @@ pub(super) fn page(
         .flex_col()
         .gap(px(14.))
         .child(head)
+        .when(!p.other_machine.is_empty(), |d| {
+            d.child(div().text_color(t.warn).child(s(&p.other_machine)))
+        })
         .child(row(memory(t, p), warm(t, p, cx)))
         .children(settings::laid(settings::cards(t, p, v.sliding, cx), row))
         .child(row(disk(t, p), docker(t, v, cx)))

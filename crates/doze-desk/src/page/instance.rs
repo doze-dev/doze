@@ -160,7 +160,7 @@ pub fn instance_page(
     out.on = words::switch_on(v);
     out.off = v.disabled && !v.paused;
     (out.paused, out.pinned) = (v.paused, v.keep_awake);
-    out.because = words::because(v, &snap, now);
+    out.because = words::brief(v, &snap, now);
     out.hint = words::hint(v, &snap, now);
     if v.state.awake()
         && !v.last_word
@@ -218,7 +218,7 @@ fn unwell(v: &words::Instance) -> Vec<Unwell> {
     v.checks
         .iter()
         .map(|c| Unwell {
-            title: c.title.clone(),
+            title: words::without_command(&c.title, &v.name),
             detail: c.detail.clone(),
             bad: c.level == words::Unwell::Bad,
             fixes: crate::attention::health_fixes(c)

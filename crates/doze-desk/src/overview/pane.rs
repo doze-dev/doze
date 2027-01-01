@@ -79,7 +79,7 @@ pub fn pane(st: &StackView, name: &str, now: SystemTime) -> Option<Pane> {
         kind: v.kind.clone(),
         run: v.run.clone(),
         look: Look::of(words::look(i)),
-        because: words::because(i, &snap, now),
+        because: words::brief(i, &snap, now),
         pid: v.pid,
         connect: parts::with_direct(v, parts::connect_rows(v, i)),
         holders,

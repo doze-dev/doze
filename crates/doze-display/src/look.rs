@@ -241,6 +241,7 @@ fn look_said(v: &Instance) -> Look {
             State::Crashing => Look::Crashing,
             State::Failed | State::Error => Look::Failed,
             _ if v.tainted => Look::Tainted,
+            _ if crate::first_start::sets_up(v) => Look::Waking,
             State::Active => Look::Awake,
             // What it does by itself keeps it up, as a connection would.
             State::Idle if v.holders.iter().any(|h| matches!(h, Holder::Work(_))) => Look::Awake,
@@ -294,6 +295,7 @@ pub fn state_rank(v: &Instance) -> u8 {
     }
     match v.state {
         State::Booting => 1,
+        _ if crate::first_start::sets_up(v) => 1,
         State::Active => 2,
         State::Idle => 3,
         _ => 4,

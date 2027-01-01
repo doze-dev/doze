@@ -9,6 +9,7 @@ mod detect;
 mod dialog;
 mod empty;
 mod failure;
+pub mod first_start;
 mod halt;
 mod leaves;
 mod left;

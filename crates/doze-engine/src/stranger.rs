@@ -72,11 +72,19 @@ impl std::fmt::Display for Other {
 }
 
 impl Other {
-    /// What is said of `name`, which runs and is ready by the other's answer.
-    pub(crate) fn condition(&self, name: &str) -> Condition {
+    /// What is said of `name`, which runs and is ready by the other's answer. `front`: the port it is reached at, where doze
+    /// passes connections on to this one.
+    pub(crate) fn condition(&self, name: &str, front: Option<u16>) -> Condition {
         let title = format!("port {} is answered by {self}, not by {name}", self.port);
+        let passed = front.map(|front| {
+            format!(
+                "doze passes {front} on to {}, and there {self} answers. ",
+                self.port
+            )
+        });
+        let passed = passed.unwrap_or_default();
         Condition::warn(ID, title).detail(format!(
-            "doze waits for {name} at this port, and another program listens there. That is right when it passes \
+            "{passed}doze waits for {name} at this port, and another program listens there. That is right when it passes \
              connections on to {name}, as a tunnel does. If not, stop it and restart {name}."
         ))
     }

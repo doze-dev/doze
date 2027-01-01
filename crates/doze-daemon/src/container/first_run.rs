@@ -287,6 +287,6 @@ impl ContainerPlanner {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "first_run_tests.rs"]
 mod tests;
