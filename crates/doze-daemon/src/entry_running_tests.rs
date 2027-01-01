@@ -11,14 +11,16 @@ use std::collections::BTreeSet;
 
 const DATA: &str = "shared.db.data";
 
-/// What the engine of the doze home `home` says of db, whose check is `ready` and which was made from `spec`.
+/// What the engine of the doze home `home` says of db, whose check is `ready`, for which its port has to listen, and which was
+/// made from `spec`.
 fn engine(home: &std::path::Path, port: u16, ready: &str, spec: &str) -> FakeEngine {
     let labels = json!({"dev.doze.stack": "shared", "dev.doze.block": "db", crate::container::SPEC_LABEL: spec});
     let mount =
         json!({"Volume": {"name": DATA, "target": "/data", "read_only": false, "nocopy": false}});
+    let listening: &[u16] = if ready == "ready" { &[port] } else { &[] };
     let digest = format!("sha256:{}", "b".repeat(64));
     let runs = json!({"ok": {"container": {"id": OURS, "name": "shared.db", "image": "echo:1", "image_digest": digest,
-        "phase": "running", "created_ms": 1, "started_ms": 2, "listening": [port], "platform": HERE,
+        "phase": "running", "created_ms": 1, "started_ms": 2, "listening": listening, "platform": HERE,
         "ready": {"state": ready, "probe": "tcp", "within_ms": 1000},
         "request": {"labels": labels, "mounts": [mount]}, "sleep": {"rule": "never"}}}});
     let lines = [
