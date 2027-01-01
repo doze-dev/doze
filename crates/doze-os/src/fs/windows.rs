@@ -12,6 +12,9 @@ use windows_sys::Win32::Security::Authorization::{SE_FILE_OBJECT, SetNamedSecuri
 use windows_sys::Win32::Security::{
     DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
 };
+use windows_sys::Win32::Storage::FileSystem::{
+    BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+};
 
 /// A folder with an open file in it is not renamed here, so the name is still that file's while it is there.
 pub(super) fn still_at(_: &std::fs::File, path: &Path) -> bool {
@@ -19,17 +22,26 @@ pub(super) fn still_at(_: &std::fs::File, path: &Path) -> bool {
 }
 
 pub(super) fn file_id(path: &Path) -> Option<u64> {
+    let info = told_of(&std::fs::File::open(path).ok()?).ok()?;
+    Some((u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow))
+}
+
+/// How many names lead to it.
+pub(super) fn names_of(file: &std::fs::File) -> io::Result<u32> {
+    told_of(file).map(|info| info.nNumberOfLinks)
+}
+
+fn told_of(file: &std::fs::File) -> io::Result<BY_HANDLE_FILE_INFORMATION> {
     use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Storage::FileSystem::{
-        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
-    };
-    let file = std::fs::File::open(path).ok()?;
     // SAFETY: BY_HANDLE_FILE_INFORMATION is plain integers and FILETIMEs, for which all-zero bytes are a valid value.
     let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
-    // SAFETY: the handle is open for the duration of the call (`file` lives to the end of this function) and `info` is
-    // a valid, writable struct of the type the call fills.
+    // SAFETY: the handle is open for as long as the borrow, and `info` is a valid, writable struct of the type the call
+    // fills.
     let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) };
-    (ok != 0).then(|| (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow))
+    match ok {
+        0 => Err(io::Error::last_os_error()),
+        _ => Ok(info),
+    }
 }
 
 pub(super) fn mode(_path: &Path) -> Option<u32> {

@@ -187,16 +187,19 @@ fn same_owner(old: &File, new: &File) -> io::Result<bool> {
 }
 
 #[cfg(windows)]
-fn has_one_name(_: &File) -> io::Result<bool> {
-    Ok(true)
+fn has_one_name(f: &File) -> io::Result<bool> {
+    Ok(super::windows::names_of(f)? == 1)
 }
 
+/// The owner may always change who else may read it.
 #[cfg(windows)]
-fn same_owner(_: &File, _: &File) -> io::Result<bool> {
-    Ok(true)
+fn same_owner(old: &File, new: &File) -> io::Result<bool> {
+    use super::access_list::Access;
+    Ok(Access::of(old)?.same_owner(&Access::of(new)?))
 }
 
-/// A new file that has `like` before anything is in it.
+/// A new file that has `like` before anything is in it. On Windows it is born with the folder's access list, so nobody else
+/// can open it before it is closed: by then it has the old one's.
 fn beside_it(path: &Path, like: &std::fs::Permissions) -> io::Result<File> {
     let mut how = OpenOptions::new();
     how.write(true).create_new(true);
@@ -204,6 +207,15 @@ fn beside_it(path: &Path, like: &std::fs::Permissions) -> io::Result<File> {
     {
         use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
         how.mode(like.mode() & 0o777);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_GENERIC_WRITE, READ_CONTROL, WRITE_DAC,
+        };
+        how.access_mode(FILE_GENERIC_WRITE | READ_CONTROL | WRITE_DAC)
+            .share_mode(0);
     }
     let new = how.open(path)?;
     // What the umask took away.
@@ -431,5 +443,78 @@ mod tests {
         assert!(listed.contains("everyone deny delete"), "{listed}");
         assert_eq!(names(t.path()), ["doze.hcl"], "nothing is left beside it");
         ran("chmod", &["-N"]);
+    }
+
+    /// The folder gives every new file in it a list that lets everybody read, and the person took it from this one.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn what_the_folder_hands_down_does_not_open_a_closed_file() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let t = tempfile::tempdir().unwrap();
+        let ran = |program: &str, args: &[&str], of: &Path| {
+            let mut run = std::process::Command::new(program);
+            let out = run.args(args).arg(of).output().unwrap();
+            assert!(out.status.success(), "{program}: {out:?}");
+            String::from_utf8(out.stdout).unwrap()
+        };
+        let handed = "everyone allow read,file_inherit";
+        ran("chmod", &["+a", handed], t.path());
+        let (file, other) = (t.path().join("doze.hcl"), t.path().join("other"));
+        std::fs::write(&other, "").unwrap();
+        assert!(ran("ls", &["-le"], &other).contains("everyone"));
+        std::fs::write(&file, "old").unwrap();
+        ran("chmod", &["-N"], &file);
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let like = std::fs::metadata(&file).unwrap().permissions();
+        let old = File::open(&file).unwrap();
+        let beside = t.path().join("new");
+        // Not even while it is empty: who opens it then reads what is written later.
+        assert!(!marks::carried_over(
+            &old,
+            &beside_it(&beside, &like).unwrap()
+        ));
+        replace(&file, b"old", b"new").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"new");
+        let listed = ran("ls", &["-le"], &file);
+        assert!(!listed.contains("everyone"), "{listed}");
+    }
+
+    /// The same on Linux, where a folder has a "default" list for that.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn what_the_folder_hands_down_does_not_open_a_closed_file() {
+        use rustix::fs::{XattrFlags, lgetxattr, lremovexattr, lsetxattr};
+        let t = tempfile::tempdir().unwrap();
+        // Version 2, and then tag, rights and id of each: the owner, user 12345, the group, the mask, others.
+        let none = u32::MAX;
+        let mut list = 2u32.to_le_bytes().to_vec();
+        for (tag, may, id) in [
+            (0x01u16, 6u16, none),
+            (0x02, 4, 12345),
+            (0x04, 4, none),
+            (0x10, 4, none),
+            (0x20, 0, none),
+        ] {
+            list.extend(tag.to_le_bytes());
+            list.extend(may.to_le_bytes());
+            list.extend(id.to_le_bytes());
+        }
+        let handed = "system.posix_acl_default";
+        match lsetxattr(t.path(), handed, &list, XattrFlags::empty()) {
+            // A disk without lists hands none down.
+            Err(rustix::io::Errno::OPNOTSUPP) => return,
+            done => done.unwrap(),
+        }
+        let file = t.path().join("doze.hcl");
+        std::fs::write(&file, "old").unwrap();
+        let has = |file: &Path| {
+            let mut room = [0u8; 256];
+            lgetxattr(file, "system.posix_acl_access", room.as_mut_slice()).is_ok()
+        };
+        assert!(has(&file), "it was handed down");
+        lremovexattr(&file, "system.posix_acl_access").unwrap();
+        replace(&file, b"old", b"new").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"new");
+        assert!(!has(&file));
     }
 }
