@@ -46,6 +46,15 @@ fn lines(pull: &str) -> Vec<String> {
 
 /// db, used by shop and blog, with a client connected, and the engine it is in.
 async fn used(tag: &str, pull: &str) -> (Shared, FakeEngine, TcpStream) {
+    let (s, fake) = in_engine(&folder(tag), &lines(pull).join("\n")).await;
+    let at = s.told(Op::ShareReady, "db", "shop").await.address;
+    s.told(Op::ShareReady, "db", "blog").await;
+    let client = TcpStream::connect(at).await.unwrap();
+    (s, fake, client)
+}
+
+/// The daemon in `dir`, with the engine that answers with `lines`.
+async fn in_engine(dir: &std::path::Path, lines: &str) -> (Shared, FakeEngine) {
     let seen = Arc::<Seen>::default();
     seen.contained.store(true, Ordering::SeqCst);
     let limits = Limits {
@@ -54,14 +63,9 @@ async fn used(tag: &str, pull: &str) -> (Shared, FakeEngine, TcpStream) {
         again: Duration::from_millis(20),
         ..Limits::default()
     };
-    let dir = folder(tag);
     let at = crate::container::engine_socket(&dir.join("home"));
-    let fake = FakeEngine::start(at.parent().unwrap(), &lines(pull).join("\n")).unwrap();
-    let s = daemon_of(&dir, Addressing::Off, limits, seen).await;
-    let at = s.told(Op::ShareReady, "db", "shop").await.address;
-    s.told(Op::ShareReady, "db", "blog").await;
-    let client = TcpStream::connect(at).await.unwrap();
-    (s, fake, client)
+    let fake = FakeEngine::start(at.parent().unwrap(), lines).unwrap();
+    (daemon_of(dir, Addressing::Off, limits, seen).await, fake)
 }
 
 async fn served(client: &mut TcpStream) -> bool {
@@ -75,6 +79,17 @@ fn wants(s: &Shared, image: &str) -> ShareAsk {
         change: true,
         ..s.ask("db", "blog")
     }
+}
+
+/// How far its first start came on its volume, as doze has it written down.
+fn notes(s: &Shared, volume: &serde_json::Value) {
+    let state = super::fake::host(&s.dir.join("home")).cluster_dir("db");
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(
+        std::path::Path::new(&state).join("first-start.json"),
+        json!({DATA: volume}).to_string(),
+    )
+    .unwrap();
 }
 
 /// The same image with other settings.
@@ -160,11 +175,10 @@ async fn one_at_work_is_looked_at_for_an_up_that_waits() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn one_at_work_on_its_first_start_is_not_changed() {
     let (s, fake, mut client) = used("first", "").await;
-    let projects = std::fs::read_dir(s.dir.join("home/projects")).unwrap();
-    let state = projects.map(|p| p.unwrap().path().join("clusters/db"));
-    let state = state.last().unwrap();
-    let first = json!({DATA: {"id": DATA, "settled": false, "first": "begun", "keeps": "sets-up", "run": format!("{OURS}/2")}});
-    std::fs::write(state.join("first-start.json"), first.to_string()).unwrap();
+    notes(
+        &s,
+        &json!({"id": DATA, "settled": false, "first": "begun", "keeps": "sets-up", "run": format!("{OURS}/2")}),
+    );
     let (record, stops) = (s.record(), asked(&fake, "container.stop").len());
     let r = tokio::time::timeout(Duration::from_secs(10), change(&s, &another_password(&s)))
         .await
@@ -176,6 +190,70 @@ async fn one_at_work_on_its_first_start_is_not_changed() {
     assert_eq!(s.record(), record);
     assert!(served(&mut client).await, "nobody is cut off");
     assert_eq!(asked(&fake, "container.stop").len(), stops);
+    s.end().await;
+}
+
+/// What its first start left is in question: each start is told that and the ways out, not when the next try is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_that_was_cut_off_says_so_each_time_it_is_asked_for() {
+    let lines = lines("").join("\n").replace("\"running\"", "\"asleep\"");
+    let dir = folder("half");
+    let (s, _fake) = in_engine(&dir, &lines).await;
+    s.told(Op::ShareJoin, "db", "shop").await;
+    let cut = json!({"half": {"how": "it was stopped before it was ready"}});
+    notes(
+        &s,
+        &json!({"id": DATA, "settled": false, "first": cut, "keeps": "sets-up"}),
+    );
+    for asked in 0..3 {
+        let r = s.call(Op::ShareReady, s.ask("db", "shop")).await;
+        assert!(
+            !r.ok && !r.error.contains("the next try"),
+            "{asked}: {}",
+            r.error
+        );
+        for said in [
+            "was not finished",
+            "doze up --as-is",
+            "doze containers reset db",
+        ] {
+            assert!(r.error.contains(said), "{asked}: {said:?} in {}", r.error);
+        }
+    }
+    s.end().await;
+}
+
+/// A newer doze would take this daemon's place, whose stop puts the container to sleep: nobody is connected, and its first
+/// start goes on all the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_newer_doze_does_not_take_over_in_a_first_start() {
+    let (s, _fake, client) = used("newer", "").await;
+    drop(client);
+    for _ in 0..200 {
+        if s.d.engine().get("db").unwrap().conns == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let begun = |settled: bool| json!({"id": DATA, "settled": settled, "first": "begun", "keeps": "sets-up", "run": format!("{OURS}/2")});
+    notes(&s, &begun(false));
+    s.d.container("db").unwrap().is_shut_on_its_first_start();
+    let build = doze_control::Build {
+        version: "v9.0.0".into(),
+        protocol: 2,
+        ..Default::default()
+    };
+    let ask = doze_control::Request::share_stop(&build);
+    let r = crate::unary::answer(&s.d, &ask).await;
+    assert_eq!(r.code, code::IN_USE, "{}", r.error);
+    assert!(
+        r.error.contains("db has not finished its first start"),
+        "{}",
+        r.error
+    );
+    notes(&s, &begun(true));
+    let r = crate::unary::answer(&s.d, &ask).await;
+    assert!(r.ok, "{}", r.error);
     s.end().await;
 }
 

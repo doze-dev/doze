@@ -35,7 +35,9 @@ pub(super) async fn stop_leftovers(stack: &super::Assembled) {
         ));
     }
     if silent.is_none() {
-        first_starts_left(stack).await;
+        let ran = doze_engine::leftovers::recorded(&engine.stack().run_dir());
+        let all = known_before(cfg, &stack.containers).await;
+        first_starts_left(all, &ran, cfg.data_dir.as_ref()).await;
     }
     match engine
         .reconcile(holds, |line| say(format_args!("{line}")))
@@ -47,20 +49,34 @@ pub(super) async fn stop_leftovers(stack: &super::Assembled) {
     }
 }
 
+/// The containers that a daemon before this one could have run: the stack's, and of the one for shared containers, whose stack
+/// has none, those of its record.
+async fn known_before(
+    cfg: &doze_config::Config,
+    own: &crate::container::Containers,
+) -> Vec<Arc<crate::container::ContainerPlanner>> {
+    if !crate::share::is_host(cfg) {
+        return own.now().iter().cloned().collect();
+    }
+    let cfg = cfg.clone();
+    let read = move || crate::share::of_record(&cfg, cfg.data_dir.as_ref());
+    doze_os::task::apart("look", read).await.unwrap_or_default()
+}
+
 /// Of what a killed daemon had started, a first start that is not finished has some time to be, before all of it is stopped:
 /// cut off, it would leave a part of a set-up.
-async fn first_starts_left(stack: &super::Assembled) {
-    let ran = doze_engine::leftovers::recorded(&stack.engine.stack().run_dir());
+///
+/// `all`: its containers; `ran`: the blocks that it had processes of; `dir`: the stack's data folder.
+async fn first_starts_left(
+    all: Vec<Arc<crate::container::ContainerPlanner>>,
+    ran: &std::collections::BTreeSet<String>,
+    dir: &std::path::Path,
+) {
     let mut each = tokio::task::JoinSet::new();
-    for p in stack
-        .containers
-        .now()
-        .iter()
-        .filter(|p| ran.contains(&p.want().block))
-    {
-        let (p, dir) = (p.clone(), stack.cfg.data_dir.clone());
+    for p in all.into_iter().filter(|p| ran.contains(&p.want().block)) {
+        let dir = dir.to_owned();
         each.spawn(doze_os::task::apart("look", move || {
-            let over = || crate::stopping::is_asked(dir.as_ref(), std::process::id());
+            let over = || crate::stopping::is_asked(&dir, std::process::id());
             let mut line = |l: String| say(format_args!("{l}"));
             p.left_alone(crate::container::LEFT_WAITS, &over, &mut line);
         }));
@@ -237,3 +253,7 @@ pub(super) fn raise_open_files() {
         ));
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "entry_running_tests.rs"]
+mod tests;

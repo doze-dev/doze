@@ -458,7 +458,7 @@ impl ContainerPlanner {
     }
 
     /// Its first start, when it is noted that it was not finished.
-    fn noted_unfinished(&self) -> Option<unfinished::Unfinished> {
+    pub(crate) fn noted_unfinished(&self) -> Option<unfinished::Unfinished> {
         let marks = self.first.marks(&self.all_its());
         if self.was_open(&marks).is_some() {
             return None;
@@ -819,11 +819,22 @@ pub const CUT_OFF: &str = "its first start was cut off: the next one looks at wh
 /// by the next start. Only doze's own notes are read. The shared ones are another daemon's.
 #[must_use]
 pub fn setting_up(cfg: &Config) -> Vec<String> {
+    begun_on(cfg, ContainerPlanner::is_unfinished)
+}
+
+/// The same of those that run no more: their first start was cut off ([`CUT_OFF`]). A job on a database's image sets nothing
+/// up, and how it ended is said already.
+#[must_use]
+pub fn cut_off(cfg: &Config) -> Vec<String> {
+    begun_on(cfg, |p| p.is_unfinished() && !p.is_a_job())
+}
+
+fn begun_on(cfg: &Config, is: fn(&ContainerPlanner) -> bool) -> Vec<String> {
     let own = |i: &&Instance| i.enabled && i.shared().is_none();
     let all = cfg.instances.iter().filter(own);
     let sets_up = |i: &&Instance| {
         let p = ContainerPlanner::new(cfg, i, PathBuf::new());
-        p.is_some_and(|p| p.is_unfinished())
+        p.is_some_and(|p| is(&p))
     };
     all.filter(sets_up).map(|i| i.name.clone()).collect()
 }

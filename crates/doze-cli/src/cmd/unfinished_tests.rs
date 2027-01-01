@@ -86,22 +86,25 @@ fn stopping_a_first_start_that_is_under_way_is_said() {
             "container {n:?} {{\n  image = \"postgres:18\"\n  port = 5432\n  volume \"data\" {{\n    path = \"/var/lib/postgresql\"\n  }}\n}}\n"
         )
     };
-    let src = format!("stack = \"cut\"\n{}{}", block("db"), block("old"));
+    // A job on a database's image, which sets nothing up: how it ended is said already.
+    let job = block("job").replace("  port = 5432\n", "  command = [\"pg_dump\"]\n");
+    let src = format!("stack = \"cut\"\n{}{}{job}", block("db"), block("old"));
     let mut cfg = crate::config::Loader::process(&dir)
         .parse_shape(&src, &dir.join("doze.hcl"))
         .unwrap();
     cfg.data_dir = dir.join("state").to_string_lossy().into_owned();
-    for (name, settled) in [("db", false), ("old", true)] {
+    for (name, settled) in [("db", false), ("old", true), ("job", false)] {
         let folder = std::path::PathBuf::from(cfg.cluster_dir(name));
         std::fs::create_dir_all(&folder).unwrap();
         let volume = format!("cut-{name}-data");
         let noted = serde_json::json!({volume: {
             "id": "v1", "settled": settled, "first": "begun", "keeps": "sets-up",
+            "another": name == "job",
         }});
         std::fs::write(folder.join("first-start.json"), noted.to_string()).unwrap();
     }
     let runs = |state: &str| Snapshot {
-        instances: ["db", "old"]
+        instances: ["db", "old", "job"]
             .map(|n| InstanceView {
                 state: state.into(),
                 ..view(n, &[])
@@ -113,9 +116,13 @@ fn stopping_a_first_start_that_is_under_way_is_said() {
         let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
         cut_by(Some(&cfg), snap, &names)
     };
-    assert_eq!(cut(Some(&runs("starting")), &[]), ["db"]);
+    assert_eq!(cut(Some(&runs("starting")), &[]), ["db", "job"]);
     assert_eq!(cut(Some(&runs("awake")), &["old", "db"]), ["db"]);
-    assert_eq!(cut(None, &[]), ["db"], "a daemon that does not answer");
+    assert_eq!(
+        cut(None, &[]),
+        ["db", "job"],
+        "a daemon that does not answer"
+    );
     assert!(cut(Some(&runs("starting")), &["old"]).is_empty());
     for ended in ["reaped", "failed", "", "stopped"] {
         let snap = runs(ended);

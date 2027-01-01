@@ -28,7 +28,8 @@ asleep. Before it ends it shuts its door: whoever comes too late is told `leavin
 connection that ends without that word belongs to a daemon that was killed, and then only what may be done twice is
 asked again.
 
-A newer release of doze replaces the running one when nobody is connected and a project asks for a container. A beta is
+A newer release of doze replaces the running one when nobody is connected, no first start of a container is unfinished (the
+replacement would cut it) and a project asks for a container. A beta is
 newer than the releases before its number and older than the final one (`doze_module_proto::version`). The dozes from
 before the first beta take `0.4.0-beta.1` for no release and would refuse it, so they are told `0.4.0`
 (`doze_control::skew::asks_as`). Until it is replaced, `doze status` and `doze doctor` say that it is older, and what
@@ -103,6 +104,9 @@ project's tasks have run. Each volume doze makes has a random id. When the id is
 A daemon stopped in the middle goes on from the record, with the gate shut first.
 
 ## When its daemon dies
+
+A first start that was at work goes on: the next daemon finds the container by its record and waits two minutes at most for it
+to finish, before it stops what else was left. `doze up` says so meanwhile. See [lifecycle.md](lifecycle.md).
 
 After a crash the projects' daemons start it again, at once and then with growing waits. If it is not back after ten
 seconds, each project stops its own apps that use a shared container, because meanwhile anybody could take the port.
