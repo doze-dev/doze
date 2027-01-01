@@ -405,7 +405,8 @@ async fn code_and_variables_that_change_together_both_run() {
                 tokio::time::sleep(Duration::from_millis(gap)).await;
             }
             let runs = || saw(&d).1 == format!("{n} {n}") && up(&e);
-            let soon = Duration::from_secs(6);
+            // So many restarts in a row get the pause of five seconds, and a look on a timer comes up to two later.
+            let soon = Duration::from_secs(10);
             assert!(eventually(soon, runs).await, "{gap}: {:?}", saw(&d));
         }
     }
