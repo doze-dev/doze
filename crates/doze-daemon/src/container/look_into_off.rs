@@ -6,7 +6,20 @@ use super::unfinished::Unfinished;
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Eyes;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(dead_code)] // WHY: as where a container runs
+pub(crate) enum JudgedAgain {
+    Another,
+    Finished,
+    NotYet(String),
+}
+
 impl ContainerPlanner {
+    #[allow(clippy::unnecessary_wraps)] // WHY: as the one that asks the engine
+    pub(crate) fn judged_again(&self, _now: &ContainerPlanner) -> Result<JudgedAgain, String> {
+        Ok(JudgedAgain::Another)
+    }
+
     #[allow(clippy::unnecessary_wraps)] // WHY: as the one that writes it down
     pub(super) fn first_begins(&self) -> Result<(), String> {
         Ok(())
@@ -28,6 +41,16 @@ impl ContainerPlanner {
     }
 
     pub(super) fn looks_at_ports(&self) {}
+
+    #[allow(clippy::unnecessary_wraps)] // WHY: as the one that writes it down
+    pub(super) fn opened_since(
+        &self,
+        _v: &doze_containers_proto::control::ContainerView,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
+    pub(crate) fn looks_now(&self) {}
 
     pub(crate) fn is_copied(&self) {}
 

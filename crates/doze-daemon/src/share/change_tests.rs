@@ -113,7 +113,7 @@ async fn an_image_that_cannot_be_had_changes_nothing_for_anybody() {
 /// Every project that uses it is told, so that what needs it is not started on a part of a database.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn who_uses_one_at_work_on_its_first_start_is_told() {
-    let (s, _fake, _client) = used("told", "").await;
+    let (s, fake, _client) = used("told", "").await;
     let mut ask = another_password(&s);
     ask.settings["container"]["ready"] = json!({"kind": "exec", "arg": "pg_isready"});
     let r = change(&s, &ask).await;
@@ -128,12 +128,31 @@ async fn who_uses_one_at_work_on_its_first_start_is_told() {
     };
     assert_eq!(ready().await, "");
     let db = s.d.container("db").unwrap();
+    assert_eq!(asked(&fake, "container.exec").len(), 0);
     db.is_shut_on_its_first_start();
     let port = s.port;
     assert_eq!(
         ready().await,
         format!("nothing listens on its port {port} yet")
     );
+    let looks = asked(&fake, "container.exec").len();
+    assert_eq!(looks, 1, "it is looked at for who waits");
+    s.end().await;
+}
+
+/// A `doze up` that would cut it asks for its data until that is over.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_at_work_is_looked_at_for_an_up_that_waits() {
+    let (s, fake, _client) = used("data", "").await;
+    let mut ask = another_password(&s);
+    ask.settings["container"]["ready"] = json!({"kind": "exec", "arg": "pg_isready"});
+    assert!(change(&s, &ask).await.ok);
+    for looks in [0, 1] {
+        let data = crate::data::answer(&s.d, &["db".to_owned()]).await;
+        assert!(data.ok, "{}", data.error);
+        assert_eq!(asked(&fake, "container.exec").len(), looks);
+        s.d.container("db").unwrap().is_shut_on_its_first_start();
+    }
     s.end().await;
 }
 

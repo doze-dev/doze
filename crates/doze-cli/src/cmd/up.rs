@@ -103,7 +103,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         goes(notices, &made_again);
         let cut = match (&conn, drift.differs()) {
             (Some(c), Some(_)) => {
-                first_start_waits::cut_by_a_restart(c, &cfg, snap.as_ref(), &drift)
+                first_start_waits::cut_by_a_restart((c, false), &cfg, snap.as_ref(), &drift)
             }
             _ => Vec::new(),
         };
@@ -201,7 +201,7 @@ fn in_turn(
         };
         let asked = known(as_is, is.1.as_ref());
         unfinished::use_as_is(ctx, mode, c, &asked)?;
-        let cut = first_start_waits::cut_by_a_restart(c, run.1, is.1.as_ref(), &is.2);
+        let cut = first_start_waits::cut_by_a_restart((c, true), run.1, is.1.as_ref(), &is.2);
         if cut.is_empty() {
             return Ok((lock, is));
         }

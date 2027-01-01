@@ -80,9 +80,21 @@ pub(super) fn not_changed(name: &str, why: &str) -> String {
     format!("the shared container {name} is not changed, and runs on as it was: {why}")
 }
 
-/// It did not start, or not in time.
+/// It did not start, or not in time. `why` often begins with its name, which is said once.
 pub(super) fn not_ready(name: &str, why: &str) -> String {
-    format!("the shared container {name}: {why}")
+    let after = why.strip_prefix(name);
+    match after.filter(|rest| rest.starts_with([' ', ':'])) {
+        Some(rest) => format!("the shared container {name}{rest}"),
+        None => format!("the shared container {name}: {why}"),
+    }
+}
+
+/// Why a project's own start waits for it in vain, as its daemon said it: with its name, once.
+pub(super) fn wanting(name: &str, why: &str) -> String {
+    match why.contains(&format!("the shared container {name}")) {
+        true => why.to_owned(),
+        false => format!("the shared container {name}: {why}"),
+    }
 }
 
 /// It has an address of its own, and could not be given to a project at 127.0.0.1 too.
@@ -189,6 +201,36 @@ mod tests {
             name: name.into(),
             dir: dir.into(),
         }
+    }
+
+    #[test]
+    fn its_name_is_said_once() {
+        for (why, said) in [
+            (
+                "seeded was stopped while it was starting",
+                "the shared container seeded was stopped while it was starting",
+            ),
+            (
+                "seeded: exited (1)",
+                "the shared container seeded: exited (1)",
+            ),
+            (
+                "seeded-2 needs it",
+                "the shared container seeded: seeded-2 needs it",
+            ),
+        ] {
+            let first = not_ready("seeded", why);
+            assert_eq!(first, said);
+            assert_eq!(
+                wanting("seeded", &first),
+                said,
+                "and in the project's own start"
+            );
+        }
+        assert_eq!(
+            wanting("seeded", "not ready within 1s"),
+            "the shared container seeded: not ready within 1s"
+        );
     }
 
     #[test]

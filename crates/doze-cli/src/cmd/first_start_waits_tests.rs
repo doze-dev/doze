@@ -7,7 +7,7 @@ use doze_control::{CheckView, Response};
 #[test]
 fn one_is_waited_for_unless_its_own_block_ends_the_wait() {
     let rows = [
-        // at work, its block changed, finished with that block: waited for
+        // at work or asked its new check, its block changed, finished with that block: waited for
         (true, false, false, true),
         (true, false, true, true),
         (true, true, false, true),
@@ -117,6 +117,95 @@ fn a_stop_cuts_those_that_run_and_are_not_finished() {
     let asked = daemon.requests();
     let asked = asked.iter().find(|r| r.op == "data").unwrap();
     assert_eq!(asked.names, ["db", "late", "starts", "done"]);
+}
+
+/// The daemon would say of each that it sets itself up: one that sleeps, or is another daemon's, is not cut here.
+#[test]
+fn a_stop_of_one_cuts_only_what_runs_here() {
+    let snap = Snapshot {
+        instances: vec![
+            view("db", "idle"),
+            view("asleep", "reaped"),
+            InstanceView {
+                shared: "pg".into(),
+                ..view("shared", "idle")
+            },
+        ],
+        ..Snapshot::default()
+    };
+    let all = ["db", "asleep", "shared"].map(|name| data(name, true, ""));
+    let answer = Answer {
+        op: "data".into(),
+        response: Response {
+            ok: true,
+            data: all.to_vec(),
+            ..Response::default()
+        },
+        ..Answer::default()
+    };
+    let script = Script {
+        answers: vec![answer],
+        ..Script::default()
+    };
+    let daemon = FixtureDaemon::start(&temp_socket("first-start-one"), script).unwrap();
+    let conn = daemon.client().dial().unwrap();
+    for (name, is_cut) in [("db", true), ("asleep", false), ("shared", false)] {
+        assert_eq!(is_cut_by_a_stop(&conn, &snap, name), is_cut, "{name}");
+    }
+}
+
+/// What the daemon says of one whose block changed, and why it is waited for then.
+#[test]
+fn a_changed_block_is_asked_of_the_one_that_runs() {
+    use doze_control::judged::{ANOTHER, FINISHED, NOT_YET};
+    let said = |result: &str, lines: &[&str]| Response {
+        ok: true,
+        result: result.into(),
+        lines: lines.iter().map(|l| (*l).to_owned()).collect(),
+        ..Response::default()
+    };
+    let refused = |error: &str| Response {
+        error: error.into(),
+        ..Response::default()
+    };
+    for (n, (response, waits)) in [
+        (
+            said(NOT_YET, &["its port is shut"]),
+            Some("its port is shut"),
+        ),
+        (said(FINISHED, &[]), None),
+        (said(ANOTHER, &[]), None),
+        (
+            refused("the engine says nothing"),
+            Some("the engine says nothing"),
+        ),
+        (refused("unknown op: judge"), None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let answer = Answer {
+            op: "judge".into(),
+            instance: "db".into(),
+            response,
+            ..Answer::default()
+        };
+        let script = Script {
+            answers: vec![answer],
+            ..Script::default()
+        };
+        let socket = temp_socket(&format!("judge-{n}"));
+        let daemon = FixtureDaemon::start(&socket, script).unwrap();
+        let conn = daemon.client().dial().unwrap();
+        assert_eq!(judged(&conn, "db").as_deref(), waits, "{n}");
+    }
+    let first = First {
+        name: "db".into(),
+        at_work: false,
+        not_yet: Some("its port is shut".into()),
+    };
+    let why = &words(vec![first], &Snapshot::default())[0].why;
+    assert!(why.ends_with("not ready yet: its port is shut"), "{why}");
 }
 
 #[test]

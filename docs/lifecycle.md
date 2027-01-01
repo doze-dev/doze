@@ -147,8 +147,9 @@ made once, after a first start that failed.
 The refusal says what happened. When the program ended by itself, `doze logs db` says why: its lines are not repeated, for a
 password can be in them. The ways out are `doze backup db` for a copy, `doze up --as-is db`, which uses what is there and is
 remembered until the volume is reset (said of one that is awake, it is finished with that and may sleep; one that is still
-starting has to be awake or late first), and last `doze reset db`, which deletes what is there and runs every script again. Only
-when the program ended by itself with an error is the reset named first. Correcting the `ready` line does not lift a refusal.
+starting has to be awake or late first), and last `doze reset db`, which deletes what is there and runs every script again. The
+copy is named first, except where the program ended by itself with an error: there the log and the reset come first. Correcting the
+`ready` line does not lift a refusal.
 
 **The port decides, beside the check.** While such an image sets itself up it runs a server for its scripts, which listens on a
 socket or on the loopback alone. A check like `exec("pg_isready -U app")` asks that one, and passes. So on the first start of a
@@ -157,8 +158,10 @@ container on a new volume the main port has to listen for others too, which the 
 `ready_timeout`, counted from when it first passed, the block is awake and a line says that nothing listens on its port. That is
 for an image that listens on another port, on its loopback or on a socket on purpose. It is not noted as finished, and not put to
 sleep, until the port opens; doze looks for that every half minute or sooner. What needs it is not started before then either, and
-`doze up` and `doze status` say what that waits for. That holds for a shared container too, in every project that uses it: the
-daemon that runs it says so with `share.ready`, and a project's daemon asks again each second. One that serves nobody outside needs no `port`. The check decides alone where nobody can tell: a
+`doze up` and `doze status` say what that waits for. While something waits so, doze reads twice a second in the container which
+ports listen (`container/fresh_look.rs`), so an app starts within about a second of the port; in an image without `cat` it can
+be a quarter of a minute. That holds for a shared container too, in every project that uses it: the
+daemon that runs it says so with `share.ready`, and a project's daemon asks again twice a second. One that serves nobody outside needs no `port`. The check decides alone where nobody can tell: a
 port for UDP, no port, or an engine that does not say what listens. A check `tcp()`, or none, asks for the port anyway.
 
 **A wrong `port` is mended by correcting it.** Once the check has passed, or where the port is the check, doze notes which other
@@ -166,9 +169,16 @@ ports the program listens on for others (`container/port_meant.rs`), and names t
 listens on 5432". What needs it does not wait then. When the block names one of those ports later, its first start counts as
 finished, also when it was stopped or refused meanwhile.
 
+**A wrong `ready` line is mended by correcting it, too, while the container runs.** `ready` is doze's own question and no part of the
+container. So `doze up`, before it restarts the daemon for a block whose `ready`, `ready_timeout` or `port` alone changed, has the
+running daemon ask the container what the block asks now (`container/judged_again.rs`). When the check passes and the port listens
+for others, the first start is finished, and the restart is one like any other. When not, `up` says what is missing, stops nothing and
+asks again; correct the line once more, and the next question is the new one. An edit that makes another container (its image,
+`env`, a volume) can only be had by a restart: `up` waits while the first start is at work, and after that goes on with a warning.
+
 doze can miss that a first start was finished. Then the refusal says that the volume may be whole, and names the reset last.
-Where its check passed and nothing was seen to listen, it may as well be half made: the copy is named first then, and `doze logs db`,
-which shows whether the set-up was over.
+Where its check passed and nothing was seen to listen, or where nobody saw how it went, it may as well be half made: that is said, and
+`doze logs db` is named, which shows whether the set-up was over.
 
 - its `ready` check did not pass in its time, or not before it was stopped though its port was open, and no client came to
   doze's address meanwhile;
@@ -177,20 +187,25 @@ which shows whether the set-up was over.
   from the beginning of the stop. Where the port is the check, a port that was open when it fell asleep finishes it;
 - it was started without doze, with `docker start` for example. Only the run of the container that began the first start
   finishes it: another one is ready at once, on whatever is there;
-- doze's daemon was killed during it, and it did not finish afterwards while doze could see it. The next daemon gives one that
-  is still at work two minutes before it stops it (`container/first_run.rs`).
+- doze's daemon was killed during it, and it ended before doze looked again.
+
+After a killed daemon the next one gives a first start that is still at work two minutes, and `doze up` says so meanwhile; `doze down`
+gives it none, and says that it cuts it. One that is stopped while its check still has time was surely not finished, and is refused as
+that (`container/first_run.rs`).
 
 At a terminal `doze up` asks, also with `-y`, and Enter changes nothing. Everywhere else, in the app, with `--json`, for a
 client's connection and for `wake` and `restart`, it is a failure with those words. `doze status`, `doze why` and `doze doctor --look` say it too, also when doze is
-stopped. One that somebody else started on a half made volume is awake, and `doze status` says beside it what it runs on.
+stopped. After a stop that cut one, `doze status` and `doze why` say that at once; whether anything was written is looked at by the
+next start. One that somebody else started on a half made volume is awake, and `doze status` says beside it what it runs on.
 
-**Nothing that doze does by itself cuts a first start.** `down`, `sleep`, `off` and `restart` say it before they do, and the app
-asks. Where a stop is only a step of something else, that waits or is left out (`cmd/first_start_waits.rs`):
+**Nothing that doze does by itself cuts a first start.** `down`, `sleep`, `off` and `restart` say it before they do, those of
+`doze containers` too, and the app asks. Where a stop is only a step of something else, that waits or is left out (`cmd/first_start_waits.rs`):
 
 | What | While a first start is at work |
 |---|---|
 | `doze up` after an edit of `doze.hcl`, which starts the daemon again | waits for it, and says for what. Ctrl-C leaves everything as it is; `doze sleep db` or `doze down --now` in another terminal cuts it; `doze up --as-is db` ends the wait |
-| the same, and its own block changed so that it counts as finished, or its time is over | goes on, with a line when that cuts it |
+| the same, and only its `ready`, `ready_timeout` or `port` changed | has the container asked that first: goes on when it is finished by it, and else waits |
+| the same, and more of its own block changed | waits until its time is over, then goes on, with a line when that cuts it |
 | `doze update`, which moves each stack to the new doze | leaves that stack on the old doze, and says so |
 | `doze up --take-data` in another folder | is refused |
 | other settings for a shared container | are refused; it runs on as it was |

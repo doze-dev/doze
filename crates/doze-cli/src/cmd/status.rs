@@ -77,9 +77,9 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, notices: &mut Noti
             (r, Some(cfg))
         }
     };
-    let half = cfg.as_ref().map(doze_daemon::container::unfinished_noted);
-    let half = half.unwrap_or_default().into_iter();
-    report.unfinished = half.map(|u| (u.block().to_owned(), u.happened())).collect();
+    if let Some(cfg) = &cfg {
+        report.first_starts(cfg);
+    }
     if !mode.json && !a.graph {
         // One line when names, or https:// for them, are not set up here: a refused https says nothing at the client.
         report.hint =
@@ -185,6 +185,17 @@ impl Report {
             gone: stopped::Gone::default(),
             not_back: None,
         }
+    }
+
+    /// Says of each whose first start was not finished what doze knows of that.
+    pub(crate) fn first_starts(&mut self, cfg: &doze_config::Config) {
+        let cut = crate::cmd::unfinished::cut_off(cfg, &self.views).into_iter();
+        // What still runs of it is said, and is not cut yet.
+        let cut = cut.filter(|name| !self.left.contains_key(name));
+        let cut = cut.map(|name| (name, doze_daemon::container::CUT_OFF.to_owned()));
+        let half = doze_daemon::container::unfinished_noted(cfg).into_iter();
+        let half = half.map(|u| (u.block().to_owned(), u.happened()));
+        self.unfinished = cut.chain(half).collect();
     }
 
     /// The grouped table and the line under it (Go `renderTable`).
