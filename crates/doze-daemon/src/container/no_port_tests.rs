@@ -100,11 +100,23 @@ async fn what_a_wait_makes_of_one_without_a_port() {
             ..row("its own program", (true, ONE), SHUT)
         },
         Row {
+            plus: "entrypoint = [\"docker-entrypoint.sh\"]\n  command = [\"postgres\"]",
+            ..row("its own entrypoint, written out", (true, ONE), SHUT)
+        },
+        Row {
+            plus: "command = [\"sh\", \"-c\", \"exec docker-entrypoint.sh postgres\"]",
+            ..row("its own entrypoint in a shell", (true, ONE), SHUT)
+        },
+        Row {
             plus: "command = [\"-c\", \"fsync=off\"]",
             ..row("words for its own program", (true, ONE), SHUT)
         },
         over(row("sets nothing up, exposes none", (false, NONE), None)),
     ];
+    each_holds(rows.into()).await;
+}
+
+async fn each_holds(rows: Vec<Row>) {
     for r in rows {
         let s = Scratch::new("np-row");
         let at = if r.old { 5 } else { now_ms() };
@@ -123,6 +135,83 @@ async fn what_a_wait_makes_of_one_without_a_port() {
         // Its time is over: nothing that needs it waits any longer, and it is not said to be at work.
         assert_eq!(p.is_at_work(), None, "{}", r.name);
     }
+}
+
+/// The image's own program, however it is written, and the jobs that are none.
+#[test]
+fn which_blocks_run_another_program() {
+    let s = Scratch::new("np-words");
+    let its = serves(&[5432]);
+    for (lines, another) in [
+        ("", false),
+        // As Compose files have it.
+        (
+            "entrypoint = [\"docker-entrypoint.sh\"]\ncommand = [\"postgres\"]",
+            false,
+        ),
+        (
+            "entrypoint = [\"docker-entrypoint.sh\"]\ncommand = [\"-c\", \"fsync=off\"]",
+            false,
+        ),
+        (
+            "entrypoint = [\"/usr/local/bin/docker-entrypoint.sh\"]\ncommand = [\"postgres\"]",
+            false,
+        ),
+        (
+            "entrypoint = [\"tini\", \"--\", \"docker-entrypoint.sh\"]\ncommand = [\"postgres\"]",
+            false,
+        ),
+        (
+            "entrypoint = [\"sh\", \"-c\", \"exec docker-entrypoint.sh \\\"$@\\\"\", \"--\"]\ncommand = [\"postgres\"]",
+            false,
+        ),
+        (
+            "command = [\"sh\", \"-c\", \"exec docker-entrypoint.sh postgres\"]",
+            false,
+        ),
+        (
+            "command = [\"sh\", \"-c\", \"echo hi; /usr/local/bin/docker-entrypoint.sh 'postgres' -c fsync=off\"]",
+            false,
+        ),
+        ("command = [\"docker-entrypoint.sh\", \"postgres\"]", false),
+        // Jobs.
+        ("command = [\"pg_dump\", \"shop\"]", true),
+        ("command = [\"psql\", \"-c\", \"select 1\"]", true),
+        ("command = [\"sleep\", \"600\"]", true),
+        ("command = [\"sh\", \"-c\", \"pg_dump shop\"]", true),
+        (
+            "command = [\"sh\", \"-c\", \"until pg_isready -h db; do sleep 1; done; psql -h db postgres\"]",
+            true,
+        ),
+        (
+            "command = [\"sh\", \"-c\", \"docker-entrypoint.sh pg_dump shop\"]",
+            true,
+        ),
+        (
+            "entrypoint = [\"docker-entrypoint.sh\"]\ncommand = [\"pg_dump\", \"shop\"]",
+            true,
+        ),
+        (
+            "entrypoint = [\"/usr/bin/env\"]\ncommand = [\"postgres\"]",
+            true,
+        ),
+        ("entrypoint = [\"/job\"]", true),
+    ] {
+        let p = planner(&s.0, &block(lines));
+        assert_eq!(p.runs_another(&its), another, "{lines}");
+    }
+    // One whose entrypoint is a text for a shell, written out as it is, and one that has none.
+    let text = ["sh", "-c", "exec /run.sh all"].map(str::to_owned).to_vec();
+    let p = planner(
+        &s.0,
+        &block("entrypoint = [\"sh\", \"-c\", \"exec /run.sh all\"]"),
+    );
+    let of = |entrypoint| Serves {
+        entrypoint,
+        ..serves(&[5432])
+    };
+    assert!(!p.runs_another(&of(text)));
+    assert!(p.runs_another(&of(Vec::new())));
 }
 
 /// What needs it waits while its time goes on, as for a port of its own.

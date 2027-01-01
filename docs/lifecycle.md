@@ -165,8 +165,10 @@ daemon that runs it says so with `share.ready`, and a project's daemon asks agai
 
 **A block without a `port` is judged by its image's** (`container/no_port.rs`). That holds only for an image that sets itself up once:
 it declares the volume as its data and has a folder for scripts of the first start, and the volume is new. It has to run the
-image's own program, too: with an `entrypoint` in the block, or a `command` that begins with another program, it sets nothing up. Such
-a job, a worker, a tool or any other image is ready with its check, or at once, and nothing is asked about it. The same goes for a `port` that carries UDP.
+image's own program, too: with an `entrypoint` in the block that does not lead to the image's, or a `command` that begins with another
+program, it sets nothing up. Such a job, a worker, a tool or any other image is ready with its check, or at once, and nothing is asked about it. The same goes for a `port` that carries UDP.
+The image's own program may also be written out (`entrypoint = ["docker-entrypoint.sh"]` with `command = ["postgres"]`) or wrapped
+(`sh -c "exec docker-entrypoint.sh postgres"`): it is no job then.
 
 | The image | Its first start |
 |---|---|

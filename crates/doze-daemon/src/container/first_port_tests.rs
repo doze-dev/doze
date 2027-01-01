@@ -69,6 +69,7 @@ pub(in super::super) type Image = fn(&doze_volume_copy::Engine, &[String]) -> Se
 pub(in super::super) fn serves(ports: &[u16]) -> Serves {
     Serves {
         ports: ports.to_vec(),
+        entrypoint: vec!["docker-entrypoint.sh".into()],
         program: "postgres".into(),
     }
 }

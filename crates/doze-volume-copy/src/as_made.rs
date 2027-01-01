@@ -153,6 +153,8 @@ pub fn declares(engine: &Engine, image: &str, stop: Stop<'_>) -> io::Result<Vec<
 pub struct Serves {
     /// The TCP ports that it says it serves on (`EXPOSE`), lowest first.
     pub ports: Vec<u16>,
+    /// What it runs its command with (`ENTRYPOINT`); empty: nothing.
+    pub entrypoint: Vec<String>,
     /// The program that its command names (`CMD`); empty: it has none.
     pub program: String,
 }
@@ -162,15 +164,25 @@ pub struct Serves {
 /// # Errors
 /// The engine does not say, or has no such image.
 pub fn serves(engine: &Engine, image: &str, stop: Stop<'_>) -> io::Result<Serves> {
-    let config = config(engine, image, stop)?;
+    Ok(said_in(&config(engine, image, stop)?))
+}
+
+/// The same, from what the image says of itself.
+fn said_in(config: &serde_json::Value) -> Serves {
     let all = config
         .get("ExposedPorts")
         .and_then(serde_json::Value::as_object);
+    let entrypoint = config.get("Entrypoint").and_then(|e| e.as_array());
+    let words = |all: &Vec<serde_json::Value>| {
+        let word = |w: &serde_json::Value| w.as_str().map(str::to_owned);
+        all.iter().filter_map(word).collect()
+    };
     let program = config.pointer("/Cmd/0").and_then(|p| p.as_str());
-    Ok(Serves {
+    Serves {
         ports: all.map(|all| tcp(all.keys())).unwrap_or_default(),
+        entrypoint: entrypoint.map(words).unwrap_or_default(),
         program: program.unwrap_or_default().to_owned(),
-    })
+    }
 }
 
 /// Of ports written `5432/tcp` or `5432`, those that carry TCP.
