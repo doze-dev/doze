@@ -60,9 +60,17 @@ fn ms(vcx: &mut VisualTestContext, ms: u64) {
     vcx.run_until_parked();
 }
 
-#[gpui::test]
-fn a_folder_and_a_file_stay_until_the_next_is_read(cx: &mut TestAppContext) {
-    let (engine, _src, _root, c, vcx) = window(cx, "files");
+/// The Files tab of a container on the engine `name`, its root read, every folder empty and every file the same.
+fn files<'a>(
+    name: &str,
+    cx: &'a mut TestAppContext,
+) -> (
+    super::Engine,
+    crate::source::Source,
+    Entity<ContainersView>,
+    &'a mut VisualTestContext,
+) {
+    let (engine, src, _root, c, vcx) = window(cx, name);
     vcx.executor().allow_parking();
     crate::aside::for_real_here();
     let files = json!({"path": "/", "entries": [], "total": 0});
@@ -73,14 +81,49 @@ fn a_folder_and_a_file_stay_until_the_next_is_read(cx: &mut TestAppContext) {
     ] {
         engine.fake.answer(&line(op, json!([{"ok": ok}]))).unwrap();
     }
+    vcx.update(|_, cx| c.update(cx, |v, cx| v.open("happy_kare", PageTab::Files, cx)));
+    becomes(&c, vcx, &at("/", None));
+    (engine, src, c, vcx)
+}
+
+/// A file pressed while a folder is read: the folder does not come beside it, unless the file is in it.
+#[gpui::test]
+fn the_last_press_wins(cx: &mut TestAppContext) {
+    let (engine, _src, c, vcx) = files("files-press", cx);
+    let press = |folder: &'static str, file: &'static str, vcx: &mut VisualTestContext| {
+        vcx.update(|_, cx| {
+            c.update(cx, |v, cx| {
+                v.files_go(folder, false, cx);
+                v.files_pick(file, cx);
+            });
+        });
+    };
+    // The folder is read after the file, then before it.
+    for held in ["container.files", "container.read"] {
+        engine.fake.hold(held);
+        press("/etc", "/motd", vcx);
+        std::thread::sleep(Duration::from_millis(50));
+        ms(vcx, 100);
+        engine.fake.let_go(held);
+        becomes(&c, vcx, &at("/", Some("/motd")));
+        std::thread::sleep(Duration::from_millis(50));
+        ms(vcx, 500);
+        assert_eq!(seen(&c, vcx), at("/", Some("/motd")), "{held}");
+        vcx.update(|_, cx| c.update(cx, |v, cx| v.files_unpick(cx)));
+    }
+    press("/etc", "/etc/hosts", vcx);
+    becomes(&c, vcx, &at("/etc", Some("/etc/hosts")));
+}
+
+#[gpui::test]
+fn a_folder_and_a_file_stay_until_the_next_is_read(cx: &mut TestAppContext) {
+    let (engine, _src, c, vcx) = files("files", cx);
     let go = |path: &'static str, vcx: &mut VisualTestContext| {
         vcx.update(|_, cx| c.update(cx, |v, cx| v.files_go(path, false, cx)));
     };
     let pick = |path: &'static str, vcx: &mut VisualTestContext| {
         vcx.update(|_, cx| c.update(cx, |v, cx| v.files_pick(path, cx)));
     };
-    vcx.update(|_, cx| c.update(cx, |v, cx| v.open("happy_kare", PageTab::Files, cx)));
-    becomes(&c, vcx, &at("/", None));
     pick("/motd", vcx);
     becomes(&c, vcx, &at("/", Some("/motd")));
 

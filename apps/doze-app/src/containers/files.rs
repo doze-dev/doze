@@ -54,11 +54,15 @@ fn is_for(reading: &Option<Reading>, path: &str) -> bool {
     reading.as_ref().is_some_and(|r| r.path == path)
 }
 
+/// Whether `path` is right in `folder`.
+fn is_in(folder: &str, path: &str) -> bool {
+    child(folder, base(path)) == path
+}
+
 impl FilesPane {
     /// The page leaves for the folder `path`, which shows `listed`; the preview stays if its file is there.
     fn show(&mut self, path: &str, listed: Option<Listed>) {
-        let here = |p: &str| child(path, base(p)) == p;
-        if self.picked.as_ref().is_some_and(|(p, _)| !here(p)) {
+        if self.picked.as_ref().is_some_and(|(p, _)| !is_in(path, p)) {
             self.picked = None;
         }
         self.at.1 = path.to_owned();
@@ -181,8 +185,15 @@ impl ContainersView {
         }
     }
 
-    /// Previews the file `path` once it is read.
+    /// Previews the file `path` once it is read. The last press wins: another folder on its way is let go of.
     pub(crate) fn files_pick(&mut self, path: &str, cx: &mut Context<Self>) {
+        let (going, at) = (&self.files.going, &self.files.at.1);
+        if going
+            .as_ref()
+            .is_some_and(|g| g.path != *at && !is_in(&g.path, path))
+        {
+            self.files.going = None;
+        }
         if is_for(&self.files.picking, path) {
             return;
         }
