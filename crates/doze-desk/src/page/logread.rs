@@ -1,12 +1,16 @@
 //! What a logs page reads from its [`LogIndex`]: the rows in view, the counts, the hits.
 
-use super::logindex::{EVENT, HIT, LogIndex, NUMBER};
+use super::logindex::{EVENT, HIT, LogIndex, NUMBER, nanos};
 use super::logs::{self, Line};
 use super::time::Zone;
 use crate::ring::LogRing;
-use std::collections::HashSet;
 use std::ops::Range;
 use std::time::SystemTime;
+
+/// Which line, or which of doze's events, a row shows. A row's place changes as lines come and go, and with the filter;
+/// this does not. Made of its time, whether it is an event, and its number in the ring or the journal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct LineName(i64, bool, u64);
 
 impl LogIndex {
     /// How many lines are shown.
@@ -98,54 +102,58 @@ impl LogIndex {
         hits.get(at).map(|&row| (row, at))
     }
 
-    /// A row's place, stable while lines slide out of the ring (to hold a selection or a scroll still).
-    pub fn anchor(&self, row: usize) -> u64 {
-        self.dropped + row as u64
+    /// Which line row `row` shows.
+    pub fn name(&self, ring: &LogRing, row: usize) -> Option<LineName> {
+        self.name_of(ring, *self.entries.get(row)?)
     }
 
-    /// The row at an anchor, while it is still shown.
-    pub fn row_of(&self, anchor: u64) -> Option<usize> {
-        usize::try_from(anchor.checked_sub(self.dropped)?)
-            .ok()
-            .filter(|&r| r < self.len())
-    }
-
-    /// The lines picked in `old`, an index of the same ring, as anchors here: an anchor is a place in its own list,
-    /// and another line stands there in this one. From the first to the last of them that is shown here; none if none
-    /// is. Which end was picked first is kept.
-    pub fn carried(&self, old: &LogIndex, (from, to): (u64, u64)) -> Option<(u64, u64)> {
-        let row = |anchor: u64| {
-            let row = usize::try_from(anchor.saturating_sub(old.dropped)).unwrap_or(usize::MAX);
-            row.min(old.len())
-        };
-        // Lines the ring let go since are in neither list.
-        let (first, end) = (row(from.min(to)), row(from.max(to).saturating_add(1)));
-        let picked: HashSet<u64> = old
-            .entries
-            .range(first..end)
-            .filter_map(|&e| self.number_of(old, e))
-            .collect();
-        if picked.is_empty() {
-            return None;
+    fn name_of(&self, ring: &LogRing, e: u64) -> Option<LineName> {
+        let n = e & NUMBER;
+        if e & EVENT != 0 {
+            let event = self.events.get(usize::try_from(n).ok()?)?;
+            return Some(LineName(nanos(event.time), true, event.seq));
         }
-        let on = |e: &u64| picked.contains(&(e & !HIT));
-        let first = self.anchor(self.entries.iter().position(on)?);
-        let last = self.anchor(self.entries.iter().rposition(on)?);
-        Some(if from <= to {
-            (first, last)
+        Some(LineName(nanos(ring.at(n)?.time), false, n))
+    }
+
+    /// The row of a line, while it is shown.
+    fn row_of(&self, LineName(time, event, n): LineName) -> Option<usize> {
+        let entry = if event {
+            let is = |e: &super::logs::DozeLine| e.seq == n && nanos(e.time) == time;
+            EVENT | self.events.iter().rposition(is)? as u64
         } else {
-            (last, first)
-        })
+            n
+        };
+        self.entries.iter().position(|&e| e & !HIT == entry)
     }
 
-    /// What the entry `e` of `old` is called here, without its mark: a line has the ring's number in both, one of
-    /// doze's events its place in the events each has taken in.
-    fn number_of(&self, old: &LogIndex, e: u64) -> Option<u64> {
-        if e & EVENT == 0 {
-            return Some(e & NUMBER);
-        }
-        let event = old.events.get(usize::try_from(e & NUMBER).ok()?)?;
-        let i = self.events.iter().rposition(|x| x == event)?;
-        Some(EVENT | i as u64)
+    /// The rows from one line to another, whichever comes first. Where one is not shown (any more), from or to the
+    /// nearest line between them; none if there is none.
+    pub fn span(&self, ring: &LogRing, (a, b): (LineName, LineName)) -> Option<Range<usize>> {
+        // One instance's lines are in the ring's order, the merged ones in their times'.
+        let at = |n: LineName| {
+            if self.query.merged() {
+                n
+            } else {
+                LineName(0, n.1, n.2)
+            }
+        };
+        let (a, b) = if at(a) <= at(b) { (a, b) } else { (b, a) };
+        let is =
+            |e: u64, f: &dyn Fn(LineName) -> bool| self.name_of(ring, e).is_some_and(|n| f(at(n)));
+        let first = self
+            .row_of(a)
+            .or_else(|| self.entries.iter().position(|&e| is(e, &|n| n > at(a))))?;
+        let last = self
+            .row_of(b)
+            .or_else(|| self.entries.iter().rposition(|&e| is(e, &|n| n < at(b))))?;
+        (first <= last).then_some(first..last + 1)
+    }
+
+    /// The row of a hit, and its place among the hits, from 0; none once it is not shown.
+    pub fn hit_at(&self, name: LineName) -> Option<(usize, usize)> {
+        let row = self.row_of(name)?;
+        let before = self.entries.range(..row).filter(|&&e| e & HIT != 0);
+        Some((row, before.count()))
     }
 }

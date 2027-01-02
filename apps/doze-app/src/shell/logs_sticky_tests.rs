@@ -361,7 +361,10 @@ fn an_instances_find_scrolls_the_match_into_view_under_the_toolbar(cx: &mut Test
     vcx.update(|_, cx| l.update(cx, |v, cx| v.step_hit(false, cx)));
     settle(vcx);
     let (rows, _, follow) = drawn(&l, vcx);
-    let hit = vcx.update(|_, cx| l.read(cx).hit.map(|h| h.0)).unwrap();
+    let hit = vcx.update(|_, cx| {
+        let v = l.read(cx);
+        v.index.hit_at(v.hit.unwrap()).unwrap().0
+    });
     assert!(!follow);
     assert!(rows.contains(&hit), "hit {hit} not in view: {rows:?}");
     assert_eq!(bounds(TOOLBAR, vcx), bar, "the toolbar moved");

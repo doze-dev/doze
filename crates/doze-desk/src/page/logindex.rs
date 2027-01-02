@@ -99,8 +99,8 @@ pub struct LogIndex {
     next: u64,
     /// The shown entries: a ring sequence number, or `EVENT | i`; `HIT` on a match in find mode.
     pub(super) entries: VecDeque<u64>,
-    /// How many entries were ever dropped, so a place in the list survives lines sliding out.
-    pub(super) dropped: u64,
+    /// How many entries were ever dropped.
+    dropped: u64,
     pub(super) hit_n: usize,
     /// Per ring line from `first`: its rank, and whether it is counted and matched.
     marks: VecDeque<u8>,
@@ -373,7 +373,7 @@ impl LogIndex {
 }
 
 /// A time as nanoseconds since the epoch; none sorts first.
-fn nanos(t: Option<SystemTime>) -> i64 {
+pub(super) fn nanos(t: Option<SystemTime>) -> i64 {
     t.and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .and_then(|d| i64::try_from(d.as_nanos()).ok())
         .unwrap_or(i64::MIN)

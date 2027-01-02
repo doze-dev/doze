@@ -114,7 +114,7 @@ fn filter_box(
     let typed = !v.filter_text.is_empty();
     let said = match (typed, v.index.query().filter.error()) {
         (_, Some(e)) => Some((format!("not a pattern: {e}"), t.bad)),
-        (true, None) if v.find => Some(match v.hit {
+        (true, None) if v.find => Some(match v.hit.and_then(|h| v.index.hit_at(h)) {
             Some((_, at)) => (format!("{} of {}", at + 1, v.index.hit_count()), t.dim),
             None => (format!("{} found", v.index.hit_count()), t.dim),
         }),

@@ -10,7 +10,7 @@ pub mod form;
 pub mod instance;
 pub mod json;
 pub mod logindex;
-mod logread;
+pub mod logread;
 pub mod logs;
 pub mod parts;
 mod recent;

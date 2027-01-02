@@ -20,8 +20,13 @@ impl LogsView {
             self.stepping = Some(back);
             return;
         }
-        if let Some((row, at)) = self.index.next_hit(self.hit.map(|h| h.0), back) {
-            self.hit = Some((row, at));
+        // A full ring may have let the lines at the top go since they were last taken in.
+        if self.catch_up(cx) {
+            self.settle(cx);
+        }
+        let from = self.hit.and_then(|h| self.index.hit_at(h));
+        if let Some((row, _)) = self.index.next_hit(from.map(|h| h.0), back) {
+            self.hit = self.name(row);
             self.follow = false;
             self.scroll
                 .scroll_to_item(row, gpui::ScrollStrategy::Center);
@@ -33,26 +38,19 @@ impl LogsView {
     /// while it follows, else from the top of the view), as they read; and says how many (Go `copyShown`).
     pub(crate) fn copy_shown(&mut self, cx: &mut Context<Self>) {
         let window = shown_window(self.index.len(), self.drawn.clone(), self.follow);
-        let range = match self.picked {
-            Some((a, b)) => {
-                let (a, b) = (self.index.row_of(a.min(b)), self.index.row_of(a.max(b)));
-                match (a, b) {
-                    (Some(a), Some(b)) => a..b + 1,
-                    _ => window,
-                }
-            }
-            None => window,
-        };
-        let n = range.len();
+        let picked = self.picked;
         let (idx, now, zone, clock) = (&self.index, self.now, self.zone, self.clock);
-        let text = self
+        let (n, text) = self
             .hub
             .with_logs(&self.key, |r| {
-                idx.rows(r, range, now, zone)
+                let range = picked.and_then(|p| idx.span(r, p)).unwrap_or(window);
+                let n = range.len();
+                let lines: Vec<String> = idx
+                    .rows(r, range, now, zone)
                     .iter()
                     .map(|l| l.copied(clock))
-                    .collect::<Vec<_>>()
-                    .join("\n")
+                    .collect();
+                (n, lines.join("\n"))
             })
             .unwrap_or_default();
         crate::outward::copy(cx, &text);

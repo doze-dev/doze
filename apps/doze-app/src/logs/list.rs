@@ -5,6 +5,7 @@
 use std::ops::Range;
 
 use doze_desk::page::filter::Filter;
+use doze_desk::page::logread::LineName;
 use doze_desk::page::logs::Line;
 use gpui::{
     AnyElement, Context, HighlightStyle, IntoElement, MouseButton, MouseDownEvent, ScrollEvent,
@@ -91,18 +92,20 @@ impl LogsView {
     fn rows(&mut self, t: &Tokens, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         self.drawn = range.clone();
         let (idx, now, zone) = (&self.index, self.now, self.zone);
-        let lines = self
+        let (lines, picked) = self
             .hub
-            .with_logs(&self.key, |r| idx.rows(r, range.clone(), now, zone))
+            .with_logs(&self.key, |r| {
+                let picked = self.picked.and_then(|p| idx.span(r, p));
+                (idx.rows(r, range.clone(), now, zone), picked)
+            })
             .unwrap_or_default();
-        let picked = self.picked.map(|(a, b)| (a.min(b), a.max(b)));
+        let hit = self.hit.and_then(|h| idx.hit_at(h));
         lines
             .into_iter()
             .zip(range)
             .map(|(l, row)| {
-                let anchor = self.index.anchor(row);
-                let on = picked.is_some_and(|(a, b)| anchor >= a && anchor <= b);
-                let current = self.hit.is_some_and(|(h, _)| h == row);
+                let on = picked.as_ref().is_some_and(|p| p.contains(&row));
+                let current = hit.is_some_and(|(h, _)| h == row);
                 self.row(t, &l, row, on || current, cx)
             })
             .collect()
@@ -216,9 +219,18 @@ impl LogsView {
         }
     }
 
+    /// Which line row `row` shows.
+    pub(super) fn name(&self, row: usize) -> Option<LineName> {
+        self.hub
+            .with_logs(&self.key, |r| self.index.name(r, row))
+            .flatten()
+    }
+
     /// A click picks a line; a shift-click picks the lines from the last one picked.
     pub(crate) fn pick(&mut self, row: usize, extend: bool, cx: &mut Context<Self>) {
-        let a = self.index.anchor(row);
+        let Some(a) = self.name(row) else {
+            return;
+        };
         self.picked = match (self.picked, extend) {
             (Some((first, _)), true) => Some((first, a)),
             (Some((x, y)), false) if x == a && y == a => None,

@@ -102,11 +102,9 @@ impl LogsView {
     /// The pass has read the ring: its lines are shown, with those that came since its last step.
     fn found(&mut self, index: LogIndex, cx: &mut Context<Self>) {
         self.pass = None;
-        let old = std::mem::replace(&mut self.index, index);
+        self.index = index;
         self.read = Read::Done;
         self.catch_up(cx);
-        // Lines picked while the log was read stay picked where they stand now.
-        self.picked = self.picked.and_then(|p| self.index.carried(&old, p));
         self.settle(cx);
         if let Some(back) = self.stepping.take() {
             self.step_hit(back, cx);

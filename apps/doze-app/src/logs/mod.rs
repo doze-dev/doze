@@ -19,6 +19,7 @@ use std::time::SystemTime;
 use doze_control::Topic;
 use doze_desk::page::filter;
 use doze_desk::page::logindex::{LogIndex, LogQuery};
+use doze_desk::page::logread::LineName;
 use doze_desk::page::time::Zone;
 use doze_desk::{Batch, Hub, Parts, StackKey, Watch};
 use gpui::{
@@ -68,10 +69,10 @@ pub(crate) struct LogsView {
     pub(crate) show: Option<BTreeSet<String>>,
     pub(crate) input: Option<Entity<InputState>>,
     pub(crate) scroll: UniformListScrollHandle,
-    /// The hit stepped to, and its place among the hits.
-    pub(crate) hit: Option<(usize, usize)>,
-    /// The picked lines, as anchors (first, last), for copying.
-    pub(crate) picked: Option<(u64, u64)>,
+    /// The hit stepped to.
+    pub(crate) hit: Option<LineName>,
+    /// The lines picked for copying: the one picked first, and the one the pick goes to.
+    pub(crate) picked: Option<(LineName, LineName)>,
     /// The rows drawn last, for copying what is shown.
     pub(crate) drawn: Range<usize>,
     pub(crate) now: SystemTime,
@@ -170,9 +171,14 @@ impl LogsView {
             .stack(&self.key)
             .map(|s| s.events)
             .unwrap_or_default();
-        let idx = &mut self.index;
+        let (idx, picked) = (&mut self.index, &mut self.picked);
         self.hub
-            .with_logs(&self.key, |r| idx.update(r, &events))
+            .with_logs(&self.key, |r| {
+                let changed = idx.update(r, &events);
+                // Picked lines are let go of when none of them is shown any more.
+                *picked = picked.filter(|&p| idx.span(r, p).is_some());
+                changed
+            })
             .unwrap_or(false)
     }
 

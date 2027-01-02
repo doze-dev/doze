@@ -7,6 +7,7 @@
 use doze_control::{LogFrame, Timestamp};
 use doze_desk::page::filter;
 use doze_desk::page::logindex::{LogIndex, LogQuery};
+use doze_desk::page::logread::LineName;
 use doze_desk::page::time::Zone;
 use doze_desk::{LINES_KEPT, LogRing};
 use std::collections::BTreeSet;
@@ -153,8 +154,8 @@ fn find_mode_keeps_every_line_and_steps_through_the_hits() {
     assert_eq!(idx.next_hit(Some(4), false), Some((1, 0)), "wraps");
     assert_eq!(idx.next_hit(Some(1), true), Some((4, 1)), "wraps back");
     assert!(idx.is_hit(4) && !idx.is_hit(5));
-    // An anchor holds its row while nothing slides out.
-    assert_eq!(idx.row_of(idx.anchor(3)), Some(3));
+    // A hit's row, and its place among them.
+    assert_eq!(idx.hit_at(idx.name(&ring, 4).unwrap()), Some((4, 1)));
 }
 
 /// On the merged page, where a line's place is its time's and doze's events stand between: picked in one index, the same
@@ -193,10 +194,10 @@ fn picked_lines_are_the_same_lines_in_another_index() {
             .unwrap()
     };
     let carried = |new: &LogIndex, a: &str, b: &str| {
-        let ends = (old.anchor(row(&old, a)), old.anchor(row(&old, b)));
-        let (a, b) = new.carried(&old, ends)?;
+        let end = |has: &str| old.name(&ring, row(&old, has)).unwrap();
+        let rows = new.span(&ring, (end(a), end(b)))?;
         let t = texts(new, &ring);
-        Some((t[new.row_of(a)?].clone(), t[new.row_of(b)?].clone()))
+        Some((t[rows.start].clone(), t[rows.end - 1].clone()))
     };
     let ends = |a: &str, b: &str| Some((a.to_owned(), b.to_owned()));
     let slow = index("slow", false, &[event(22)]);
@@ -207,7 +208,7 @@ fn picked_lines_are_the_same_lines_in_another_index() {
     assert_eq!(carried(&slow, "GET /20", "GET /20"), None, "hidden");
     assert_eq!(
         carried(&slow, "GET /40", "GET /10"),
-        ends("db slow 35", "db slow 15")
+        ends("db slow 15", "db slow 35")
     );
     // Found, not filtered: every line is there, the hits with a mark.
     let all = index("slow", true, &[event(22)]);
@@ -310,4 +311,69 @@ fn another_ring_in_the_stacks_place_is_read_from_its_start() {
         ["api new 0", "api new 1", "api new 2"]
     );
     assert_eq!(idx.counts(), [0, 3, 0, 0]);
+}
+
+/// The line of `idx` that reads `has`, held as a page holds the one picked.
+fn hold(idx: &LogIndex, ring: &LogRing, has: &str) -> LineName {
+    let row = texts(idx, ring).iter().position(|t| t.contains(has));
+    idx.name(ring, row.unwrap()).unwrap()
+}
+
+/// What is held, as it reads now.
+fn held(idx: &LogIndex, ring: &LogRing, name: LineName) -> Vec<String> {
+    let rows = idx.span(ring, (name, name)).unwrap_or_default();
+    texts(idx, ring).drain(rows).collect()
+}
+
+/// On the merged page a daemon sends each instance's backlog in turn: older lines go in above a line picked.
+#[test]
+fn a_picked_line_stays_the_one_picked_when_older_lines_go_in_above_it() {
+    let mut ring = LogRing::new();
+    let mut idx = LogIndex::new(LogQuery::default());
+    for s in [10, 20, 30] {
+        ring.push(&frame("api", s, &format!("a{s}")));
+    }
+    idx.update(&ring, &[]);
+    let picked = hold(&idx, &ring, "a20");
+    for s in [5, 15, 25] {
+        ring.push(&frame("db", s, &format!("d{s}")));
+    }
+    idx.update(&ring, &[]);
+    assert_eq!(held(&idx, &ring, picked), ["api a20"]);
+}
+
+/// A page open for long starts again from the journal kept, without the events that has let go of.
+#[test]
+fn a_picked_line_stays_the_one_picked_when_the_page_starts_again() {
+    let mut ring = LogRing::new();
+    ring.push(&frame("api", 3_000, "here"));
+    ring.push(&frame("api", 9_000, "there"));
+    let mut idx = LogIndex::new(LogQuery::default());
+    idx.update(&ring, &[]);
+    let (here, mut e, mut most) = (hold(&idx, &ring, "here"), None, 0);
+    // 300 events at a time, as many as the journal keeps.
+    for from in (1..=6_000_u64).step_by(300) {
+        let journal: Vec<doze_control::Event> = (from..from + 300)
+            .map(|s| doze_control::Event {
+                seq: s,
+                time: Timestamp::from_system_time(at(s)),
+                instance: format!("e{s}."),
+                ..Default::default()
+            })
+            .collect();
+        let before = idx.len();
+        idx.update(&ring, &journal);
+        most = most.max(before);
+        if from == 3_901 {
+            e = Some(hold(&idx, &ring, "e4100."));
+        }
+        if idx.len() < before {
+            // Started again: the lines are there, the events of before are not.
+            assert_eq!(held(&idx, &ring, here), ["api here"]);
+            assert!(held(&idx, &ring, e.unwrap()).is_empty());
+            return;
+        }
+        assert_eq!(held(&idx, &ring, here), ["api here"], "{from}");
+    }
+    panic!("never started again: {most} lines");
 }

@@ -114,7 +114,8 @@ fn a_newer_question_ends_the_read_before_it_and_a_step_to_a_hit_waits_for_the_hi
     ms(vcx, 50);
     let (hit, is) = vcx.update(|_, cx| {
         let v = l.read(cx);
-        (v.hit, v.hit.is_some_and(|h| v.index.is_hit(h.0)))
+        let hit = v.hit.and_then(|h| v.index.hit_at(h));
+        (hit, hit.is_some_and(|h| v.index.is_hit(h.0)))
     });
     assert!(is && hit.is_some_and(|h| h.1 == 0), "{hit:?}");
 }
@@ -179,14 +180,13 @@ fn a_long_log_that_is_not_read_yet_is_not_said_to_be_empty(cx: &mut TestAppConte
 fn picked(l: &Entity<LogsView>, vcx: &mut VisualTestContext) -> Vec<String> {
     vcx.update(|_, cx| {
         let v = l.read(cx);
-        let Some((a, b)) = v.picked else {
+        let Some(picked) = v.picked else {
             return Vec::new();
         };
-        let (a, b) = (v.index.row_of(a.min(b)), v.index.row_of(a.max(b)));
-        let rows = a.unwrap()..b.unwrap() + 1;
-        let lines = v
-            .hub
-            .with_logs(&v.key, |r| v.index.rows(r, rows, v.now, v.zone));
+        let lines = v.hub.with_logs(&v.key, |r| {
+            let rows = v.index.span(r, picked).unwrap();
+            v.index.rows(r, rows, v.now, v.zone)
+        });
         lines.unwrap().into_iter().map(|l| l.text).collect()
     })
 }
