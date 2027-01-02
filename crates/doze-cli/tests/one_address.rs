@@ -56,7 +56,7 @@ fn line(r: &mut BufReader<doze_os::local::LocalStream>) -> Value {
 }
 
 fn free_tcp() -> u16 {
-    doze_engine::ports::free_port().unwrap()
+    doze_module_test::sandbox::free_port().unwrap()
 }
 
 fn free_udp() -> String {

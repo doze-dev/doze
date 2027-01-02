@@ -60,7 +60,7 @@ impl Drop for World {
 impl World {
     fn new(shared: &'static str, projects: &'static [&'static str]) -> World {
         let sandbox = fixture::Sandbox::new("steps");
-        let port = doze_engine::ports::free_port().unwrap();
+        let port = doze_module_test::sandbox::free_port().unwrap();
         let w = World {
             sandbox,
             port,

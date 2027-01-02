@@ -46,7 +46,7 @@ impl Two {
 
     /// With an engine that answers by `script`.
     pub(crate) fn on(script: &str) -> Two {
-        let port = doze_engine::ports::free_port().unwrap();
+        let port = doze_module_test::sandbox::free_port().unwrap();
         let sandbox = setup::prepare(&[]).0;
         let engine = FakeEngine::start(&sandbox.home().join("containers/run"), script).unwrap();
         let two = Two(sandbox, port, engine);

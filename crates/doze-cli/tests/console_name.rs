@@ -74,7 +74,7 @@ impl Drop for Stack {
 }
 
 fn free_tcp() -> u16 {
-    doze_engine::ports::free_port().unwrap()
+    doze_module_test::sandbox::free_port().unwrap()
 }
 
 /// A service that is this program, its port at `port`, its page really at `page`, and `console` as its block says.

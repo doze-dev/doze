@@ -60,7 +60,7 @@ output "db_url" {{ value = service.db.url }}
 }
 
 fn free_port() -> u16 {
-    doze_engine::ports::free_port().unwrap()
+    doze_module_test::sandbox::free_port().unwrap()
 }
 
 fn hcl(stack: &str, port: u16, ran: &Path) -> String {

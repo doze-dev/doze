@@ -41,7 +41,7 @@ fn temp(test: &str) -> Temp {
 }
 
 fn free_tcp() -> u16 {
-    doze_engine::ports::free_port().unwrap()
+    doze_module_test::sandbox::free_port().unwrap()
 }
 
 struct Stack {
