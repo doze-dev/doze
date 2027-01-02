@@ -157,6 +157,69 @@ fn find_mode_keeps_every_line_and_steps_through_the_hits() {
     assert_eq!(idx.row_of(idx.anchor(3)), Some(3));
 }
 
+/// On the merged page, where a line's place is its time's and doze's events stand between: picked in one index, the same
+/// lines are picked in another of the same ring.
+#[test]
+fn picked_lines_are_the_same_lines_in_another_index() {
+    let event = |s: u64| doze_control::Event {
+        seq: s,
+        time: Timestamp::from_system_time(at(s)),
+        kind: "ready".into(),
+        instance: format!("e{s}"),
+        ..Default::default()
+    };
+    let mut ring = LogRing::new();
+    for s in [10, 20, 30, 40] {
+        ring.push(&frame("api", s, &format!("GET /{s}")));
+    }
+    for s in [5, 15, 25, 35] {
+        ring.push(&frame("db", s, &format!("slow {s}")));
+    }
+    let index = |words: &str, find: bool, events: &[doze_control::Event]| {
+        let mut i = LogIndex::new(LogQuery {
+            filter: filter::parse(words),
+            find,
+            ..LogQuery::default()
+        });
+        i.update(&ring, events);
+        i
+    };
+    // d5 a10 (e12) d15 a20 (e22) d25 a30 d35 a40; the journal has let e12 go since.
+    let old = index("", false, &[event(12), event(22)]);
+    let row = |i: &LogIndex, has: &str| {
+        texts(i, &ring)
+            .iter()
+            .position(|t| t.contains(has))
+            .unwrap()
+    };
+    let carried = |new: &LogIndex, a: &str, b: &str| {
+        let ends = (old.anchor(row(&old, a)), old.anchor(row(&old, b)));
+        let (a, b) = new.carried(&old, ends)?;
+        let t = texts(new, &ring);
+        Some((t[new.row_of(a)?].clone(), t[new.row_of(b)?].clone()))
+    };
+    let ends = |a: &str, b: &str| Some((a.to_owned(), b.to_owned()));
+    let slow = index("slow", false, &[event(22)]);
+    assert_eq!(
+        carried(&slow, "slow 15", "slow 15"),
+        ends("db slow 15", "db slow 15")
+    );
+    assert_eq!(carried(&slow, "GET /20", "GET /20"), None, "hidden");
+    assert_eq!(
+        carried(&slow, "GET /40", "GET /10"),
+        ends("db slow 35", "db slow 15")
+    );
+    // Found, not filtered: every line is there, the hits with a mark.
+    let all = index("slow", true, &[event(22)]);
+    assert_eq!(
+        carried(&all, "slow 15", "GET /30"),
+        ends("db slow 15", "api GET /30")
+    );
+    let e22 = texts(&all, &ring)[row(&all, "e22")].clone();
+    assert_eq!(carried(&all, "e22", "e22"), ends(&e22, &e22));
+    assert_eq!(carried(&all, "e12", "e12"), None, "let go");
+}
+
 /// What an index shows and counts, to compare two of them.
 fn said(
     idx: &LogIndex,

@@ -170,8 +170,10 @@ pub(crate) fn shown_window(
     if follow || drawn.is_empty() {
         len.saturating_sub(WINDOW)..len
     } else {
+        // A filter may have left fewer lines since the rows were drawn: the view then goes back to the last of them.
+        let first = drawn.start.min(len.saturating_sub(drawn.len()));
         // Go's list asks for its window 40 rows above the first one drawn (vlist.tsx `onNeed(first - 40)`).
-        let from = drawn.start.saturating_sub(40).min(len);
+        let from = first.saturating_sub(40);
         from..(from + WINDOW).min(len)
     }
 }
@@ -189,5 +191,8 @@ mod tests {
         assert_eq!(shown_window(1000, 900..930, false), 860..1000);
         assert_eq!(shown_window(1000, 10..30, false), 0..WINDOW);
         assert_eq!(shown_window(0, 0..0, false), 0..0);
+        // Drawn before a filter left 225 lines, then 5.
+        assert_eq!(shown_window(225, 8_000..8_030, false), 155..225);
+        assert_eq!(shown_window(5, 8_000..8_030, false), 0..5);
     }
 }

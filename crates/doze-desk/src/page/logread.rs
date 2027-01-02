@@ -4,6 +4,7 @@ use super::logindex::{EVENT, HIT, LogIndex, NUMBER};
 use super::logs::{self, Line};
 use super::time::Zone;
 use crate::ring::LogRing;
+use std::collections::HashSet;
 use std::ops::Range;
 use std::time::SystemTime;
 
@@ -107,5 +108,44 @@ impl LogIndex {
         usize::try_from(anchor.checked_sub(self.dropped)?)
             .ok()
             .filter(|&r| r < self.len())
+    }
+
+    /// The lines picked in `old`, an index of the same ring, as anchors here: an anchor is a place in its own list,
+    /// and another line stands there in this one. From the first to the last of them that is shown here; none if none
+    /// is. Which end was picked first is kept.
+    pub fn carried(&self, old: &LogIndex, (from, to): (u64, u64)) -> Option<(u64, u64)> {
+        let row = |anchor: u64| {
+            let row = usize::try_from(anchor.saturating_sub(old.dropped)).unwrap_or(usize::MAX);
+            row.min(old.len())
+        };
+        // Lines the ring let go since are in neither list.
+        let (first, end) = (row(from.min(to)), row(from.max(to).saturating_add(1)));
+        let picked: HashSet<u64> = old
+            .entries
+            .range(first..end)
+            .filter_map(|&e| self.number_of(old, e))
+            .collect();
+        if picked.is_empty() {
+            return None;
+        }
+        let on = |e: &u64| picked.contains(&(e & !HIT));
+        let first = self.anchor(self.entries.iter().position(on)?);
+        let last = self.anchor(self.entries.iter().rposition(on)?);
+        Some(if from <= to {
+            (first, last)
+        } else {
+            (last, first)
+        })
+    }
+
+    /// What the entry `e` of `old` is called here, without its mark: a line has the ring's number in both, one of
+    /// doze's events its place in the events each has taken in.
+    fn number_of(&self, old: &LogIndex, e: u64) -> Option<u64> {
+        if e & EVENT == 0 {
+            return Some(e & NUMBER);
+        }
+        let event = old.events.get(usize::try_from(e & NUMBER).ok()?)?;
+        let i = self.events.iter().rposition(|x| x == event)?;
+        Some(EVENT | i as u64)
     }
 }

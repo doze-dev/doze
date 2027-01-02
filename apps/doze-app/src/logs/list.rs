@@ -217,7 +217,7 @@ impl LogsView {
     }
 
     /// A click picks a line; a shift-click picks the lines from the last one picked.
-    fn pick(&mut self, row: usize, extend: bool, cx: &mut Context<Self>) {
+    pub(crate) fn pick(&mut self, row: usize, extend: bool, cx: &mut Context<Self>) {
         let a = self.index.anchor(row);
         self.picked = match (self.picked, extend) {
             (Some((first, _)), true) => Some((first, a)),

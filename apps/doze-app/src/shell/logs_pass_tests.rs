@@ -174,3 +174,85 @@ fn a_long_log_that_is_not_read_yet_is_not_said_to_be_empty(cx: &mut TestAppConte
     ms(vcx, 20);
     assert!(said(&l, vcx).0 >= LINES);
 }
+
+/// The lines picked, as they read.
+fn picked(l: &Entity<LogsView>, vcx: &mut VisualTestContext) -> Vec<String> {
+    vcx.update(|_, cx| {
+        let v = l.read(cx);
+        let Some((a, b)) = v.picked else {
+            return Vec::new();
+        };
+        let (a, b) = (v.index.row_of(a.min(b)), v.index.row_of(a.max(b)));
+        let rows = a.unwrap()..b.unwrap() + 1;
+        let lines = v
+            .hub
+            .with_logs(&v.key, |r| v.index.rows(r, rows, v.now, v.zone));
+        lines.unwrap().into_iter().map(|l| l.text).collect()
+    })
+}
+
+/// Types `words` in place of the filter, picks the rows `from` to `to` of the lines still there 20 ms later, and has
+/// the pass end. What was picked, before and after.
+fn picked_in_a_pass(
+    l: &Entity<LogsView>,
+    words: &str,
+    (from, to): (usize, usize),
+    vcx: &mut VisualTestContext,
+) -> (Vec<String>, Vec<String>) {
+    let input = vcx.update(|_, cx| l.read(cx).input.clone().unwrap());
+    vcx.update(|window, cx| input.update(cx, |i, cx| i.set_value("", window, cx)));
+    vcx.update(|_, cx| {
+        l.update(cx, |l, cx| {
+            l.filter_text = String::new();
+            l.rebuild(cx)
+        })
+    });
+    ms(vcx, 150);
+    assert!(shows(l, vcx).1 >= LINES);
+    type_in(l, words, vcx);
+    ms(vcx, 20);
+    vcx.update(|_, cx| {
+        l.update(cx, |l, cx| {
+            l.pick(from, false, cx);
+            if to != from {
+                l.pick(to, true, cx);
+            }
+        })
+    });
+    let before = picked(l, vcx);
+    ms(vcx, 150);
+    assert_eq!(shows(l, vcx).0, words);
+    (before, picked(l, vcx))
+}
+
+/// A line picked while a filter is looked for is that line once it is found, or none when the filter hides it.
+#[gpui::test]
+fn lines_picked_while_the_log_is_read_stay_the_ones_picked(cx: &mut TestAppContext) {
+    let (_src, _root, l, _name, vcx) = instance_logs(cx, LINES);
+    let (needles, other) = vcx.update(|_, cx| {
+        let v = l.read(cx);
+        let all = v
+            .hub
+            .with_logs(&v.key, |r| v.index.rows(r, 0..v.index.len(), v.now, v.zone))
+            .unwrap();
+        let is = |l: &doze_desk::page::logs::Line| l.text.contains("needle");
+        let needles: Vec<usize> = (0..all.len()).filter(|&i| is(&all[i])).collect();
+        (needles, all.iter().position(|l| !is(l)).unwrap())
+    });
+    let needle = needles[50];
+    let (before, after) = picked_in_a_pass(&l, "needle", (needle, needle), vcx);
+    assert_eq!((before.len(), &before), (1, &after));
+    let (before, after) = picked_in_a_pass(&l, "needle", (other, other), vcx);
+    assert_eq!((before.len(), after), (1, Vec::new()));
+    // A run of lines, picked from its end up, with three needles in it: those, and the last one picked is still the
+    // one a shift-click goes on from.
+    let ends = (needles[52] + 3, needles[50] - 3);
+    let (before, after) = picked_in_a_pass(&l, "needle", ends, vcx);
+    let kept: Vec<String> = before
+        .iter()
+        .filter(|l| l.contains("needle"))
+        .cloned()
+        .collect();
+    assert_eq!((kept.len(), &kept), (3, &after));
+    assert!(vcx.update(|_, cx| l.read(cx).picked.is_some_and(|(a, b)| a > b)));
+}
