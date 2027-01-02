@@ -25,6 +25,11 @@ pub(crate) fn ease_out(x: f32) -> f32 {
 /// Go's colour transitions (`.btn`, `.tile`, `.lrow`, `.si`, `.bell`, `.stab`): 120 ms ease-out.
 pub(crate) const COLOUR: Duration = Duration::from_millis(120);
 
+/// How many frames a second a "still working" animation draws (a spinner, and any other that goes on for as long as
+/// something takes). Each frame draws the whole window, so at the display's own rate one small ring drew it up to 120
+/// times a second. Entrances and transitions are over in 120 to 280 ms and keep the display's rate.
+pub(crate) const WORKING_FPS: f32 = 12.;
+
 thread_local! {
     /// Per thread, as [`STILL`] is: the window renders on the main thread, and each test thread keeps its own. One for
     /// the whole process let a test's window in use turn a glanced window's motion back on in the middle of its frame,

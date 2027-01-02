@@ -26,7 +26,8 @@ pub(crate) trait Mono: Styled + Sized {
 impl<T: Styled> Mono for T {}
 
 /// An action under way, where it was asked for (a row's or a tile's switch, the head's status line): a ring with a lit
-/// quarter, turning once every 900 ms; a still ring when motion is reduced. It draws frames only while it shows.
+/// quarter, turning once every 900 ms in steps ([`crate::motion::WORKING_FPS`]); a still ring when motion is reduced.
+/// It draws frames only while it shows.
 pub(crate) fn spinner(id: impl Into<gpui::ElementId>, size: f32, color: Hsla) -> AnyElement {
     use gpui::AnimationExt as _;
     let ring = svg()
@@ -39,7 +40,9 @@ pub(crate) fn spinner(id: impl Into<gpui::ElementId>, size: f32, color: Hsla) ->
     }
     ring.with_animation(
         id,
-        gpui::Animation::new(std::time::Duration::from_millis(900)).repeat(),
+        gpui::Animation::new(std::time::Duration::from_millis(900))
+            .repeat()
+            .with_max_fps(crate::motion::WORKING_FPS),
         |s, p| s.with_transformation(gpui::Transformation::rotate(gpui::percentage(p))),
     )
     .into_any_element()
