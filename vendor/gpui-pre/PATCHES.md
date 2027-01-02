@@ -146,3 +146,13 @@ long as the display was off. Why is not known, nor how the window looks when the
 
 **Upgrading gpui-pre**: `rg "PATCH.*§7" src/window.rs` finds the places. Drop it when upstream gives drawables back itself,
 or when `just app-bench --fixture market --churn` counts no more of them without it.
+
+## 8. A press ends the wait for a tooltip (`src/elements/div.rs`, 2027-01-02)
+
+Upstream's `clear_active_tooltip_if_not_hoverable` takes a tooltip on show away when a button is pressed, and lets one that
+still waits its half second come up, over the menu or the dialog that the press opened. The patch ends the wait too. Its
+other caller, a scroll, already ends it. No figures: it is about how it feels.
+
+**Checked**: `a_press_ends_the_wait_for_a_tip` in `apps/doze-app/src/widgets.rs` fails without it.
+
+**Upgrading gpui-pre**: drop it when that test passes without it.
