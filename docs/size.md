@@ -68,3 +68,7 @@ MB.
 **A frame is expensive.** Each one the app draws keeps about 150 MB of graphics memory for a while. So a window that
 nobody touches takes in new figures and times every 30 seconds, all together, and a change of state at most once a
 second. A page redraws when what it shows has changed, not because a message arrived.
+
+**A window's pictures are large.** Each is every pixel of the window, 16 MB at 1280 × 800 on a 2× display, and a window
+that draws uses two or three in turn. One that has drawn nothing for two seconds, or is hidden, keeps the one on show and
+gives the others back ([vendor/gpui-pre/PATCHES.md](../vendor/gpui-pre/PATCHES.md) §7).

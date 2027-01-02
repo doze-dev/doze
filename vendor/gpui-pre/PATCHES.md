@@ -6,7 +6,7 @@ leave out upstream's `docs/`, `examples/`, `benches/`, `tests/` and `test_fonts/
 `[[test]]` targets. Only the desktop app (`apps/doze-app`) links them. The root `Cargo.toml` points `[patch.crates-io]`
 here (and at `vendor/gpui-pre-macos`). `vendor/gpui-pre-apple` carries the same manifest change (its PATCHES.md §5).
 
-gpui-pre-macos has the manifest change (§1) and the answer to a Mac that powers off (§6).
+gpui-pre-macos has the manifest change (§1), the answer to a Mac that powers off (§6) and a still window's memory (§7).
 
 ## History
 
@@ -118,3 +118,31 @@ parameter), none after the notice, `quia`, none, and from a block of the main qu
 
 **Upgrading gpui-pre**: `rg "PATCH.*(§6|power_off)"` finds the places; drop it if upstream answers
 `applicationShouldTerminate:` itself.
+
+## 7. A still or hidden window gives its drawables back (gpui-pre-macos `src/window.rs`, 2027-01-02)
+
+Upstream's Metal layer keeps every drawable it has handed out, up to three, for as long as the window lives, seen or not.
+Each is the whole window's pixels: 16 MB at 1280 × 800 on a 2× display. The patch sets the layer's drawable size to one
+pixel, which lets the spare ones go; the last frame stays on the layer, so nothing changes on the screen. `draw` puts the
+size back before the next frame, whatever asked for it. It happens:
+- when nothing has been drawn for two seconds (`release_drawables_once_still`: one timer at a time, none while nothing is
+  drawn);
+- when AppKit says the window is hidden (`window_did_change_occlusion_state`).
+
+**Measured** (2027-01-02, `release-app`, `doze-app bench --fixture market --on-top`, 1280 × 800 on a 2× display, three
+alternating runs each, the middle one): the window open and idle 71 MB before, 55 MB after, with 1 drawable where there
+were 2. With `--churn`, once it had been maximised and resized, still or hidden alike: 73 to 76 MB before (three runs),
+57 to 60 MB after (three runs). A window hidden before it has drawn twice holds one drawable either way (54 MB). The last one
+stays: it is what the layer shows. Idle frames and the first frame are the same; the program is 16 bytes larger. The
+first draw after a pause takes 0.3 to 1.4 ms (0.1 to 0.3 without the patch), one that also resizes 4 to 7 ms with it or
+without.
+
+**Checked**: each frame of the window recorded while it was still for 15 s and drew again, was maximised, resized, put
+over the whole screen without leaving its Space, minimised, hidden and brought back: none was blank, and none was stretched that
+was not without the patch. Not tried: native full screen, a move to a 1× display, another Space.
+
+**Open**: in one run the display went to sleep while the window was being resized, and it kept 2 drawables (73 MB) for as
+long as the display was off. Why is not known, nor how the window looks when the display comes back.
+
+**Upgrading gpui-pre**: `rg "PATCH.*§7" src/window.rs` finds the places. Drop it when upstream gives drawables back itself,
+or when `just app-bench --fixture market --churn` counts no more of them without it.
