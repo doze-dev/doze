@@ -46,6 +46,20 @@ fn a_shot_inside_a_stack_and_the_logs_bench() {
 }
 
 #[test]
+fn the_bench_takes_its_memory_limits() {
+    let Ok(Cmd::Bench(b)) = parse(args(
+        "bench --fixture market --check --drawables 1 --settled 81 --hidden-after 85 --closed-budget 59",
+    )) else {
+        panic!("a bench")
+    };
+    assert_eq!(
+        (b.drawables, b.settled, b.hidden_after, b.closed_budget),
+        (Some(1), Some(81.), Some(85.), Some(59.))
+    );
+    assert!(parse(args("bench --drawables few")).is_err());
+}
+
+#[test]
 fn the_app_forwards_folders_links_and_show() {
     let Ok(Cmd::App(a)) = parse(args("/code/shop --show db --synth 2000")) else {
         panic!("the app")

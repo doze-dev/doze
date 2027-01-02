@@ -18,8 +18,9 @@
 //! doze-app bench --fixture medium-150 --map                         the Map: frames while it pans, zooms and hovers
 //! doze-app bench [--idle S] [--closed S]                         with no fixture: $DOZE_HOME (a fixture served apart)
 //!          [--display N] [--in-use | --hidden] [--at 12,30,60] [--check [--budget MB] [--per-minute N]]
-//!          [--real [N]] [--screen home|tiles|list|map|grid|service|logs|containers] [--select NAME] [--tab ID] [--on-top]
-//!          [--settled MB] [--closed-budget MB]      a real stack of N services under its own daemon (bench/real.rs)
+//!          [--screen home|tiles|list|map|grid|service|logs|containers] [--select NAME] [--tab ID] [--on-top]
+//!          [--settled MB] [--hidden-after MB] [--closed-budget MB] [--drawables N]      limits of --check (bench/limits.rs)
+//!          [--real [N]]                             a real stack of N services under its own daemon (bench/real.rs)
 //!          [--churn]                                maximise, resize, minimise, hide and bring back (bench/churn.rs)
 //! doze-app said --home PATH [--doze PATH]                        what the screens say of a real home's shared containers, as JSON
 //! doze-app fixture-serve NAME ROOT                               a fixture daemon alone, on its own socket under ROOT/home
@@ -166,6 +167,10 @@ pub(crate) struct Bench {
     /// redraw floor gone, and the closed window's (`--closed-budget MB`), read at the end of `--closed`.
     pub(crate) settled: Option<f64>,
     pub(crate) closed_budget: Option<f64>,
+    /// `--check`: the window is hidden once it has been still, and may then hold this much (`--hidden-after MB`).
+    pub(crate) hidden_after: Option<f64>,
+    /// `--check`: the drawables a window may hold while still, and hidden after use (`--drawables N`); closed, none.
+    pub(crate) drawables: Option<usize>,
     /// The window floats over the others, on every Space (`--on-top`), so a reading on a busy screen is an on-screen
     /// window's, not a covered one's.
     pub(crate) on_top: bool,
@@ -421,6 +426,10 @@ fn bench(args: impl Iterator<Item = String>) -> Result<Bench, String> {
             "--closed-budget" => {
                 b.closed_budget = Some(number(&value(&mut args, &a)?, "--closed-budget")?);
             }
+            "--hidden-after" => {
+                b.hidden_after = Some(number(&value(&mut args, &a)?, "--hidden-after")?);
+            }
+            "--drawables" => b.drawables = Some(number(&value(&mut args, &a)?, "--drawables")?),
             _ => return Err(format!("bench: unknown flag {a}")),
         }
     }
