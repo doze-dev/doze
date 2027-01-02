@@ -26,7 +26,8 @@ pub(crate) trait Mono: Styled + Sized {
 impl<T: Styled> Mono for T {}
 
 /// An action under way, where it was asked for (a row's or a tile's switch, the head's status line): a ring with a lit
-/// quarter, turning once every 900 ms; a still ring when motion is reduced. It draws frames only while it shows.
+/// quarter, turning once every 900 ms in steps ([`crate::motion::WORKING_FPS`]); a still ring when motion is reduced.
+/// It draws frames only while it shows.
 pub(crate) fn spinner(id: impl Into<gpui::ElementId>, size: f32, color: Hsla) -> AnyElement {
     use gpui::AnimationExt as _;
     let ring = svg()
@@ -39,7 +40,9 @@ pub(crate) fn spinner(id: impl Into<gpui::ElementId>, size: f32, color: Hsla) ->
     }
     ring.with_animation(
         id,
-        gpui::Animation::new(std::time::Duration::from_millis(900)).repeat(),
+        gpui::Animation::new(std::time::Duration::from_millis(900))
+            .repeat()
+            .with_max_fps(crate::motion::WORKING_FPS),
         |s, p| s.with_transformation(gpui::Transformation::rotate(gpui::percentage(p))),
     )
     .into_any_element()
@@ -374,6 +377,58 @@ pub(crate) fn chevron(t: &Tokens, id: &str, open: bool) -> AnyElement {
                 .with_transformation(gpui::Transformation::rotate(gpui::percentage(turn))),
         )
         .into_any_element()
+}
+
+#[cfg(all(test, feature = "capture"))]
+mod tip_tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use std::time::Duration;
+
+    use gpui::{Context, Modifiers, Render, TestAppContext, Window, point};
+
+    use super::{
+        InteractiveElement as _, IntoElement, StatefulInteractiveElement as _, Styled as _, div,
+        px, tip,
+    };
+
+    /// A button with a [`tip`], and how often the tip came up.
+    struct Button(Rc<Cell<u32>>);
+
+    impl Render for Button {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let (shown, words) = (self.0.clone(), tip("Keyboard shortcuts"));
+            div()
+                .id("button")
+                .size_full()
+                .on_click(|_, _, _| {})
+                .tooltip(move |window, cx| {
+                    shown.set(shown.get() + 1);
+                    words(window, cx)
+                })
+        }
+    }
+
+    /// The pointer comes to a button and presses it within the half second a tip waits: the tip used to come up
+    /// over the menu or the dialog that the press had opened (vendor/gpui-pre/PATCHES.md §8).
+    #[gpui::test]
+    fn a_press_ends_the_wait_for_a_tip(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        let shown = Rc::new(Cell::new(0));
+        let button = Button(shown.clone());
+        let (_, cx) = cx.add_window_view(|_, _| button);
+        let rest = |cx: &mut gpui::VisualTestContext| {
+            cx.executor().advance_clock(Duration::from_secs(1));
+            cx.run_until_parked();
+        };
+        cx.simulate_mouse_move(point(px(20.), px(20.)), None, Modifiers::none());
+        cx.simulate_click(point(px(20.), px(20.)), Modifiers::none());
+        rest(cx);
+        assert_eq!(shown.get(), 0, "pressed before the tip was due");
+        cx.simulate_mouse_move(point(px(30.), px(20.)), None, Modifiers::none());
+        rest(cx);
+        assert_eq!(shown.get(), 1, "resting there again shows it");
+    }
 }
 
 #[cfg(test)]
