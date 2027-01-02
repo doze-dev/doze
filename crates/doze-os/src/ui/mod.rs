@@ -272,3 +272,10 @@ pub fn bring_back() -> usize {
 pub fn holds_input() -> (bool, usize) {
     imp::holds_input()
 }
+
+/// Whether the main display is asleep (a measuring run then reads nothing of a window: it is not composed). Never, where
+/// there is no AppKit.
+#[must_use]
+pub fn display_asleep() -> bool {
+    imp::display_asleep()
+}

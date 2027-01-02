@@ -19,8 +19,8 @@ mod tests;
 mod watch;
 
 pub(super) use super::unsupported::{
-    ask_notifications, bring_back, dock_badge, dock_badge_now, float_over, give_back_memory,
-    hands_off, holds_input,
+    ask_notifications, bring_back, display_asleep, dock_badge, dock_badge_now, float_over,
+    give_back_memory, hands_off, holds_input,
 };
 
 use super::{Icons, MenuEntry, OnPick, OnTray, TrayEvent, TrayIcon};

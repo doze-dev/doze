@@ -22,6 +22,8 @@ use crate::aside::Aside as _;
 #[derive(Default)]
 pub(crate) struct ValueSlot {
     pub(crate) viewer: Viewer,
+    /// What it shows, row by row (`value_rows`).
+    pub(crate) rows: Option<super::value_rows::Rows>,
     /// The JSON containers folded, by line.
     pub(crate) folded: HashSet<usize>,
     /// Long text lines wrap (on by default; off keeps a log line one line).

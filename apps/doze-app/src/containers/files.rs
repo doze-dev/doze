@@ -8,11 +8,12 @@ use std::rc::Rc;
 
 use doze_containers_view::files::saved;
 use doze_desk::containers::files::{Listed, Preview, VmPhase, base, child};
-use gpui::{Context, SharedString, UniformListScrollHandle};
+use gpui::{Context, SharedString, Task, UniformListScrollHandle};
 
 use super::ContainersView;
 use super::fetch::named;
 use crate::aside::Aside as _;
+use crate::held;
 
 #[path = "files_draw.rs"]
 mod draw;
@@ -22,8 +23,14 @@ pub(super) use draw::tab;
 pub(crate) struct FilesPane {
     /// Whose files and the folder shown.
     pub(crate) at: (String, String),
-    /// What the folder showed (`None` while it is read).
+    /// What the folder showed (`None` while it is read and nothing stands in for it).
     pub(crate) listed: Option<Listed>,
+    /// The folder asked for and the file asked for, until they are read. The page stays as it was meanwhile, for a
+    /// moment ([`held::HELD`]); after it, it says that it reads.
+    going: Option<Reading>,
+    picking: Option<Reading>,
+    /// That moment is over and the folder is not read.
+    pub(crate) slow: bool,
     /// The file picked, and its preview (`None` while it is read).
     pub(crate) picked: Option<(String, Option<Preview>)>,
     /// The preview's lines, split once, and the longest one (the list is as wide as it).
@@ -35,11 +42,54 @@ pub(crate) struct FilesPane {
     pub(crate) text: UniformListScrollHandle,
 }
 
+/// A path on its way: let go of, its answer is dropped.
+struct Reading {
+    path: String,
+    /// The moment the page stays as it was (none for a Wake, which says at once that it reads).
+    _held: Option<Task<()>>,
+    _read: Task<()>,
+}
+
+fn is_for(reading: &Option<Reading>, path: &str) -> bool {
+    reading.as_ref().is_some_and(|r| r.path == path)
+}
+
+/// Whether `path` is right in `folder`.
+fn is_in(folder: &str, path: &str) -> bool {
+    child(folder, base(path)) == path
+}
+
+impl FilesPane {
+    /// The page leaves for the folder `path`, which shows `listed`; the preview stays if its file is there.
+    fn show(&mut self, path: &str, listed: Option<Listed>) {
+        if self.picked.as_ref().is_some_and(|(p, _)| !is_in(path, p)) {
+            self.picked = None;
+        }
+        self.at.1 = path.to_owned();
+        self.slow = listed.is_none();
+        self.listed = listed;
+        self.rows = UniformListScrollHandle::new();
+    }
+
+    /// The file `path` is the one picked, and `preview` what it shows.
+    fn preview(&mut self, path: &str, preview: Option<Preview>) {
+        (self.lines, self.widest) = match &preview {
+            Some(Preview::Text(t)) => split(t),
+            _ => (Rc::from(Vec::new()), None),
+        };
+        self.picked = Some((path.to_owned(), preview));
+        self.text = UniformListScrollHandle::new();
+    }
+}
+
 impl Default for FilesPane {
     fn default() -> Self {
         FilesPane {
             at: (String::new(), "/".to_owned()),
             listed: None,
+            going: None,
+            picking: None,
+            slow: false,
             picked: None,
             lines: Rc::from(Vec::new()),
             widest: None,
@@ -80,41 +130,48 @@ impl ContainersView {
                 at: (name, "/".to_owned()),
                 ..FilesPane::default()
             };
-        } else if self.files.listed.is_some() {
+        } else if self.files.listed.is_some() || self.files.going.is_some() {
             return;
         }
         let path = self.files.at.1.clone();
         self.files_go(&path, false, cx);
     }
 
-    /// Shows the folder `path` (`wake`: the person pressed Wake).
+    /// Shows the folder `path` once it is read (`wake`: the person pressed Wake).
     pub(crate) fn files_go(&mut self, path: &str, wake: bool, cx: &mut Context<Self>) {
+        if !wake && is_for(&self.files.going, path) {
+            return;
+        }
         let name = self.files.at.0.clone();
-        self.files.at.1 = path.to_owned();
-        self.files.listed = None;
-        self.files.picked = None;
-        self.files.rows = UniformListScrollHandle::new();
-        let (hub, at) = (self.hub.clone(), (name.clone(), path.to_owned()));
-        let asked = (self.held_id(&at.0), at.1.clone());
-        let id = asked.0.clone();
-        cx.spawn(async move |this, cx| {
+        let (hub, id, asked) = (self.hub.clone(), self.held_id(&name), path.to_owned());
+        let read = cx.spawn(async move |this, cx| {
+            let (who, at) = (id.clone(), asked.clone());
             let listed = cx
                 .background_executor()
-                .aside(move || hub.container_files(&asked.0, &asked.1, wake))
+                .aside(move || hub.container_files(&who, &at, wake))
                 .await;
             let listed = match listed {
-                Listed::Failed(why) => Listed::Failed(named(&why, &id, &at.0)),
+                Listed::Failed(why) => Listed::Failed(named(&why, &id, &name)),
                 other => other,
             };
             let _ = this.update(cx, |v, cx| {
-                // An answer for a folder no longer shown is dropped.
-                if v.files.at == at {
-                    v.files.listed = Some(listed);
-                    cx.notify();
-                }
+                v.files.going = None;
+                v.files.show(&asked, Some(listed));
+                cx.notify();
             });
-        })
-        .detach();
+        });
+        self.files.picking = None;
+        let to = path.to_owned();
+        let held = (!wake).then(|| held::after(cx, move |v: &mut Self| v.files.show(&to, None)));
+        if wake {
+            self.files.picked = None;
+            self.files.show(path, None);
+        }
+        self.files.going = Some(Reading {
+            path: path.to_owned(),
+            _held: held,
+            _read: read,
+        });
         cx.notify();
     }
 
@@ -128,41 +185,50 @@ impl ContainersView {
         }
     }
 
-    /// Previews the file `path`.
+    /// Previews the file `path` once it is read. The last press wins: another folder on its way is let go of.
     pub(crate) fn files_pick(&mut self, path: &str, cx: &mut Context<Self>) {
+        let (going, at) = (&self.files.going, &self.files.at.1);
+        if going
+            .as_ref()
+            .is_some_and(|g| g.path != *at && !is_in(&g.path, path))
+        {
+            self.files.going = None;
+        }
+        if is_for(&self.files.picking, path) {
+            return;
+        }
         let name = self.files.at.0.clone();
-        let (who, id) = (self.held_id(&name), self.held_id(&name));
-        self.files.picked = Some((path.to_owned(), None));
-        self.files.text = UniformListScrollHandle::new();
-        let (hub, path) = (self.hub.clone(), path.to_owned());
-        cx.spawn(async move |this, cx| {
-            let asked = path.clone();
+        let (hub, id, asked) = (self.hub.clone(), self.held_id(&name), path.to_owned());
+        let read = cx.spawn(async move |this, cx| {
+            let (who, at) = (id.clone(), asked.clone());
             let preview = cx
                 .background_executor()
-                .aside(move || hub.container_preview(&who, &asked, false))
+                .aside(move || hub.container_preview(&who, &at, false))
                 .await;
             let preview = match preview {
                 Preview::Failed(why) => Preview::Failed(named(&why, &id, &name)),
                 other => other,
             };
             let _ = this.update(cx, |v, cx| {
-                if v.files.picked.as_ref().is_some_and(|(p, _)| *p == path) {
-                    let (lines, widest) = match &preview {
-                        Preview::Text(t) => split(t),
-                        _ => (Rc::from(Vec::new()), None),
-                    };
-                    (v.files.lines, v.files.widest) = (lines, widest);
-                    v.files.picked = Some((path, Some(preview)));
-                    cx.notify();
-                }
+                v.files.picking = None;
+                v.files.preview(&asked, Some(preview));
+                cx.notify();
             });
-        })
-        .detach();
+        });
+        let to = path.to_owned();
+        self.files.picking = Some(Reading {
+            path: path.to_owned(),
+            _held: Some(held::after(cx, move |v: &mut Self| {
+                v.files.preview(&to, None)
+            })),
+            _read: read,
+        });
         cx.notify();
     }
 
     /// Closes the preview.
     pub(crate) fn files_unpick(&mut self, cx: &mut Context<Self>) {
+        self.files.picking = None;
         self.files.picked = None;
         cx.notify();
     }

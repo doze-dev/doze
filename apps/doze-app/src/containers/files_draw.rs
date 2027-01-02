@@ -231,6 +231,8 @@ fn table(
 
 fn folder(t: &Tokens, v: &ContainersView, cx: &mut Context<ContainersView>) -> AnyElement {
     match &v.files.listed {
+        // For a moment nothing is said: most folders are read by then.
+        None if !v.files.slow => div().flex_1().into_any_element(),
         None => said(t, "reading…".to_owned(), None, None),
         Some(Listed::Shown(l)) => table(t, v, l, cx),
         Some(Listed::Asleep) => {

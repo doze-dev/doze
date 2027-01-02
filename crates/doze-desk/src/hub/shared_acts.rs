@@ -53,23 +53,6 @@ impl Hub {
         })
     }
 
-    /// Each of them as the counts take it.
-    pub(super) fn shared_counted(
-        &self,
-        engine: &[doze_containers_view::Container],
-    ) -> Vec<crate::containers::Counted> {
-        shared::all(shared::Seen {
-            owner: self.sharing().as_ref(),
-            stacks: &self.stacks(),
-            engine,
-            // Who uses one changes no count: no folder is looked for.
-            folder: &|_| shared::Folder::Gone,
-        })
-        .iter()
-        .map(shared::counted)
-        .collect()
-    }
-
     /// Sleeps, wakes, restarts, turns off or on, resets or deletes the shared container `open` (its key), for every
     /// stack: the op of that name (`sleep`, `wake`, `restart`, `off`, `on`, `reset`; `remove` with `wipe`) on its name.
     /// `agreed`: what a person agreed to lose, by [`Hub::shared_reset_plan`]'s names, and the folders of the projects a

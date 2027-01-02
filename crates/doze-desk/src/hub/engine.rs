@@ -23,6 +23,7 @@ use doze_projects::StackKey;
 mod browse;
 #[cfg(unix)]
 mod dial;
+mod owners;
 #[cfg(unix)]
 pub(super) use socket::{answers, tell};
 mod power_off;
@@ -127,19 +128,20 @@ impl Hub {
     #[must_use]
     pub fn engine(&self) -> EngineState {
         let mut e = lock(&self.shared.engine).clone();
+        let owners = self.owners();
         let off: Vec<String> = e
             .containers
             .iter()
-            .filter(|c| self.stack_off(c))
+            .filter(|c| owners.turned_off(c))
             .map(|c| c.name.clone())
             .collect();
         // A fixed state (a board) may say it itself.
         e.stack_off.extend(off);
         if e.shared.is_empty() {
-            e.shared = self.shared_counted(&e.containers);
+            e.shared = owners.counted(&e.containers);
         }
         for c in &mut e.containers {
-            if let Some(port) = self.served_port(c) {
+            if let Some(port) = owners.served_port(c) {
                 c.told.port = Some(port);
             }
         }
@@ -171,33 +173,10 @@ impl Hub {
         })
     }
 
-    /// The port of this machine that the stack of `c` serves it on, as its running daemon says; `None` with names on.
-    fn served_port(&self, c: &Container) -> Option<u16> {
-        let (stack, block) = doze_containers_view::verbs::stack_of(c)?;
-        let view = if stack == doze_projects::shared::NAME {
-            self.sharing()
-        } else {
-            self.stack(&self.stack_named(&stack)?)
-        };
-        let view = view.filter(|v| v.link.is_live())?;
-        let its = view.instances.iter().find(|i| i.name == block)?;
-        doze_containers_view::address::here(&its.address)
-    }
-
     /// Whether the doze stack that owns `c` turned it off (`doze off <block>`), as its running daemon says.
     #[must_use]
     pub fn stack_off(&self, c: &Container) -> bool {
-        let Some((stack, block)) = doze_containers_view::verbs::stack_of(c) else {
-            return false;
-        };
-        let Some(key) = self.stack_named(&stack) else {
-            return false;
-        };
-        self.stack(&key).is_some_and(|s| {
-            s.instances
-                .iter()
-                .any(|i| i.name == block && i.disabled && !i.paused)
-        })
+        self.owners().turned_off(c)
     }
 
     fn engine_socket(&self) -> Result<&Path, String> {
@@ -363,11 +342,7 @@ impl Hub {
     /// shared containers is found too.
     #[must_use]
     pub fn stack_named(&self, name: &str) -> Option<StackKey> {
-        self.stacks()
-            .into_iter()
-            .chain(self.sharing())
-            .find(|s| s.running && s.name == name)
-            .map(|s| s.key)
+        self.owners().named(name).map(|s| s.key.clone())
     }
 
     /// The name of the container `who`, given by its id or its name: what a fixed state knows it by.

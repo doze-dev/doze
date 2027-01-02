@@ -77,3 +77,7 @@ pub(super) fn bring_back() -> usize {
 pub(super) fn holds_input() -> (bool, usize) {
     (false, 0)
 }
+
+pub(super) fn display_asleep() -> bool {
+    false
+}

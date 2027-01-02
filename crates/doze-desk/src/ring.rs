@@ -17,6 +17,7 @@ use names::Names;
 use std::collections::{HashMap, VecDeque};
 use std::mem::size_of;
 use std::ops::AddAssign;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// How many lines a stack keeps.
 pub const LINES_KEPT: usize = 100_000;
@@ -29,8 +30,14 @@ const RECENT: usize = 512;
 /// The size of a text arena.
 const ARENA: usize = 64 * 1024;
 
+/// Where the next ring's line numbers start. No two rings share a number, so a page that remembers a line of a stack's
+/// last daemon finds it gone in the next one's ring, never another line in its place.
+static NUMBERED: AtomicU64 = AtomicU64::new(0);
+/// How many lines a ring can number before it would reach the next one's.
+const NUMBERS: u64 = 1 << 40;
+
 /// A stack's log lines, oldest first.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct LogRing {
     lines: VecDeque<Meta>,
     arenas: VecDeque<String>,
@@ -50,10 +57,28 @@ pub struct LogRing {
     recent: HashMap<u32, VecDeque<u64>>,
 }
 
+impl Default for LogRing {
+    fn default() -> Self {
+        LogRing::new()
+    }
+}
+
 impl LogRing {
     /// An empty ring.
     pub fn new() -> LogRing {
-        LogRing::default()
+        LogRing {
+            lines: VecDeque::new(),
+            arenas: VecDeque::new(),
+            first_arena: 0,
+            evicted: NUMBERED.fetch_add(NUMBERS, Ordering::Relaxed),
+            text: 0,
+            instances: Names::default(),
+            streams: Names::default(),
+            held: Vec::new(),
+            added: Vec::new(),
+            added_all: 0,
+            recent: HashMap::new(),
+        }
     }
 
     /// Adds a line unless it is one already held, and says whether it did: a reconnect's backlog repeats lines.
@@ -212,7 +237,7 @@ impl LogRing {
         self.lines.get(i).map(|m| self.line(m))
     }
 
-    /// The sequence number of the oldest line held: every line ever added has one, counting from 0, and keeps it
+    /// The sequence number of the oldest line held: every line ever added has one, counting up, and keeps it
     /// while it is held, so a page can hold its place in the ring across evictions.
     pub fn first_seq(&self) -> u64 {
         self.evicted

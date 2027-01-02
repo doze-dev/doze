@@ -40,6 +40,8 @@ const STATE: Parts = Parts::LIST
 /// asleep, starting, crashing, failed), error, restarts and switches. Not the meters, connections, holders (held or
 /// dozing), logs or times: those move all the time on a live stack, and wait for the grid.
 pub(crate) fn signature(stacks: &[doze_desk::StackView]) -> u64 {
+    #[cfg(test)]
+    super::super::SIGNED.with(|n| n.set(n.get() + 1));
     let mut h = std::hash::DefaultHasher::new();
     for st in stacks {
         st.key.dir().hash(&mut h);
@@ -64,16 +66,16 @@ pub(crate) fn signature(stacks: &[doze_desk::StackView]) -> u64 {
     h.finish()
 }
 
-/// Whether `pending` says something about the hub as a whole that must be seen now: the list of stacks, the engine's
+/// Whether `batch` says something about the hub as a whole that must be seen now: the list of stacks, the engine's
 /// state, the machine's. The engine's meters are not: an awake VM sends a sample every two seconds, and they wait
 /// for the grid as a stack's meters do.
-pub(crate) fn hub_state(pending: &Batch) -> bool {
-    !pending.hub.without(Parts::ENGINE_METERS).is_empty()
+pub(crate) fn hub_state(batch: &Batch) -> bool {
+    !batch.hub.without(Parts::ENGINE_METERS).is_empty()
 }
 
-/// Whether a stack's part in `pending` may carry a change of state ([`signature`] says whether it did).
-fn may_be_state(pending: &Batch) -> bool {
-    pending.stacks.values().any(|parts| parts.intersects(STATE))
+/// Whether a stack's part in `batch` may carry a change of state ([`signature`] says whether it did).
+fn may_be_state(batch: &Batch) -> bool {
+    batch.stacks.values().any(|parts| parts.intersects(STATE))
 }
 
 impl Root {
@@ -87,12 +89,10 @@ impl Root {
             Mode::Glance => {
                 self.keep(batch);
                 self.arm_stale(cx);
-                let Some(p) = &self.clock.pending else {
-                    return;
-                };
-                let state = may_be_state(p)
+                // This batch alone: one kept before it was looked at as it came, and has its wake.
+                let state = may_be_state(batch)
                     && Some(signature(&self.hub.stacks())) != self.clock.sig
-                    || hub_state(p);
+                    || hub_state(batch);
                 if !state {
                     let at = self.slot_after(now);
                     self.arm_flush(at, cx);

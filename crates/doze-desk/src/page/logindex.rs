@@ -27,6 +27,37 @@ const EVENTS_HELD: usize = 4096;
 const COUNTED: u8 = 1 << 2;
 const MATCHED: u8 = 1 << 3;
 
+/// How much of the ring one step of a long read takes ([`LogIndex::read_some`]): this many lines, or this many bytes
+/// of them. About 2 ms, in which the window's thread may be waiting for the ring.
+const STEP: Step = Step {
+    lines: 4_000,
+    text: 512 * 1024,
+};
+
+/// What is left of a step.
+#[derive(Clone, Copy)]
+struct Step {
+    lines: usize,
+    text: usize,
+}
+
+impl Step {
+    const WHOLE: Step = Step {
+        lines: usize::MAX,
+        text: usize::MAX,
+    };
+
+    /// Takes a line of `text` bytes; `false` once the step is used up.
+    fn take(&mut self, text: usize) -> bool {
+        if self.lines == 0 || self.text == 0 {
+            return false;
+        }
+        self.lines -= 1;
+        self.text = self.text.saturating_sub(text);
+        true
+    }
+}
+
 /// Where a line or event sorts: its time (none first), lines before events at the same time, then arrival.
 type Key = (i64, u8, u64);
 
@@ -68,8 +99,8 @@ pub struct LogIndex {
     next: u64,
     /// The shown entries: a ring sequence number, or `EVENT | i`; `HIT` on a match in find mode.
     pub(super) entries: VecDeque<u64>,
-    /// How many entries were ever dropped, so a place in the list survives lines sliding out.
-    pub(super) dropped: u64,
+    /// How many entries were ever dropped.
+    dropped: u64,
     pub(super) hit_n: usize,
     /// Per ring line from `first`: its rank, and whether it is counted and matched.
     marks: VecDeque<u8>,
@@ -106,15 +137,43 @@ impl LogIndex {
     /// Takes in what arrived since the last update (lines from `ring`, events from `journal`) and drops what the
     /// ring let go. Says whether anything shown changed.
     pub fn update(&mut self, ring: &LogRing, journal: &[doze_control::Event]) -> bool {
+        let before = self.seen_now();
+        let (firsts, _) = self.read(ring, journal, Step::WHOLE);
+        firsts || before != self.seen_now()
+    }
+
+    /// One step of a first read of a full ring, which takes long enough to be felt by whoever waits for the ring: a
+    /// few thousand lines, and doze's events with the last of them. Says whether lines are left. Between two steps the
+    /// ring may take in lines and let others go; the next step finds both.
+    pub fn read_some(&mut self, ring: &LogRing, journal: &[doze_control::Event]) -> bool {
+        self.read(ring, journal, STEP).1
+    }
+
+    /// What tells whether an update changed anything shown.
+    fn seen_now(&self) -> (u64, usize, [usize; 4], usize) {
+        (self.dropped, self.entries.len(), self.counts, self.hit_n)
+    }
+
+    /// Takes in at most `step` of what arrived. Says whether the instances changed, and whether lines are left.
+    fn read(
+        &mut self,
+        ring: &LogRing,
+        journal: &[doze_control::Event],
+        mut step: Step,
+    ) -> (bool, bool) {
         if self.events.len() > EVENTS_HELD {
             // A long-lived page: start again from the ring and the journal kept, which forgets the oldest events.
             *self = LogIndex::new(std::mem::take(&mut self.query));
         }
-        let before = (self.dropped, self.entries.len(), self.counts, self.hit_n);
         self.evict(ring);
         let mut batch: Vec<(Key, u64)> = Vec::new();
-        let mut firsts = false;
+        let (mut firsts, mut left) = (false, false);
         for (seq, l) in ring.since(self.next) {
+            if !step.take(l.line.len()) {
+                left = true;
+                break;
+            }
+            self.next = seq + 1;
             let key = (nanos(l.time), 0, seq);
             firsts |= self.seen(
                 l.instance,
@@ -126,7 +185,8 @@ impl LogIndex {
                 batch.push((key, e));
             }
         }
-        self.next = ring.next_seq();
+        // The events come once, after the last line.
+        let journal = if left { &[] } else { journal };
         for i in self.new_events(journal) {
             let key = (nanos(self.events.get(i).and_then(|e| e.time)), 1, i as u64);
             firsts |= self.seen(DOZE, 0, key, true);
@@ -140,7 +200,7 @@ impl LogIndex {
             order.sort();
             self.instances = order.into_iter().map(|(_, n)| n.clone()).collect();
         }
-        firsts || before != (self.dropped, self.entries.len(), self.counts, self.hit_n)
+        (firsts, left)
     }
 
     /// doze's events not taken in yet, as indexes into `events`; none unless the merged page shows doze.
@@ -313,7 +373,7 @@ impl LogIndex {
 }
 
 /// A time as nanoseconds since the epoch; none sorts first.
-fn nanos(t: Option<SystemTime>) -> i64 {
+pub(super) fn nanos(t: Option<SystemTime>) -> i64 {
     t.and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .and_then(|d| i64::try_from(d.as_nanos()).ok())
         .unwrap_or(i64::MIN)

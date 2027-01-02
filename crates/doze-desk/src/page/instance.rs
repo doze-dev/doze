@@ -368,16 +368,21 @@ fn vitals(st: &StackView, name: &str, v: &words::Instance) -> Option<Vitals> {
     })
 }
 
-/// Its last run's tail: what it said before it exited, from that run only, at most eight lines.
+/// How many of its last run's lines a crash shows.
+const LAST_LINES: usize = 8;
+
+/// Its last run's tail: what it said before it exited, from that run only, at most [`LAST_LINES`]. The ring is walked
+/// from its end, and only the lines shown are read for their level: this runs on every batch while the page is open.
 fn last_run(ring: &LogRing, name: &str, now: SystemTime, zone: Zone) -> Vec<Line> {
-    let run = logs::runs_of(ring, name).last().copied().unwrap_or(0);
+    let run = ring.of(name).map(|l| l.run).max().unwrap_or(0);
     let mut lines: Vec<Line> = ring
         .of(name)
-        .filter(|l| run == 0 || l.run == run)
+        .rev()
+        .filter(|l| l.run == run)
+        .take(LAST_LINES)
         .map(|l| logs::line_of(&l, false, now, zone))
         .collect();
-    let extra = lines.len().saturating_sub(8);
-    lines.drain(..extra);
+    lines.reverse();
     lines
 }
 
@@ -393,7 +398,64 @@ pub fn words_of(st: &StackView, name: &str) -> Option<words::Instance> {
 
 #[cfg(test)]
 mod tests {
-    use super::{PageTab, name_console_tabs};
+    use super::{PageTab, last_run, name_console_tabs};
+    use crate::page::logs::{self, Line};
+    use crate::page::time::Zone;
+    use crate::ring::{LINES_KEPT, LogRing};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    fn push(ring: &mut LogRing, instance: &str, run: i64, at: u64, line: &str) {
+        ring.push(&doze_control::LogFrame {
+            instance: instance.to_owned(),
+            run,
+            time: doze_control::Timestamp::from_system_time(UNIX_EPOCH + Duration::from_secs(at)),
+            line: line.to_owned(),
+            ..Default::default()
+        });
+    }
+
+    /// The tail as it was read before: every line of the last run formatted, the first ones let go.
+    fn whole(ring: &LogRing, name: &str, now: SystemTime) -> Vec<Line> {
+        let run = logs::runs_of(ring, name).last().copied().unwrap_or(0);
+        let mut lines: Vec<Line> = ring
+            .of(name)
+            .filter(|l| run == 0 || l.run == run)
+            .map(|l| logs::line_of(&l, false, now, Zone::UTC))
+            .collect();
+        lines.drain(..lines.len().saturating_sub(8));
+        lines
+    }
+
+    #[test]
+    fn a_crash_shows_its_last_runs_last_eight_lines() {
+        let now = UNIX_EPOCH;
+        let mut ring = LogRing::new();
+        assert_eq!(last_run(&ring, "api", now, Zone::UTC), []);
+        // Two services and several runs, mixed; runs 0 (none said) and lines of an older run that come late.
+        let runs = [0, 0, 1, 1, 2, 1, 3, 2, 3, 3, 1, 3, 0, 3, 2];
+        for (i, run) in (0_u64..).zip(runs.into_iter().cycle().take(90)) {
+            let who = if i % 3 == 0 { "web" } else { "api" };
+            push(&mut ring, who, run, i, &format!("error: line {i}"));
+            for name in ["api", "web", "nobody"] {
+                assert_eq!(
+                    last_run(&ring, name, now, Zone::UTC),
+                    whole(&ring, name, now)
+                );
+            }
+        }
+        assert_eq!(last_run(&ring, "api", now, Zone::UTC).len(), 8);
+        // A new run with little to say yet shows that little; a full ring has let the first lines go.
+        push(&mut ring, "api", 9, 500, "one");
+        assert_eq!(last_run(&ring, "api", now, Zone::UTC).len(), 1);
+        for i in 0..LINES_KEPT as u64 {
+            push(&mut ring, "web", 9, 1_000 + i, "x");
+        }
+        assert_eq!(last_run(&ring, "api", now, Zone::UTC), []);
+        assert_eq!(
+            last_run(&ring, "web", now, Zone::UTC),
+            whole(&ring, "web", now)
+        );
+    }
 
     fn tabs(ids: &[(&str, &str)]) -> Vec<PageTab> {
         ids.iter()

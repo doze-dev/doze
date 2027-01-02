@@ -128,6 +128,8 @@ pub fn event_line(e: &DozeLine, now: SystemTime, zone: Zone) -> Line {
 /// One of doze's own events, as the merged page holds it: `api woke (a connection)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DozeLine {
+    /// Its number in the journal.
+    pub seq: u64,
     pub time: Option<SystemTime>,
     pub text: String,
 }
@@ -137,6 +139,7 @@ impl DozeLine {
     pub fn of(e: &doze_control::Event) -> DozeLine {
         let w = crate::convert::event(e);
         DozeLine {
+            seq: e.seq,
             time: crate::convert::time(&e.time),
             text: format!("{} {}", e.instance, words::sentence(&w)),
         }

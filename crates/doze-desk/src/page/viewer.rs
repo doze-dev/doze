@@ -36,6 +36,8 @@ pub struct Viewer {
     pub doc: Option<ValueDoc>,
     pub refused: Option<Refusal>,
     pub loading: bool,
+    /// How many parts it has taken: the value shown is another one, or longer, after each.
+    pub reads: u64,
     asked: u64,
 }
 
@@ -59,6 +61,7 @@ impl Viewer {
         *self = Viewer {
             want,
             asked: self.asked,
+            reads: self.reads,
             ..Viewer::default()
         };
         self.ask(0, false)
@@ -96,7 +99,7 @@ impl Viewer {
         })
     }
 
-    /// The daemon answered `ask`; `true` when it was taken (a first part is a new value: its folds start over).
+    /// The daemon answered `ask`; `true` when the value is a new one (its first part came: its folds start over).
     pub fn answered(&mut self, ask: &Ask, got: Result<ValueView, Refusal>) -> bool {
         if ask.seq != self.asked {
             return false;
@@ -106,11 +109,13 @@ impl Viewer {
             Ok(part) if ask.offset > 0 => {
                 if let Some(d) = &mut self.doc {
                     d.add(&part);
+                    self.reads += 1;
                 }
                 false
             }
             Ok(part) => {
                 self.doc = Some(ValueDoc::first(&part));
+                self.reads += 1;
                 true
             }
             Err(r) => {

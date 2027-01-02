@@ -28,7 +28,12 @@ fn log_lines(t: &Tokens, v: &ContainersView, name: &str, last: Option<usize>) ->
                 .map(|l| super::logs::stamped_line(t, l, zone, t.dim))
                 .collect::<Vec<_>>()
         }
-        _ => vec![div().text_color(t.dim).child("reading…").into_any_element()],
+        _ => vec![
+            div()
+                .text_color(t.dim)
+                .child(v.log_reading())
+                .into_any_element(),
+        ],
     };
     div().flex().flex_col().gap(px(4.)).children(body)
 }

@@ -6,13 +6,11 @@
 
 use doze_desk::page::console::Node;
 use doze_desk::page::value::{Refusal, Shown, ValueDoc};
-use doze_desk::page::viewer::Viewer;
 use gpui::{AnyElement, Div, Entity, IntoElement, SharedString, div, prelude::*, px};
 
 use super::ConsoleTabView;
 use super::blocks::{Draw, share};
 pub(super) use super::value_body::chevron;
-use super::value_body::pairs;
 use super::work::ValueSlot;
 use crate::instance::ui::{heading, text};
 use crate::kit::{Btn, btn};
@@ -20,7 +18,7 @@ use crate::theme::ty;
 use crate::widgets::Mono as _;
 
 /// What the viewer does when pressed.
-fn on(
+pub(super) fn on(
     live: &Option<Entity<ConsoleTabView>>,
     f: impl Fn(&mut ConsoleTabView, &mut gpui::Context<ConsoleTabView>) + 'static,
 ) -> Option<crate::kit::Click> {
@@ -75,7 +73,7 @@ impl Draw<'_> {
             }),
             (Some(_), Some(s)) => match (&s.viewer.doc, &s.viewer.refused) {
                 (_, Some(r)) => self.refusal(&id, r),
-                (Some(d), None) => self.doc(&id, s, d),
+                (Some(_), None) => self.rows(&id, s),
                 (None, None) => self.reading(&id),
             },
         };
@@ -242,61 +240,5 @@ impl Draw<'_> {
                 crate::kit::flip_copied(cid.clone(), cx);
             }),
         ))
-    }
-
-    /// The value: its pairs, its body as what it is, and how much more there is.
-    fn doc(&self, id: &str, s: &ValueSlot, d: &ValueDoc) -> AnyElement {
-        let t = self.t;
-        let mut out = div().flex().flex_col().gap(px(10.)).min_w_0();
-        if !d.pairs.is_empty() {
-            out = out.child(pairs(t, &d.pairs));
-        }
-        if !d.body.is_empty() {
-            out = out.children(
-                d.json_note()
-                    .map(|n| div().text_size(px(ty::XS)).text_color(t.dim).child(text(n))),
-            );
-            out = out.child(match (d.shown(), &d.json) {
-                (Shown::Json, Some(lines)) => self.json(id, s, lines),
-                (Shown::Bytes, _) => self.hex(d),
-                _ => self.text_body(d, s.nowrap),
-            });
-        } else if d.pairs.is_empty() {
-            out = out.child(self.quiet("Empty."));
-        }
-        if d.more {
-            let key = id.to_owned();
-            out = out.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .pt(px(2.))
-                    .child(
-                        div()
-                            .text_size(px(ty::SM))
-                            .text_color(t.dim)
-                            .child(text(&format!("Showing {}.", d.summary()))),
-                    )
-                    .when(s.viewer.loading, |r| {
-                        r.child(crate::widgets::spinner(
-                            SharedString::from(format!("value-more-{id}")),
-                            12.,
-                            t.dim,
-                        ))
-                    })
-                    .when(!s.viewer.loading && self.live.is_some(), |r| {
-                        r.child(btn(
-                            t,
-                            SharedString::from(format!("value-rest-{id}")),
-                            "Load the rest",
-                            "",
-                            Btn::Plain,
-                            on(&self.live, move |v, cx| v.value_ask(&key, Viewer::rest, cx)),
-                        ))
-                    }),
-            );
-        }
-        crate::motion::settle("value-doc", out, 160)
     }
 }

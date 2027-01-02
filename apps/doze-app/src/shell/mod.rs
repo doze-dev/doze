@@ -8,6 +8,8 @@ mod admin;
 pub(crate) mod attention;
 pub(crate) mod attn;
 mod clock;
+#[cfg(all(test, feature = "capture"))]
+mod console_value_tests;
 mod containers;
 #[cfg(all(test, feature = "capture"))]
 mod containers_tests;
@@ -35,6 +37,10 @@ mod idle_tests;
 mod inside;
 #[cfg(all(test, feature = "capture"))]
 mod live_tests;
+#[cfg(all(test, feature = "capture"))]
+mod logs_hit_tests;
+#[cfg(all(test, feature = "capture"))]
+mod logs_pass_tests;
 #[cfg(all(test, feature = "capture"))]
 mod logs_sticky_tests;
 mod nav;
@@ -413,6 +419,8 @@ thread_local! {
     pub(crate) static BOOKS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     /// How many batches (a glanced window's are merged) were taken in, for the idle tests.
     pub(crate) static TAKEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// How many times every stack was hashed for a window glanced at, for the idle tests.
+    pub(crate) static SIGNED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     /// How many times the window was drawn (the root renders once a frame), for the idle tests.
     pub(crate) static RENDERS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }

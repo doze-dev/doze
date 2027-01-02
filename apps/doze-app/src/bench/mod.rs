@@ -13,13 +13,15 @@ use std::time::{Duration, Instant};
 use gpui::{ActivationPolicy, App, AppContext as _, AsyncApp, QuitMode};
 
 mod churn;
+mod limits;
 mod measure;
 pub(crate) mod real;
 pub(crate) mod stage;
 
+use limits::Memory;
 use measure::drawables;
 pub(crate) use measure::footprint;
-use measure::{checked, idle_frames, settled_footprint};
+use measure::{idle_frames, settled_footprint};
 
 use crate::cli::Bench;
 use crate::shell::Root;
@@ -144,6 +146,10 @@ struct Watch {
     /// `--check`: the footprint at the end of the idle time, and at the end of `closed`, at most these.
     settled: Option<f64>,
     closed_budget: Option<f64>,
+    /// `--check`: the window hidden after the idle time, and its footprint then at most this (`--hidden-after MB`).
+    hidden_after: Option<f64>,
+    /// `--check`: the drawables held by a window that is still or hidden after use; a closed one holds none.
+    drawables: Option<usize>,
     /// The window floats over the others (`--on-top`).
     on_top: bool,
     /// The window maximised, resized, minimised and hidden, each brought back (`--churn`, bench/churn.rs).
@@ -170,6 +176,8 @@ impl Watch {
             tab: b.tab.clone(),
             settled: b.settled,
             closed_budget: b.closed_budget,
+            hidden_after: b.hidden_after,
+            drawables: b.drawables,
             real,
             on_top: b.on_top,
             churn: b.churn,
@@ -317,21 +325,44 @@ async fn idle(cx: &mut AsyncApp, h: gpui::WindowHandle<Root>, w: &Watch, t: Inst
     if let Some(mb) = fp {
         println!("idle_footprint_mb {mb:.0}");
     }
-    let settled = match w.settled {
-        Some(_) => settled_footprint(cx, last).await,
-        None => None,
-    };
+    if w.settled.is_some() || w.drawables.is_some() {
+        settled_footprint(cx, last).await;
+    }
     let _ = h.update(cx, |_, w, cx| {
         let mode = crate::shell::attention::mode(cx.background_executor().now());
         println!("window_mode {mode:?} visible={}", w.is_visible());
     });
     println!("idle_done");
     if w.check {
-        checked(drawn, (fp, settled), w);
+        let mut bad = limits::idle(drawn, fp, w);
+        bad.extend(still(cx, w).await);
+        limits::judge(&bad, w);
     }
     if w.churn {
         churn::run(cx, h).await;
     }
+}
+
+/// `--check`: what the still window holds, then the same window hidden (`--hidden-after`), over their limits.
+async fn still(cx: &mut AsyncApp, w: &Watch) -> Vec<String> {
+    let mut bad = Memory {
+        state: "settled",
+        footprint: w.settled,
+        drawables: w.drawables,
+    }
+    .broken(cx)
+    .await;
+    if w.hidden_after.is_some() {
+        cx.update(|cx| cx.hide());
+        cx.background_executor().timer(Duration::from_secs(3)).await;
+        let hidden = Memory {
+            state: "hidden_after_use",
+            footprint: w.hidden_after,
+            drawables: w.drawables,
+        };
+        bad.extend(hidden.broken(cx).await);
+    }
+    bad
 }
 
 /// The window closed, as the menu-bar app goes on: its footprint after `--closed`, checked.
@@ -350,12 +381,17 @@ async fn closed(cx: &mut AsyncApp, w: &Watch) {
         }
     }
     println!("closed_done");
-    if w.check
-        && let (Some(limit), Some(mb)) = (w.closed_budget, closed)
-        && mb > limit
-    {
-        eprintln!("doze-app bench: closed footprint {mb:.0} MB over the {limit:.0} MB budget");
-        w.end(1);
+    if w.check {
+        let bad = Memory {
+            state: "closed",
+            footprint: w.closed_budget,
+            drawables: w.drawables.map(|_| 0),
+        }
+        .broken(cx)
+        .await;
+        if !bad.is_empty() {
+            limits::judge(&bad, w);
+        }
     }
 }
 

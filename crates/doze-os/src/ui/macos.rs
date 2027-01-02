@@ -427,6 +427,20 @@ pub(super) fn holds_input() -> (bool, usize) {
     (app.isActive(), key)
 }
 
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGMainDisplayID() -> u32;
+    /// Nonzero while `display` is asleep.
+    fn CGDisplayIsAsleep(display: u32) -> u32;
+}
+
+pub(super) fn display_asleep() -> bool {
+    // SAFETY: takes nothing and returns a number.
+    let main = unsafe { CGMainDisplayID() };
+    // SAFETY: takes a display's number by value; one that is gone is answered 0 or 1.
+    unsafe { CGDisplayIsAsleep(main) != 0 }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

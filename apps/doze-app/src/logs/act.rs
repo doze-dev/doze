@@ -10,13 +10,23 @@ use crate::actions::{
 };
 
 impl LogsView {
-    /// Steps to the next hit (`back`: the one before), scrolling it into view.
+    /// Steps to the next hit (`back`: the one before), scrolling it into view; while they are still looked for, once
+    /// they are found.
     pub(crate) fn step_hit(&mut self, back: bool, cx: &mut Context<Self>) {
         if !self.find {
             return;
         }
-        if let Some((row, at)) = self.index.next_hit(self.hit.map(|h| h.0), back) {
-            self.hit = Some((row, at));
+        if self.pass.is_some() {
+            self.stepping = Some(back);
+            return;
+        }
+        // A full ring may have let the lines at the top go since they were last taken in.
+        if self.catch_up(cx) {
+            self.settle(cx);
+        }
+        let from = self.hit.and_then(|h| self.index.hit_at(h));
+        if let Some((row, _)) = self.index.next_hit(from.map(|h| h.0), back) {
+            self.hit = self.name(row);
             self.follow = false;
             self.scroll
                 .scroll_to_item(row, gpui::ScrollStrategy::Center);
@@ -28,26 +38,19 @@ impl LogsView {
     /// while it follows, else from the top of the view), as they read; and says how many (Go `copyShown`).
     pub(crate) fn copy_shown(&mut self, cx: &mut Context<Self>) {
         let window = shown_window(self.index.len(), self.drawn.clone(), self.follow);
-        let range = match self.picked {
-            Some((a, b)) => {
-                let (a, b) = (self.index.row_of(a.min(b)), self.index.row_of(a.max(b)));
-                match (a, b) {
-                    (Some(a), Some(b)) => a..b + 1,
-                    _ => window,
-                }
-            }
-            None => window,
-        };
-        let n = range.len();
+        let picked = self.picked;
         let (idx, now, zone, clock) = (&self.index, self.now, self.zone, self.clock);
-        let text = self
+        let (n, text) = self
             .hub
             .with_logs(&self.key, |r| {
-                idx.rows(r, range, now, zone)
+                let range = picked.and_then(|p| idx.span(r, p)).unwrap_or(window);
+                let n = range.len();
+                let lines: Vec<String> = idx
+                    .rows(r, range, now, zone)
                     .iter()
                     .map(|l| l.copied(clock))
-                    .collect::<Vec<_>>()
-                    .join("\n")
+                    .collect();
+                (n, lines.join("\n"))
             })
             .unwrap_or_default();
         crate::outward::copy(cx, &text);
@@ -83,12 +86,8 @@ impl LogsView {
             let input = self.input(window, cx);
             input.update(cx, |i, cx| i.set_value(f.to_owned(), window, cx));
         }
-        let small = self
-            .hub
-            .with_logs(&self.key, |r| r.len() < 5_000)
-            .unwrap_or(true);
         self.rebuild(cx);
-        if small && find {
+        if find {
             self.step_hit(false, cx);
         }
     }
@@ -159,7 +158,8 @@ impl LogsView {
 /// How many lines Go's logs page holds at a time (`WINDOW`), and so copies with `c`.
 pub(crate) const WINDOW: usize = 200;
 
-/// The rows `c` copies with nothing picked: Go's window, the newest [`WINDOW`] while following, X/// 40 rows above the first row drawn; never past the `len` rows shown.
+/// The rows `c` copies with nothing picked: Go's window, the newest [`WINDOW`] while following, else from
+/// 40 rows above the first row drawn; never past the `len` rows shown.
 pub(crate) fn shown_window(
     len: usize,
     drawn: std::ops::Range<usize>,
@@ -168,8 +168,10 @@ pub(crate) fn shown_window(
     if follow || drawn.is_empty() {
         len.saturating_sub(WINDOW)..len
     } else {
+        // A filter may have left fewer lines since the rows were drawn: the view then goes back to the last of them.
+        let first = drawn.start.min(len.saturating_sub(drawn.len()));
         // Go's list asks for its window 40 rows above the first one drawn (vlist.tsx `onNeed(first - 40)`).
-        let from = drawn.start.saturating_sub(40).min(len);
+        let from = first.saturating_sub(40);
         from..(from + WINDOW).min(len)
     }
 }
@@ -187,5 +189,8 @@ mod tests {
         assert_eq!(shown_window(1000, 900..930, false), 860..1000);
         assert_eq!(shown_window(1000, 10..30, false), 0..WINDOW);
         assert_eq!(shown_window(0, 0..0, false), 0..0);
+        // Drawn before a filter left 225 lines, then 5.
+        assert_eq!(shown_window(225, 8_000..8_030, false), 155..225);
+        assert_eq!(shown_window(5, 8_000..8_030, false), 0..5);
     }
 }
