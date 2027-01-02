@@ -199,7 +199,7 @@ fn what_a_containers_find_finds_is_in_view_under_the_toolbar(cx: &mut TestAppCon
     assert_eq!(bounds(TOOLBAR, vcx), bar, "the toolbar moved");
 }
 
-fn printed(instance: &str, i: usize) -> Frame {
+pub(super) fn printed(instance: &str, i: usize) -> Frame {
     let line = if i % 40 == 7 {
         format!("ERROR needle {i}")
     } else {
@@ -219,7 +219,7 @@ fn printed(instance: &str, i: usize) -> Frame {
 }
 
 /// An instance's Logs tab, `lines` lines printed into it.
-fn instance_logs(
+pub(super) fn instance_logs(
     cx: &mut TestAppContext,
     lines: usize,
 ) -> (
@@ -265,7 +265,7 @@ fn instance_logs(
 /// page asked the hub for logs a moment ago, and the hub opens that stream on its own thread; the daemon drops a push
 /// that no held stream asked for, so lines pushed before the stream had played its script never came at all (CI,
 /// 2026-12-11, and 8 runs in 30 here under load). Once the stream is there nothing on the way drops a line.
-fn print(
+pub(super) fn print(
     (src, root, l): (&Source, &Entity<Root>, &Entity<LogsView>),
     name: &str,
     range: std::ops::Range<usize>,

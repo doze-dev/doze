@@ -9,6 +9,7 @@ use doze_desk::page::filter;
 use doze_desk::page::logindex::{LogIndex, LogQuery};
 use doze_desk::page::time::Zone;
 use doze_desk::{LINES_KEPT, LogRing};
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 fn at(s: u64) -> SystemTime {
@@ -154,4 +155,96 @@ fn find_mode_keeps_every_line_and_steps_through_the_hits() {
     assert!(idx.is_hit(4) && !idx.is_hit(5));
     // An anchor holds its row while nothing slides out.
     assert_eq!(idx.row_of(idx.anchor(3)), Some(3));
+}
+
+/// What an index shows and counts, to compare two of them.
+fn said(
+    idx: &LogIndex,
+    ring: &LogRing,
+) -> (Vec<String>, [usize; 4], usize, usize, BTreeSet<String>) {
+    (
+        texts(idx, ring),
+        idx.counts(),
+        idx.matches(),
+        idx.hit_count(),
+        // Their order is of when each first spoke, also in lines gone since: no matter here.
+        idx.instances().iter().cloned().collect(),
+    )
+}
+
+/// A long read lets the ring go between its steps, and the ring takes in lines meanwhile (late ones too) and lets the
+/// oldest go. Read to its end and kept up after, it shows what one pass over the ring as it is then shows: no line lost,
+/// none twice.
+#[test]
+fn a_read_in_steps_loses_no_line_that_arrives_meanwhile_and_shows_none_twice() {
+    let journal: Vec<doze_control::Event> = (0..5_u64)
+        .map(|i| doze_control::Event {
+            instance: "api".into(),
+            time: Timestamp::from_system_time(at(i * 9_000)),
+            ..Default::default()
+        })
+        .collect();
+    let line = |i: u64| match i % 11 {
+        0 => format!("WARN slow {i}"),
+        1 => format!("{} GET {i}", "x".repeat(400)),
+        _ => format!("GET /x/{i} 200"),
+    };
+    let queries = [
+        LogQuery::default(),
+        LogQuery {
+            filter: filter::parse("slow"),
+            find: true,
+            ..LogQuery::default()
+        },
+        LogQuery {
+            instance: "web".into(),
+            filter: filter::parse("/[05] 200/"),
+            ..LogQuery::default()
+        },
+    ];
+    for q in queries {
+        let mut ring = LogRing::new();
+        for i in 0..LINES_KEPT as u64 {
+            ring.push(&frame(["api", "web"][(i % 2) as usize], i, &line(i)));
+        }
+        let mut idx = LogIndex::new(q.clone());
+        let (mut steps, mut next) = (0, LINES_KEPT as u64);
+        while idx.read_some(&ring, &journal) {
+            steps += 1;
+            // Faster than it reads at first, so that the lines it is about to read go from under it.
+            for _ in 0..if steps < 4 { 9_000 } else { 300 } {
+                let late = if next.is_multiple_of(7) { 50_000 } else { 0 };
+                ring.push(&frame("web", next - late, &line(next)));
+                next += 1;
+            }
+        }
+        assert!(steps > 20, "{steps} steps");
+        idx.update(&ring, &journal);
+        let mut whole = LogIndex::new(q);
+        whole.update(&ring, &journal);
+        let (a, b) = (said(&idx, &ring), said(&whole, &ring));
+        assert_eq!((a.1, a.2, a.3, a.4), (b.1, b.2, b.3, b.4));
+        let differs = a.0.iter().zip(&b.0).position(|(x, y)| x != y);
+        assert_eq!((a.0.len(), differs), (b.0.len(), None));
+    }
+}
+
+/// A stack's daemon started anew has a ring of its own: nothing of the last one is taken for a line of it.
+#[test]
+fn another_ring_in_the_stacks_place_is_read_from_its_start() {
+    let (mut first, mut second) = (LogRing::new(), LogRing::new());
+    for i in 0..50 {
+        first.push(&frame("api", i, &format!("old {i}")));
+    }
+    for i in 0..3 {
+        second.push(&frame("api", 100 + i, &format!("new {i}")));
+    }
+    let mut idx = LogIndex::new(LogQuery::default());
+    idx.update(&first, &[]);
+    assert!(idx.update(&second, &[]));
+    assert_eq!(
+        texts(&idx, &second),
+        ["api new 0", "api new 1", "api new 2"]
+    );
+    assert_eq!(idx.counts(), [0, 3, 0, 0]);
 }

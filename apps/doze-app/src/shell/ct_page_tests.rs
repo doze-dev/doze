@@ -21,6 +21,8 @@ use crate::source::Source;
 
 #[path = "ct_clean_tests.rs"]
 mod clean;
+#[path = "ct_files_tests.rs"]
+mod files;
 #[path = "ct_read_again_tests.rs"]
 mod read_again;
 #[path = "ct_settings_tests.rs"]

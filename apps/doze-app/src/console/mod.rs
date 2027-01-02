@@ -15,7 +15,8 @@ mod stream;
 mod tree;
 mod tree_keys;
 mod value;
-mod value_body;
+pub(crate) mod value_body;
+pub(crate) mod value_rows;
 pub(crate) mod work;
 
 use doze_desk::page::console::{self, Action, ConsolePage, FILTER_FROM, Picked, Selection, Views};
@@ -397,6 +398,7 @@ impl Render for ConsoleTabView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = tokens(cx);
         self.ensure_filters(window, cx);
+        self.work.lay();
         let body = self.body(&t, window, cx);
         let keys = self.keys_shown();
         let p = &self.page;

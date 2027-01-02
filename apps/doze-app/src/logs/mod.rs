@@ -1,14 +1,14 @@
 //! Logs, one view in three places: an instance's Logs tab, All logs (every instance merged, with
 //! doze's own events), and a task's output. The lines are the stack's whole ring (100,000), never copied: the page
 //! keeps a [`LogIndex`] into the ring, takes in what arrives each frame, and draws only the rows in view, read from
-//! the ring as they are drawn. A new filter is one pass over the ring, done off the UI thread, so typing never waits
-//! for it; the old lines stay until the new ones are ready.
+//! the ring as they are drawn. A new filter is one pass over the ring; the old lines stay until it is done (`pass`).
 //!
 //! Past Go: a filter can be a pattern (`/timeout|refused/`), find mode keeps every line and steps through the
 //! matches (`f`, then `n` / `N`), a click picks a line and a shift-click a run of them for `c` to copy.
 
 mod act;
-mod list;
+pub(crate) mod list;
+mod pass;
 pub(crate) mod tail;
 mod toolbar;
 
@@ -22,7 +22,7 @@ use doze_desk::page::logindex::{LogIndex, LogQuery};
 use doze_desk::page::time::Zone;
 use doze_desk::{Batch, Hub, Parts, StackKey, Watch};
 use gpui::{
-    AppContext as _, Context, Entity, FocusHandle, Focusable, IntoElement, Render,
+    AppContext as _, Context, Entity, FocusHandle, Focusable, IntoElement, Render, Task,
     UniformListScrollHandle, Window, div, prelude::*,
 };
 use gpui_component::input::{InputEvent, InputState};
@@ -50,8 +50,12 @@ pub(crate) struct LogsView {
     pub(crate) instance: String,
     pub(crate) mode: LogsMode,
     pub(crate) index: LogIndex,
-    /// The filter pass in flight, by number; a newer one makes an older one's answer moot.
-    building: u64,
+    /// The pass over the ring under way. Letting go of it ends it.
+    pass: Option<Task<()>>,
+    /// Whether the log was read once: until then there are no lines because nobody has looked.
+    read: pass::Read,
+    /// A step to the next hit (`true`: the one before) asked for while the pass that finds them is under way.
+    stepping: Option<bool>,
     pub(crate) level: u8,
     pub(crate) filter_text: String,
     pub(crate) find: bool,
@@ -95,7 +99,9 @@ impl LogsView {
             instance: instance.to_owned(),
             mode,
             index: LogIndex::new(LogQuery::default()),
-            building: 0,
+            pass: None,
+            read: pass::Read::default(),
+            stepping: None,
             level: if mode == LogsMode::Bare { 0 } else { 1 },
             filter_text: String::new(),
             find: false,
@@ -146,38 +152,6 @@ impl LogsView {
             run,
             find: self.find,
         }
-    }
-
-    /// Starts again for a new question: one pass over the ring, off the UI thread when the ring is big.
-    pub(crate) fn rebuild(&mut self, cx: &mut Context<Self>) {
-        let q = self.query();
-        self.building += 1;
-        self.hit = None;
-        self.picked = None;
-        let (hub, key, n) = (self.hub.clone(), self.key.clone(), self.building);
-        let events = hub.stack(&key).map(|s| s.events).unwrap_or_default();
-        let small = hub.with_logs(&key, |r| r.len() < 5_000).unwrap_or(true);
-        let pass = move || {
-            let mut idx = LogIndex::new(q);
-            hub.with_logs(&key, |r| idx.update(r, &events));
-            idx
-        };
-        if small {
-            self.index = pass();
-            self.settle(cx);
-            return;
-        }
-        cx.spawn(async move |this, cx| {
-            let idx = cx.background_executor().spawn(async move { pass() }).await;
-            let _ = this.update(cx, |v, cx| {
-                if v.building == n {
-                    v.index = idx;
-                    v.catch_up(cx);
-                    v.settle(cx);
-                }
-            });
-        })
-        .detach();
     }
 
     /// After a rebuild: the end in view when following, and a redraw.
@@ -241,7 +215,8 @@ impl LogsView {
 
     /// Holds a task's output to one run (0: its newest).
     pub(crate) fn pin_run(&mut self, run: u32, cx: &mut Context<Self>) {
-        if run != self.pinned_run || self.index.is_empty() {
+        // While a pass is under way nothing is shown yet: asked again on each batch, it would never end.
+        if run != self.pinned_run || (self.index.is_empty() && self.pass.is_none()) {
             self.pinned_run = run;
             self.rebuild(cx);
         }
@@ -296,7 +271,7 @@ impl LogsView {
                     let text = input.read(cx).value().to_string();
                     if text != this.filter_text {
                         this.filter_text = text;
-                        this.rebuild(cx);
+                        this.typed(cx);
                     }
                 }
                 InputEvent::PressEnter { .. } if this.find => this.step_hit(false, cx),

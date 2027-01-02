@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use gpui::{Entity, TestAppContext, VisualTestContext, WindowVisibility, point, px};
 
-use super::tests::{settle, window};
-use super::{BOOKS, RENDERS, Root, TAKEN, attention};
+use super::tests::{settle, window, window_with};
+use super::{BOOKS, RENDERS, Root, SIGNED, Screen, TAKEN, attention};
 use crate::source::Source;
 
 fn renders() -> u64 {
@@ -388,4 +388,52 @@ fn a_batch_of_log_lines_keeps_none_of_the_windows_books(cx: &mut TestAppContext)
     );
     assert_eq!((logs, console), (0, 0));
     assert_eq!((instances, meters), (3, 3));
+}
+
+/// A window glanced at keeps what comes for its grid. Lines that stream after a stack's state was heard are no reason to
+/// look at every stack again: that is done once for the batch that may have changed one.
+#[gpui::test]
+fn lines_that_stream_have_no_stack_looked_at(cx: &mut TestAppContext) {
+    let (_src, root, vcx) = market(cx);
+    let key = vcx.update(|_, cx| root.read(cx).key().cloned().unwrap());
+    let mut send = |parts: doze_desk::Parts, times: u64| {
+        let before = SIGNED.with(std::cell::Cell::get);
+        for _ in 0..times {
+            let mut b = doze_desk::Batch::default();
+            b.add(doze_desk::Changed::stack(&key, parts));
+            vcx.update(|_, cx| root.update(cx, |r, cx| r.apply(&b, cx)));
+        }
+        SIGNED.with(std::cell::Cell::get) - before
+    };
+    assert_eq!(send(doze_desk::Parts::INSTANCES, 1), 1);
+    assert_eq!(send(doze_desk::Parts::LOGS, 60), 0);
+    assert_eq!(send(doze_desk::Parts::INSTANCES, 2), 2);
+}
+
+/// The Containers tab is drawn inside Home's view. A figure that moves on Home alone draws nothing while the tab shows,
+/// and is there when Home shows again.
+#[gpui::test]
+fn what_moves_on_home_alone_draws_no_frame_on_the_containers_tab(cx: &mut TestAppContext) {
+    let (src, root, vcx) = window_with(cx, "market", Some("day"));
+    settle(&src, &root, vcx);
+    vcx.update(|window, cx| root.update(cx, |r, cx| r.go(Screen::Containers, window, cx)));
+    pass(&src, vcx, 2_000);
+    let own = |bytes: u64, vcx: &mut VisualTestContext| {
+        let before = renders();
+        vcx.update(|_, cx| {
+            let l = root.read(cx).library.clone();
+            l.update(cx, |l, cx| {
+                let mut fed = l.fed.clone();
+                fed.own.bytes = Some(bytes);
+                l.feed(fed, cx);
+            });
+        });
+        vcx.run_until_parked();
+        renders() - before
+    };
+    let drawn: u64 = (1..=10_u64).map(|i| own(i * 50_000_000, vcx)).sum();
+    assert_eq!(drawn, 0, "frames for Home's figures behind the tab");
+    vcx.update(|window, cx| root.update(cx, |r, cx| r.go(Screen::Library, window, cx)));
+    vcx.run_until_parked();
+    assert!(own(900_000_000, vcx) >= 1, "Home draws its own");
 }

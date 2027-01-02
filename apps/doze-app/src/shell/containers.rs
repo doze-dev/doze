@@ -288,6 +288,7 @@ impl Root {
         self.library.update(cx, |l, cx| {
             l.door = door;
             l.refresh(cx);
+            cx.notify();
         });
         crate::prefs::page::save_door(door.word());
         let f = match door {
