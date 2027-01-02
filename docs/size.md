@@ -10,10 +10,17 @@ Limits keep it so.
 | `doze`, for Linux on x86-64 | 14,210,000 bytes, 240 packages | CI, `cargo xtask weight doze-cli` |
 | the app's program, on a Mac | 23,500,000 bytes, 760 packages | `cargo xtask mac-check`, in `tools/mac-check/app.sh` |
 | the app's idle window | two frames a minute; none when hidden | the same |
+| the app's memory, its window still | 81 MB, one window-sized picture held | the same |
+| hidden after use | 85 MB, one picture | the same |
+| closed | 59 MB, no picture | the same |
 
 The first line is in `xtask/weight-limits.txt`. A change that needs more raises the limit in the same commit and
 writes the reason beside it: what it pays for, and that nothing in it is compiled twice. The app may grow to 30 MB,
 for features and not for a library that could be avoided.
+
+A memory limit is what was measured, plus 20 MB and 10 %. One that is passed is read again 15 seconds later before the
+check fails, and none is judged while the display sleeps. The time to the first frame and the CPU time of an idle window
+have no limit: `bench` prints both, and both move with what else the Mac does.
 
 Look for waste before you raise a limit. The same code compiled again was the largest single cost found so far, more
 than any library.

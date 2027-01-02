@@ -127,7 +127,7 @@ a change can reach:
 |---|---|
 | `macos-check` | lint and tests of the workspace |
 | `macos-os` | the crates that talk to the system |
-| `macos-app` | the app: lint, tests, size, the bundle with its engine, the screens, and that an idle window does not draw |
+| `macos-app` | the app: lint, tests, size, the bundle with its engine, the screens, that an idle window does not draw, and the memory it holds ([size.md](size.md)) |
 
 Nothing looks at `main` on a Mac by itself. Run `cargo xtask mac-check --all` on it before a release, and after a day
 with many merges.

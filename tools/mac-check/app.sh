@@ -9,8 +9,8 @@
 # The screens are kept in <target>/mac-check/shots, to look at (CI kept them as the run's artifacts). The bundle is made
 # in a temporary folder and deleted. It differs from CI's in its identity (its own id and no doze:// scheme, so that
 # Launch Services never takes it for the installed app) and is always signed ad hoc: signing with a Developer ID and
-# notarising are tools/release-mac's. The idle check opens a window three times, about 16 seconds each;
-# it never takes the focus.
+# notarising are tools/release-mac's. The idle check opens a window three times, about 16 seconds each, the first time
+# over the others; it never takes the focus, and clicks go through it.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 [ "$(uname -s)" = Darwin ] || { echo "app.sh: this is not a Mac" >&2; exit 1; }
@@ -114,7 +114,11 @@ for over in bell alerts away; do "$app" shot --fixture crash --screen tiles --ov
 # (each frame keeps ~150 MB of GPU memory; docs/size.md), and every run here keeps
 # its hands off the person's input (crate::handsoff: exit 3 if the window took the focus).
 step "an idle window draws (almost) nothing"
-"$app" bench --fixture market --idle 15 --closed 1 --check --per-minute 2
+# The first one's memory too, still, hidden after use and closed: what the release-app build measured (55, 59 and 35 MB,
+# 2027-01-02) plus 20 MB and 10 %. That margin would hide a drawable too many (71 MB), so those are counted. It is on top
+# of the other windows: one covered from the start holds one drawable whatever the code does.
+"$app" bench --fixture market --on-top --idle 15 --closed 3 --check --per-minute 2 \
+  --drawables 1 --settled 81 --hidden-after 85 --closed-budget 59
 "$app" bench --fixture market --idle 15 --closed 1 --check --hidden
 # A console tab left open with a busy stream: its lines are measured once, then it draws no more than any page.
 "$app" bench --fixture consoles --screen service --select store --tab console:_ --idle 15 --closed 1 --check --per-minute 2
