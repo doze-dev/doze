@@ -45,7 +45,7 @@ pub(crate) struct Rows {
 #[derive(PartialEq)]
 struct Of {
     ident: String,
-    /// How many answers the viewer had taken.
+    /// How many parts the viewer had taken.
     reads: u64,
     folded: HashSet<usize>,
     nowrap: bool,
@@ -118,7 +118,7 @@ impl Rows {
         let want = slot.viewer.want.as_ref();
         let of = Of {
             ident: want.map(|w| w.ident.clone()).unwrap_or_default(),
-            reads: slot.reads,
+            reads: slot.viewer.reads,
             folded: slot.folded.clone(),
             nowrap: slot.nowrap,
             loading: slot.viewer.loading,

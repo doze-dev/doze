@@ -22,8 +22,6 @@ use crate::aside::Aside as _;
 #[derive(Default)]
 pub(crate) struct ValueSlot {
     pub(crate) viewer: Viewer,
-    /// How many answers it has taken.
-    pub(crate) reads: u64,
     /// What it shows, row by row (`value_rows`).
     pub(crate) rows: Option<super::value_rows::Rows>,
     /// The JSON containers folded, by line.
@@ -195,7 +193,6 @@ impl ConsoleTabView {
                 if let Some(slot) = v.work.values.get_mut(&id)
                     && slot.viewer.answered(&ask, got)
                 {
-                    slot.reads += 1;
                     // A new value: its long containers start folded.
                     slot.folded = slot
                         .viewer

@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 use doze_desk::page::value::ValueDoc;
-use doze_desk::page::viewer::Want;
+use doze_desk::page::viewer::{Ask, Viewer, Want};
 use gpui::{Entity, ListOffset, TestAppContext, VisualTestContext, px};
 use serde_json::{Value, json};
 
@@ -44,7 +44,7 @@ fn show(c: &Entity<ConsoleTabView>, v: Value, vcx: &mut VisualTestContext) {
                 ..Want::default()
             });
             s.viewer.doc = Some(ValueDoc::first(&v));
-            s.reads += 1;
+            s.viewer.reads += 1;
             cx.notify();
         });
     });
@@ -144,4 +144,43 @@ fn folding_and_loading_more_keep_the_place(cx: &mut TestAppContext) {
     );
     let (all, _, top) = rows(&c, vcx);
     assert_eq!((all, top), (1_801, 700));
+}
+
+/// Asks as `f` says and hands the answer `v` over, all before the window draws again.
+fn asked_and_answered(
+    c: &Entity<ConsoleTabView>,
+    f: impl FnOnce(&mut Viewer) -> Option<Ask>,
+    v: Value,
+    vcx: &mut VisualTestContext,
+) {
+    let v: doze_control::ValueView = serde_json::from_value(v).unwrap();
+    vcx.update(|_, cx| {
+        c.update(cx, |c, cx| {
+            let s = c.work.values.get_mut(SLOT).unwrap();
+            let ask = f(&mut s.viewer).unwrap();
+            assert_eq!(ask.offset, v.offset);
+            s.viewer.answered(&ask, Ok(v));
+            cx.notify();
+        });
+    });
+    vcx.run_until_parked();
+}
+
+/// The rest of a value may come before the next frame: nothing drawn has said that it was loading.
+#[gpui::test]
+fn the_rest_shows_when_it_comes_before_the_next_frame(cx: &mut TestAppContext) {
+    let (_src, c, vcx) = console(cx);
+    let part = "a line\n".repeat(100);
+    let size = 2 * part.len();
+    let want = Want {
+        ident: "x".into(),
+        ..Want::default()
+    };
+    let first = json!({"media": "text", "body": part, "size": size, "more": true});
+    asked_and_answered(&c, |v| v.follow(Some(want), false), first, vcx);
+    // The lines, and the rest to load.
+    assert_eq!(rows(&c, vcx).0, 101 + 1);
+    let rest = json!({"media": "text", "body": part, "size": size, "offset": part.len()});
+    asked_and_answered(&c, Viewer::rest, rest, vcx);
+    assert_eq!(rows(&c, vcx).0, 201);
 }
